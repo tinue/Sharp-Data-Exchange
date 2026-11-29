@@ -2,7 +2,6 @@
 
 use std::ffi::{CStr, CString};
 use std::path::Path;
-use std::process::Command;
 use std::ptr;
 
 use sharpdx::ffi::*;
@@ -604,25 +603,4 @@ fn header_is_current() {
     ] {
         assert!(h.contains(sym), "generated header missing {sym}");
     }
-}
-
-#[test]
-fn keywords_table_is_current() {
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let shared = manifest.parent().unwrap().join("SharpBasicShared");
-    if !shared.join("sharp-basic-core").is_dir() {
-        eprintln!("skipping: SharpBasicShared not present");
-        return;
-    }
-    let out = Command::new("python3")
-        .arg(manifest.join("tools/extract_keywords.py"))
-        .arg("--check")
-        .current_dir(manifest)
-        .output()
-        .expect("run extract_keywords.py");
-    assert!(
-        out.status.success(),
-        "src/keywords.rs is stale:\n{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
 }

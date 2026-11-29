@@ -15,6 +15,12 @@ GitHub release notes, so keep entries user-facing.
 
 ### Changed
 
+- The BASIC keyword table now comes from
+  [Sharp-BASIC-Ref](https://github.com/tinue/Sharp-BASIC-Ref)'s `Keyword-Tokens.md`, a
+  git submodule (clone with `--recursive`), and is generated at build time. The Java
+  SharpBasicShared project and `tools/extract_keywords.py` are no longer needed. The
+  token tables are unchanged.
+
 - Recommended PC-1600 setting for sending is now `SNDSTAT "COM1:",24,0` (was `28,0`):
   the PC-1600 then waits for the PC's RTS before each byte, so RTS/CTS works in both
   directions. With `--no-flowcontrol` (cables without RTS/CTS) keep `SNDSTAT "COM1:",28,0`.

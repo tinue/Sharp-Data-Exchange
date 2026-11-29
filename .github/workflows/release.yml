@@ -63,6 +63,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
+          submodules: true
 
       - name: Install libudev + ALSA (Linux serial-port and audio support)
         if: runner.os == 'Linux'
@@ -111,6 +112,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
+          submodules: true
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -273,6 +275,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
+          submodules: true
 
       - uses: actions/download-artifact@v7
         with:

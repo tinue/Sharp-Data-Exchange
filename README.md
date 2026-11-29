@@ -1185,13 +1185,26 @@ The byte-parity test compares `convert` output with the Java tool's fixtures. Th
 CE-158 header's filename field is the one difference (sde upper-cases it) and is
 compared as "don't care"; payloads match exactly.
 
-`src/keywords.rs` is generated from the Java `device/*Keywords.java` sources by
-`tools/extract_keywords.py`:
+The BASIC keyword tables come from
+[`Keyword-Tokens.md`](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/Keyword-Tokens.md)
+in [Sharp-BASIC-Ref](https://github.com/tinue/Sharp-BASIC-Ref), included as a git
+submodule at `external/Sharp-BASIC-Ref`. `build.rs` (`build/keywords.rs`) parses it and
+generates the tables that `src/keywords.rs` includes, and the build fails with
+file:line when a row breaks the format rules stated in that file. Clone with the
+submodule:
 
 ```
-python3 tools/extract_keywords.py            # rewrite src/keywords.rs
-python3 tools/extract_keywords.py --check    # CI drift check (also a cargo test)
+git clone --recursive https://github.com/tinue/Sharp-Data-Exchange
+git submodule update --init                 # in an existing clone
 ```
+
+- **Edit the table** in Sharp-BASIC-Ref. To build against an unpushed checkout, set
+  `SHARP_BASIC_REF=/path/to/Sharp-BASIC-Ref`.
+- **Take a new table version:** `git -C external/Sharp-BASIC-Ref pull origin main`, run
+  `cargo test`, then commit the new submodule pointer.
+- **Add a BASIC dialect:** add a ``## Table `Id` `` section and a row in its Sets table
+  in Sharp-BASIC-Ref, add a `Device` variant for the new set in `src/registry.rs`, then
+  update the submodule pointer.
 
 `get`/`put`'s serial transport, config file, and pacing/receive logic are unit
 tested against an in-memory transport double (no real hardware needed to run
@@ -1207,3 +1220,6 @@ Releases are cut with the `release` command from
 
 [Polyform Noncommercial License 1.0.0](LICENSE) — free for any noncommercial
 purpose. Copyright 2026 Martin Erzberger.
+
+The keyword table (`external/Sharp-BASIC-Ref`) is part of Sharp-BASIC-Ref and is under
+that project's MIT License.
