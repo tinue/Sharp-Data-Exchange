@@ -244,18 +244,15 @@ impl From<DeviceArg> for Device {
     }
 }
 
-fn reject_img(format: Option<FormatArg>) -> Result<()> {
-    if format == Some(FormatArg::Img) {
-        bail!("-f img only applies to convert");
-    }
-    Ok(())
-}
-
-/// `get`/`put` move files over serial, to disk images and as PC-1500/1600 tapes; none of
-/// that exists for the PC-1403 yet.
-fn reject_pc1403(device: Option<DeviceArg>) -> Result<()> {
+/// The options `get`/`put` don't take. They move files over serial, to disk images and as
+/// PC-1500/1600 tapes; none of that exists for the PC-1403 yet, and `-f img` is a
+/// convert output.
+fn reject_convert_only(device: Option<DeviceArg>, format: Option<FormatArg>) -> Result<()> {
     if matches!(device, Some(DeviceArg::Pc1403)) {
         bail!("--device pc1403 only works with convert and info (no serial, disk or WAV transfer for the PC-1403 yet)");
+    }
+    if format == Some(FormatArg::Img) {
+        bail!("-f img only applies to convert");
     }
     Ok(())
 }
@@ -267,7 +264,7 @@ impl From<DeviceArg> for PocketDevice {
             DeviceArg::Pc1500a => PocketDevice::Pc1500a,
             DeviceArg::Pc1600 => PocketDevice::Pc1600,
             DeviceArg::Pc1600emul => PocketDevice::Pc1600Emul,
-            DeviceArg::Pc1403 => unreachable!("reject_pc1403 runs first"),
+            DeviceArg::Pc1403 => unreachable!("reject_convert_only runs first"),
         }
     }
 }
@@ -487,8 +484,7 @@ fn run() -> Result<()> {
         }
 
         Command::Get { args, device, port, format, tape, skip_header, eol, raw, dry_run, no_flowcontrol, verbosity } => {
-            reject_pc1403(device)?;
-            reject_img(format)?;
+            reject_convert_only(device, format)?;
             let config = Config::load()?;
             let verbosity = verbosity.resolve(&config);
             let tape = tape.for_format(format)?;
@@ -568,8 +564,7 @@ fn run() -> Result<()> {
             no_flowcontrol,
             verbosity,
         } => {
-            reject_pc1403(device)?;
-            reject_img(format)?;
+            reject_convert_only(device, format)?;
             let config = Config::load()?;
             let verbosity = verbosity.resolve(&config);
             let last = inputs.last().expect("clap requires at least one input");

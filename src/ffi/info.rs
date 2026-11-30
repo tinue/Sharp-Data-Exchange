@@ -185,7 +185,7 @@ pub unsafe extern "C" fn sde_tape_image_info(input: *const u8, in_len: usize, ou
         if out.is_null() {
             return SDE_ERR_ARGS;
         }
-        let Some(f) = crate::pc1403::tape::parse(data) else {
+        let Some((f, problems)) = info::pc1403_tape(data) else {
             set_error("not a PC-1403 tape image");
             return SDE_ERR;
         };
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn sde_tape_image_info(input: *const u8, in_len: usize, ou
             reserved: h.map_or([0; 4], |h| h.reserved),
             start_addr: h.map_or(0, |h| h.start as u32),
             payload_len: f.payload.len(),
-            problems: info::classify(data).problems,
+            problems,
         };
         SDE_OK
     })

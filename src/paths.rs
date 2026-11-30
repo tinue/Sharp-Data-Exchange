@@ -80,7 +80,7 @@ pub fn run_convert(infile: &str, outfile: Option<&str>, opts: &ConvertOptions) -
         && crate::pc1403::basic::is_bare_program(&raw)
     {
         narrate(opts.verbose, "Headerless program lines; de-tokenizing as PC-1403 BASIC (--device pc1403)");
-        let listing = crate::pc1403::basic::detokenize_to_text(&raw, opts.eol)?;
+        let listing = crate::convert::detokenize_payload(&raw, Device::Pc1403, opts.eol)?;
         let out_path = derive_convert_output(outfile, &in_path, ASCII_EXT)?;
         write_output(&in_path, &out_path, listing.as_bytes(), opts.verbose)?;
         return Ok(format!("Converted {} -> {} (ASCII, Pc1403, from a bare image)", in_path.display(), out_path.display()));
@@ -225,7 +225,7 @@ fn add_header(
                 raw.len()
             ),
         );
-        let out_path = derive_tape_output(outfile, in_path)?;
+        let out_path = derive_machine_output(outfile, in_path, None, TAP_EXT)?;
         write_output(in_path, &out_path, &bytes, opts.verbose)?;
         return Ok(format!(
             "Converted {} -> {} (PC-1403 tape image, start=0x{start:04X})",
@@ -249,8 +249,7 @@ fn add_header(
         ),
     );
 
-    let tag = header_tag(device);
-    let out_path = derive_machine_output(outfile, in_path, tag)?;
+    let out_path = derive_machine_output(outfile, in_path, Some(header_tag(device)), MACHINE_EXT)?;
     write_output(in_path, &out_path, &bytes, opts.verbose)?;
     Ok(format!(
         "Converted {} -> {} ({} header added, load=0x{:0w$X})",
@@ -284,7 +283,7 @@ fn strip_header(in_path: &Path, outfile: Option<&str>, raw: &[u8], opts: &Conver
         narrate(opts.verbose, format!("Dropping {} trailing bytes past the payload", s.trailing));
     }
 
-    let out_path = derive_machine_output(outfile, in_path, PURE_TAG)?;
+    let out_path = derive_machine_output(outfile, in_path, Some(PURE_TAG), MACHINE_EXT)?;
     write_output(in_path, &out_path, s.payload, opts.verbose)?;
     Ok(format!(
         "Converted {} -> {} ({} header stripped, load=0x{:0w$X} run=0x{:0w$X})",
@@ -314,7 +313,7 @@ fn strip_tape(in_path: &Path, outfile: Option<&str>, raw: &[u8], opts: &ConvertO
     if f.trailing > 0 {
         narrate(opts.verbose, format!("Dropping {} trailing bytes past the tape file", f.trailing));
     }
-    let out_path = derive_machine_output(outfile, in_path, PURE_TAG)?;
+    let out_path = derive_machine_output(outfile, in_path, Some(PURE_TAG), MACHINE_EXT)?;
     write_output(in_path, &out_path, &f.payload, opts.verbose)?;
     Ok(format!(
         "Converted {} -> {} (PC-1403 tape header stripped, start=0x{:04X})",
@@ -322,15 +321,6 @@ fn strip_tape(in_path: &Path, outfile: Option<&str>, raw: &[u8], opts: &ConvertO
         out_path.display(),
         h.start
     ))
-}
-
-/// Output for a PC-1403 tape image: the given file (`.tap` appended if it has no
-/// extension), else `<dir>/<base>.tap`.
-fn derive_tape_output(outfile: Option<&str>, in_path: &Path) -> Result<PathBuf> {
-    match outfile {
-        Some(given) => Ok(PathBuf::from(crate::filename::append_ext_if_missing(given, TAP_EXT))),
-        None => Ok(in_path.with_file_name(format!("{}.{TAP_EXT}", base_stem(in_path)))),
-    }
 }
 
 fn write_output(in_path: &Path, out_path: &Path, bytes: &[u8], verbose: bool) -> Result<()> {
@@ -366,7 +356,7 @@ fn header_tag(device: Device) -> &'static str {
     match device {
         Device::Pc1500 => CE158_TAG,
         Device::Pc1600 => PC1600_TAG,
-        Device::Pc1403 => TAP_EXT,
+        Device::Pc1403 => unreachable!("a PC-1403 file is a tape image, named by add_header"),
     }
 }
 
@@ -384,18 +374,26 @@ fn base_stem(p: &Path) -> &str {
     stem
 }
 
-/// Output for a machine-code add/strip: the given file (`.bin` appended if it has no
-/// extension; `.bas`/`.bbas` rejected), else `<dir>/<base>.<tag>.bin`.
-fn derive_machine_output(outfile: Option<&str>, in_path: &Path, tag: &str) -> Result<PathBuf> {
+/// Output for a machine-code add/strip: the given file (`.<ext>` appended if it has no
+/// extension; `.bas`/`.bbas` rejected), else `<dir>/<base>.<tag>.<ext>` (`<base>.<ext>`
+/// without a tag, e.g. a PC-1403 `.tap`).
+fn derive_machine_output(outfile: Option<&str>, in_path: &Path, tag: Option<&str>, ext: &str) -> Result<PathBuf> {
     match outfile {
         Some(given) => {
-            let p = PathBuf::from(crate::filename::append_ext_if_missing(given, MACHINE_EXT));
+            let p = PathBuf::from(crate::filename::append_ext_if_missing(given, ext));
             if let Some(e @ (ASCII_EXT | TOKENIZED_EXT)) = ext_of(&p).as_deref() {
                 bail!("output {} has extension .{e}, which is for BASIC", p.display());
             }
             Ok(p)
         }
-        None => Ok(in_path.with_file_name(format!("{}.{tag}.{MACHINE_EXT}", base_stem(in_path)))),
+        None => {
+            let base = base_stem(in_path);
+            let name = match tag {
+                Some(tag) => format!("{base}.{tag}.{ext}"),
+                None => format!("{base}.{ext}"),
+            };
+            Ok(in_path.with_file_name(name))
+        }
     }
 }
 
@@ -469,18 +467,19 @@ mod tests {
 
     #[test]
     fn machine_output_names() {
-        let tagged = |f: &str, tag| derive_machine_output(None, Path::new(f), tag).unwrap();
+        let tagged = |f: &str, tag| derive_machine_output(None, Path::new(f), Some(tag), MACHINE_EXT).unwrap();
         assert_eq!(tagged("a/prog.bin", CE158_TAG), Path::new("a/prog.ce158.bin"));
         assert_eq!(tagged("prog.bin", PC1600_TAG), Path::new("prog.pc1600.bin"));
         assert_eq!(tagged("prog.ce158.bin", PURE_TAG), Path::new("prog.pure.bin"));
         assert_eq!(tagged("prog.PC1600.bin", PURE_TAG), Path::new("prog.pure.bin"));
         assert_eq!(tagged("prog.pure.bin", CE158_TAG), Path::new("prog.ce158.bin"));
         assert_eq!(tagged("prog", PURE_TAG), Path::new("prog.pure.bin"));
-        let given = |f| derive_machine_output(Some(f), Path::new("prog.bin"), PURE_TAG);
+        let given = |f| derive_machine_output(Some(f), Path::new("prog.bin"), Some(PURE_TAG), MACHINE_EXT);
         assert_eq!(given("out").unwrap(), Path::new("out.bin"));
         assert_eq!(given("out.x").unwrap(), Path::new("out.x"));
         assert!(given("out.bas").is_err());
         assert!(given("out.bbas").is_err());
+        assert_eq!(derive_machine_output(None, Path::new("a/prog.bin"), None, TAP_EXT).unwrap(), Path::new("a/prog.tap"));
     }
 
     fn opts(start_address: Option<u32>) -> ConvertOptions {

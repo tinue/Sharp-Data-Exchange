@@ -286,7 +286,7 @@ pub fn parse(data: &[u8]) -> Option<TapeFile> {
         },
         TapeType::Machine => match block("header", &mut f) {
             Some(b) => {
-                let t: Vec<u8> = b.iter().map(|&x| swap(x)).collect();
+                let t = b.map(swap);
                 f.machine = Some(MachineHeader {
                     reserved: [t[0], t[1], t[2], t[3]],
                     start: u16::from_be_bytes([t[4], t[5]]),
@@ -375,15 +375,13 @@ pub fn build(
     };
     block(&mut out, &encode_name(name, "name")?);
     let body: &[u8] = match kind {
-        TapeType::Basic => {
-            if password.is_some() {
-                bail!("a password needs the BASIC-with-password type (71)");
+        TapeType::Basic | TapeType::BasicPassword => {
+            match (kind, password) {
+                (TapeType::Basic, Some(_)) => bail!("a password needs the BASIC-with-password type (71)"),
+                (TapeType::BasicPassword, None) => bail!("type 71 needs a password"),
+                (_, Some(pw)) => block(&mut out, &encode_name(pw, "password")?),
+                _ => {}
             }
-            payload.strip_suffix(&[END_MARKER]).unwrap_or(payload)
-        }
-        TapeType::BasicPassword => {
-            let Some(pw) = password else { bail!("type 71 needs a password") };
-            block(&mut out, &encode_name(pw, "password")?);
             payload.strip_suffix(&[END_MARKER]).unwrap_or(payload)
         }
         TapeType::Machine => {
@@ -394,8 +392,7 @@ pub fn build(
             if h.length != payload.len() {
                 bail!("the header's length {} is not the payload's {}", h.length, payload.len());
             }
-            let swapped: Vec<u8> = h.to_bytes().iter().map(|&b| swap(b)).collect();
-            block(&mut out, &swapped);
+            block(&mut out, &h.to_bytes().map(swap));
             payload
         }
     };
@@ -427,7 +424,7 @@ mod tests {
             0x67, 0x00, 0x00, 0x00, 0x00, 0x00, 0x42, 0x41, 0xF5, 0xF1, 0x00, 0x00, 0x00, 0x00, 0x81, 0x00, 0x00, 0x03,
             0xC0, 0x10, 0x20, 0x30, 0x40, 0xFF, 0xFF, 0x82,
         ];
-        let image: Vec<u8> = sent.iter().map(|&b| swap(b)).collect();
+        let image = image(&sent);
         let f = parse(&image).unwrap();
         assert_eq!(f.problems, []);
         assert_eq!((f.kind, f.name.as_str()), (TapeType::Machine, "AB"));

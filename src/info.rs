@@ -166,6 +166,13 @@ pub fn classify(data: &[u8]) -> FileSummary {
     analyze(data).summary
 }
 
+/// A PC-1403 tape image and the [`FileSummary::problems`] [`classify`] reports for it,
+/// from one analysis; `None` if `data` is not read as one.
+pub(crate) fn pc1403_tape(data: &[u8]) -> Option<(Pc1403Tape, u32)> {
+    let a = analyze(data);
+    Some((a.tape?, a.summary.problems))
+}
+
 /// The human description of one file ([`describe`]).
 #[derive(Debug, Default, PartialEq)]
 pub struct FileInfo {
@@ -365,7 +372,7 @@ fn analyze_tape(a: &mut Analysis, f: Pc1403Tape) {
             s.kind = FileKind::BasicPc1403;
             if s.problems & problem::FATAL == 0 {
                 a.decoded = match pc1403::basic::detokenize(&f.payload) {
-                    Ok(lines) => Decoded::Lines(lines.into_iter().map(|l| format!("{} {}", l.number, l.text)).collect()),
+                    Ok(lines) => Decoded::Lines(lines.iter().map(ToString::to_string).collect()),
                     Err(e) => Decoded::Failed(format!("payload does not de-tokenize: {e:#}")),
                 };
             }

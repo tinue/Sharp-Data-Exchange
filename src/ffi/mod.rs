@@ -312,14 +312,8 @@ pub unsafe extern "C" fn sde_detokenize(
                 crate::convert::convert_with(data, device.into(), None, true, eol, SegmentMarker::Wire)
                     .map(|o| o.bytes)
             }
-            _ if matches!(device, SdeDevice::Pc1403) => {
-                crate::pc1403::basic::detokenize_to_text(data, eol).map(String::into_bytes)
-            }
-            _ => {
-                // Treat as a headerless payload with the caller's device.
-                let reg = crate::registry::Registry::for_device(device.into());
-                crate::detokenize::detokenize_to_text(data, reg, eol).map(String::into_bytes)
-            }
+            // Treat as a headerless payload with the caller's device.
+            _ => crate::convert::detokenize_payload(data, device.into(), eol).map(String::into_bytes),
         };
         finish_bytes(result, out, out_len)
     })

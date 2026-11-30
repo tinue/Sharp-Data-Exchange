@@ -28,6 +28,7 @@
 //!   are what the SHIFT+EXP and √ keys store; the keywords `PI` and `SQR` are tokens.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use anyhow::{bail, Result};
 
@@ -150,7 +151,7 @@ pub fn tokenize(listing: &str) -> Result<Vec<u8>> {
             continue;
         }
         let (number, body_start) = line_number(&chars);
-        if !(1..=MAX_LINE_NUMBER as u64).contains(&number) {
+        if !(1..=MAX_LINE_NUMBER).contains(&number) {
             let digits: String = chars[..body_start].iter().filter(|c| c.is_ascii_digit()).collect();
             bail!("line {src_line}: line number {digits} is outside 1–{MAX_LINE_NUMBER} (the PC-1403 gives ERROR 4)");
         }
@@ -183,12 +184,12 @@ fn bad_char(line: usize, col: usize, c: char) -> anyhow::Error {
 
 /// The line number (digits, spaces between them skipped) and where the body starts (after
 /// one optional `:`).
-fn line_number(chars: &[char]) -> (u64, usize) {
-    let mut number: u64 = 0;
+fn line_number(chars: &[char]) -> (u32, usize) {
+    let mut number: u32 = 0;
     let mut i = 0;
     while i < chars.len() {
         match chars[i] {
-            c @ '0'..='9' => number = (number * 10 + (c as u64 - '0' as u64)).min(u64::from(u32::MAX)),
+            c @ '0'..='9' => number = number.saturating_mul(10).saturating_add(c as u32 - '0' as u32),
             c if is_blank(c) => {}
             _ => break,
         }
@@ -258,6 +259,48 @@ pub struct Line {
     pub text: String,
 }
 
+/// The listing line: the number, then a space and the text unless the body is empty.
+impl std::fmt::Display for Line {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.text.is_empty() {
+            write!(f, "{}", self.number)
+        } else {
+            write!(f, "{} {}", self.number, self.text)
+        }
+    }
+}
+
+/// A stored line: its number and body without the `0D`.
+type RawLine<'a> = (u16, &'a [u8]);
+
+/// The lines of a program area from `pos` (line number, length byte, body ending in
+/// `0D`): each line's number and body without the `0D`, and where they stop (at the end,
+/// or at an `FF` where a line would start).
+fn split_lines(data: &[u8], mut pos: usize) -> Result<(Vec<RawLine<'_>>, usize)> {
+    let mut lines = Vec::new();
+    while pos < data.len() && data[pos] != END_MARKER {
+        if pos + 3 > data.len() {
+            bail!("malformed payload: truncated line header at offset {pos}");
+        }
+        let number = u16::from_be_bytes([data[pos], data[pos + 1]]);
+        let len = data[pos + 2] as usize;
+        let body_start = pos + 3;
+        let end = body_start + len; // one past the 0D
+        if len == 0 || end > data.len() {
+            bail!(
+                "malformed payload: line {number} at offset {pos} declares length {len}, {} bytes remain",
+                data.len() - body_start
+            );
+        }
+        if data[end - 1] != CR {
+            bail!("malformed payload: line {number} at offset {pos} does not end with 0D");
+        }
+        lines.push((number, &data[body_start..end - 1]));
+        pos = end;
+    }
+    Ok((lines, pos))
+}
+
 /// De-tokenize PC-1403 program lines. `payload` may start with the `FF` start marker; it
 /// ends at its end or at an `FF` where a line would start (the RAM end marker, or the
 /// first `FF` of a tape file's `FF FF`).
@@ -266,30 +309,15 @@ pub struct Line {
 /// line it could not have stored (an empty body, a space or lower case outside a string,
 /// a token followed by letters that would join it, such as `AS` + `N`) does not.
 pub fn detokenize(payload: &[u8]) -> Result<Vec<Line>> {
-    let mut lines = Vec::new();
-    let mut pos = usize::from(payload.len() > 1 && payload[0] == END_MARKER && payload[1] != END_MARKER);
-    while pos < payload.len() && payload[pos] != END_MARKER {
-        if pos + 3 > payload.len() {
-            bail!("malformed payload: truncated line header at offset {pos}");
-        }
-        let number = u16::from_be_bytes([payload[pos], payload[pos + 1]]);
-        let len = payload[pos + 2] as usize;
-        let body_start = pos + 3;
-        let end = body_start + len; // one past the 0D
-        if len == 0 || end > payload.len() {
-            bail!(
-                "malformed payload: line {number} at offset {pos} declares length {len}, {} bytes remain",
-                payload.len() - body_start
-            );
-        }
-        if payload[end - 1] != CR {
-            bail!("malformed payload: line {number} at offset {pos} does not end with 0D");
-        }
-        let text = detokenize_body(&payload[body_start..end - 1]).map_err(|e| anyhow::anyhow!("line {number}: {e}"))?;
-        lines.push(Line { number, text });
-        pos = end;
-    }
-    Ok(lines)
+    let start = usize::from(payload.len() > 1 && payload[0] == END_MARKER && payload[1] != END_MARKER);
+    let (lines, _) = split_lines(payload, start)?;
+    lines
+        .into_iter()
+        .map(|(number, body)| {
+            let text = detokenize_body(body).map_err(|e| anyhow::anyhow!("line {number}: {e}"))?;
+            Ok(Line { number, text })
+        })
+        .collect()
 }
 
 /// True if `data` is a bare program image: one or more whole lines (line number, length
@@ -298,31 +326,16 @@ pub fn detokenize(payload: &[u8]) -> Result<Vec<Line>> {
 /// is the one of every new-series Sharp and of the PC-1500, so this does not tell which
 /// machine the program is for: the caller has to say.
 pub fn is_bare_program(data: &[u8]) -> bool {
-    let mut pos = 0;
-    let mut lines = 0;
-    while pos < data.len() && data[pos] != END_MARKER {
-        let Some(&len) = data.get(pos + 2) else { return false };
-        let end = pos + 3 + len as usize;
-        if len == 0 || end > data.len() || data[end - 1] != CR {
-            return false;
-        }
-        pos = end;
-        lines += 1;
-    }
+    let Ok((lines, pos)) = split_lines(data, 0) else { return false };
     let tail = &data[pos..];
-    lines > 0 && tail.len() <= 2 && tail.iter().all(|&b| b == END_MARKER)
+    !lines.is_empty() && tail.len() <= 2 && tail.iter().all(|&b| b == END_MARKER)
 }
 
 /// [`detokenize`] as a listing, each line followed by `eol`.
 pub fn detokenize_to_text(payload: &[u8], eol: crate::LineEnding) -> Result<String> {
     let mut s = String::new();
     for line in detokenize(payload)? {
-        s.push_str(&line.number.to_string());
-        if !line.text.is_empty() {
-            s.push(' ');
-            s.push_str(&line.text);
-        }
-        s.push_str(eol.as_str());
+        write!(s, "{line}{}", eol.as_str()).expect("writing to a String");
     }
     Ok(s)
 }
