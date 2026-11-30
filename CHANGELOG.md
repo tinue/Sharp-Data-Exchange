@@ -11,6 +11,16 @@ GitHub release notes, so keep entries user-facing.
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-11-30
+
+### Fixed
+
+- BASIC listings that line their statements up in a column (`10    REM ...`, several
+  spaces after the line number) are now recognised as BASIC. Before, they were taken for
+  plain text (or, with CP437 characters such as `√`, for unknown data). Padded lines count
+  only while their line numbers go up and the statement doesn't start with a digit, so
+  number-column data files are still treated as text.
+
 ## [0.3.6] - 2026-11-30
 
 ### Added
@@ -441,7 +451,8 @@ GitHub release notes, so keep entries user-facing.
   it lower-case); `testsuite.md` marks those bytes "don't care". Payloads match
   the Java output exactly.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.6...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.7...HEAD
+[0.3.7]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.3...v0.3.4

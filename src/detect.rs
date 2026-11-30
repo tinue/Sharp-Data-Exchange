@@ -124,19 +124,29 @@ fn looks_like_ascii_basic(data: &[u8]) -> bool {
     let text = crate::cp437::decode(crate::text::before_eof(data));
     let mut checked = 0usize;
     let mut matched = 0usize;
+    let mut any_padded = false;
+    let mut increasing = true;
+    let mut last_number: Option<u32> = None;
     for line in text.lines() {
         if line.trim().is_empty() {
             continue;
         }
         checked += 1;
-        if is_basic_line(line.trim_end()) {
+        if let Some(l) = parse_basic_line(line.trim_end()) {
             matched += 1;
+            any_padded |= l.padded;
+            if last_number.is_some_and(|n| l.number <= n) {
+                increasing = false;
+            }
+            last_number = Some(l.number);
         }
         if checked == 5 {
             break;
         }
     }
-    checked > 0 && matched >= checked.min(3)
+    // Padded lines (`10    REM`) count only when the line numbers go up, as in a real
+    // listing; a column of numbers in a data file doesn't do that.
+    checked > 0 && matched >= checked.min(3) && (!any_padded || increasing)
 }
 
 /// Host text: valid UTF-8 (an optional BOM is ignored), no control bytes other than
@@ -156,25 +166,44 @@ pub fn looks_like_text(data: &[u8]) -> bool {
         })
 }
 
-/// A listing line: at most [`MAX_LINE_INDENT`] spaces/tabs, a line number, exactly one
-/// space or tab, then the statement — `^[ \t]{0,4}\d+[ \t]\S`.
-///
-/// Deliberately strict: text wrongly taken for BASIC gets tokenized by `put` and is
-/// destroyed, while a listing wrongly taken for text still works (the PC-1600 `LOAD`s an
-/// ASCII program file) and `put -f binary` forces tokenization. So a column of numbers
-/// (`      50        1 MARTIN`, a high-score file) must not pass. Line numbers are not
-/// required to increase: `#SEGMENT` restarts them.
-fn is_basic_line(line: &str) -> bool {
+/// A listing line: at most [`MAX_LINE_INDENT`] spaces/tabs, a line number, spaces or
+/// tabs, then the statement — `^[ \t]{0,4}\d+[ \t]+\S`.
+struct BasicLine {
+    number: u32,
+    /// More than one space/tab after the line number (`10    REM ...`, listings that line
+    /// their statements up in a column). Such a line must not continue with a digit, and
+    /// [`looks_like_ascii_basic`] only accepts it when the line numbers increase.
+    padded: bool,
+}
+
+/// Parses a [`BasicLine`]. Deliberately strict: text wrongly taken for BASIC gets
+/// tokenized by `put` and is destroyed, while a listing wrongly taken for text still works
+/// (the PC-1600 `LOAD`s an ASCII program file) and `put -f binary` forces tokenization. So
+/// a column of numbers (`      50        1 MARTIN`, a high-score file) must not pass. With a
+/// single space, line numbers are not required to increase: `#SEGMENT` restarts them.
+fn parse_basic_line(line: &str) -> Option<BasicLine> {
     let body = line.trim_start_matches([' ', '\t']);
     if line.len() - body.len() > MAX_LINE_INDENT {
-        return false;
+        return None;
     }
     let digits = body.len() - body.trim_start_matches(|c: char| c.is_ascii_digit()).len();
     if digits == 0 {
-        return false;
+        return None;
     }
-    let mut rest = body[digits..].chars();
-    matches!(rest.next(), Some(' ' | '\t')) && rest.next().is_some_and(|c| !c.is_whitespace())
+    let after = &body[digits..];
+    let stmt = after.trim_start_matches([' ', '\t']);
+    let gap = after.len() - stmt.len();
+    let first = stmt.chars().next()?;
+    if gap == 0 || first.is_whitespace() {
+        return None;
+    }
+    let padded = gap > 1;
+    if padded && first.is_ascii_digit() {
+        return None;
+    }
+    // Over-long numbers aren't line numbers; saturate so they never look increasing.
+    let number = body[..digits].parse().unwrap_or(u32::MAX);
+    Some(BasicLine { number, padded })
 }
 
 /// Most leading whitespace before a line number: device listings right-align line
@@ -204,13 +233,25 @@ mod tests {
         // A game's high-score file (ATLANTIS.PUN): a number, many spaces, more fields.
         let pun = b"                 50                     1 MARTIN\r\n\x1A";
         assert_eq!(detect(pun), Content::Text);
-        assert_eq!(detect(b"10  PRINT\n"), Content::Text); // two spaces after the number
+        assert_eq!(detect(b"10  1 MARTIN\n"), Content::Text); // padded, then a digit
+        assert_eq!(detect(b"30  PRINT\n20  END\n10  STOP\n"), Content::Text); // padded, decreasing
         assert_eq!(detect(b"     10 PRINT\n"), Content::Text); // indented more than 4
         assert_eq!(detect(b"65279 END\n"), Content::AsciiBasic);
         assert_eq!(detect(b"    10 PRINT\n"), Content::AsciiBasic);
         assert_eq!(detect(b"10\tPRINT\n"), Content::AsciiBasic);
         // #SEGMENT restarts line numbers; decreasing numbers are fine.
         assert_eq!(detect(b"10 GOSUB \"A\"\n20 END\n#SEGMENT\n10 \"A\" RETURN\n"), Content::AsciiBasic);
+    }
+
+    #[test]
+    fn padded_listing() {
+        // Statements lined up in a column (PC-1403 samples bljack.bas, maulwurf.bas).
+        let bas = b"10    rem Black Jack\n20    clear :wait 50\n   40    B=1\n100   end\n";
+        assert_eq!(detect(bas), Content::AsciiBasic);
+        assert_eq!(detect(b"3140  \",\" clear\n3150  dim A(7)\n"), Content::AsciiBasic);
+        assert_eq!(detect(b"10  PRINT\n"), Content::AsciiBasic);
+        // CP437 (not UTF-8) listing with a padded line: pq.bas.
+        assert_eq!(detect(b"4700  \"L\" input P:print \xFB(P)\r\n"), Content::AsciiBasic);
     }
 
     #[test]
