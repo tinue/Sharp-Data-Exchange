@@ -12,7 +12,7 @@
 //!   `info`, de-tokenizing, `put` and disk images work on tape files unchanged.
 //!
 //! Formats, as verified against ROM-made recordings (Calc-U-1600 `CSAVE`) and the
-//! CE-150 / CE-1600P ROMs, are documented in `Sharp1500-1600-Ref`
+//! CE-150 / CE-1600P ROMs, are documented in `PC-1600-Ref`
 //! `Shared/Data-Formats/WAV-Cassette-Format-1500-1600.md` and in [`pc1500`] / [`pc1600`].
 
 mod demod;
@@ -45,10 +45,13 @@ impl TapeFormat {
         }
     }
 
+    /// # Panics
+    /// For [`Device::Pc1403`]: PC-1403 cassette WAVs are not supported yet.
     pub fn for_device(d: Device) -> Self {
         match d {
             Device::Pc1500 => TapeFormat::Pc1500Ce150,
             Device::Pc1600 => TapeFormat::Pc1600Ce1600p,
+            Device::Pc1403 => panic!("PC-1403 cassette WAVs are not supported yet"),
         }
     }
 

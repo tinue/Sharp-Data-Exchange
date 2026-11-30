@@ -1,0 +1,3 @@
+[submodule "external/Sharp-BASIC-Ref"]
+	path = external/Sharp-BASIC-Ref
+	url = https://github.com/tinue/Sharp-BASIC-Ref

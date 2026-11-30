@@ -50,16 +50,18 @@ enum Command {
         infile: Option<String>,
         /// Output file. If omitted, written next to the input with the target extension.
         outfile: Option<String>,
-        /// Keyword table + header flavor when tokenizing (ignored when de-tokenizing).
+        /// Keyword table + header flavor when tokenizing or adding a machine-code header
+        /// (ignored when de-tokenizing). `pc1403` writes a PC-1403 tape image (`.tap`).
         #[arg(short, long, value_enum, default_value_t = DeviceArg::Pc1500)]
         device: DeviceArg,
         /// Line ending for a de-tokenized listing (ignored when tokenizing — CR and
         /// CRLF input are always accepted). `auto` = CRLF on Windows, LF elsewhere.
         #[arg(long, value_enum, default_value_t = EolArg::Auto)]
         eol: EolArg,
-        /// Only `wav`: write a cassette WAV file instead (a listing is tokenized first;
-        /// `-d` picks the PC-1500 or PC-1600 tape format for input without a header).
-        /// Otherwise the direction is detected from content.
+        /// `wav`: write a cassette WAV file instead (a listing is tokenized first; `-d`
+        /// picks the PC-1500 or PC-1600 tape format for input without a header). `img`:
+        /// tokenize a listing into bare program lines, no header (`.img`). Otherwise the
+        /// direction is detected from content.
         #[arg(short = 'f', long, value_enum)]
         format: Option<FormatArg>,
         #[command(flatten)]
@@ -229,12 +231,30 @@ enum DeviceArg {
     Pc1500a,
     Pc1600,
     Pc1600emul,
+    /// PC-1403 / PC-1403H: `convert` and `info` only (tape images, `.tap`).
+    Pc1403,
 }
 
 impl From<DeviceArg> for Device {
     fn from(d: DeviceArg) -> Self {
-        PocketDevice::from(d).to_registry_device()
+        match d {
+            DeviceArg::Pc1403 => Device::Pc1403,
+            _ => PocketDevice::from(d).to_registry_device(),
+        }
     }
+}
+
+/// The options `get`/`put` don't take. They move files over serial, to disk images and as
+/// PC-1500/1600 tapes; none of that exists for the PC-1403 yet, and `-f img` is a
+/// convert output.
+fn reject_convert_only(device: Option<DeviceArg>, format: Option<FormatArg>) -> Result<()> {
+    if matches!(device, Some(DeviceArg::Pc1403)) {
+        bail!("--device pc1403 only works with convert and info (no serial, disk or WAV transfer for the PC-1403 yet)");
+    }
+    if format == Some(FormatArg::Img) {
+        bail!("-f img only applies to convert");
+    }
+    Ok(())
 }
 
 impl From<DeviceArg> for PocketDevice {
@@ -244,6 +264,7 @@ impl From<DeviceArg> for PocketDevice {
             DeviceArg::Pc1500a => PocketDevice::Pc1500a,
             DeviceArg::Pc1600 => PocketDevice::Pc1600,
             DeviceArg::Pc1600emul => PocketDevice::Pc1600Emul,
+            DeviceArg::Pc1403 => unreachable!("reject_convert_only runs first"),
         }
     }
 }
@@ -254,6 +275,9 @@ enum FormatArg {
     Binary,
     /// A cassette tape (PC-1500: CE-150, PC-1600: CE-1600P).
     Wav,
+    /// `convert` only: the bare tokenized program lines, no header (`.img`, as
+    /// PocketTools' bas2img writes them).
+    Img,
 }
 
 /// The host-file format of `-f`, `None` for `wav` (which is handled separately).
@@ -261,7 +285,7 @@ fn host_format(f: Option<FormatArg>) -> Option<Format> {
     match f? {
         FormatArg::Ascii => Some(Format::Ascii),
         FormatArg::Binary => Some(Format::Binary),
-        FormatArg::Wav => None,
+        FormatArg::Wav | FormatArg::Img => None,
     }
 }
 
@@ -369,9 +393,16 @@ fn run() -> Result<()> {
     match cli.command {
         Command::Convert { infile, outfile, device, eol, format, tape, start_address, run_address, verbose } => {
             if matches!(format, Some(FormatArg::Ascii | FormatArg::Binary)) {
-                bail!("convert takes only -f wav (otherwise the direction is detected from file content)");
+                bail!("convert takes only -f wav or -f img (otherwise the direction is detected from file content)");
             }
-            let tape = tape.for_format(format)?;
+            let bare = format == Some(FormatArg::Img);
+            if bare && (infile.is_none() || start_address.is_some()) {
+                bail!("-f img tokenizes a listing file into bare program lines (no --start-address, no stdin)");
+            }
+            let tape = tape.for_format(format.filter(|&f| f != FormatArg::Img))?;
+            if tape.is_some() && matches!(device, DeviceArg::Pc1403) {
+                bail!("-f wav: PC-1403 cassette WAVs are not supported yet");
+            }
             // A whole cassette WAV (no `:NAME`) converts to the files on it.
             let wav_src = match (&infile, &tape) {
                 (Some(path), None) => wav_cmd::wav_source(path).filter(|s| s.name.is_none()),
@@ -417,6 +448,7 @@ fn run() -> Result<()> {
                         eol: eol.into(),
                         start_address,
                         run_address,
+                        bare,
                         verbose,
                     };
                     let msg = sharpdx::paths::run_convert(&path, outfile.as_deref(), &opts)?;
@@ -452,6 +484,7 @@ fn run() -> Result<()> {
         }
 
         Command::Get { args, device, port, format, tape, skip_header, eol, raw, dry_run, no_flowcontrol, verbosity } => {
+            reject_convert_only(device, format)?;
             let config = Config::load()?;
             let verbosity = verbosity.resolve(&config);
             let tape = tape.for_format(format)?;
@@ -531,6 +564,7 @@ fn run() -> Result<()> {
             no_flowcontrol,
             verbosity,
         } => {
+            reject_convert_only(device, format)?;
             let config = Config::load()?;
             let verbosity = verbosity.resolve(&config);
             let last = inputs.last().expect("clap requires at least one input");

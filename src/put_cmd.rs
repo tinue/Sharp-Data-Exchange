@@ -55,6 +55,7 @@ pub fn resolve_effective_device(
             Some(PocketDevice::Pc1600Emul) => Ok(PocketDevice::Pc1600Emul),
             _ => Ok(PocketDevice::Pc1600),
         },
+        crate::registry::Device::Pc1403 => unreachable!("header::find never returns a PC-1403 header"),
     }
 }
 

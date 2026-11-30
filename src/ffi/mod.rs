@@ -35,6 +35,9 @@ pub use wav::*;
 pub enum SdeDevice {
     Pc1500 = 0,
     Pc1600 = 1,
+    /// PC-1403 / PC-1403H: its own tokens and line rules; the header is a tape image
+    /// (`.tap`).
+    Pc1403 = 2,
 }
 
 /// Detected input content kind.
@@ -47,6 +50,8 @@ pub enum SdeContent {
     Pc1600Basic = 3,
     /// Plain text that is not a BASIC listing (every character in the Sharp set).
     Text = 4,
+    /// Tokenized BASIC in a PC-1403 tape image (`.tap`).
+    Pc1403Basic = 5,
 }
 
 /// Line ending for a de-tokenized listing (`sde_detokenize` / `sde_convert`).
@@ -103,6 +108,7 @@ impl From<SdeDevice> for Device {
         match d {
             SdeDevice::Pc1500 => Device::Pc1500,
             SdeDevice::Pc1600 => Device::Pc1600,
+            SdeDevice::Pc1403 => Device::Pc1403,
         }
     }
 }
@@ -113,12 +119,14 @@ impl From<Content> for SdeContent {
             Content::AsciiBasic => SdeContent::AsciiBasic,
             Content::Ce158Basic => SdeContent::Ce158Basic,
             Content::Pc1600Basic => SdeContent::Pc1600Basic,
+            Content::Pc1403Basic => SdeContent::Pc1403Basic,
             // Machine language, Reserve Area, and Variables are all outside the C
             // ABI's scope (tokenize/de-tokenize BASIC only); matches this enum's
             // pre-existing behavior, which already reported a machine-language header
             // as Unknown.
             Content::Ce158Machine
             | Content::Pc1600Machine
+            | Content::Pc1403Machine
             | Content::Ce158Reserve
             | Content::Ce158Variables
             | Content::Unknown => SdeContent::Unknown,
@@ -240,7 +248,8 @@ pub unsafe extern "C" fn sde_detect(
 }
 
 /// ASCII BASIC bytes -> tokenized payload. `with_header != 0` prepends the serial
-/// header. `segment_marker` selects how a `#SEGMENT` line renders -- see
+/// header (`SDE_DEVICE_PC1403`: writes a PC-1403 tape image, `CSAVE` ID 70; without it,
+/// the program lines as the PC-1403 stores them, no end marker). `segment_marker` selects how a `#SEGMENT` line renders -- see
 /// [`SdeSegmentMarker`] (`SDE_SEGMENT_MARKER_WIRE` is what `SAVE "COM1:"` sends).
 ///
 /// # Safety
@@ -278,8 +287,9 @@ pub unsafe extern "C" fn sde_tokenize(
     })
 }
 
-/// Tokenized bytes -> ASCII BASIC (UTF-8). Accepts a CE-158 / PC-1600 header (device
-/// then taken from it) or a bare payload (uses `device`). `line_ending` sets the
+/// Tokenized bytes -> ASCII BASIC (UTF-8). Accepts a CE-158 / PC-1600 header or a
+/// PC-1403 tape image (device then taken from it) or a bare payload (uses `device`; a
+/// bare PC-1403 payload may start with the `FF` start marker and end at an `FF`). `line_ending` sets the
 /// listing's line terminator (`SDE_LINE_ENDING_PLATFORM` = the host default).
 ///
 /// # Safety
@@ -298,15 +308,12 @@ pub unsafe extern "C" fn sde_detokenize(
         let eol: LineEnding = line_ending.into();
 
         let result = match crate::detect::detect(data) {
-            Content::Ce158Basic | Content::Pc1600Basic => {
+            Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic => {
                 crate::convert::convert_with(data, device.into(), None, true, eol, SegmentMarker::Wire)
                     .map(|o| o.bytes)
             }
-            _ => {
-                // Treat as a headerless payload with the caller's device.
-                let reg = crate::registry::Registry::for_device(device.into());
-                crate::detokenize::detokenize_to_text(data, reg, eol).map(String::into_bytes)
-            }
+            // Treat as a headerless payload with the caller's device.
+            _ => crate::convert::detokenize_payload(data, device.into(), eol).map(String::into_bytes),
         };
         finish_bytes(result, out, out_len)
     })

@@ -1,0 +1,12 @@
+# 10 A$="Ab":b=1  (SML switches to lower case; lower case outside the string is stored upper case)
+1 0 a shift r eq shift w a sml b shift w shift o b eq 1 sml
+# 20 REMab
+2 0 r e m sml a b sml
+# 30 print x  (lower case keyword)
+3 0 sml p r i n t x sml
+# 40 A=√4   (the √ key)
+4 0 a eq sqrt 4
+# 50 A=π   (SHIFT EXP)
+5 0 a eq shift exp
+# 60 A$="√"
+6 0 a shift r eq shift w sqrt shift w

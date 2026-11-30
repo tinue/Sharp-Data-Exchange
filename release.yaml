@@ -1,0 +1,50 @@
+# Release configuration for ReleaseIt's `release` and `renew-certs` commands
+# (https://github.com/tinue/ReleaseIt).
+#
+# The cross-platform artifacts are built by .github/workflows/release.yml,
+# triggered by the "vX.Y.Z-pre" tag push; that workflow also publishes the
+# GitHub pre-release. The macOS job Developer-ID-signs + notarizes the
+# binaries and builds a notarized .pkg; it needs the APPLE_* repo secrets
+# described in .github/macos-signing.md.
+
+name: Sharp-Data-Exchange
+
+version:
+  preset: cargo
+
+changelog:
+  wip_marker: WIP
+  insert_next: after-unreleased
+  compare_links: https://github.com/tinue/Sharp-Data-Exchange
+
+next:
+  bump: patch
+  after_bump: ["cargo check --quiet"]   # refreshes Cargo.lock
+  extra_files: [Cargo.lock]
+
+checks:
+  - cargo clippy --all-targets --all-features -- -D warnings
+  - cargo build --release
+  - cargo test
+
+release:
+  # Pushing the real tag doesn't trigger release.yml (only "-pre" tags do),
+  # but the squash commit's push to main would still fire ci.yml on code the
+  # pre-release build already exercised.
+  commit_trailer: |-
+    skip-ci: identical to the already-built pre-release
+    [skip ci]
+  # The signed + notarized `sde` from CI's macOS tarball goes into
+  # ~/.local/bin after `release` / `--rc` (the .pkg needs sudo to install).
+  install:
+    binaries:
+      - { asset: sharpdx-macos-arm64.tar.gz, path: sharpdx-macos-arm64/bin/sde }
+
+build:
+  - kind: github-tag-push
+    workflow: release.yml
+
+# Developer ID certificates the macOS CI job signs with; rotated yearly with
+# ReleaseIt's `renew-certs` (see .github/macos-signing.md).
+certs:
+  team_id: 7Q3QN9AV9J

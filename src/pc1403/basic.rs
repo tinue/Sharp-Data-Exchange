@@ -1,0 +1,516 @@
+//! PC-1403 BASIC lines: tokenize an ASCII listing into the bytes the PC-1403 keeps in its
+//! program area, and de-tokenize them back.
+//!
+//! Line format (new series): line number 2 bytes high first, a length byte (the bytes
+//! after it, the `0D` included), the body, `0D`. The output of [`tokenize`] is the lines
+//! only: no `FF` start or end marker.
+//!
+//! The scanner follows the PC-1403 ROM's tokenizer (PC-1403-Ref `PC-140x-BASIC.md`,
+//! "Keyword tables and abbreviations", and `Shared/BASIC-Program-Format.md`), checked
+//! against the ROM running in Calc-U-1403 (`tests/fixtures/pc1403/README.md`):
+//!
+//! * The line number is the leading digits; spaces between them are skipped (`60 010 A`
+//!   is line 60010). It must be 1–65279 (the ROM gives ERROR 4 otherwise). One `:` right
+//!   after it is dropped (`20 :A` stores `A`).
+//! * A line whose body is empty deletes that line, as typing it does; lines are kept in
+//!   line-number order, a later line replacing an earlier one with the same number.
+//! * Outside strings and after `REM`, spaces are dropped and lower case is stored as
+//!   upper case.
+//! * A keyword match is tried at every letter. The letter's entries are tried in the
+//!   ROM's table order, the main table before the `EF` table; spaces inside a keyword
+//!   are skipped. A keyword is taken as soon as its whole name has matched (no longest
+//!   match: `TOTAL` is `TO` + `TAL`). A dot takes the first entry whose name starts with
+//!   the letters typed so far (`DE.` is `DEGREE`); a word complete before the dot is
+//!   stored as it is and the dot stays (`PI.` is `PI` + `.`).
+//! * `DATA` lines are tokenized like any other; nothing is tokenized inside a string
+//!   (`"` to `"` or the end of the line) or after `REM`.
+//! * Characters: ASCII 20–7E, and the PC-1403's `♠ ♥ ♦ ♣ ■ □ π √` (F5–FC). `π` and `√`
+//!   are what the SHIFT+EXP and √ keys store; the keywords `PI` and `SQR` are tokens.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+use anyhow::{bail, Result};
+
+use crate::keywords::{Keyword, Kind, PC1403_SET};
+
+/// Highest line number the PC-1403 accepts (FEFF; a first byte FF would read as the end
+/// marker).
+pub const MAX_LINE_NUMBER: u32 = 65279;
+/// The prefix byte of the second keyword table.
+pub const EF_PREFIX: u8 = 0xEF;
+/// The program area's start and end marker.
+pub const END_MARKER: u8 = 0xFF;
+/// The `REM` token: the rest of the line is stored as typed.
+const REM: u8 = 0xD7;
+const CR: u8 = 0x0D;
+/// The length byte counts the body and the `0D`.
+const MAX_BODY: usize = 254;
+
+/// The PC-1403 characters above 7E (F5–FC).
+const HIGH_CHARS: [(u8, char); 8] =
+    [(0xF5, '♠'), (0xF6, '♥'), (0xF7, '♦'), (0xF8, '♣'), (0xF9, '■'), (0xFA, '□'), (0xFB, 'π'), (0xFC, '√')];
+
+/// The byte the PC-1403 stores for `c`, or `None` if it has no such character.
+pub fn char_to_byte(c: char) -> Option<u8> {
+    match c {
+        ' '..='~' => Some(c as u8),
+        _ => HIGH_CHARS.iter().find(|&&(_, ch)| ch == c).map(|&(b, _)| b),
+    }
+}
+
+/// The character for byte `b` of a string, `REM` text or a non-token position, or `None`
+/// if the PC-1403 shows none (00–1F, 7F, 80–F4 outside the tokens, FD–FF).
+pub fn byte_to_char(b: u8) -> Option<char> {
+    match b {
+        0x20..=0x7E => Some(b as char),
+        _ => HIGH_CHARS.iter().find(|&&(x, _)| x == b).map(|&(_, c)| c),
+    }
+}
+
+struct Tables {
+    /// Per first letter A–Z: the entries in table order (main table, then `EF` table).
+    by_letter: [Vec<&'static Keyword>; 26],
+    /// Main-table token -> keyword.
+    main: [Option<&'static Keyword>; 256],
+    /// `EF` table second byte -> keyword.
+    ef: [Option<&'static Keyword>; 256],
+}
+
+fn tables() -> &'static Tables {
+    use std::sync::OnceLock;
+    static T: OnceLock<Tables> = OnceLock::new();
+    T.get_or_init(|| {
+        let mut t = Tables { by_letter: Default::default(), main: [None; 256], ef: [None; 256] };
+        // PC1403_SET lists the main table first, then the EF table, each in ROM order.
+        for kw in PC1403_SET {
+            let first = kw.name.as_bytes()[0];
+            assert!(first.is_ascii_uppercase(), "PC-1403 keyword {} must start with a letter", kw.name);
+            t.by_letter[(first - b'A') as usize].push(kw);
+            let [hi, lo] = kw.code.to_be_bytes();
+            match (kw.len, hi) {
+                (1, _) => t.main[lo as usize] = Some(kw),
+                (2, EF_PREFIX) => t.ef[lo as usize] = Some(kw),
+                _ => panic!("PC-1403 keyword {} has code {:04X}, not 80–FF or EF xx", kw.name, kw.code),
+            }
+        }
+        t
+    })
+}
+
+/// The keyword the ROM takes at the start of `text` (which starts with a letter), and
+/// how many characters it consumed (the dot of an abbreviation included).
+fn match_keyword(text: &[char]) -> Option<(&'static Keyword, usize)> {
+    let first = text.first()?.to_ascii_uppercase();
+    if !first.is_ascii_uppercase() {
+        return None;
+    }
+    'entries: for &kw in &tables().by_letter[(first as u8 - b'A') as usize] {
+        let name = kw.name.as_bytes();
+        let (mut j, mut k) = (0usize, 0usize);
+        loop {
+            if k == name.len() {
+                return Some((kw, j));
+            }
+            while text.get(j).is_some_and(|c| is_blank(*c)) {
+                j += 1;
+            }
+            let Some(&c) = text.get(j) else { continue 'entries };
+            if c.to_ascii_uppercase() as u32 == name[k] as u32 {
+                k += 1;
+                j += 1;
+            } else if c == '.' && k > 0 {
+                return Some((kw, j + 1));
+            } else {
+                continue 'entries;
+            }
+        }
+    }
+    None
+}
+
+fn is_blank(c: char) -> bool {
+    c == ' ' || c == '\t'
+}
+
+/// Tokenize a listing (`\n`, `\r\n` or `\r` line ends) into PC-1403 program lines.
+///
+/// Lines that don't start with a line number are skipped, as are `#` and `//` comment
+/// lines, like for the other devices.
+pub fn tokenize(listing: &str) -> Result<Vec<u8>> {
+    let mut lines: BTreeMap<u16, Vec<u8>> = BTreeMap::new();
+    let text = crate::text::normalize_newlines(listing);
+    for (idx, raw) in text.split('\n').enumerate() {
+        let src_line = idx + 1;
+        let line = raw.trim_start_matches(is_blank);
+        if line.starts_with("//") || line.starts_with('#') {
+            continue;
+        }
+        let chars: Vec<char> = line.chars().collect();
+        if !chars.first().is_some_and(char::is_ascii_digit) {
+            continue;
+        }
+        let (number, body_start) = line_number(&chars);
+        if !(1..=MAX_LINE_NUMBER).contains(&number) {
+            let digits: String = chars[..body_start].iter().filter(|c| c.is_ascii_digit()).collect();
+            bail!("line {src_line}: line number {digits} is outside 1–{MAX_LINE_NUMBER} (the PC-1403 gives ERROR 4)");
+        }
+        let number = number as u16;
+        let body = scan_body(&chars[body_start..])
+            .map_err(|(col, c)| bad_char(src_line, body_start + col + 1 + (raw.len() - line.len()), c))?;
+        if body.len() > MAX_BODY {
+            bail!("line {number} is too long: {} tokenized bytes (max {MAX_BODY})", body.len());
+        }
+        if body.is_empty() {
+            // Typing a line number alone deletes that line.
+            lines.remove(&number);
+        } else {
+            lines.insert(number, body);
+        }
+    }
+    let mut out = Vec::new();
+    for (number, body) in lines {
+        out.extend_from_slice(&number.to_be_bytes());
+        out.push((body.len() + 1) as u8);
+        out.extend_from_slice(&body);
+        out.push(CR);
+    }
+    Ok(out)
+}
+
+fn bad_char(line: usize, col: usize, c: char) -> anyhow::Error {
+    anyhow::anyhow!("line {line}, column {col}: U+{:04X} '{c}' is not in the PC-1403 character set", c as u32)
+}
+
+/// The line number (digits, spaces between them skipped) and where the body starts (after
+/// one optional `:`).
+fn line_number(chars: &[char]) -> (u32, usize) {
+    let mut number: u32 = 0;
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            c @ '0'..='9' => number = number.saturating_mul(10).saturating_add(c as u32 - '0' as u32),
+            c if is_blank(c) => {}
+            _ => break,
+        }
+        i += 1;
+    }
+    if chars.get(i) == Some(&':') {
+        i += 1;
+    }
+    (number, i)
+}
+
+#[derive(PartialEq)]
+enum State {
+    Normal,
+    String,
+    Rem,
+}
+
+/// The stored bytes of one line's body. `Err((index, char))` for a character the PC-1403
+/// does not have.
+fn scan_body(chars: &[char]) -> Result<Vec<u8>, (usize, char)> {
+    let mut out = Vec::with_capacity(chars.len());
+    let mut state = State::Normal;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        match state {
+            State::String | State::Rem => {
+                if c == '"' && state == State::String {
+                    state = State::Normal;
+                }
+                out.push(char_to_byte(c).ok_or((i, c))?);
+                i += 1;
+            }
+            State::Normal if is_blank(c) => i += 1,
+            State::Normal if c == '"' => {
+                out.push(b'"');
+                state = State::String;
+                i += 1;
+            }
+            State::Normal if c.is_ascii_alphabetic() => match match_keyword(&chars[i..]) {
+                Some((kw, used)) => {
+                    kw.write_to(&mut out);
+                    if kw.len == 1 && kw.code as u8 == REM {
+                        state = State::Rem;
+                    }
+                    i += used;
+                }
+                None => {
+                    out.push(c.to_ascii_uppercase() as u8);
+                    i += 1;
+                }
+            },
+            State::Normal => {
+                out.push(char_to_byte(c).ok_or((i, c))?);
+                i += 1;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// One de-tokenized line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Line {
+    pub number: u16,
+    pub text: String,
+}
+
+/// The listing line: the number, then a space and the text unless the body is empty.
+impl std::fmt::Display for Line {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.text.is_empty() {
+            write!(f, "{}", self.number)
+        } else {
+            write!(f, "{} {}", self.number, self.text)
+        }
+    }
+}
+
+/// A stored line: its number and body without the `0D`.
+type RawLine<'a> = (u16, &'a [u8]);
+
+/// The lines of a program area from `pos` (line number, length byte, body ending in
+/// `0D`): each line's number and body without the `0D`, and where they stop (at the end,
+/// or at an `FF` where a line would start).
+fn split_lines(data: &[u8], mut pos: usize) -> Result<(Vec<RawLine<'_>>, usize)> {
+    let mut lines = Vec::new();
+    while pos < data.len() && data[pos] != END_MARKER {
+        if pos + 3 > data.len() {
+            bail!("malformed payload: truncated line header at offset {pos}");
+        }
+        let number = u16::from_be_bytes([data[pos], data[pos + 1]]);
+        let len = data[pos + 2] as usize;
+        let body_start = pos + 3;
+        let end = body_start + len; // one past the 0D
+        if len == 0 || end > data.len() {
+            bail!(
+                "malformed payload: line {number} at offset {pos} declares length {len}, {} bytes remain",
+                data.len() - body_start
+            );
+        }
+        if data[end - 1] != CR {
+            bail!("malformed payload: line {number} at offset {pos} does not end with 0D");
+        }
+        lines.push((number, &data[body_start..end - 1]));
+        pos = end;
+    }
+    Ok((lines, pos))
+}
+
+/// De-tokenize PC-1403 program lines. `payload` may start with the `FF` start marker; it
+/// ends at its end or at an `FF` where a line would start (the RAM end marker, or the
+/// first `FF` of a tape file's `FF FF`).
+///
+/// The listing re-tokenizes to the same bytes for anything the PC-1403 itself stores; a
+/// line it could not have stored (an empty body, a space or lower case outside a string,
+/// a token followed by letters that would join it, such as `AS` + `N`) does not.
+pub fn detokenize(payload: &[u8]) -> Result<Vec<Line>> {
+    let start = usize::from(payload.len() > 1 && payload[0] == END_MARKER && payload[1] != END_MARKER);
+    let (lines, _) = split_lines(payload, start)?;
+    lines
+        .into_iter()
+        .map(|(number, body)| {
+            let text = detokenize_body(body).map_err(|e| anyhow::anyhow!("line {number}: {e}"))?;
+            Ok(Line { number, text })
+        })
+        .collect()
+}
+
+/// True if `data` is a bare program image: one or more whole lines (line number, length
+/// byte, body ending in `0D`), then nothing or at most two `FF` (PocketTools' `.img`
+/// writes none by default, one with `-e`; a program area ends in one). The line format
+/// is the one of every new-series Sharp and of the PC-1500, so this does not tell which
+/// machine the program is for: the caller has to say.
+pub fn is_bare_program(data: &[u8]) -> bool {
+    let Ok((lines, pos)) = split_lines(data, 0) else { return false };
+    let tail = &data[pos..];
+    !lines.is_empty() && tail.len() <= 2 && tail.iter().all(|&b| b == END_MARKER)
+}
+
+/// [`detokenize`] as a listing, each line followed by `eol`.
+pub fn detokenize_to_text(payload: &[u8], eol: crate::LineEnding) -> Result<String> {
+    let mut s = String::new();
+    for line in detokenize(payload)? {
+        write!(s, "{line}{}", eol.as_str()).expect("writing to a String");
+    }
+    Ok(s)
+}
+
+fn detokenize_body(body: &[u8]) -> Result<String> {
+    let t = tables();
+    let mut s = String::new();
+    // A body starting with a digit or `:` would be read as part of the line number or
+    // lose its colon; the ROM drops one `:` after the number, so write one more.
+    if body.first().is_some_and(|b| b.is_ascii_digit() || *b == b':') {
+        s.push(':');
+    }
+    let mut i = 0;
+    let mut in_string = false;
+    while i < body.len() {
+        let b = body[i];
+        if in_string {
+            s.push(byte_to_char(b).ok_or_else(|| no_char(b, i))?);
+            in_string = b != b'"';
+            i += 1;
+            continue;
+        }
+        let (kw, used) = match b {
+            EF_PREFIX => match body.get(i + 1).and_then(|&lo| t.ef[lo as usize]) {
+                Some(kw) => (kw, 2),
+                None => bail!("byte EF at offset {i} is not followed by a known second-table token"),
+            },
+            _ => match t.main[b as usize] {
+                Some(kw) => (kw, 1),
+                None => {
+                    s.push(byte_to_char(b).ok_or_else(|| no_char(b, i))?);
+                    in_string = b == b'"';
+                    i += 1;
+                    continue;
+                }
+            },
+        };
+        if s.chars().last().is_some_and(|c| c.is_ascii_alphanumeric() || "$\").".contains(c)) {
+            s.push(' ');
+        }
+        s.push_str(kw.name);
+        i += used;
+        if used == 1 && b == REM {
+            for (k, &r) in body[i..].iter().enumerate() {
+                s.push(byte_to_char(r).ok_or_else(|| no_char(r, i + k))?);
+            }
+            break;
+        }
+        let tight = |n: u8| b":,;)".contains(&n) || (n == b'(' && kw.kind == Kind::Function);
+        if body.get(i).is_some_and(|&n| !tight(n)) {
+            s.push(' ');
+        }
+    }
+    Ok(s)
+}
+
+fn no_char(b: u8, at: usize) -> anyhow::Error {
+    anyhow::anyhow!("byte {b:02X} at offset {at} is neither a PC-1403 token nor a character")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tok(src: &str) -> Vec<u8> {
+        tokenize(src).unwrap()
+    }
+
+    /// The body bytes of a single line.
+    fn body(line: &str) -> Vec<u8> {
+        let b = tok(&format!("10 {line}\n"));
+        assert_eq!(&b[..2], &[0x00, 0x0A]);
+        assert_eq!(b[2] as usize, b.len() - 3);
+        b[3..b.len() - 1].to_vec()
+    }
+
+    #[test]
+    fn line_format() {
+        // The example from PC-1403-Ref BASIC-Program-Format.md (Sharp's tape paper).
+        let src = "10 INPUT A,B\n20 C=√(A*A+B*B)\n30 PRINT C\n40 END\n";
+        assert_eq!(
+            tok(src),
+            [
+                0x00, 0x0A, 0x05, 0xDF, 0x41, 0x2C, 0x42, 0x0D, 0x00, 0x14, 0x0D, 0x43, 0x3D, 0xFC, 0x28, 0x41, 0x2A,
+                0x41, 0x2B, 0x42, 0x2A, 0x42, 0x29, 0x0D, 0x00, 0x1E, 0x03, 0xDE, 0x43, 0x0D, 0x00, 0x28, 0x02, 0xD8,
+                0x0D
+            ]
+        );
+    }
+
+    #[test]
+    fn rom_quirks() {
+        assert_eq!(body("TOTAL=1"), [0xD0, b'T', b'A', b'L', b'=', b'1']);
+        assert_eq!(body("P R I N T 1"), [0xDE, b'1']);
+        assert_eq!(body("A=AS N 1"), [b'A', b'=', 0x9D, b'1']);
+        assert_eq!(body("XTO=1"), [b'X', 0xD0, b'=', b'1']);
+        assert_eq!(body("PX."), [b'P', 0xEF, 0xA1]);
+        assert_eq!(body("PI."), [0xAE, b'.']);
+        assert_eq!(body("LOF."), [0xEF, 0x82, b'.']);
+        assert_eq!(body("REN.:P.:X.:MD."), [0xEF, 0xA8, b':', 0xDE, b':', 0xEF, 0xA1, b':', 0x80]);
+        assert_eq!(body("print a"), [0xDE, b'A']);
+        assert_eq!(body("A = 5"), [b'A', b'=', b'5']);
+    }
+
+    #[test]
+    fn strings_rem_data() {
+        assert_eq!(body("PRINT \"a PRINT\""), [0xDE, b'"', b'a', b' ', b'P', b'R', b'I', b'N', b'T', b'"']);
+        assert_eq!(body("A$=\"X"), [b'A', b'$', b'=', b'"', b'X']);
+        assert_eq!(body("REM PRINT  ab"), [0xD7, b' ', b'P', b'R', b'I', b'N', b'T', b' ', b' ', b'a', b'b']);
+        assert_eq!(body("REMARK"), [0xD7, b'A', b'R', b'K']);
+        assert_eq!(body("DATA PRINT, \"X\" ,C D"), [0xDC, 0xDE, b',', b'"', b'X', b'"', b',', b'C', b'D']);
+    }
+
+    #[test]
+    fn line_numbers_and_order() {
+        assert_eq!(tok("60 010 A\n"), [0xEA, 0x6A, 0x02, b'A', 0x0D]);
+        assert_eq!(tok("20 :A\n"), [0x00, 0x14, 0x02, b'A', 0x0D]);
+        assert_eq!(tok("20 ::\n"), [0x00, 0x14, 0x02, b':', 0x0D]);
+        assert_eq!(tok("20 :\n"), [] as [u8; 0]);
+        assert_eq!(tok("30 C\n10 A\n20 B\n10 X\n30\n"), [0, 10, 2, b'X', 13, 0, 20, 2, b'B', 13]);
+        assert_eq!(tok("65279 END\n"), [0xFE, 0xFF, 0x02, 0xD8, 0x0D]);
+        assert!(tokenize("0 A\n").is_err());
+        assert!(tokenize("65280 A\n").is_err());
+        assert!(tok("// note\n# note\nA=1\n").is_empty());
+    }
+
+    #[test]
+    fn characters() {
+        assert_eq!(body("A=π*√2"), [b'A', b'=', 0xFB, b'*', 0xFC, b'2']);
+        assert_eq!(
+            body("A$=\"♠♥♦♣■□\\~\""),
+            [b'A', b'$', b'=', b'"', 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0x5C, 0x7E, b'"']
+        );
+        let e = tokenize("10 PRINT \"ü\"\n").unwrap_err().to_string();
+        assert!(e.contains("line 1, column 11") && e.contains("U+00FC"), "{e}");
+    }
+
+    #[test]
+    fn detokenize_lines() {
+        let src = "10 INPUT A,B\n20 C=√(A*A+B*B)\n30 PRINT C\n40 END\n";
+        assert_eq!(detokenize_to_text(&tok(src), crate::LineEnding::Lf).unwrap(), src);
+        let lines = detokenize(&tok("10 IFA=1THEN10:PRINT\"A\";B:REM  x\n")).unwrap();
+        assert_eq!(lines[0].text, "IF A=1 THEN 10:PRINT \"A\";B:REM  x");
+        let lines = detokenize(&tok("10 FORI=1TO9STEP2:A=B AND C:PI.\n")).unwrap();
+        assert_eq!(lines[0].text, "FOR I=1 TO 9 STEP 2:A=B AND C:PI .");
+        // Start and end markers.
+        let mut ram = vec![0xFF];
+        ram.extend(tok("10 END\n"));
+        ram.push(0xFF);
+        assert_eq!(detokenize(&ram).unwrap().len(), 1);
+        // A body starting with a digit or a colon gets one more colon.
+        let odd = [0, 10, 3, b'5', b'A', 13, 0, 20, 2, b':', 13];
+        let text = detokenize_to_text(&odd, crate::LineEnding::Lf).unwrap();
+        assert_eq!(text, "10 :5A\n20 ::\n");
+        assert_eq!(tok(&text), odd);
+    }
+
+    #[test]
+    fn bare_program_images() {
+        let img = tok("10 PRINT 1\n20 END\n");
+        assert!(is_bare_program(&img));
+        for tail in [&[0xFFu8][..], &[0xFF, 0xFF]] {
+            assert!(is_bare_program(&[&img[..], tail].concat()));
+        }
+        assert!(!is_bare_program(&[&img[..], &[0xFF, 0xFF, 0xFF]].concat()));
+        assert!(!is_bare_program(&img[..img.len() - 1]));
+        assert!(!is_bare_program(&[0xFF]));
+        assert!(!is_bare_program(b"hello"));
+    }
+
+    #[test]
+    fn detokenize_errors() {
+        assert!(detokenize(&[0, 10, 5, b'A', 13]).is_err());
+        assert!(detokenize(&[0, 10, 2, b'A', b'B']).is_err());
+        assert!(detokenize(&[0, 10, 2, 0xEF, 13]).is_err());
+        assert!(detokenize(&[0, 10, 2, 0x01, 13]).is_err());
+    }
+}

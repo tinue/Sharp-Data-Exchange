@@ -16,6 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          submodules: true
       - name: Install libudev + ALSA (Linux serial-port and audio support)
         run: sudo apt-get update && sudo apt-get install -y libudev-dev libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
@@ -27,10 +29,6 @@ jobs:
       - run: cargo fmt --all --check
         continue-on-error: true
 
-  # NB: the keyword-table drift check (tools/extract_keywords.py --check) needs the
-  # `SharpBasicShared` checkout beside this repo, so it stays a local step —
-  # see README.md — and is not run here.
-
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -40,6 +38,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest, windows-11-arm]
     steps:
       - uses: actions/checkout@v5
+        with:
+          submodules: true
       - name: Install libudev + ALSA (Linux serial-port and audio support)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libudev-dev libasound2-dev
@@ -64,6 +64,8 @@ jobs:
           - { os: windows-11-arm, target: aarch64-pc-windows-msvc }
     steps:
       - uses: actions/checkout@v5
+        with:
+          submodules: true
       - name: Install libudev + ALSA (Linux serial-port and audio support)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libudev-dev libasound2-dev

@@ -1,11 +1,11 @@
-# SharpDataExchange (`sde`)
+# Sharp-Data-Exchange (`sde`)
 
 Transfer BASIC programs and machine-language code to/from a Sharp PC-1500 /
 PC-1500A / PC-1600 pocket computer over serial, read and write files on
 [Calc-U-1600](https://github.com/tinue/Calc-U-1600) CE-1600F floppy images, read and
 write cassette-tape WAV files (and play them to a CE-150 / CE-1600P through the sound
-output), and tokenize/de-tokenize BASIC listings offline — no Java runtime, a single
-self-contained binary. This is the
+output), and tokenize/de-tokenize BASIC listings offline — PC-1403 / PC-1403H BASIC and
+tape images (`.tap`) included — no Java runtime, a single self-contained binary. This is the
 Rust reimplementation of the Java
 [`SharpDataExchangeJava`](https://github.com/tinue/SharpDataExchangeJava), with
 **byte-identical `convert` output** to the Java tool on the checked-in fixtures.
@@ -260,7 +260,7 @@ inserted disk in memory and rewrites its file shortly after every disk access, w
 would silently undo sde's changes.
 
 The container format is specified in Calc-U-1600's `docs/Floppy-Image-Format.md`; the
-filesystem inside a side is Sharp's (see the `Sharp1500-1600-Ref` corpus,
+filesystem inside a side is Sharp's (see the `PC-1600-Ref` corpus,
 `PC-1600-Filesystem.md` §5).
 
 ### Cassette WAV files
@@ -327,6 +327,8 @@ tape, `convert`):
 | Reserve Area | `.sdar` | `.bsdar` |
 | Variables | `.sdav` | `.bsdav` |
 | Machine code | — | `.bin` |
+| PC-1403 tape image (BASIC or machine code) | — | `.tap` |
+| PC-1403 bare program lines | — | `.img` |
 | Text | `.txt` | — |
 | Unrecognized data | — | `.bin` |
 
@@ -571,18 +573,21 @@ sde convert [options] <infile> [<outfile>]
 No Pocket Computer or serial connection involved. Direction is chosen from file
 content:
 
-* ASCII BASIC in → tokenized BASIC out (wrapped in a CE-158 or PC-1600 header,
-  chosen by `--device`), so the result can be sent later with `put` or read
-  back with `convert`.
+* ASCII BASIC in → tokenized BASIC out (wrapped in a CE-158 or PC-1600 header, or a
+  PC-1403 tape image, chosen by `--device`), so the result can be sent later with `put`
+  or read back with `convert`. `-f img` writes the bare program lines instead, without
+  a header (`.img`, as PocketTools' `bas2img` does).
 * Tokenized BASIC in → ASCII BASIC out. The input **must** carry a CE-158 or
-  PC-1600 header; a headerless tokenized payload is rejected.
+  PC-1600 header or be a PC-1403 tape image; a headerless tokenized payload is
+  rejected, except a bare PC-1403 image (`.img`) with `--device pc1403`: nothing in a
+  bare image says which machine it is for.
 * Machine code **with** a CE-158 or PC-1600 header in → the bare machine code out,
   header stripped (`prog.bin` → `prog.pure.bin`). The load and run addresses are
   printed, since the output no longer records them. Bytes after the length the
   header records are dropped.
 * Headerless input **with `--start-address`** → machine code behind a new MACHINE
   header, CE-158 or PC-1600 per `--device` (`prog.bin` → `prog.ce158.bin` /
-  `prog.pc1600.bin`). `--start-address` is what marks the input as machine code,
+  `prog.pc1600.bin`), or a PC-1403 `CSAVE M` tape image (`prog.tap`). `--start-address` is what marks the input as machine code,
   so it is required: headerless input that is not a BASIC listing is an error
   without it. An input that already has a header is an error too (strip it first).
 
@@ -608,10 +613,11 @@ not accepted).
 
 | Option | Description |
 |---|---|
-| `-d`, `--device <device>` | `pc1500` (default), `pc1500a`, `pc1600`, `pc1600emul`. Selects the keyword table + header flavor when tokenizing, and the header flavor for `--start-address`. Ignored when de-tokenizing or stripping (device comes from the input header). |
+| `-d`, `--device <device>` | `pc1500` (default), `pc1500a`, `pc1600`, `pc1600emul`, `pc1403`. Selects the keyword table + header flavor when tokenizing, and the header flavor for `--start-address`. Ignored when de-tokenizing or stripping (device comes from the input header), except for a bare PC-1403 image. `pc1403` works with `convert` and `info` only. |
+| `-f`, `--format <fmt>` | `wav`: write a cassette WAV (PC-1500/1600). `img`: tokenize into bare program lines, no header (`.img`). |
 | `--eol <eol>` | Line ending for a de-tokenized listing: `auto` (default; CRLF on Windows, LF elsewhere), `lf`, `crlf`, `cr`. Ignored when tokenizing — CR and CRLF input are always accepted. |
 | `--start-address <hex>` | Add a machine-code header with this load address to a headerless input (e.g. `38C5` or `0x38C5`). PC-1500: 16-bit. PC-1600: 24-bit, bank in the top byte (e.g. `1C000` = bank 1, `C000`). |
-| `--run-address <hex>` | Auto-run address for the added header; requires `--start-address`. Default: no auto-start (`FFFF`; on the PC-1600 in the load address's bank, as `BSAVE` writes it). |
+| `--run-address <hex>` | Auto-run address for the added header; requires `--start-address`. Default: no auto-start (`FFFF`; on the PC-1600 in the load address's bank, as `BSAVE` writes it). A PC-1403 tape image has no run address. |
 | `-v`, `--verbose` | Explain each step on stderr: bytes read, detected content, keyword table / header used, the header found or added (flavor, size, filename, load/run address, payload length), dropped trailing bytes, bytes written. |
 
 ```
@@ -637,7 +643,40 @@ sde convert -d pc1600 prog.bin --start-address 1C000 --run-address 1C000
 
 sde convert prog.ce158.bin
     → prog.pure.bin  (header stripped)
+
+sde convert -d pc1403 game.bas
+    → game.tap  (PC-1403 tape image, CSAVE "GAME")
+
+sde convert game.tap
+    → game.bas  (readable listing)
+
+sde convert -d pc1403 -f img game.bas
+    → game.img  (bare program lines, as the PC-1403 stores them)
+
+sde convert -d pc1403 game.img
+    → game.bas  (a bare image needs the device)
+
+sde convert -d pc1403 code.bin --start-address E030
+    → code.tap  (CSAVE M tape image, start E030)
 ```
+
+#### PC-1403
+
+`--device pc1403` tokenizes as the PC-1403 ROM does when a line is typed, checked byte
+for byte against the real ROM in an emulator: abbreviations by the ROM's table order
+(`D.` is `DIM`, `DE.` is `DEGREE`, `AS.` is `ASN`), no longest match (`TOTAL` is `TO` +
+`TAL`), spaces dropped outside strings and `REM` (`P R I N T` is `PRINT`), lower case
+stored upper case, `DATA` tokenized, `√` and `π` as the characters FC and FB, one `:`
+after the line number dropped, lines sorted, and a line number alone deleting its line.
+A listing with a character the PC-1403 does not have is an error. This differs in places
+from PocketTools' `bas2img`, which has its own abbreviation table and drops the space
+after `REM`.
+
+Its file header is a tape image, `.tap`: the bytes of a `CSAVE` / `CSAVE M` file with
+all checksums, as PocketTools (`bin2wav --tap`) and SharpManager write them; sde writes
+the same bytes as PocketTools. Read: BASIC (with or without password) and machine code;
+written: BASIC and machine code. PC-1403 cassette WAVs, serial and disk transfer are not
+supported yet. The formats in circulation: [docs/PC-1403-File-Formats.md](docs/PC-1403-File-Formats.md).
 
 With `-v`:
 
@@ -677,7 +716,8 @@ LH5801 machine code, CE-158 header
 |---|---|
 | `PC-1500 tokenized BASIC program, CE-158 header` / `PC-1600 tokenized BASIC program, PC-1600 header` | header, name (CE-158), payload size, line count, line-number range |
 | `LH5801 machine code, CE-158 header` / `Z80 (SC7852) machine code, PC-1600 header` | header, name (CE-158), load / end / run address (PC-1600 with its bank), payload size |
-| `ASCII BASIC listing` | line count, line-number range, line endings, `1A` end mark, which keyword tables (PC-1500, PC-1600) tokenize it |
+| `PC-1403 tokenized BASIC program, PC-1403 tape image` / `SC61860 machine code, PC-1403 tape image (CSAVE M)` | name, tape ID, password, payload size; line count and range (BASIC); load / end address and the four unsettled header bytes (machine code). A checksum that does not match is a warning |
+| `ASCII BASIC listing` | line count, line-number range, line endings, `1A` end mark, which keyword tables (PC-1500, PC-1600, PC-1403) tokenize it |
 | `Reserve Area, CE-158 header` / `Reserve Area, SDAR text` | name, number of assigned keys |
 | `Variables, CE-158 header` / `Variables, SDAV text` | name, number of variables |
 | `Plain text` | line count, line endings, `1A` end mark |
@@ -755,7 +795,7 @@ Start `sde get` **first**, then issue the save command on the PC-1500:
 
 Machine language is always saved with `CSAVE M`, giving the start/end addresses
 of the memory block to send. See [`CSAVE M` in the CE-150
-reference](https://github.com/tinue/SharpBasicReference/blob/main/CE-150-Reference.md#csave-m--save-machine-language)
+reference](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/CE-150-Reference.md#csave-m--save-machine-language)
 for the full syntax.
 
 ### Sharp PC-1600
@@ -764,29 +804,33 @@ for the full syntax.
 
 ```
 SETCOM "COM1:",9600,8,N,1,N,N
-INIT "COM1:",4096
+INIT "COM1:",1024
 OUTSTAT "COM1:"
 RCVSTAT "COM1:",28,0
-SNDSTAT "COM1:",28,0
+SNDSTAT "COM1:",24,0
 ```
 
 These configure the port at 9600 baud, 8 data bits, no parity, 1 stop bit, and a
-4096-byte buffer. `OUTSTAT "COM1:"` lets the PC-1600 drive its RTS line itself:
+1024-byte buffer. `OUTSTAT "COM1:"` lets the PC-1600 drive its RTS line itself:
 it drops RTS while its buffer is full. `sde put` uses RTS/CTS hardware flow
 control by default and waits for that signal, so it sends at full speed without
 overrunning the PC-1600.
 
-`28` tells the PC-1600 not to check any of its input lines (CTS, CD, DSR):
-`RCVSTAT` accepts every byte, `SNDSTAT` sends without waiting. The host is fast
-enough to need no handshake when it receives. The trailing `0` means "no
-timeout". Always give both values: an omitted protocol or timeout is not "none"
+RTS/CTS works in both directions. `SNDSTAT "COM1:",24,0` makes the PC-1600
+check its CTS line, which carries the PC's RTS, before it sends each byte, so
+`sde get` can hold it back. `RCVSTAT "COM1:",28,0` makes it accept every byte:
+`RCVSTAT` only filters incoming bytes by the state of the input lines, it is not
+flow control, so `28` (check nothing) is right with RTS/CTS too. The trailing
+`0` means "no timeout". Always give both values: an omitted protocol or timeout is not "none"
 but a ROM default (a timeout of about 30 seconds, after which `LOAD` stops with
 `ERROR 142`).
 
 Because there is no timeout, a broken handshake does not produce an error. The
 transfer **hangs** instead. If that happens, check the RTS/CTS wiring of the
 cable (see [Hardware notes](docs/HardwareNotes.md)), or pass `--no-flowcontrol`
-to `sde put`, which paces the transfer instead and needs no handshake lines.
+to `sde`, which paces the transfer instead and needs no handshake lines. With
+`--no-flowcontrol` also set `SNDSTAT "COM1:",28,0`: with `24` and no CTS line,
+the PC-1600 waits forever when it sends.
 
 #### Receive a program from the PC (`put`)
 
@@ -813,7 +857,7 @@ SAVE "COM1:"
 | `INIT "COM1:",<buffer-size>` | Set receive buffer size (default after power-on is 40 bytes). |
 | `OUTSTAT "COM1:"` | Enable dynamic RTS/DTR flow control. |
 | `RCVSTAT "COM1:",<protocol>,<timeout>` | Input lines that must be on to accept a byte (bit 2 = CTS, 3 = CD, 4 = DSR; a `0` bit means "required"); others are discarded. `28` accepts everything (use this with `sde`). Timeout in 0.5 s units, `0` = none. |
-| `SNDSTAT "COM1:",<protocol>,<timeout>` | Input lines that must be on before each byte is sent (same bits). `28` sends without waiting (use this with `sde`), `24` waits for CTS. Timeout in 0.5 s units, `0` = none. |
+| `SNDSTAT "COM1:",<protocol>,<timeout>` | Input lines that must be on before each byte is sent (same bits). `24` waits for CTS (use this with `sde`'s RTS/CTS default), `28` sends without waiting (use this with `--no-flowcontrol`). Timeout in 0.5 s units, `0` = none. |
 | `SETDEV "COM1:"[,KI][,PO]` | Redirect `INPUT`/`LPRINT`/`LLIST` to the serial port. |
 | `PCONSOLE "COM1:",<line-length>,<eol>` | Line length and EOL (`0`=CR, `1`=LF, `2`=CR/LF) for serial output. |
 
@@ -1094,10 +1138,10 @@ check the USB cable and CE-158X connection.
 Re-enter the full setup sequence on the PC-1600:
 ```
 SETCOM "COM1:",9600,8,N,1,N,N
-INIT "COM1:",4096
+INIT "COM1:",1024
 OUTSTAT "COM1:"
 RCVSTAT "COM1:",28,0
-SNDSTAT "COM1:",28,0
+SNDSTAT "COM1:",24,0
 ```
 
 **`put` hangs on the PC-1600, or `sde` reports "bytes not sent: the PC-1600 never raised CTS"**
@@ -1108,6 +1152,13 @@ the PC-1600 was set up with `OUTSTAT "COM1:"` and is waiting in `LOAD "COM1:"`,
 and that RTS and CTS are wired crosswise and inverted (see [Hardware
 notes](docs/HardwareNotes.md)). If your cable has no RTS/CTS lines, use
 `sde put --no-flowcontrol`, which paces the transfer instead.
+
+**`SAVE "COM1:"` hangs on the PC-1600 while `sde get` is waiting**
+With `SNDSTAT "COM1:",24,0` the PC-1600 sends only while its CTS line is on,
+and that line carries the PC's RTS. If it never comes on, the PC-1600 waits
+forever. Check that RTS and CTS are wired crosswise and inverted. If your cable
+has no RTS/CTS lines, press `BREAK`, set `SNDSTAT "COM1:",28,0` and use
+`sde get --no-flowcontrol`.
 
 **`ERROR 142` on the PC-1600**
 On `LOAD` this is the `RCVSTAT` timeout: nothing arrived in time. It appears
@@ -1174,13 +1225,26 @@ The byte-parity test compares `convert` output with the Java tool's fixtures. Th
 CE-158 header's filename field is the one difference (sde upper-cases it) and is
 compared as "don't care"; payloads match exactly.
 
-`src/keywords.rs` is generated from the Java `device/*Keywords.java` sources by
-`tools/extract_keywords.py`:
+The BASIC keyword tables come from
+[`Keyword-Tokens.md`](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/Keyword-Tokens.md)
+in [Sharp-BASIC-Ref](https://github.com/tinue/Sharp-BASIC-Ref), included as a git
+submodule at `external/Sharp-BASIC-Ref`. `build.rs` (`build/keywords.rs`) parses it and
+generates the tables that `src/keywords.rs` includes, and the build fails with
+file:line when a row breaks the format rules stated in that file. Clone with the
+submodule:
 
 ```
-python3 tools/extract_keywords.py            # rewrite src/keywords.rs
-python3 tools/extract_keywords.py --check    # CI drift check (also a cargo test)
+git clone --recursive https://github.com/tinue/Sharp-Data-Exchange
+git submodule update --init                 # in an existing clone
 ```
+
+- **Edit the table** in Sharp-BASIC-Ref. To build against an unpushed checkout, set
+  `SHARP_BASIC_REF=/path/to/Sharp-BASIC-Ref`.
+- **Take a new table version:** `git -C external/Sharp-BASIC-Ref pull origin main`, run
+  `cargo test`, then commit the new submodule pointer.
+- **Add a BASIC dialect:** add a ``## Table `Id` `` section and a row in its Sets table
+  in Sharp-BASIC-Ref, add a `Device` variant for the new set in `src/registry.rs`, then
+  update the submodule pointer.
 
 `get`/`put`'s serial transport, config file, and pacing/receive logic are unit
 tested against an in-memory transport double (no real hardware needed to run
@@ -1188,10 +1252,14 @@ tested against an in-memory transport double (no real hardware needed to run
 macOS, and port auto-detection on macOS. Still untested: real PC-1500/CE-158X
 transfers, and port auto-detection on Windows and Linux.
 
-Releases are cut with [`bin/release`](bin/release); see the comment header in
-that script and [`CHANGELOG.md`](CHANGELOG.md).
+Releases are cut with the `release` command from
+[ReleaseIt](https://github.com/tinue/ReleaseIt), configured in
+[`release.yaml`](release.yaml); see also [`CHANGELOG.md`](CHANGELOG.md).
 
 ## License
 
 [Polyform Noncommercial License 1.0.0](LICENSE) — free for any noncommercial
 purpose. Copyright 2026 Martin Erzberger.
+
+The keyword table (`external/Sharp-BASIC-Ref`) is part of Sharp-BASIC-Ref and is under
+that project's MIT License.

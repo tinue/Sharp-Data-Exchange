@@ -12,6 +12,8 @@ pub mod detokenize;
 pub mod header;
 pub mod info;
 pub mod keywords;
+/// PC-1403 / PC-1403H BASIC lines and tape-file images.
+pub mod pc1403;
 pub mod registry;
 pub mod reserve;
 pub mod scanner;
