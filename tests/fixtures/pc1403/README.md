@@ -1,0 +1,35 @@
+# PC-1403 fixtures
+
+## Program areas from the real ROM (`*.bas` → `*.ram.bin`)
+
+Each `NAME.ram.bin` is the program area a PC-1403H stored after the lines of `NAME.bas` were typed: the bytes from
+the BASIC start pointer (FF01) to the end pointer (FF03), both `FF` markers included. They were made by
+`make_fixtures.py` in this folder, with the real PC-1403H ROM running in the Calc-U-1403 emulator: cold boot, BASIC
+PRO mode, each line typed with the harness's `type` command (which presses ENTER), 0.4 s between lines, then the
+memory read with `peek`. `lowercase.keys` is the same for key sequences, because the harness types letters as the
+plain letter keys: lower case needs SML, √ and π need their keys.
+
+```sh
+python3 tests/fixtures/pc1403/make_fixtures.py     # needs ~/Development/calc-u/Calc-U built; rewrites *.ram.bin
+```
+
+| Fixture | What it checks |
+|---|---|
+| `keywords` | each of the 114 keywords typed in full, one per line |
+| `abbrev` | every prefix of every keyword with a dot (436 lines): the ROM's abbreviation rule |
+| `quirks` | spaces, `TOTAL`, `P R I N T`, `AS N`, `XTO`, strings, `REM`, `DATA`, dots, line numbers with spaces, the colon after the line number, replaced and deleted lines |
+| `program` | a realistic program (the example of PC-1403-Ref `PC-140x-BASIC.md` and more) |
+| `lowercase` | lower case in and outside strings and after `REM`, the √ key (FC) and SHIFT EXP (π, FB) |
+
+`tests/pc1403.rs` checks that sde tokenizes each `.bas` to exactly these bytes and that the de-tokenized listings
+tokenize back to them. sde was not used to make them. For comparison, PocketTools 2.1 `bas2img -p 1403` gives the
+same bytes for `keywords` and `program`, but differs on 42 of the 436 abbreviations and on 18 of the 56 `quirks` lines.
+
+## Tape images (`tap/`)
+
+`CHRONO.tap`, `TEST64.tap` (= `test-64/TEST.tap`), `TEST65.tap` (= `test-65/TEST.tap`) and their `.bas` files are the
+examples of [PhilippeCavenel/SharpManager-Updated](https://github.com/PhilippeCavenel/SharpManager-Updated)
+(`examples/`, commit 597e083), Apache License 2.0 (`LICENSE-Apache-2.0`), unchanged. The `.tap` files were made with
+PocketTools (`bas2img`, `bin2wav --tap`), not saved by a PC-1403: PocketTools drops the space after `REM`, which the
+ROM keeps, so `tests/pc1403.rs` compares them with the listings minus that space. All their checksums are correct;
+`CHRONO.tap` has one 120-byte block checksum.

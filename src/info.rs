@@ -13,7 +13,8 @@ use crate::header::{self, FileType, ParsedHeader};
 use crate::registry::{Device, Registry};
 use crate::scanner::SegmentMarker;
 use crate::wav::{self, DecodeReport, TapeError, TapeFile, TapeFormat};
-use crate::{convert, detokenize, reserve, text, variables};
+use crate::pc1403::tape::{TapeFile as Pc1403Tape, TapeProblem};
+use crate::{convert, detokenize, pc1403, reserve, text, variables};
 
 /// What a file is, as a stable one-word token ([`FileKind::as_str`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -52,10 +53,14 @@ pub enum FileKind {
     WavPc1600,
     /// `wav`: a WAV file with no decodable PC-1500 / PC-1600 tape on it.
     Wav,
+    /// `basic-pc1403`: tokenized PC-1403 BASIC in a tape image (`.tap`, tape ID 70/71).
+    BasicPc1403,
+    /// `ml-sc61860`: SC61860 machine code in a PC-1403 tape image (`CSAVE M`, ID 76).
+    MlSc61860,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 17] = [
+    pub const ALL: [FileKind; 19] = [
         FileKind::BasicAscii,
         FileKind::BasicPc1500,
         FileKind::BasicPc1600,
@@ -73,6 +78,8 @@ impl FileKind {
         FileKind::WavPc1500,
         FileKind::WavPc1600,
         FileKind::Wav,
+        FileKind::BasicPc1403,
+        FileKind::MlSc61860,
     ];
 
     /// The token. Part of the stable API: never renamed.
@@ -100,6 +107,8 @@ impl FileKind {
             FileKind::WavPc1500 => c"wav-pc1500",
             FileKind::WavPc1600 => c"wav-pc1600",
             FileKind::Wav => c"wav",
+            FileKind::BasicPc1403 => c"basic-pc1403",
+            FileKind::MlSc61860 => c"ml-sc61860",
         }
     }
 }
@@ -125,7 +134,10 @@ pub mod problem {
 ///
 /// For a cassette WAV (`wav-*`) the fields describe the *first* file on the tape, and
 /// `payload_offset` / `payload_len` refer to its decoded payload, not to the WAV bytes
-/// (decode it with [`crate::wav::decode`]).
+/// (decode it with [`crate::wav::decode`]). The same holds for a PC-1403 tape image
+/// (`basic-pc1403`, `ml-sc61860`): its body carries a checksum after every 120 bytes,
+/// so `payload_offset` is `0` and `payload_len` is the payload without them ([`payload`]
+/// gives the bytes).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileSummary {
     pub kind: FileKind,
@@ -136,12 +148,13 @@ pub struct FileSummary {
     /// Payload bytes present (never past the end of the data, even when truncated).
     pub payload_len: usize,
     /// `ml-*`: load address (PC-1600: bank in bits 16-23). Else `0`.
+    /// `ml-sc61860`: the `CSAVE M` start address.
     pub load_addr: u32,
     /// `ml-*`: run address. Else `0`.
     pub run_addr: u32,
     /// `ml-*`: `run_addr` is a real auto-start (its low 16 bits are not `FFFF`).
     pub autorun: bool,
-    /// CE-158 header filename, or the name in SDAR / SDAV text.
+    /// CE-158 header filename, PC-1403 tape name, or the name in SDAR / SDAV text.
     pub name: Option<String>,
 }
 
@@ -179,6 +192,8 @@ struct Analysis<'a> {
     payload: &'a [u8],
     guess: Option<CpuGuess>,
     decoded: Decoded,
+    /// A PC-1403 tape image.
+    tape: Option<Pc1403Tape>,
 }
 
 enum Decoded {
@@ -205,8 +220,13 @@ fn analyze(data: &[u8]) -> Analysis<'_> {
         payload: data,
         guess: None,
         decoded: Decoded::Nothing,
+        tape: None,
     };
     if data.is_empty() {
+        return a;
+    }
+    if let Some(f) = pc1403::tape::parse(data) {
+        analyze_tape(&mut a, f);
         return a;
     }
     let content = detect::detect_from_header(a.header.as_ref(), data);
@@ -284,6 +304,7 @@ fn analyze_headered<'a>(a: &mut Analysis<'a>, data: &'a [u8], h: &ParsedHeader) 
             s.kind = match h.device {
                 Device::Pc1500 => FileKind::BasicPc1500,
                 Device::Pc1600 => FileKind::BasicPc1600,
+                Device::Pc1403 => unreachable!("PC-1403 tape images are analysed by analyze_tape"),
             };
             a.decoded = match detokenize::detokenize(a.payload, reg) {
                 Ok(lines) => Decoded::Lines(lines),
@@ -296,6 +317,7 @@ fn analyze_headered<'a>(a: &mut Analysis<'a>, data: &'a [u8], h: &ParsedHeader) 
             s.kind = match h.device {
                 Device::Pc1500 => FileKind::MlLh5801,
                 Device::Pc1600 => FileKind::MlZ80,
+                Device::Pc1403 => unreachable!("PC-1403 tape images are analysed by analyze_tape"),
             };
             s.load_addr = h.start_addr;
             s.run_addr = h.run_addr;
@@ -318,6 +340,61 @@ fn analyze_headered<'a>(a: &mut Analysis<'a>, data: &'a [u8], h: &ParsedHeader) 
         }
     }
     finish(a);
+}
+
+fn analyze_tape(a: &mut Analysis, f: Pc1403Tape) {
+    let s = &mut a.summary;
+    s.payload_offset = 0;
+    s.payload_len = f.payload.len();
+    s.name = (!f.name.is_empty()).then(|| f.name.clone());
+    for p in &f.problems {
+        s.problems |= match p {
+            TapeProblem::Truncated => problem::TRUNCATED,
+            TapeProblem::Checksum { .. } | TapeProblem::BadLines { .. } => problem::BAD_PAYLOAD,
+        };
+    }
+    if f.trailing > 0 {
+        s.problems |= problem::TRAILING;
+    }
+    match f.machine {
+        Some(h) => {
+            s.kind = FileKind::MlSc61860;
+            s.load_addr = h.start as u32;
+        }
+        None => {
+            s.kind = FileKind::BasicPc1403;
+            if s.problems & problem::FATAL == 0 {
+                a.decoded = match pc1403::basic::detokenize(&f.payload) {
+                    Ok(lines) => Decoded::Lines(lines.into_iter().map(|l| format!("{} {}", l.number, l.text)).collect()),
+                    Err(e) => Decoded::Failed(format!("payload does not de-tokenize: {e:#}")),
+                };
+            }
+        }
+    }
+    a.tape = Some(f);
+    finish(a);
+}
+
+/// The payload of a file with a header: the bytes after a CE-158 / PC-1600 header, or a
+/// PC-1403 tape image's program lines or machine code without its checksums. An error
+/// for a file without a recognised header (a WAV: decode it first) or one with a fatal
+/// problem.
+pub fn payload(data: &[u8]) -> anyhow::Result<Vec<u8>> {
+    if wav::is_wav(data) {
+        anyhow::bail!("a cassette WAV holds files; decode one first");
+    }
+    let a = analyze(data);
+    if a.summary.problems & problem::FATAL != 0 {
+        let w = warnings(&a, data);
+        anyhow::bail!("unusable file: {}", w.join("; "));
+    }
+    if let Some(f) = a.tape {
+        return Ok(f.payload);
+    }
+    if a.header.is_none() {
+        anyhow::bail!("no CE-158, PC-1600 or PC-1403 tape header found");
+    }
+    Ok(a.payload.to_vec())
 }
 
 /// Problem flag and name from the decoded payload.
@@ -368,10 +445,15 @@ pub fn describe(data: &[u8]) -> FileInfo {
         FileKind::Variables => format!("Variables, {hdr} header"),
         FileKind::VariablesText => "Variables, SDAV text".into(),
         FileKind::Text => "Plain text".into(),
+        FileKind::BasicPc1403 => "PC-1403 tokenized BASIC program, PC-1403 tape image".into(),
+        FileKind::MlSc61860 => "SC61860 machine code, PC-1403 tape image (CSAVE M)".into(),
         FileKind::WavPc1500 | FileKind::WavPc1600 | FileKind::Wav => {
             unreachable!("handled by describe_wav")
         }
     };
+    if let Some(f) = &a.tape {
+        tape_details(&mut info, f);
+    }
 
     match s.kind {
         FileKind::BasicPc1500 | FileKind::BasicPc1600 => {
@@ -381,6 +463,12 @@ pub fn describe(data: &[u8]) -> FileInfo {
         FileKind::MlLh5801 | FileKind::MlZ80 => {
             let h = a.header.as_ref().expect("ml-* kinds have a header");
             machine_details(&mut info, h);
+        }
+        FileKind::Raw | FileKind::RawLh5801 | FileKind::RawZ80 if pc1403::basic::is_bare_program(data) => {
+            info.detail(
+                "note",
+                "bare tokenized program lines, no header: the machine can't be told (a PC-1403 .img: convert --device pc1403)",
+            );
         }
         FileKind::Raw | FileKind::RawLh5801 | FileKind::RawZ80 if data.len() < cpu_guess::MIN_LEN => {
             info.detail("note", format!("too short to guess a CPU (< {} bytes)", cpu_guess::MIN_LEN));
@@ -438,10 +526,32 @@ fn warnings(a: &Analysis, data: &[u8]) -> Vec<String> {
         let hdr = header_magic(data).unwrap_or("serial");
         w.push(format!("starts like a {hdr} header, but the header is cut short or has an unknown type byte"));
     }
+    if let Some(f) = &a.tape {
+        w.extend(f.problems.iter().map(ToString::to_string));
+        if f.trailing > 0 {
+            w.push(format!("{} trailing bytes after the tape file", f.trailing));
+        }
+    }
     if let Decoded::Failed(msg) = &a.decoded {
         w.push(msg.clone());
     }
     w
+}
+
+fn tape_details(info: &mut FileInfo, f: &Pc1403Tape) {
+    info.detail("tape ID", format!("{:02X}", f.kind.id()));
+    if let Some(pw) = &f.password {
+        info.detail("password", pw.clone());
+    }
+    match f.machine {
+        Some(h) => {
+            info.detail("load address", format!("0x{:04X}", h.start));
+            info.detail("end address", format!("0x{:04X}", h.start as usize + h.length - 1));
+            info.detail("payload", format!("{} bytes", h.length));
+            info.detail("header bytes 1-4", format!("{:02X?} (meaning not settled)", h.reserved));
+        }
+        None => info.detail("payload", format!("{} bytes", f.payload.len())),
+    }
 }
 
 fn machine_details(info: &mut FileInfo, h: &ParsedHeader) {
@@ -504,14 +614,14 @@ fn evidence(g: &CpuGuess) -> Vec<String> {
 
 fn listing_details(info: &mut FileInfo, data: &[u8]) {
     eol_details(info, data);
-    let fits: Vec<&str> = [(Device::Pc1500, "PC-1500"), (Device::Pc1600, "PC-1600")]
+    let fits: Vec<&str> = [(Device::Pc1500, "PC-1500"), (Device::Pc1600, "PC-1600"), (Device::Pc1403, "PC-1403")]
         .into_iter()
         .filter(|&(d, _)| convert::tokenize_listing(data, d, None, false, SegmentMarker::Wire).is_ok())
         .map(|(_, n)| n)
         .collect();
     info.detail(
         "tokenizes for",
-        if fits.is_empty() { "neither PC-1500 nor PC-1600".into() } else { fits.join(", ") },
+        if fits.is_empty() { "none of PC-1500, PC-1600, PC-1403".into() } else { fits.join(", ") },
     );
 }
 
@@ -739,7 +849,7 @@ mod tests {
     fn ascii_listing() {
         let i = describe(&fixture("depreciation.bas"));
         assert_eq!(i.summary, "ASCII BASIC listing");
-        assert_eq!(get(&i, "tokenizes for"), "PC-1500, PC-1600");
+        assert_eq!(get(&i, "tokenizes for"), "PC-1500, PC-1600, PC-1403");
         let tokenized = describe(&fixture("depreciation-tokenized-ce158header.bin"));
         assert_eq!(get(&i, "lines"), get(&tokenized, "lines"));
         assert_eq!(get(&i, "line numbers"), get(&tokenized, "line numbers"));

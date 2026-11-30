@@ -7,7 +7,7 @@ use crate::detect::{self, Content};
 use crate::detokenize::LineEnding;
 use crate::registry::{Device, Registry};
 use crate::scanner::SegmentMarker;
-use crate::{abbrev, detokenize, header, scanner, text};
+use crate::{abbrev, detokenize, header, pc1403, scanner, text};
 
 /// Result of a conversion.
 #[derive(Debug)]
@@ -56,6 +56,14 @@ pub fn tokenize_listing(
     segment_marker: SegmentMarker,
 ) -> Result<Vec<u8>> {
     let listing = text::decode_bas_listing(input);
+    if device == Device::Pc1403 {
+        let payload = pc1403::basic::tokenize(&listing)?;
+        return if with_header {
+            pc1403::tape::build(pc1403::tape::TapeType::Basic, &pc1403::tape_name(name), None, None, &payload)
+        } else {
+            Ok(payload)
+        };
+    }
     text::require_ascii_for_pc1500(&listing, device)?;
     let reg = Registry::for_device(device);
     let expanded = expand_all(&listing, reg);
@@ -94,13 +102,22 @@ pub fn convert_with(
             let listing = detokenize::detokenize_to_text(payload, reg, eol)?;
             Ok(ConvertOutcome { bytes: listing.into_bytes(), content, device: h.device })
         }
+        Content::Pc1403Basic => {
+            let f = pc1403::tape::parse(input).expect("detect() guarantees a tape image here");
+            if let Some(p) = f.problems.first() {
+                bail!("damaged PC-1403 tape image: {p}");
+            }
+            let listing = pc1403::basic::detokenize_to_text(&f.payload, eol)?;
+            Ok(ConvertOutcome { bytes: listing.into_bytes(), content, device: Device::Pc1403 })
+        }
         Content::Ce158Machine
         | Content::Pc1600Machine
+        | Content::Pc1403Machine
         | Content::Ce158Reserve
         | Content::Ce158Variables
         | Content::Text
         | Content::Unknown => bail!(
-            "convert only handles BASIC; got {}. A tokenized file must include a CE-158 or PC-1600 header.",
+            "convert only handles BASIC; got {}. A tokenized file must include a CE-158, PC-1600 or PC-1403 tape header.",
             content.describe()
         ),
     }
@@ -122,13 +139,18 @@ pub fn add_machine_header(
     if payload.is_empty() {
         bail!("machine-language payload is empty");
     }
+    if device == Device::Pc1403 {
+        return pc1403::machine_tape(payload, name, start_addr, run_addr);
+    }
     let (max, what) = match device {
         Device::Pc1500 => (0xFFFF, "16 bits (PC-1500 address)"),
         Device::Pc1600 => (0xFF_FFFF, "24 bits (bank + 16-bit address)"),
+        Device::Pc1403 => unreachable!("handled above"),
     };
     let run_addr = run_addr.unwrap_or(match device {
         Device::Pc1500 => 0xFFFF,
         Device::Pc1600 => (start_addr & 0xFF_0000) | crate::transfer::PC1600_NO_AUTORUN,
+        Device::Pc1403 => unreachable!("handled above"),
     });
     if start_addr > max {
         bail!("start address {start_addr:#X} does not fit in {what}");
@@ -139,6 +161,7 @@ pub fn add_machine_header(
     let max_len = match device {
         Device::Pc1500 => 0x1_0000,
         Device::Pc1600 => 0xFF_FFFF,
+        Device::Pc1403 => unreachable!("handled above"),
     };
     if payload.len() > max_len {
         bail!("machine-language payload of {} bytes is too large for a {device:?} header", payload.len());

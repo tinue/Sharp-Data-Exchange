@@ -13,13 +13,38 @@ GitHub release notes, so keep entries user-facing.
 
 ## [0.3.6] - WIP
 
+### Added
+
+- **PC-1403 / PC-1403H BASIC** (`--device pc1403`, `SDE_DEVICE_PC1403`, `Device::Pc1403`):
+  tokenize and de-tokenize by the PC-1403 ROM's own rules. Its abbreviations (`DE.` is
+  `DEGREE`, `AS.` is `ASN`), no longest match (`TOTAL` is `TO` + `TAL`), spaces dropped
+  outside strings and `REM`, lower case stored upper case, `DATA` tokenized, `√` and `π`,
+  the line-number rules. Checked byte for byte against program areas the real ROM
+  stored in the Calc-U-1403 emulator. The bare output is the lines of the program area,
+  as the PC-1403 stores them, without the end markers.
+- **PC-1403 tape images** (`.tap`, the bytes of a `CSAVE` / `CSAVE M` file with its
+  checksums, as PocketTools and SharpManager write them): `convert` and `info` read
+  BASIC (also with a password) and machine code, `convert` writes BASIC
+  (`--device pc1403`) and machine code (`--start-address`). New file kinds
+  `basic-pc1403` and `ml-sc61860`. `-f img` writes bare program lines (PocketTools'
+  `.img`), and `convert --device pc1403` reads them.
+- C ABI: `SDE_DEVICE_PC1403`, `SDE_CONTENT_PC1403_BASIC`, `sde_payload` (a file's
+  payload without its header and tape checksums) and `sde_tape_image_info` (a tape
+  image's ID, name, password, start address). Additions only: nothing existing changed.
+- `docs/PC-1403-File-Formats.md`: the PC-1403 program files in circulation and why sde
+  reads the ones it does.
+
 ### Changed
 
 - The BASIC keyword table now comes from
   [Sharp-BASIC-Ref](https://github.com/tinue/Sharp-BASIC-Ref)'s `Keyword-Tokens.md`, a
   git submodule (clone with `--recursive`), and is generated at build time. The Java
   SharpBasicShared project and `tools/extract_keywords.py` are no longer needed. The
-  token tables are unchanged.
+  PC-1500 and PC-1600 token tables are unchanged; the file's `Code` column may now be 2
+  or 4 hex digits.
+
+- `sde info` on a BASIC listing names the PC-1403 among the keyword tables it
+  tokenizes for.
 
 - Recommended PC-1600 setting for sending is now `SNDSTAT "COM1:",24,0` (was `28,0`):
   the PC-1600 then waits for the PC's RTS before each byte, so RTS/CTS works in both

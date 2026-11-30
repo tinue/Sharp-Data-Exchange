@@ -9,6 +9,9 @@
 //! intended name/code lookup, e.g.
 //!   PC1500_SET = Pc1500 ++ Ce150 ++ Ce158
 //!   PC1600_SET = Ce150 ++ Ce158 ++ Pc1600
+//!
+//! `PC1403_SET` is the PC-1403's one table, in the ROM's order (main table, then the
+//! `EF` table); the order decides its abbreviations (see [`crate::pc1403`]).
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -24,10 +27,24 @@ pub struct Keyword {
     pub name: &'static str,
     /// Shortest keyboard prefix; equals `name` when there is no shorter abbreviation.
     pub abbrev: &'static str,
-    /// 2-byte ROM token, big-endian, e.g. 0xF097.
+    /// ROM token as stored in a program line, big-endian: `0xF097` (PC-1500 `PRINT`, two
+    /// bytes), `0xDE` (PC-1403 `PRINT`, one byte), `0xEFA8` (PC-1403 `RENUM`, prefix `EF`).
     pub code: u16,
+    /// Bytes `code` takes in a program line: 1 or 2.
+    pub len: u8,
     pub category: Category,
     pub kind: Kind,
+}
+
+impl Keyword {
+    /// Append the token's bytes, as stored in a program line, to `out`.
+    pub fn write_to(&self, out: &mut Vec<u8>) {
+        let [hi, lo] = self.code.to_be_bytes();
+        if self.len == 2 {
+            out.push(hi);
+        }
+        out.push(lo);
+    }
 }
 
 include!(concat!(env!("OUT_DIR"), "/keywords_data.rs"));
@@ -49,6 +66,20 @@ mod tests {
     fn pool_sizes() {
         assert_eq!(PC1500_SET.len(), 122);
         assert_eq!(PC1600_SET.len(), 213);
+        assert_eq!(PC1403_SET.len(), 114);
+    }
+
+    #[test]
+    fn code_lengths() {
+        assert!(PC1500_SET.iter().chain(PC1600_SET).all(|k| k.len == 2));
+        assert_eq!(PC1403_SET.iter().filter(|k| k.len == 1).count(), 97);
+        assert!(PC1403_SET.iter().filter(|k| k.len == 2).all(|k| k.code >> 8 == 0xEF));
+        let print = by_name(PC1403_SET, "PRINT").unwrap();
+        let mut b = Vec::new();
+        print.write_to(&mut b);
+        by_name(PC1403_SET, "RENUM").unwrap().write_to(&mut b);
+        by_name(PC1500_SET, "PRINT").unwrap().write_to(&mut b);
+        assert_eq!(b, [0xDE, 0xEF, 0xA8, 0xF0, 0x97]);
     }
 
     #[test]

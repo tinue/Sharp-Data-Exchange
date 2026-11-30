@@ -604,3 +604,99 @@ fn header_is_current() {
         assert!(h.contains(sym), "generated header missing {sym}");
     }
 }
+
+fn ffi_tokenize(device: SdeDevice, with_header: i32, name: Option<&str>, src: &[u8]) -> Vec<u8> {
+    let name = name.map(|n| CString::new(n).unwrap());
+    let (mut out, mut out_len) = (ptr::null_mut(), 0usize);
+    let rc = unsafe {
+        sde_tokenize(
+            device,
+            with_header,
+            SdeSegmentMarker::Memory,
+            name.as_ref().map_or(ptr::null(), |n| n.as_ptr()),
+            src.as_ptr(),
+            src.len(),
+            &mut out,
+            &mut out_len,
+        )
+    };
+    assert_eq!(rc, SDE_OK, "err: {}", last_error());
+    take_buf(out, out_len)
+}
+
+fn ffi_detokenize(device: SdeDevice, data: &[u8]) -> String {
+    let (mut out, mut out_len) = (ptr::null_mut(), 0usize);
+    let rc = unsafe { sde_detokenize(device, data.as_ptr(), data.len(), SdeLineEnding::Lf, &mut out, &mut out_len) };
+    assert_eq!(rc, SDE_OK, "err: {}", last_error());
+    String::from_utf8(take_buf(out, out_len)).unwrap()
+}
+
+fn ffi_payload(data: &[u8]) -> Result<Vec<u8>, String> {
+    let (mut out, mut out_len) = (ptr::null_mut(), 0usize);
+    match unsafe { sde_payload(data.as_ptr(), data.len(), &mut out, &mut out_len) } {
+        SDE_OK => Ok(take_buf(out, out_len)),
+        _ => Err(last_error()),
+    }
+}
+
+#[test]
+fn pc1403_tokenize_detokenize_and_tape_image() {
+    let src = fixture("pc1403/program.bas");
+    let ram = fixture("pc1403/program.ram.bin");
+    // Bare: the program area's lines, as the ROM stores them (no FF markers).
+    let bare = ffi_tokenize(SdeDevice::Pc1403, 0, None, &src);
+    assert_eq!(bare, &ram[1..ram.len() - 1]);
+    // With the header: a CSAVE tape image.
+    let tap = ffi_tokenize(SdeDevice::Pc1403, 1, Some("prog"), &src);
+    assert_eq!(file_kind(&tap), "basic-pc1403");
+    let fi = file_info(&tap);
+    assert_eq!((fi.payload_offset, fi.payload_len, fi.problems), (0, bare.len(), 0));
+    assert_eq!(cstr(fi.name.as_ptr()), "PROG");
+    assert_eq!(ffi_payload(&tap).unwrap(), bare);
+    // Both de-tokenize to the same listing; the bare form needs the device, and may be
+    // the whole program area with its markers.
+    let listing = ffi_detokenize(SdeDevice::Pc1500, &tap);
+    assert_eq!(ffi_detokenize(SdeDevice::Pc1403, &bare), listing);
+    assert_eq!(ffi_detokenize(SdeDevice::Pc1403, &ram), listing);
+    assert!(listing.starts_with("10 \"A\":CLEAR:WAIT 0:USING\n"), "{listing}");
+    // sde_convert de-tokenizes a tape image and reports its content.
+    let (mut out, mut out_len, mut kind) = (ptr::null_mut(), 0usize, SdeContent::Unknown);
+    let rc = unsafe {
+        sde_convert(SdeDevice::Pc1500, ptr::null(), tap.as_ptr(), tap.len(), SdeLineEnding::Lf, &mut out, &mut out_len, &mut kind)
+    };
+    assert_eq!(rc, SDE_OK);
+    assert_eq!(String::from_utf8(take_buf(out, out_len)).unwrap(), listing);
+    assert!(matches!(kind, SdeContent::Pc1403Basic));
+}
+
+#[test]
+fn pc1403_tape_image_info() {
+    let tap = fixture("pc1403/tap/CHRONO.tap");
+    let mut t: SdeTapeImage = unsafe { std::mem::zeroed() };
+    assert_eq!(unsafe { sde_tape_image_info(tap.as_ptr(), tap.len(), &mut t) }, SDE_OK);
+    assert_eq!((t.tape_id, t.payload_len, t.problems), (0x70, 236, 0));
+    assert_eq!(cstr(t.name.as_ptr()), "CHRONO");
+    assert_eq!(cstr(t.password.as_ptr()), "");
+
+    let code = sharpdx::convert::add_machine_header(&[1, 2, 3, 4], sharpdx::Device::Pc1403, Some("AB"), 0x8100, None).unwrap();
+    assert_eq!(file_kind(&code), "ml-sc61860");
+    let fi = file_info(&code);
+    assert_eq!((fi.load_addr, fi.run_addr, fi.autorun, fi.payload_len), (0x8100, 0, 0, 4));
+    assert_eq!(unsafe { sde_tape_image_info(code.as_ptr(), code.len(), &mut t) }, SDE_OK);
+    assert_eq!((t.tape_id, t.start_addr, t.reserved, t.payload_len), (0x76, 0x8100, [0; 4], 4));
+    assert_eq!(ffi_payload(&code).unwrap(), [1, 2, 3, 4]);
+
+    // A flipped data byte: still read, but damaged.
+    let mut bad = code.clone();
+    bad[20] ^= 1;
+    assert_eq!(file_kind(&bad), "damaged");
+    assert_eq!(unsafe { sde_tape_image_info(bad.as_ptr(), bad.len(), &mut t) }, SDE_OK);
+    assert_ne!(t.problems & SDE_PROBLEM_BAD_PAYLOAD, 0);
+    assert!(ffi_payload(&bad).unwrap_err().contains("checksum"));
+
+    assert_eq!(unsafe { sde_tape_image_info(b"10 END\n".as_ptr(), 7, &mut t) }, SDE_ERR);
+    assert!(ffi_payload(b"10 END\n").is_err());
+    // The other headers' payloads.
+    let ce = fixture("depreciation-tokenized-ce158header.bin");
+    assert_eq!(ffi_payload(&ce).unwrap(), &ce[27..]);
+}

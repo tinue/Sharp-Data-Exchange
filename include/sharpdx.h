@@ -9,6 +9,22 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+/*
+ Highest line number the PC-1403 accepts (FEFF; a first byte FF would read as the end
+ marker).
+ */
+#define MAX_LINE_NUMBER 65279
+
+/*
+ The prefix byte of the second keyword table.
+ */
+#define EF_PREFIX 239
+
+/*
+ The program area's start and end marker.
+ */
+#define END_MARKER 255
+
 #define SDE_OK 0
 
 #define SDE_ERR -1
@@ -89,6 +105,11 @@
 #define SDE_FILE_NAME_SIZE 49
 
 /*
+ Bytes in `SdeTapeImage::name` / `password`: 7 PC-1403 characters as UTF-8, plus the NUL.
+ */
+#define SDE_TAPE_NAME_SIZE 22
+
+/*
  Not a RIFF/WAVE file (or a WAV encoding that can't be read).
  */
 #define SDE_ERR_WAV_FORMAT -12
@@ -131,6 +152,10 @@ typedef enum {
      Plain text that is not a BASIC listing (every character in the Sharp set).
      */
     SDE_CONTENT_TEXT = 4,
+    /*
+     Tokenized BASIC in a PC-1403 tape image (`.tap`).
+     */
+    SDE_CONTENT_PC1403_BASIC = 5,
 } SdeContent;
 
 /*
@@ -139,6 +164,11 @@ typedef enum {
 typedef enum {
     SDE_DEVICE_PC1500 = 0,
     SDE_DEVICE_PC1600 = 1,
+    /*
+     PC-1403 / PC-1403H: its own tokens and line rules; the header is a tape image
+     (`.tap`).
+     */
+    SDE_DEVICE_PC1403 = 2,
 } SdeDevice;
 
 /*
@@ -359,6 +389,41 @@ typedef struct {
 } SdeFileInfo;
 
 /*
+ The header facts of a PC-1403 tape image (`sde_tape_image_info`).
+ */
+typedef struct {
+    /*
+     Tape ID: `0x70` BASIC, `0x71` BASIC with password, `0x76` machine code (`CSAVE M`).
+     */
+    uint32_t tape_id;
+    /*
+     File name, UTF-8, NUL-terminated, `""` if none.
+     */
+    char name[SDE_TAPE_NAME_SIZE];
+    /*
+     `0x71`: the password, UTF-8, NUL-terminated; else `""`.
+     */
+    char password[SDE_TAPE_NAME_SIZE];
+    /*
+     `0x76`: the first four header bytes. Their meaning is not settled; real machines
+     write varying values, so don't insist on any.
+     */
+    uint8_t reserved[4];
+    /*
+     `0x76`: start (load) address; else `0`.
+     */
+    uint32_t start_addr;
+    /*
+     Payload bytes without the tape checksums (program lines, or machine code).
+     */
+    size_t payload_len;
+    /*
+     `SDE_PROBLEM_*` bits, as `sde_file_info` reports them.
+     */
+    uint32_t problems;
+} SdeTapeImage;
+
+/*
  One file decoded from a tape.
  */
 typedef struct {
@@ -426,7 +491,8 @@ int32_t sde_detect(const uint8_t *input, size_t in_len, SdeContent *out_kind);
 
 /*
  ASCII BASIC bytes -> tokenized payload. `with_header != 0` prepends the serial
- header. `segment_marker` selects how a `#SEGMENT` line renders -- see
+ header (`SDE_DEVICE_PC1403`: writes a PC-1403 tape image, `CSAVE` ID 70; without it,
+ the program lines as the PC-1403 stores them, no end marker). `segment_marker` selects how a `#SEGMENT` line renders -- see
  [`SdeSegmentMarker`] (`SDE_SEGMENT_MARKER_WIRE` is what `SAVE "COM1:"` sends).
 
  # Safety
@@ -443,8 +509,9 @@ int32_t sde_tokenize(SdeDevice device,
                      size_t *out_len);
 
 /*
- Tokenized bytes -> ASCII BASIC (UTF-8). Accepts a CE-158 / PC-1600 header (device
- then taken from it) or a bare payload (uses `device`). `line_ending` sets the
+ Tokenized bytes -> ASCII BASIC (UTF-8). Accepts a CE-158 / PC-1600 header or a
+ PC-1403 tape image (device then taken from it) or a bare payload (uses `device`; a
+ bare PC-1403 payload may start with the `FF` start marker and end at an `FF`). `line_ending` sets the
  listing's line terminator (`SDE_LINE_ENDING_PLATFORM` = the host default).
 
  # Safety
@@ -546,17 +613,21 @@ int32_t sde_disk_delete(uint8_t *side_buf,
 
 /*
  Classify `in` as a one-word token: `basic-ascii`, `basic-pc1500`, `basic-pc1600`,
- `ml-lh5801`, `ml-z80`, `raw-lh5801`, `raw-z80`, `raw`, `reserve`, `reserve-text`,
+ `basic-pc1403`, `ml-lh5801`, `ml-z80`, `ml-sc61860`, `raw-lh5801`, `raw-z80`, `raw`, `reserve`, `reserve-text`,
  `variables`, `variables-text`, `text`, `empty`, `wav-pc1500`, `wav-pc1600`, `wav` —
  or `damaged` if the file has a fatal problem (`SDE_PROBLEM_FATAL`). `raw-*` are
  heuristic CPU guesses. For a cassette WAV (`wav-*`) the other `SdeFileInfo` fields
- describe the first file on the tape; `sde_wav_decode` gets its serial image.
+ describe the first file on the tape; `sde_wav_decode` gets its serial image. For a
+ PC-1403 tape image (`basic-pc1403`, `ml-sc61860`) `payload_offset` is 0 and
+ `payload_len` the payload without the tape checksums; `sde_payload` gives it.
  `*out_kind` receives a static NUL-terminated string: do not free it.
 
  # Safety
  `in`/`in_len` describe a readable buffer; `out_kind` is writable.
  */
-int32_t sde_file_kind(const uint8_t *input, size_t in_len, const char **out_kind);
+int32_t sde_file_kind(const uint8_t *input,
+                      size_t in_len,
+                      const char **out_kind);
 
 /*
  Classify `in` and fill `*out` with what a loader needs: the kind token, problem
@@ -566,6 +637,26 @@ int32_t sde_file_kind(const uint8_t *input, size_t in_len, const char **out_kind
  `in`/`in_len` describe a readable buffer; `out` is a writable `SdeFileInfo`.
  */
 int32_t sde_file_info(const uint8_t *input, size_t in_len, SdeFileInfo *out);
+
+/*
+ The payload of a file with a header, as a loader puts it into memory: the bytes after
+ a CE-158 / PC-1600 header, or a PC-1403 tape image's program lines (no end marker) or
+ machine code, without the tape checksums. Fails for headerless content, a cassette WAV
+ (decode a file first) and a file with a fatal problem. Free `*out` with `sde_buf_free`.
+
+ # Safety
+ `in`/`in_len` describe a readable buffer; `out`/`out_len` are writable.
+ */
+int32_t sde_payload(const uint8_t *input, size_t in_len, uint8_t **out, size_t *out_len);
+
+/*
+ Read the header of a PC-1403 tape image into `*out`. Fails (`SDE_ERR`) if `in` is not
+ one; a damaged image still fills `*out`, with `problems` set.
+
+ # Safety
+ `in`/`in_len` describe a readable buffer; `out` is a writable `SdeTapeImage`.
+ */
+int32_t sde_tape_image_info(const uint8_t *input, size_t in_len, SdeTapeImage *out);
 
 /*
  Count the files on the tape in `in` that decode safely. `*out_issues` (may be NULL)

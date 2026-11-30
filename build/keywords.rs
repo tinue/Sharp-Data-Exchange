@@ -18,6 +18,8 @@ struct Row {
     name: String,
     abbrev: String,
     code: u16,
+    /// Bytes the code takes in a program line: 1 (2 hex digits) or 2 (4 hex digits).
+    len: u8,
     kind: String,
 }
 
@@ -82,7 +84,7 @@ fn parse(text: &str) -> Result<(Vec<Table>, Vec<Set>), Errors> {
     let mut section = Section::Other;
     // Per table: name -> line, code -> line (duplicate detection).
     let mut seen_names: Vec<HashMap<String, usize>> = Vec::new();
-    let mut seen_codes: Vec<HashMap<u16, usize>> = Vec::new();
+    let mut seen_codes: Vec<HashMap<(u8, u16), usize>> = Vec::new();
 
     for (i, raw) in text.lines().enumerate() {
         let line_no = i + 1;
@@ -222,10 +224,10 @@ fn parse(text: &str) -> Result<(Vec<Table>, Vec<Set>), Errors> {
                                 format!("keyword `{}` already on line {prev}", row.name),
                             ));
                         }
-                        if let Some(prev) = seen_codes[idx].insert(row.code, line_no) {
+                        if let Some(prev) = seen_codes[idx].insert((row.len, row.code), line_no) {
                             errors.push((
                                 line_no,
-                                format!("code {:04X} already on line {prev}", row.code),
+                                format!("code {} already on line {prev}", hex_code(row.code, row.len)),
                             ));
                         }
                         tables[idx].rows.push(row);
@@ -345,10 +347,11 @@ fn parse_row(cells: &[String]) -> Result<Row, String> {
         return Err(format!("Abbrev `{abbrev}` is not a prefix of `{name}`"));
     }
     let code_cell = &cells[2];
-    if code_cell.len() != 4 || !code_cell.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(format!("Code must be 4 hex digits, got {code_cell:?}"));
+    if !matches!(code_cell.len(), 2 | 4) || !code_cell.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(format!("Code must be 2 or 4 hex digits, got {code_cell:?}"));
     }
     let code = u16::from_str_radix(code_cell, 16).unwrap();
+    let len = (code_cell.len() / 2) as u8;
     let kind = cells[3].clone();
     if !KINDS.contains(&kind.as_str()) {
         return Err(format!(
@@ -360,8 +363,18 @@ fn parse_row(cells: &[String]) -> Result<Row, String> {
         name,
         abbrev,
         code,
+        len,
         kind,
     })
+}
+
+/// `code` as the 2 or 4 hex digits it was written with.
+fn hex_code(code: u16, len: u8) -> String {
+    if len == 1 {
+        format!("{code:02X}")
+    } else {
+        format!("{code:04X}")
+    }
 }
 
 fn render(tables: &[Table], sets: &[Set], src: &Path) -> String {
@@ -391,8 +404,8 @@ fn render(tables: &[Table], sets: &[Set], src: &Path) -> String {
             for r in &t.rows {
                 let _ = writeln!(
                     s,
-                    "    Keyword {{ name: {:?}, abbrev: {:?}, code: 0x{:04X}, category: Category::{}, kind: Kind::{} }},",
-                    r.name, r.abbrev, r.code, t.id, r.kind
+                    "    Keyword {{ name: {:?}, abbrev: {:?}, code: 0x{}, len: {}, category: Category::{}, kind: Kind::{} }},",
+                    r.name, r.abbrev, hex_code(r.code, r.len), r.len, t.id, r.kind
                 );
             }
         }

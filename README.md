@@ -4,8 +4,8 @@ Transfer BASIC programs and machine-language code to/from a Sharp PC-1500 /
 PC-1500A / PC-1600 pocket computer over serial, read and write files on
 [Calc-U-1600](https://github.com/tinue/Calc-U-1600) CE-1600F floppy images, read and
 write cassette-tape WAV files (and play them to a CE-150 / CE-1600P through the sound
-output), and tokenize/de-tokenize BASIC listings offline — no Java runtime, a single
-self-contained binary. This is the
+output), and tokenize/de-tokenize BASIC listings offline — PC-1403 / PC-1403H BASIC and
+tape images (`.tap`) included — no Java runtime, a single self-contained binary. This is the
 Rust reimplementation of the Java
 [`SharpDataExchangeJava`](https://github.com/tinue/SharpDataExchangeJava), with
 **byte-identical `convert` output** to the Java tool on the checked-in fixtures.
@@ -327,6 +327,8 @@ tape, `convert`):
 | Reserve Area | `.sdar` | `.bsdar` |
 | Variables | `.sdav` | `.bsdav` |
 | Machine code | — | `.bin` |
+| PC-1403 tape image (BASIC or machine code) | — | `.tap` |
+| PC-1403 bare program lines | — | `.img` |
 | Text | `.txt` | — |
 | Unrecognized data | — | `.bin` |
 
@@ -571,18 +573,21 @@ sde convert [options] <infile> [<outfile>]
 No Pocket Computer or serial connection involved. Direction is chosen from file
 content:
 
-* ASCII BASIC in → tokenized BASIC out (wrapped in a CE-158 or PC-1600 header,
-  chosen by `--device`), so the result can be sent later with `put` or read
-  back with `convert`.
+* ASCII BASIC in → tokenized BASIC out (wrapped in a CE-158 or PC-1600 header, or a
+  PC-1403 tape image, chosen by `--device`), so the result can be sent later with `put`
+  or read back with `convert`. `-f img` writes the bare program lines instead, without
+  a header (`.img`, as PocketTools' `bas2img` does).
 * Tokenized BASIC in → ASCII BASIC out. The input **must** carry a CE-158 or
-  PC-1600 header; a headerless tokenized payload is rejected.
+  PC-1600 header or be a PC-1403 tape image; a headerless tokenized payload is
+  rejected, except a bare PC-1403 image (`.img`) with `--device pc1403`: nothing in a
+  bare image says which machine it is for.
 * Machine code **with** a CE-158 or PC-1600 header in → the bare machine code out,
   header stripped (`prog.bin` → `prog.pure.bin`). The load and run addresses are
   printed, since the output no longer records them. Bytes after the length the
   header records are dropped.
 * Headerless input **with `--start-address`** → machine code behind a new MACHINE
   header, CE-158 or PC-1600 per `--device` (`prog.bin` → `prog.ce158.bin` /
-  `prog.pc1600.bin`). `--start-address` is what marks the input as machine code,
+  `prog.pc1600.bin`), or a PC-1403 `CSAVE M` tape image (`prog.tap`). `--start-address` is what marks the input as machine code,
   so it is required: headerless input that is not a BASIC listing is an error
   without it. An input that already has a header is an error too (strip it first).
 
@@ -608,10 +613,11 @@ not accepted).
 
 | Option | Description |
 |---|---|
-| `-d`, `--device <device>` | `pc1500` (default), `pc1500a`, `pc1600`, `pc1600emul`. Selects the keyword table + header flavor when tokenizing, and the header flavor for `--start-address`. Ignored when de-tokenizing or stripping (device comes from the input header). |
+| `-d`, `--device <device>` | `pc1500` (default), `pc1500a`, `pc1600`, `pc1600emul`, `pc1403`. Selects the keyword table + header flavor when tokenizing, and the header flavor for `--start-address`. Ignored when de-tokenizing or stripping (device comes from the input header), except for a bare PC-1403 image. `pc1403` works with `convert` and `info` only. |
+| `-f`, `--format <fmt>` | `wav`: write a cassette WAV (PC-1500/1600). `img`: tokenize into bare program lines, no header (`.img`). |
 | `--eol <eol>` | Line ending for a de-tokenized listing: `auto` (default; CRLF on Windows, LF elsewhere), `lf`, `crlf`, `cr`. Ignored when tokenizing — CR and CRLF input are always accepted. |
 | `--start-address <hex>` | Add a machine-code header with this load address to a headerless input (e.g. `38C5` or `0x38C5`). PC-1500: 16-bit. PC-1600: 24-bit, bank in the top byte (e.g. `1C000` = bank 1, `C000`). |
-| `--run-address <hex>` | Auto-run address for the added header; requires `--start-address`. Default: no auto-start (`FFFF`; on the PC-1600 in the load address's bank, as `BSAVE` writes it). |
+| `--run-address <hex>` | Auto-run address for the added header; requires `--start-address`. Default: no auto-start (`FFFF`; on the PC-1600 in the load address's bank, as `BSAVE` writes it). A PC-1403 tape image has no run address. |
 | `-v`, `--verbose` | Explain each step on stderr: bytes read, detected content, keyword table / header used, the header found or added (flavor, size, filename, load/run address, payload length), dropped trailing bytes, bytes written. |
 
 ```
@@ -637,7 +643,40 @@ sde convert -d pc1600 prog.bin --start-address 1C000 --run-address 1C000
 
 sde convert prog.ce158.bin
     → prog.pure.bin  (header stripped)
+
+sde convert -d pc1403 game.bas
+    → game.tap  (PC-1403 tape image, CSAVE "GAME")
+
+sde convert game.tap
+    → game.bas  (readable listing)
+
+sde convert -d pc1403 -f img game.bas
+    → game.img  (bare program lines, as the PC-1403 stores them)
+
+sde convert -d pc1403 game.img
+    → game.bas  (a bare image needs the device)
+
+sde convert -d pc1403 code.bin --start-address E030
+    → code.tap  (CSAVE M tape image, start E030)
 ```
+
+#### PC-1403
+
+`--device pc1403` tokenizes as the PC-1403 ROM does when a line is typed, checked byte
+for byte against the real ROM in an emulator: abbreviations by the ROM's table order
+(`D.` is `DIM`, `DE.` is `DEGREE`, `AS.` is `ASN`), no longest match (`TOTAL` is `TO` +
+`TAL`), spaces dropped outside strings and `REM` (`P R I N T` is `PRINT`), lower case
+stored upper case, `DATA` tokenized, `√` and `π` as the characters FC and FB, one `:`
+after the line number dropped, lines sorted, and a line number alone deleting its line.
+A listing with a character the PC-1403 does not have is an error. This differs in places
+from PocketTools' `bas2img`, which has its own abbreviation table and drops the space
+after `REM`.
+
+Its file header is a tape image, `.tap`: the bytes of a `CSAVE` / `CSAVE M` file with
+all checksums, as PocketTools (`bin2wav --tap`) and SharpManager write them; sde writes
+the same bytes as PocketTools. Read: BASIC (with or without password) and machine code;
+written: BASIC and machine code. PC-1403 cassette WAVs, serial and disk transfer are not
+supported yet. The formats in circulation: [docs/PC-1403-File-Formats.md](docs/PC-1403-File-Formats.md).
 
 With `-v`:
 
@@ -677,7 +716,8 @@ LH5801 machine code, CE-158 header
 |---|---|
 | `PC-1500 tokenized BASIC program, CE-158 header` / `PC-1600 tokenized BASIC program, PC-1600 header` | header, name (CE-158), payload size, line count, line-number range |
 | `LH5801 machine code, CE-158 header` / `Z80 (SC7852) machine code, PC-1600 header` | header, name (CE-158), load / end / run address (PC-1600 with its bank), payload size |
-| `ASCII BASIC listing` | line count, line-number range, line endings, `1A` end mark, which keyword tables (PC-1500, PC-1600) tokenize it |
+| `PC-1403 tokenized BASIC program, PC-1403 tape image` / `SC61860 machine code, PC-1403 tape image (CSAVE M)` | name, tape ID, password, payload size; line count and range (BASIC); load / end address and the four unsettled header bytes (machine code). A checksum that does not match is a warning |
+| `ASCII BASIC listing` | line count, line-number range, line endings, `1A` end mark, which keyword tables (PC-1500, PC-1600, PC-1403) tokenize it |
 | `Reserve Area, CE-158 header` / `Reserve Area, SDAR text` | name, number of assigned keys |
 | `Variables, CE-158 header` / `Variables, SDAV text` | name, number of variables |
 | `Plain text` | line count, line endings, `1A` end mark |
