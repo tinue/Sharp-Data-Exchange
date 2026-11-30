@@ -13,6 +13,14 @@ GitHub release notes, so keep entries user-facing.
 
 ## [0.3.7] - WIP
 
+### Fixed
+
+- BASIC listings that line their statements up in a column (`10    REM ...`, several
+  spaces after the line number) are now recognised as BASIC. Before, they were taken for
+  plain text (or, with CP437 characters such as `√`, for unknown data). Padded lines count
+  only while their line numbers go up and the statement doesn't start with a digit, so
+  number-column data files are still treated as text.
+
 ## [0.3.6] - 2026-11-30
 
 ### Added
