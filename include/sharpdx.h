@@ -65,6 +65,13 @@
 #define SDE_DISK_FORCE 1
 
 /*
+ `flags` of `sde_disk_put`: no directory timestamp (all its fields zero), as a drive
+ without a clock writes (the CE-140F); `when` is then not read. Runs repeat byte for
+ byte.
+ */
+#define SDE_DISK_NO_TIME 2
+
+/*
  `run_addr` for `sde_disk_put` in machine mode: no auto-start.
  */
 #define SDE_DISK_NO_RUN 4294967295
@@ -579,7 +586,9 @@ int32_t sde_disk_get(const uint8_t *side_buf,
  Store `input` as `name` on a side, converted per `mode` (see [`SdeDiskPutMode`]).
  `start_addr`/`run_addr` are used in `Machine` mode only (24-bit, bank in bits 16-23;
  `run_addr == SDE_DISK_NO_RUN` = no auto-start). `flags` may contain `SDE_DISK_FORCE`
- to replace an existing file. `when` is the directory timestamp, NULL = now (UTC).
+ to replace an existing file, `SDE_DISK_NO_TIME` for no timestamp. `when` is the
+ directory timestamp, NULL = now (UTC). `Raw` stores any bytes as given (a PC-1403
+ file with its own 16-byte header too).
 
  # Safety
  `side_buf` points to `side_len` writable bytes; `name` is a C string; `input`/`in_len`
@@ -610,6 +619,40 @@ int32_t sde_disk_delete(uint8_t *side_buf,
                         const char *name_or_pattern,
                         uint32_t flags,
                         size_t *out_deleted);
+
+/*
+ Format a side as the CE-1600P's `INIT` does (the FAT with media id `F2` and its copy,
+ an empty directory, everything else zero): what a `formatted` disk's side holds.
+
+ # Safety
+ `side_buf` points to `side_len` writable bytes.
+ */
+int32_t sde_disk_format(uint8_t *side_buf, size_t side_len);
+
+/*
+ Rename file `from` to `to` (`NAME.EXT`, case-insensitive) in place. `SDE_ERR_EXISTS`
+ when `to` names another file, `SDE_ERR_PROTECTED` for a write-protected file,
+ `SDE_ERR_NOT_FOUND`, `SDE_ERR_BAD_NAME`.
+
+ # Safety
+ `side_buf` points to `side_len` writable bytes; `from` and `to` are C strings.
+ */
+int32_t sde_disk_rename(uint8_t *side_buf, size_t side_len, const char *from, const char *to);
+
+/*
+ Set the attribute bits `set_mask` and clear `clear_mask` (bit 0 write-protected, bit 2
+ hidden) on `name_or_pattern` (`*`/`?` wildcards as `sde_disk_delete`). `*out_count` (if
+ non-NULL) receives the number of files changed; no match is `SDE_ERR_NOT_FOUND`.
+
+ # Safety
+ As `sde_disk_delete`; `out_count` is NULL or writable.
+ */
+int32_t sde_disk_set_attr(uint8_t *side_buf,
+                          size_t side_len,
+                          const char *name_or_pattern,
+                          uint8_t set_mask,
+                          uint8_t clear_mask,
+                          size_t *out_count);
 
 /*
  Classify `in` as a one-word token: `basic-ascii`, `basic-pc1500`, `basic-pc1600`,

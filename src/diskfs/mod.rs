@@ -162,7 +162,8 @@ pub struct Volume<B> {
 
 impl<B: AsRef<[u8]>> Volume<B> {
     /// Mount a CE-1600F side. Fails with [`DiskError::NotFormatted`] unless FAT byte 0 is
-    /// the media id `F2`.
+    /// the media id `F2`. The CE-140F (PC-1403) takes the same disk: its 62 464 bytes and
+    /// 48 files per side are this layout's.
     pub fn open_floppy_side(buf: B) -> Result<Self, DiskError> {
         Self::open(buf, Geometry::CE1600F)
     }
@@ -311,9 +312,50 @@ impl<B: AsRef<[u8]>> Volume<B> {
     }
 }
 
+/// Format a CE-1600F side as the CE-1600P's `INIT` leaves it: every byte zero but the
+/// media id `F2` at the head of the FAT and of its copy (Calc-U's bundled "Formatted"
+/// disk). Fails only for a buffer of the wrong size.
+pub fn format_floppy_side(buf: &mut [u8]) -> Result<(), DiskError> {
+    let geo = Geometry::CE1600F;
+    if buf.len() != geo.volume_size() {
+        return Err(DiskError::Corrupt(format!("side is {} bytes, expected {}", buf.len(), geo.volume_size())));
+    }
+    buf.fill(0);
+    buf[geo.fat_offset()] = geo.media_id;
+    if let Some(copy) = geo.fat_copy_sector {
+        buf[copy * geo.sector_size] = geo.media_id;
+    }
+    Ok(())
+}
+
 impl<B: AsRef<[u8]> + AsMut<[u8]>> Volume<B> {
     fn bytes_mut(&mut self) -> &mut [u8] {
         self.buf.as_mut()
+    }
+
+    /// Rename `entry` to `to` in place (its clusters and the rest of its entry stay).
+    /// Refused for a write-protected file and when `to` names another file.
+    pub fn rename(&mut self, entry: &DirEntry, to: &FileName) -> Result<DirEntry, DiskError> {
+        if entry.is_protected() {
+            return Err(DiskError::Protected(entry.name.to_string()));
+        }
+        if let Some(other) = self.find(to) {
+            if other.slot != entry.slot {
+                return Err(DiskError::Exists(to.to_string()));
+            }
+        }
+        let off = self.geo.dir_offset(entry.slot);
+        self.bytes_mut()[off..off + 11].copy_from_slice(&to.raw());
+        Ok(DirEntry { name: *to, ..entry.clone() })
+    }
+
+    /// Set the attribute bits of `set` and clear those of `clear` (`set` wins where both
+    /// name a bit). Bit 5 stays as the file has it.
+    pub fn set_attr(&mut self, entry: &DirEntry, set: u8, clear: u8) -> DirEntry {
+        let attr = (entry.attr & !clear) | set;
+        let off = self.geo.dir_offset(entry.slot);
+        self.bytes_mut()[off + 0x0B] = attr;
+        DirEntry { attr, ..entry.clone() }
     }
 
     fn set_fat(&mut self, cluster: u8, value: u8) {
@@ -567,6 +609,40 @@ mod tests {
         let vol = Volume::open_floppy_side(buf).unwrap();
         let e = vol.find(&name("GLOBUS.BAS")).unwrap();
         assert!(vol.read(&e).unwrap_err().to_string().contains("5 clusters"));
+    }
+
+    #[test]
+    fn format_gives_the_formatted_side() {
+        let mut buf = side("dw.floppy.yaml", Side::A);
+        format_floppy_side(&mut buf).unwrap();
+        assert_eq!(buf, side("formatted.floppy.yaml", Side::A));
+        let vol = Volume::open_floppy_side(buf).unwrap();
+        assert!(vol.list().is_empty());
+        assert_eq!(vol.free_bytes(), 62464);
+        assert!(matches!(format_floppy_side(&mut [0u8; 10]), Err(DiskError::Corrupt(_))));
+    }
+
+    #[test]
+    fn rename_in_place() {
+        let mut vol = Volume::open_floppy_side(side("dw.floppy.yaml", Side::A)).unwrap();
+        let bio = vol.find(&name("BIO.BAS")).unwrap();
+        assert_eq!(vol.rename(&bio, &name("GLOBUS.BAS")), Err(DiskError::Exists("GLOBUS.BAS".into())));
+        let renamed = vol.rename(&bio, &name("life.bas")).unwrap();
+        assert_eq!((renamed.slot, renamed.start_cluster, renamed.size), (bio.slot, bio.start_cluster, bio.size));
+        assert!(vol.find(&name("BIO.BAS")).is_none());
+        assert_eq!(vol.read(&vol.find(&name("LIFE.BAS")).unwrap()).unwrap().len(), 2059);
+        let p = vol.set_attr(&renamed, ATTR_PROTECTED, 0);
+        assert!(matches!(vol.rename(&p, &name("X.BAS")), Err(DiskError::Protected(_))));
+    }
+
+    #[test]
+    fn set_attr_sets_and_clears() {
+        let mut vol = Volume::open_floppy_side(side("dw.floppy.yaml", Side::A)).unwrap();
+        let e = vol.find(&name("BIO.BAS")).unwrap();
+        let p = vol.set_attr(&e, ATTR_PROTECTED, 0);
+        assert_eq!((p.attr, vol.find(&name("BIO.BAS")).unwrap().attr), (0x21, 0x21));
+        let q = vol.set_attr(&p, 0, ATTR_PROTECTED);
+        assert_eq!(q.attr, 0x20);
     }
 
     #[test]

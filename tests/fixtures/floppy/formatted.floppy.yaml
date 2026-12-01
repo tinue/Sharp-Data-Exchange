@@ -1,10 +1,10 @@
-# Calc-U-1600 CE-1600F floppy disk image
-format: ce1600f-floppy
-format-version: 1
+# Sharp-Data-Exchange floppy disk image
+format: sharp-floppy
+format-version: 3
 disk-name: "Formatted"
 saved: 2026-09-19T10:17:46Z
 sides:
-  a:
+  0:
     encoding: addressed-hex
     bytes: |
       $0000: 00...
@@ -12,7 +12,7 @@ sides:
       $0210: 00...
       $0400: F2 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
       $0410: 00...
-  b:
+  1:
     encoding: addressed-hex
     bytes: |
       $0000: 00...

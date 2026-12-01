@@ -1,10 +1,10 @@
-# Calc-U-1600 CE-1600F floppy disk image
-format: ce1600f-floppy
-format-version: 1
+# Sharp-Data-Exchange floppy disk image
+format: sharp-floppy
+format-version: 3
 disk-name: "DiskWorks"
 saved: 2026-09-22T11:33:43Z
 sides:
-  a:
+  0:
     encoding: addressed-hex
     bytes: |
       $0000: 00...
@@ -572,7 +572,7 @@ sides:
       $2DE0: 21 44 3D 54 58 2D 54 47  3A F0 B5 30 3A E6 82 28
       $2DF0: 30 2C 2D 32 35 30 29 3A  E6 84 3A F1 92 1F 01 36
       $2E00: 00...
-  b:
+  1:
     encoding: addressed-hex
     bytes: |
       $0000: 00...
