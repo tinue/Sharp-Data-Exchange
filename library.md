@@ -329,7 +329,7 @@ The disk modules are plain Rust too: `sharpdx::floppy_image` reads and writes
 `sharpdx::VERSION` is the crate version string. `sharpdx::ffi::*` is the same C
 ABI if you need it from Rust (the test suite exercises it that way).
 
-## Disk sides (CE-1600F floppy)
+## Disk sides (the Sharp pocket floppy: CE-1600F, CE-140F)
 
 ```c
 int32_t sde_disk_list  (const uint8_t *side, size_t side_len,
@@ -344,12 +344,17 @@ int32_t sde_disk_put   (uint8_t *side, size_t side_len, const char *name,
                         const SdeDiskTime *when);
 int32_t sde_disk_delete(uint8_t *side, size_t side_len, const char *name_or_pattern,
                         uint32_t flags, size_t *out_deleted);
+int32_t sde_disk_rename(uint8_t *side, size_t side_len, const char *from, const char *to);
+int32_t sde_disk_set_attr(uint8_t *side, size_t side_len, const char *name_or_pattern,
+                          uint8_t set_mask, uint8_t clear_mask, size_t *out_count);
+int32_t sde_disk_format(uint8_t *side, size_t side_len);
 ```
 
-The caller owns the container — for Calc-U-1600, the in-memory disk image — and passes
+The caller owns the container — for Calc-U, the in-memory disk image — and passes
 **one side** of it: `SDE_DISK_SIDE_SIZE` (65536) bytes, side A at offset 0 and side B at
 offset 65536 of the 128 KB image. The library never sees the `.floppy.yaml` file.
-`sde_disk_put` and `sde_disk_delete` change the buffer in place, and only on success.
+The calls that write change the buffer in place, and only on success. The CE-140F
+(PC-1403) takes the same disk: the layout's 62 464 bytes and 48 files per side are its.
 
 * **`sde_disk_list`** fills up to `capacity` `SdeDirEntry` records (name `"NAME.EXT"`,
   attribute, month/day/hour/minute/second, size, `SdeDiskKind`, and for machine code
@@ -365,10 +370,19 @@ offset 65536 of the 128 KB image. The library never sees the `.floppy.yaml` file
   listing as an ASCII program, `MACHINE` wraps headerless code in a header with
   `start_addr` / `run_addr` (`SDE_DISK_NO_RUN` = no auto-start), `RAW` stores the bytes
   as given, `TOKENIZE` tokenizes the input as a BASIC listing even if detection took
-  it for plain text (fails if it has no numbered lines). `flags` = `SDE_DISK_FORCE` replaces an existing file. `when` sets the
-  directory time stamp (the PC-1600 clock has no year); `NULL` uses the current UTC time.
+  it for plain text (fails if it has no numbered lines). `flags`: `SDE_DISK_FORCE`
+  replaces an existing file; `SDE_DISK_NO_TIME` writes no time stamp (all zero, as a
+  drive without a clock does: the CE-140F). Else `when` sets the directory time stamp
+  (the PC-1600 clock has no year); `NULL` uses the current UTC time.
 * **`sde_disk_delete`** takes a name or a `*` / `?` pattern; `*out_deleted` is the
   number of files removed. Write-protected files need `SDE_DISK_FORCE`.
+* **`sde_disk_rename`** renames a file in place: `SDE_ERR_EXISTS` when `to` names
+  another file, `SDE_ERR_PROTECTED` for a write-protected one.
+* **`sde_disk_set_attr`** sets the attribute bits of `set_mask` and clears those of
+  `clear_mask` (bit 0 write-protected, bit 2 hidden) on every file the name or pattern
+  selects; `*out_count` is the number changed.
+* **`sde_disk_format`** leaves the side as the CE-1600P's `INIT` does: the FAT and its
+  copy with media id `F2`, an empty directory, everything else zero.
 
 These are exactly the rules the `sde` CLI applies (see the README's disk-image table).
 

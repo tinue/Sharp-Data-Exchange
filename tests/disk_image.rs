@@ -197,7 +197,7 @@ fn number_column_data_file_stays_text() {
 fn rejects_a_newer_format_version() {
     let dir = scratch("version");
     let text = std::fs::read_to_string(dir.join("blank.floppy.yaml")).unwrap();
-    std::fs::write(dir.join("v2.floppy.yaml"), text.replace("format-version: 1", "format-version: 2")).unwrap();
-    assert!(fails(&dir, &["dir", "v2.floppy.yaml"]).contains("unsupported floppy format-version 2"));
+    std::fs::write(dir.join("v4.floppy.yaml"), text.replace("format-version: 3", "format-version: 4")).unwrap();
+    assert!(fails(&dir, &["dir", "v4.floppy.yaml"]).contains("unsupported floppy format-version 4"));
     let _ = std::fs::remove_dir_all(&dir);
 }

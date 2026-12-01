@@ -11,6 +11,16 @@ GitHub release notes, so keep entries user-facing.
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-01
+
+### Added
+
+- **Disk calls for the CE-140F (PC-1403), which takes the same disk:** `sde_disk_rename`, `sde_disk_set_attr` (the write-protect and hidden bits) and `sde_disk_format` (a side as `INIT` leaves it), and the `sde_disk_put` flag `SDE_DISK_NO_TIME` (no directory time stamp, as a drive without a clock writes).
+
+### Changed
+
+- **Floppy images are version 3** (`format: sharp-floppy`, sides `0` and `1`, optional `description`, `insert-notice` and `template`), the one format of Calc-U's CE-1600F and CE-140F. sde writes version 3 and still reads Calc-U-1600's versions 2 and 1 (`ce1600f-floppy`).
+
 ## [0.3.7] - 2026-11-30
 
 ### Fixed
@@ -451,7 +461,8 @@ GitHub release notes, so keep entries user-facing.
   it lower-case); `testsuite.md` marks those bytes "don't care". Payloads match
   the Java output exactly.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.7...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.8...HEAD
+[0.3.8]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.4...v0.3.5

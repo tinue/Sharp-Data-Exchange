@@ -1,15 +1,18 @@
-//! Calc-U-1600 CE-1600F floppy image files (`<name>.floppy.yaml`) ⇄ two 64 KB sides.
+//! Sharp pocket floppy image files (`<name>.floppy.yaml`) ⇄ two 64 KB sides: the disk of
+//! the PC-1600's CE-1600F and the PC-1403's CE-140F.
 //!
-//! The container format belongs to Calc-U-1600 (`docs/Floppy-Image-Format.md` there;
-//! reader/writer in `Core/Connector/FloppyImageFile.hpp`). This is an independent,
-//! dependency-free implementation of version 1 of that spec:
+//! The container format belongs to Calc-U (`docs/formats/media.md` §2 there; reader and
+//! writer in `library/media/Floppy`). This is an independent, dependency-free
+//! implementation of that spec:
 //!
-//! - the reader accepts the YAML subset Calc-U-1600's own reader does for this file
+//! - the reader accepts the YAML subset Calc-U's own reader does for this file
 //!   (comments, quoted or bare scalars, keys in any order, `bytes: |` block scalars) and
-//!   rejects unknown keys and any `format-version` other than 1;
-//! - the writer emits exactly what Calc-U-1600's `formatFloppyFile` emits, so a file
+//!   rejects unknown keys; it reads version 3 (`sharp-floppy`) and the older Calc-U-1600
+//!   versions 2 (`ce1600f-floppy`, sides `0`/`1`) and 1 (`ce1600f-floppy`, sides `a`/`b`,
+//!   no description, insert notice or template flag);
+//! - the writer emits version 3 exactly as Calc-U's `formatFloppyFile` does, so a file
 //!   rewritten by sde differs from one saved by the emulator only where the bytes differ
-//!   (and in `saved`).
+//!   (and in `saved` and the comment line, which names the writer).
 //!
 //! The filesystem inside a side is not this module's business — see [`crate::diskfs`].
 
@@ -19,8 +22,10 @@ use anyhow::{anyhow, bail, Context, Result};
 
 /// Bytes per side (16 tracks × 8 sectors × 512 bytes).
 pub const SIDE_SIZE: usize = 0x10000;
-pub const FORMAT_TAG: &str = "ce1600f-floppy";
-pub const FORMAT_VERSION: i64 = 1;
+pub const FORMAT_TAG: &str = "sharp-floppy";
+pub const FORMAT_VERSION: i64 = 3;
+/// The tag of versions 1 and 2 (Calc-U-1600 up to 0.9), still read.
+pub const OLD_FORMAT_TAG: &str = "ce1600f-floppy";
 /// File-name suffix Calc-U-1600 scans for.
 pub const FILE_SUFFIX: &str = ".floppy.yaml";
 
@@ -50,10 +55,13 @@ impl Side {
         }
     }
 
-    fn key(self) -> &'static str {
-        match self {
-            Side::A => "a",
-            Side::B => "b",
+    /// The side's key: `0`/`1` from version 2 on, `a`/`b` in version 1.
+    fn key(self, version: i64) -> &'static str {
+        match (self, version) {
+            (Side::A, 1) => "a",
+            (Side::B, 1) => "b",
+            (Side::A, _) => "0",
+            (Side::B, _) => "1",
         }
     }
 }
@@ -70,6 +78,12 @@ impl std::fmt::Display for Side {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FloppyImage {
     pub disk_name: String,
+    /// `description:`, one line; empty: none.
+    pub description: String,
+    /// `insert-notice:`, shown when a template is inserted; empty: none.
+    pub insert_notice: String,
+    /// `template: true`: the emulator never writes the file.
+    pub is_template: bool,
     /// `saved:` timestamp as read (ISO-8601 UTC), if present.
     pub saved: Option<String>,
     /// Side A and side B, [`SIDE_SIZE`] bytes each.
@@ -88,31 +102,45 @@ impl FloppyImage {
 
 // ── reader ──────────────────────────────────────────────────────────────
 
-/// Parse a `.floppy.yaml` file.
+/// Parse a `.floppy.yaml` file (version 3, 2 or 1).
 pub fn parse(text: &str) -> Result<FloppyImage> {
     let root = parse_yaml_maps(text)?;
-    root.require_only(&["format", "format-version", "disk-name", "saved", "sides"])?;
-
     let format = root.scalar("format")?;
-    if format.as_deref() != Some(FORMAT_TAG) {
+    let tag = format.as_deref();
+    if tag != Some(FORMAT_TAG) && tag != Some(OLD_FORMAT_TAG) {
         bail!("not a floppy-disk file (expected 'format: {FORMAT_TAG}')");
     }
     let version = root.scalar("format-version")?.ok_or_else(|| anyhow!("missing 'format-version'"))?;
     let version = parse_int(&version).ok_or_else(|| anyhow!("'format-version' is not an integer: {version:?}"))?;
-    if version != FORMAT_VERSION {
-        bail!("unsupported floppy format-version {version} (sde reads {FORMAT_VERSION})");
+    let known = if tag == Some(FORMAT_TAG) { version == FORMAT_VERSION } else { version == 1 || version == 2 };
+    if !known {
+        bail!("unsupported floppy format-version {version} (sde reads {FORMAT_VERSION}, and 2 and 1 as {OLD_FORMAT_TAG})");
+    }
+    if version == 1 {
+        root.require_only(&["format", "format-version", "disk-name", "saved", "sides"])?;
+    } else {
+        root.require_only(&[
+            "format", "format-version", "disk-name", "description", "insert-notice", "template", "saved", "sides",
+        ])?;
     }
     let disk_name = root.scalar("disk-name")?.ok_or_else(|| anyhow!("missing 'disk-name'"))?;
     if disk_name.is_empty() {
         bail!("empty 'disk-name'");
     }
+    let description = root.scalar("description")?.unwrap_or_default();
+    let insert_notice = root.scalar("insert-notice")?.unwrap_or_default();
+    let is_template = match root.scalar("template")?.as_deref() {
+        None | Some("false") => false,
+        Some("true") => true,
+        Some(v) => bail!("'template' must be true or false, not {v:?}"),
+    };
     let saved = root.scalar("saved")?;
 
     let sides = root.map("sides")?.ok_or_else(|| anyhow!("missing 'sides' mapping"))?;
-    sides.require_only(&["a", "b"])?;
+    sides.require_only(&[Side::A.key(version), Side::B.key(version)])?;
     let mut out = [Vec::new(), Vec::new()];
     for side in Side::BOTH {
-        let key = side.key();
+        let key = side.key(version);
         let node = sides.map(key)?.ok_or_else(|| anyhow!("side '{key}': missing"))?;
         node.require_only(&["encoding", "bytes"])?;
         if node.scalar("encoding")?.as_deref() != Some("addressed-hex") {
@@ -121,7 +149,7 @@ pub fn parse(text: &str) -> Result<FloppyImage> {
         let bytes = node.scalar("bytes")?.ok_or_else(|| anyhow!("side '{key}': missing 'bytes'"))?;
         out[side.index()] = parse_addressed_hex(&bytes, SIDE_SIZE).with_context(|| format!("side '{key}'"))?;
     }
-    Ok(FloppyImage { disk_name, saved, sides: out })
+    Ok(FloppyImage { disk_name, description, insert_notice, is_template, saved, sides: out })
 }
 
 /// Read and parse a `.floppy.yaml` file from disk.
@@ -402,17 +430,31 @@ fn hex_pair(t: &str) -> Option<u8> {
 
 // ── writer ──────────────────────────────────────────────────────────────
 
-/// Serialize with the given `saved` timestamp — byte-identical to Calc-U-1600's
-/// `formatFloppyFile` for the same inputs.
+/// Serialize as version 3 with the given `saved` timestamp — byte-identical to Calc-U's
+/// `formatFloppyFile` for the same inputs, but for the comment line, which names sde.
 pub fn format_with_saved(img: &FloppyImage, saved: &str) -> Result<String> {
     if img.disk_name.is_empty() || img.disk_name.contains(['"', '\n', '\r']) {
         bail!("disk name {:?} cannot be written (empty, or contains '\"' or a newline)", img.disk_name);
     }
+    for (key, value) in [("description", &img.description), ("insert notice", &img.insert_notice)] {
+        if value.contains(['\n', '\r']) || (value.contains('"') && value.contains('\'')) {
+            bail!("{key} {value:?} cannot be written (a newline, or both quote characters)");
+        }
+    }
     let mut out = String::with_capacity(4096);
-    out.push_str("# Calc-U-1600 CE-1600F floppy disk image\n");
+    out.push_str("# Sharp-Data-Exchange floppy disk image\n");
     out.push_str(&format!("format: {FORMAT_TAG}\n"));
     out.push_str(&format!("format-version: {FORMAT_VERSION}\n"));
     out.push_str(&format!("disk-name: \"{}\"\n", img.disk_name));
+    if !img.description.is_empty() {
+        out.push_str(&format!("description: {}\n", quoted(&img.description)));
+    }
+    if !img.insert_notice.is_empty() {
+        out.push_str(&format!("insert-notice: {}\n", quoted(&img.insert_notice)));
+    }
+    if img.is_template {
+        out.push_str("template: true\n");
+    }
     out.push_str(&format!("saved: {saved}\n"));
     out.push_str("sides:\n");
     for side in Side::BOTH {
@@ -420,7 +462,7 @@ pub fn format_with_saved(img: &FloppyImage, saved: &str) -> Result<String> {
         if bytes.len() != SIDE_SIZE {
             bail!("side {side} is {} bytes, expected {SIDE_SIZE}", bytes.len());
         }
-        out.push_str(&format!("  {}:\n", side.key()));
+        out.push_str(&format!("  {}:\n", side.key(FORMAT_VERSION)));
         out.push_str("    encoding: addressed-hex\n");
         out.push_str("    bytes: |\n");
         for line in format_addressed_hex(bytes) {
@@ -430,6 +472,15 @@ pub fn format_with_saved(img: &FloppyImage, saved: &str) -> Result<String> {
         }
     }
     Ok(out)
+}
+
+/// Double-quoted, or single-quoted when the text holds a `"` (Calc-U's `quotedScalar`).
+fn quoted(s: &str) -> String {
+    if s.contains('"') {
+        format!("'{s}'")
+    } else {
+        format!("\"{s}\"")
+    }
 }
 
 /// Serialize with `saved` set to the current UTC time.
@@ -574,7 +625,9 @@ mod tests {
         let ok_a = "      $0000: 00...\n";
         assert!(parse(&minimal("", ok_a)).is_ok());
         let cases: Vec<(String, &str)> = vec![
-            (minimal("", ok_a).replace("format-version: 1", "format-version: 2"), "format-version 2"),
+            (minimal("", ok_a).replace("format-version: 1", "format-version: 4"), "format-version 4"),
+            (minimal("", ok_a).replace("format-version: 1", "format-version: 2"), "unknown key 'a'"),
+            (minimal("description: \"d\"\n", ok_a), "unknown key 'description'"),
             (minimal("", ok_a).replace("format-version: 1\n", ""), "missing 'format-version'"),
             (minimal("", ok_a).replace("ce1600f-floppy", "ce1600m-card"), "not a floppy-disk file"),
             (minimal("", ok_a).replace("\"X\"", "\"\""), "empty 'disk-name'"),
@@ -596,6 +649,22 @@ mod tests {
             let err = format!("{:#}", parse(&text).unwrap_err());
             assert!(err.contains(want), "expected {want:?} in {err:?}");
         }
+    }
+
+    // Versions 2 and 3: sides `0`/`1`, a description, an insert notice and the template
+    // flag; version 3 is written back as it was read but for the comment.
+    #[test]
+    fn reader_versions_2_and_3() {
+        let body = "disk-name: \"D\"\ndescription: 'The \"Progs\" disk'\ninsert-notice: \"INIT it\"\ntemplate: true\nsaved: 2026-01-01T00:00:00Z\nsides:\n  0:\n    encoding: addressed-hex\n    bytes: |\n      $0000: 01...\n  1:\n    encoding: addressed-hex\n    bytes: |\n      $0000: 00...\n";
+        let v3 = format!("# Calc-U-1403 floppy disk image\nformat: sharp-floppy\nformat-version: 3\n{body}");
+        let img = parse(&v3).unwrap();
+        assert_eq!((img.description.as_str(), img.insert_notice.as_str(), img.is_template), ("The \"Progs\" disk", "INIT it", true));
+        assert_eq!((img.sides[0][0xFFFF], img.sides[1][0]), (1, 0));
+        let again = format_with_saved(&img, "2026-01-01T00:00:00Z").unwrap();
+        assert_eq!(again, v3.replace("Calc-U-1403", "Sharp-Data-Exchange"));
+        let v2 = format!("format: ce1600f-floppy\nformat-version: 2\n{body}");
+        assert_eq!(parse(&v2).unwrap(), img);
+        assert!(format!("{:#}", parse(&v3.replace("format-version: 3", "format-version: 2")).unwrap_err()).contains("format-version 2"));
     }
 
     #[test]

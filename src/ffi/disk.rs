@@ -1,4 +1,5 @@
-//! C ABI for files on one CE-1600F floppy side ([`crate::diskfs`] + [`crate::transfer`]).
+//! C ABI for files on one Sharp pocket floppy side, the CE-1600F's and the CE-140F's disk
+//! ([`crate::diskfs`] + [`crate::transfer`]).
 //!
 //! Every call works on a caller-owned side buffer of exactly [`SDE_DISK_SIDE_SIZE`] bytes
 //! (the caller owns the container, e.g. Calc-U-1600's in-memory disk image). Mutating
@@ -8,7 +9,7 @@
 use std::ffi::c_char;
 
 use super::{finish_bytes, guard, opt_str, set_error, slice, SdeLineEnding, SDE_ERR, SDE_ERR_ARGS, SDE_OK};
-use crate::diskfs::{DiskError, DosTimestamp, FileName, Volume};
+use crate::diskfs::{self, DiskError, DosTimestamp, FileName, Volume};
 use crate::registry::Device;
 use crate::transfer::{self, DiskFileKind, Endpoint, Format, GetSpec, PutSpec};
 
@@ -27,6 +28,10 @@ pub const SDE_DISK_SIDE_SIZE: usize = 65536;
 pub const SDE_DISK_MAX_ENTRIES: usize = 48;
 /// `flags`: replace an existing file / delete write-protected files.
 pub const SDE_DISK_FORCE: u32 = 1;
+/// `flags` of `sde_disk_put`: no directory timestamp (all its fields zero), as a drive
+/// without a clock writes (the CE-140F); `when` is then not read. Runs repeat byte for
+/// byte.
+pub const SDE_DISK_NO_TIME: u32 = 2;
 /// `run_addr` for `sde_disk_put` in machine mode: no auto-start.
 pub const SDE_DISK_NO_RUN: u32 = 0xFFFF_FFFF;
 
@@ -248,7 +253,9 @@ pub unsafe extern "C" fn sde_disk_get(
 /// Store `input` as `name` on a side, converted per `mode` (see [`SdeDiskPutMode`]).
 /// `start_addr`/`run_addr` are used in `Machine` mode only (24-bit, bank in bits 16-23;
 /// `run_addr == SDE_DISK_NO_RUN` = no auto-start). `flags` may contain `SDE_DISK_FORCE`
-/// to replace an existing file. `when` is the directory timestamp, NULL = now (UTC).
+/// to replace an existing file, `SDE_DISK_NO_TIME` for no timestamp. `when` is the
+/// directory timestamp, NULL = now (UTC). `Raw` stores any bytes as given (a PC-1403
+/// file with its own 16-byte header too).
 ///
 /// # Safety
 /// `side_buf` points to `side_len` writable bytes; `name` is a C string; `input`/`in_len`
@@ -272,7 +279,9 @@ pub unsafe extern "C" fn sde_disk_put(
         else {
             return SDE_ERR_ARGS;
         };
-        let ts = if when.is_null() {
+        let ts = if flags & SDE_DISK_NO_TIME != 0 {
+            DosTimestamp::default()
+        } else if when.is_null() {
             DosTimestamp::now_utc()
         } else {
             let w = &*when;
@@ -348,6 +357,100 @@ pub unsafe extern "C" fn sde_disk_delete(
                 std::slice::from_raw_parts_mut(side_buf, side_len).copy_from_slice(&copy);
                 if !out_deleted.is_null() {
                     *out_deleted = n;
+                }
+                SDE_OK
+            }
+            Err(e) => fail(e),
+        }
+    })
+}
+
+/// Format a side as the CE-1600P's `INIT` does (the FAT with media id `F2` and its copy,
+/// an empty directory, everything else zero): what a `formatted` disk's side holds.
+///
+/// # Safety
+/// `side_buf` points to `side_len` writable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn sde_disk_format(side_buf: *mut u8, side_len: usize) -> i32 {
+    guard(|| {
+        if side_buf.is_null() || side_len != SDE_DISK_SIDE_SIZE {
+            return SDE_ERR_ARGS;
+        }
+        match diskfs::format_floppy_side(std::slice::from_raw_parts_mut(side_buf, side_len)) {
+            Ok(()) => SDE_OK,
+            Err(e) => fail(e.into()),
+        }
+    })
+}
+
+/// Rename file `from` to `to` (`NAME.EXT`, case-insensitive) in place. `SDE_ERR_EXISTS`
+/// when `to` names another file, `SDE_ERR_PROTECTED` for a write-protected file,
+/// `SDE_ERR_NOT_FOUND`, `SDE_ERR_BAD_NAME`.
+///
+/// # Safety
+/// `side_buf` points to `side_len` writable bytes; `from` and `to` are C strings.
+#[no_mangle]
+pub unsafe extern "C" fn sde_disk_rename(
+    side_buf: *mut u8,
+    side_len: usize,
+    from: *const c_char,
+    to: *const c_char,
+) -> i32 {
+    guard(|| {
+        let (Some(bytes), Some(from), Some(to)) = (side(side_buf, side_len), opt_str(from), opt_str(to)) else {
+            return SDE_ERR_ARGS;
+        };
+        let mut copy = bytes.to_vec();
+        let result = (|| -> anyhow::Result<()> {
+            let mut vol = Volume::open_floppy_side(&mut copy[..])?;
+            let (a, b) = (FileName::parse(from)?, FileName::parse(to)?);
+            let e = vol.find(&a).ok_or_else(|| DiskError::NotFound(a.to_string()))?;
+            vol.rename(&e, &b)?;
+            Ok(())
+        })();
+        match result {
+            Ok(()) => {
+                std::slice::from_raw_parts_mut(side_buf, side_len).copy_from_slice(&copy);
+                SDE_OK
+            }
+            Err(e) => fail(e),
+        }
+    })
+}
+
+/// Set the attribute bits `set_mask` and clear `clear_mask` (bit 0 write-protected, bit 2
+/// hidden) on `name_or_pattern` (`*`/`?` wildcards as `sde_disk_delete`). `*out_count` (if
+/// non-NULL) receives the number of files changed; no match is `SDE_ERR_NOT_FOUND`.
+///
+/// # Safety
+/// As `sde_disk_delete`; `out_count` is NULL or writable.
+#[no_mangle]
+pub unsafe extern "C" fn sde_disk_set_attr(
+    side_buf: *mut u8,
+    side_len: usize,
+    name_or_pattern: *const c_char,
+    set_mask: u8,
+    clear_mask: u8,
+    out_count: *mut usize,
+) -> i32 {
+    guard(|| {
+        let (Some(bytes), Some(pat)) = (side(side_buf, side_len), opt_str(name_or_pattern)) else {
+            return SDE_ERR_ARGS;
+        };
+        let mut copy = bytes.to_vec();
+        let result = (|| -> anyhow::Result<usize> {
+            let mut vol = Volume::open_floppy_side(&mut copy[..])?;
+            let entries = vol.matching(pat)?;
+            for e in &entries {
+                vol.set_attr(e, set_mask, clear_mask);
+            }
+            Ok(entries.len())
+        })();
+        match result {
+            Ok(n) => {
+                std::slice::from_raw_parts_mut(side_buf, side_len).copy_from_slice(&copy);
+                if !out_count.is_null() {
+                    *out_count = n;
                 }
                 SDE_OK
             }

@@ -359,6 +359,45 @@ fn disk_put_and_delete() {
     assert_eq!(list(&side).0.len(), 4);
 }
 
+// The CE-140F's needs: a PC-1403 file kept raw with no timestamp, NAME, SET "P"/" "
+// and INIT.
+#[test]
+fn disk_rename_set_attr_format_and_untimed_raw_put() {
+    use sharpdx::floppy_image::Side;
+    let mut side = floppy_side("formatted.floppy.yaml", Side::A);
+    let pc1403 = [0xFF, 0x20, 0x00, 0x00, 0x21, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0F, 0xFF, 0x00, 0x0A, 0x05, 0xDE, 0x37, 0x0D, 0xFF];
+    let n = CString::new("T.BAS").unwrap();
+    let rc = unsafe {
+        sde_disk_put(side.as_mut_ptr(), side.len(), n.as_ptr(), pc1403.as_ptr(), pc1403.len(), SdeDiskPutMode::Raw, 0, 0, SDE_DISK_NO_TIME, ptr::null())
+    };
+    assert_eq!(rc, SDE_OK, "{}", last_error());
+    // The directory entry's time and date are zero; the bytes come back as stored.
+    assert_eq!(&side[0x600 + 0x16..0x600 + 0x1A], &[0, 0, 0, 0]);
+    let (mut out, mut out_len) = (ptr::null_mut(), 0usize);
+    let rc = unsafe { sde_disk_get(side.as_ptr(), side.len(), n.as_ptr(), SdeDiskGetMode::Raw, SdeLineEnding::Lf, &mut out, &mut out_len, ptr::null_mut()) };
+    assert_eq!(rc, SDE_OK);
+    assert_eq!(take_buf(out, out_len), pc1403);
+
+    let (from, to, other) = (CString::new("t.bas").unwrap(), CString::new("U.BAS").unwrap(), CString::new("V.BAS").unwrap());
+    assert_eq!(unsafe { sde_disk_rename(side.as_mut_ptr(), side.len(), from.as_ptr(), to.as_ptr()) }, SDE_OK);
+    assert_eq!(list(&side).0[0].0, "U.BAS");
+    assert_eq!(unsafe { sde_disk_rename(side.as_mut_ptr(), side.len(), from.as_ptr(), other.as_ptr()) }, SDE_ERR_NOT_FOUND);
+
+    let mut count = 0usize;
+    let pat = CString::new("*.BAS").unwrap();
+    assert_eq!(unsafe { sde_disk_set_attr(side.as_mut_ptr(), side.len(), pat.as_ptr(), 0x01, 0, &mut count) }, SDE_OK);
+    assert_eq!((count, side[0x600 + 0x0B]), (1, 0x21));
+    assert_eq!(unsafe { sde_disk_rename(side.as_mut_ptr(), side.len(), to.as_ptr(), other.as_ptr()) }, SDE_ERR_PROTECTED);
+    assert_eq!(unsafe { sde_disk_set_attr(side.as_mut_ptr(), side.len(), to.as_ptr(), 0, 0x01, ptr::null_mut()) }, SDE_OK);
+    assert_eq!(side[0x600 + 0x0B], 0x20);
+    let none = CString::new("*.TXT").unwrap();
+    assert_eq!(unsafe { sde_disk_set_attr(side.as_mut_ptr(), side.len(), none.as_ptr(), 0x01, 0, ptr::null_mut()) }, SDE_ERR_NOT_FOUND);
+
+    assert_eq!(unsafe { sde_disk_format(side.as_mut_ptr(), side.len()) }, SDE_OK);
+    assert_eq!(side, floppy_side("formatted.floppy.yaml", Side::A));
+    assert_eq!(unsafe { sde_disk_format(side.as_mut_ptr(), 100) }, SDE_ERR_ARGS);
+}
+
 // ---- file kind ---------------------------------------------------------------------
 
 fn file_kind(data: &[u8]) -> String {
