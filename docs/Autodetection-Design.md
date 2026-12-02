@@ -358,3 +358,22 @@ To settle when the spec is finalized (the manual states only the intent):
    generated keys, device scope), (b) device profiles plus the link axis, (c) audio-output
    selection, (d) keyword device detection, (e) extension detector and `.img` structure
    detector, (f) port↔device binding. (a)+(b) alone already remove most of the `-d` options.
+2. **PC-1403 tapes (WAV)**: built in this work, not in 0.3.x (decided 2026-12-02). Order:
+   1. **Calc-U-1403 cassette deck** at signal level: Xout recorded to a WAV, a WAV played into
+      Xin, timed by CPU cycles. It needs no sde code. With it, the real ROM makes the reference
+      WAVs (`CSAVE` with and without password, `CSAVE M`, `PRINT#`, a 120-byte body) and
+      settles the open label of a simple variable in `PRINT#` files.
+   2. **One session with the real PC-1403H and CE-126P**: record the same saves from MIC
+      (real-noise fixtures; the dumper's recordings were not kept), `CLOAD` them in the
+      emulator (checks its tape input), and `CLOAD` an emulator-recorded WAV on the machine
+      through EAR (checks level and polarity).
+   3. **WAV codec here**, on top of the existing `.tap` bytes (`src/pc1403/tape.rs`): written
+      WAVs checked by `CLOAD` in the emulator, the reader by the real and emulator recordings.
+
+   What it rests on: PC-1403-Ref `Shared/Tape-Format.md` (physical layer, stop bits, file
+   layouts and the ROM reader's timing, all ROM-verified) and `PC-1403-ROM/dumper/sharpdec.py`
+   (72 KB of real `CSAVE M` decoded with every checksum correct; real recordings need a
+   high-pass filter against clicks). Scope: IDs 70/71/74/76. The PC-1401/1402, added later,
+   use the same tape format (the reader takes any number of stop bits; PocketTools claims 1/1
+   for the first PC-1401 ROM). Not needed: old-series tapes (20/21/24/26) and PC-1211 tapes
+   (80/8F), although the PC-1403 ROM loads them.
