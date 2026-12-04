@@ -20,40 +20,103 @@ pub fn edges<I: ExactSizeIterator<Item = f32>>(samples: impl Fn() -> I, rate: u3
     let reference = level(high_pass(samples(), dt));
     let level_dbfs = if reference > 0.0 { 20.0 * reference.log10() } else { f64::NEG_INFINITY };
     // Below 2 % of the file's own level counts as silence: no edges from hiss.
-    let gate = reference * 0.02;
-    let decay = (-1.0 / (0.010 * rate as f64)).exp();
+    let mut det = EdgeDetector::new(rate, reference * 0.02);
+    let mut samples = samples();
+    if let Some(first) = samples.next() {
+        det.prime(first);
+        det.push(first);
+    }
+    let times = samples.filter_map(|x| det.push(x)).collect();
+    Edges { times, level_dbfs }
+}
 
-    let mut times = Vec::new();
-    let mut env = 0.0f64;
-    let mut state = 0i8; // +1 high, -1 low, 0 unknown
-    let (mut last_up, mut last_down) = (None::<f64>, None::<f64>);
-    let mut prev_v = None::<f64>;
-    for (i, v) in high_pass(samples(), dt).enumerate() {
-        env = (env * decay).max(v.abs());
-        if let Some(p) = prev_v {
-            if p <= 0.0 && v > 0.0 {
-                last_up = Some(interp(i, p, v) * dt);
-            } else if p >= 0.0 && v < 0.0 {
-                last_down = Some(interp(i, p, v) * dt);
-            }
-        }
-        prev_v = Some(v);
-        let h = (env * 0.25).max(gate);
-        let now = i as f64 * dt;
-        let prev = times.last().copied().unwrap_or(f64::NEG_INFINITY);
-        if state <= 0 && v > h {
-            if state < 0 {
-                times.push(last_up.filter(|&t| t > prev).unwrap_or(now));
-            }
-            state = 1;
-        } else if state >= 0 && v < -h {
-            if state > 0 {
-                times.push(last_down.filter(|&t| t > prev).unwrap_or(now));
-            }
-            state = -1;
+/// The edge pass of [`edges`], one sample at a time: 40 Hz high-pass, an envelope-relative
+/// hysteresis comparator with a floor (`gate`), and the edge time interpolated at the
+/// zero crossing. [`edges`] and the live decoder ([`super::live`]) share it.
+pub struct EdgeDetector {
+    dt: f64,
+    a: f64,
+    yp: f64,
+    xp: f64,
+    primed: bool,
+    decay: f64,
+    gate: f64,
+    i: usize,
+    env: f64,
+    state: i8, // +1 high, -1 low, 0 unknown
+    last_up: Option<f64>,
+    last_down: Option<f64>,
+    prev_v: Option<f64>,
+    last_edge: f64,
+}
+
+impl EdgeDetector {
+    pub fn new(rate: u32, gate: f64) -> Self {
+        let dt = 1.0 / rate as f64;
+        let rc = 1.0 / (2.0 * std::f64::consts::PI * 40.0);
+        EdgeDetector {
+            dt,
+            a: rc / (rc + dt),
+            yp: 0.0,
+            xp: 0.0,
+            primed: false,
+            decay: (-1.0 / (0.010 * rate as f64)).exp(),
+            gate,
+            i: 0,
+            env: 0.0,
+            state: 0,
+            last_up: None,
+            last_down: None,
+            prev_v: None,
+            last_edge: f64::NEG_INFINITY,
         }
     }
-    Edges { times, level_dbfs }
+
+    /// Start the high-pass at `x` (the first sample) instead of at zero, as [`edges`] does.
+    pub fn prime(&mut self, x: f32) {
+        self.xp = x as f64;
+        self.primed = true;
+    }
+
+    /// Feed one sample; the time of the edge it completes, if any.
+    pub fn push(&mut self, x: f32) -> Option<f64> {
+        if !self.primed {
+            self.prime(x);
+        }
+        let x = x as f64;
+        self.yp = self.a * (self.yp + x - self.xp);
+        self.xp = x;
+        let (v, i, dt) = (self.yp, self.i, self.dt);
+        self.i += 1;
+        self.env = (self.env * self.decay).max(v.abs());
+        if let Some(p) = self.prev_v {
+            if p <= 0.0 && v > 0.0 {
+                self.last_up = Some(interp(i, p, v) * dt);
+            } else if p >= 0.0 && v < 0.0 {
+                self.last_down = Some(interp(i, p, v) * dt);
+            }
+        }
+        self.prev_v = Some(v);
+        let h = (self.env * 0.25).max(self.gate);
+        let now = i as f64 * dt;
+        let prev = self.last_edge;
+        let mut edge = None;
+        if self.state <= 0 && v > h {
+            if self.state < 0 {
+                edge = Some(self.last_up.filter(|&t| t > prev).unwrap_or(now));
+            }
+            self.state = 1;
+        } else if self.state >= 0 && v < -h {
+            if self.state > 0 {
+                edge = Some(self.last_down.filter(|&t| t > prev).unwrap_or(now));
+            }
+            self.state = -1;
+        }
+        if let Some(t) = edge {
+            self.last_edge = t;
+        }
+        edge
+    }
 }
 
 /// One-pole high-pass at 40 Hz: removes DC offset and motor rumble, keeps 1.2 kHz+.

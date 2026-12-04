@@ -99,6 +99,7 @@ fn parse_stream(bytes: &[TapeByte], speed: f64, files: &mut Vec<TapeFile>, issue
                 name: (!f.name.is_empty()).then(|| f.name.clone()),
                 kind: Some(kind),
                 message: p.to_string(),
+                truncated: *p == image::TapeProblem::Truncated,
             });
             continue;
         }

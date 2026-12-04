@@ -77,40 +77,65 @@ pub(super) fn skip_tone(d: &[f64], start: usize, short: f64) -> usize {
 /// rounds away. Stops at a gap (silence or dropout). `bit_secs` (the nominal length of
 /// a bit) only times the bits. The PC-1403 uses the same scheme at 4000 / 2000 Hz.
 pub(super) fn demodulate(d: &[f64], edges: &[f64], start: usize, short: f64, bit_secs: f64) -> (Vec<Bit>, usize) {
-    let mut tr = Tracker::new(short, 2.0);
+    let mut demod = RunDemod::new(short, bit_secs);
     let mut bits = Vec::new();
     let mut i = start;
-    let mut run_long = false;
-    let mut run_len = 0usize;
-    let mut run_t = edges[start];
-    let flush = |bits: &mut Vec<Bit>, long: bool, n: usize, t: f64| {
-        let (per, v) = if long { (8.0, 0) } else { (16.0, 1) };
-        let count = (n as f64 / per).round() as usize;
-        let dur = bit_secs; // only used for error positions
-        for k in 0..count {
-            bits.push(Bit { v, t: t + k as f64 * dur });
-        }
-    };
-    while i < d.len() {
-        if d[i] > tr.long * 4.0 {
-            break; // silence / dropout ends the stream
-        }
-        let long = tr.classify(d[i]);
-        if run_len > 0 && long != run_long {
-            flush(&mut bits, run_long, run_len, run_t);
-            run_len = 0;
-        }
-        if run_len == 0 {
-            run_long = long;
-            run_t = edges[i];
-        }
-        run_len += 1;
+    while i < d.len() && demod.push(d[i], edges[i], &mut bits) {
         i += 1;
     }
-    if run_len > 0 {
-        flush(&mut bits, run_long, run_len, run_t);
-    }
+    demod.finish(&mut bits);
     (bits, i + 1)
+}
+
+/// [`demodulate`] one half period at a time (shared with the live decoder).
+#[derive(Clone, Debug)]
+pub(super) struct RunDemod {
+    tr: Tracker,
+    run_long: bool,
+    run_len: usize,
+    run_t: f64,
+    bit_secs: f64,
+}
+
+impl RunDemod {
+    pub(super) fn new(short: f64, bit_secs: f64) -> Self {
+        RunDemod { tr: Tracker::new(short, 2.0), run_long: false, run_len: 0, run_t: 0.0, bit_secs }
+    }
+
+    /// Feed the half period `d` that starts at `t`, completed runs going to `bits`.
+    /// `false`: `d` is a gap (silence or dropout), which ends the stream; it is not used.
+    pub(super) fn push(&mut self, d: f64, t: f64, bits: &mut Vec<Bit>) -> bool {
+        if d > self.tr.long * 4.0 {
+            return false;
+        }
+        let long = self.tr.classify(d);
+        if self.run_len > 0 && long != self.run_long {
+            self.flush(bits);
+        }
+        if self.run_len == 0 {
+            self.run_long = long;
+            self.run_t = t;
+        }
+        self.run_len += 1;
+        true
+    }
+
+    /// The run in progress, as bits.
+    pub(super) fn finish(&mut self, bits: &mut Vec<Bit>) {
+        if self.run_len > 0 {
+            self.flush(bits);
+        }
+    }
+
+    fn flush(&mut self, bits: &mut Vec<Bit>) {
+        let (per, v) = if self.run_long { (8.0, 0) } else { (16.0, 1) };
+        let count = (self.run_len as f64 / per).round() as usize;
+        // `bit_secs` only times the bits (error positions).
+        for k in 0..count {
+            bits.push(Bit { v, t: self.run_t + k as f64 * self.bit_secs });
+        }
+        self.run_len = 0;
+    }
 }
 
 struct Reader<'a> {
@@ -191,6 +216,7 @@ fn parse_stream(bits: &[Bit], speed: f64, files: &mut Vec<TapeFile>, issues: &mu
             _ => None,
         };
         let name = trim_name(&hdr[9..25]);
+        // Out of bits (not a frame without its stop bit): the rest may still come.
         let mut issue = |r: &Reader, msg: String| {
             issues.push(TapeIssue {
                 format: TapeFormat::Pc1500Ce150,
@@ -198,6 +224,7 @@ fn parse_stream(bits: &[Bit], speed: f64, files: &mut Vec<TapeFile>, issues: &mu
                 name: (!name.is_empty()).then(|| name.clone()),
                 kind,
                 message: msg,
+                truncated: r.k + 5 > r.bits.len(),
             })
         };
         match r.checksum() {

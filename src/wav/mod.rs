@@ -143,6 +143,9 @@ pub struct TapeIssue {
     pub name: Option<String>,
     pub kind: Option<TapeKind>,
     pub message: String,
+    /// The signal (so far) ends inside the file: more of it could still complete the file.
+    /// A live recording waits on these; any other issue is final.
+    pub truncated: bool,
 }
 
 /// Everything found on a tape.
