@@ -72,6 +72,9 @@ pub mod audio_in;
 #[cfg(feature = "cli")]
 pub mod disk_cmd;
 
+#[cfg(feature = "cli")]
+pub mod setup;
+
 pub mod ffi;
 
 pub use convert::{convert, convert_with, ConvertOutcome};

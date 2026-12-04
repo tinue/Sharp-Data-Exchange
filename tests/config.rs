@@ -64,7 +64,9 @@ fn set_get_unset_list() {
     ok(&d, &["config", "set", "emulator.dir", "/tmp/new"]);
     assert_eq!(rc(&d), "# mine\nemulator.dir = /tmp/new\ndevice = pc1600, pc1403\npc1600.eol = crlf\n");
 
-    let list = ok(&d, &["config"]);
+    // Alone, `config` is the setup, which needs a terminal.
+    assert!(fails(&d, &["config"]).contains("needs a terminal"));
+    let list = ok(&d, &["config", "list"]);
     assert!(list.lines().any(|l| l.starts_with("device") && l.contains("pc1600, pc1403") && l.contains("~/.sderc")));
     assert!(list.lines().any(|l| l.starts_with("yes") && l.contains("built-in")));
     assert!(list.lines().any(|l| l.starts_with("pc1600.eol")));
@@ -94,8 +96,12 @@ fn pick_from_a_list() {
     let (success, ..) = sde_in(&d, &["config", "pick", "device"], "3, 2\n");
     assert!(success);
     assert!(rc(&d).contains("device = pc1600, pc1500a\n"), "{}", rc(&d));
-    let (success, _, stderr) = sde_in(&d, &["config", "pick", "eol"], "9\n");
-    assert!(!success && stderr.contains("from 1 to 4"), "{stderr}");
+    // A wrong answer is asked again; Enter keeps the value.
+    let (success, stdout, _) = sde_in(&d, &["config", "pick", "eol"], "9\n\n");
+    assert!(success && stdout.contains("from 1 to 4") && stdout.contains("[crlf]"), "{stdout}");
+    assert!(stdout.ends_with("eol unchanged\n"), "{stdout}");
+    let (success, _, stderr) = sde_in(&d, &["config", "pick", "eol"], "");
+    assert!(!success && stderr.contains("nothing written"), "{stderr}");
     assert!(fails(&d, &["config", "pick", "leader"]).contains("no fixed choice"));
 }
 

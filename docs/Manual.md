@@ -56,7 +56,7 @@ flowchart LR
 | `sde convert <file>` | convert a file on your computer: tokenize or de-tokenize BASIC, add or strip a machine-code header, write a tape WAV or take the files off one |
 | `sde info <file>` | say what a file holds |
 | `sde dir`, `sde del` | list or delete files on a floppy image |
-| `sde config` | show and change settings |
+| `sde config` | show and change settings; alone, a setup that asks about your computers |
 
 `get` and `put` are seen from your computer: **put** sends a file *to* the pocket computer,
 **get** takes one *from* it. They move files, and on the way they bring a file into the form
@@ -590,7 +590,8 @@ only puts the computers that are still possible in order.
 
 | Command | What it does |
 |---|---|
-| `sde config` or `sde config list` | every setting: its value, and where the value comes from |
+| `sde config` | the setup: a walk through the settings most setups need (below) |
+| `sde config list` | every setting: its value, and where the value comes from |
 | `sde config get <key>` | one value |
 | `sde config set <key> <value>` | store a value. Unknown keys and invalid values are refused. |
 | `sde config unset <key>` | remove a value (the built-in default applies again) |
@@ -608,6 +609,47 @@ yes               false                       built-in
 detect.extension  on                          built-in
 …
 ```
+
+**The setup.** `sde config` alone asks first which pocket computers you use, most used
+first, and then only about those: how each is connected (serial cable, emulator, tape), its
+serial port, for the PC-1600 whether the cable has RTS/CTS, whether tapes play at once; then
+the audio output and input (once for all computers), the format of listings and whether sde
+explains its decisions. Every question shows the current value in brackets, and Enter keeps
+it, so running it again later only changes what you change. Nothing is written before the
+summary at the end; an answer equal to the built-in default removes the key instead of
+storing it.
+
+```
+$ sde config
+── Pocket computers ──
+  1  pc1500   PC-1500
+  2  pc1500a  PC-1500A
+  3  pc1600   PC-1600 (also Calc-U-1600)
+  4  pc1403   PC-1403 / PC-1403H
+Which do you use? Most used first (one or more, in order, e.g. 2,1) [pc1500, pc1600, pc1403]: 4,1
+
+── PC-1403 ──
+Tapes, through the audio output and input (CE-126P).
+Play tapes at once, without waiting for Enter? [y/N]: y
+
+── PC-1500 ──
+  1  serial  USB serial cable (CE-158 / CE-158X)
+  2  audio   tapes, through the audio output (CE-150)
+How is it connected? Preferred first (one or more, in order, e.g. 2,1) [serial]:
+  1  cu.usbserial-D30IUOSH
+  2  automatic              the only port plugged in
+Serial port of the PC-1500 (1–2) [automatic]: 1
+…
+── Summary ──
+  device       = pc1403, pc1500
+  pc1403.yes   = true
+  pc1500.port  = cu.usbserial-D30IUOSH
+  audio.output = CalDigit TS4 Audio - Rear
+Write to /Users/you/.sderc? [Y/n]:
+```
+
+The setup leaves out what few setups need (`eol`, `leader`, `sample-rate`, `detect.*`,
+`ext.*`, …): `sde config set` and `sde config pick` change those.
 
 ### 4.3 Choosing from a list
 
@@ -631,7 +673,8 @@ Choose 1–2: 2
 pc1600.port = cu.usbserial-FTD4RJIR
 ```
 
-sde stores the name, not the number: numbers change when devices come and go. `pick` works
+sde stores the name, not the number: numbers change when devices come and go. Enter keeps the
+current value. `pick` works
 for every setting with a fixed choice: `device`, `eol`, `format`, `detect.*`, and so on.
 
 ### 4.4 Settings for one pocket computer

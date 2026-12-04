@@ -87,6 +87,10 @@ GitHub release notes, so keep entries user-facing.
 
 ### Changed
 
+- **`sde config` is a setup**: alone, it asks which pocket computers you use (most used first), then only about
+  those: link, serial port, RTS/CTS of the PC-1600 cable, playing tapes at once, the audio output and input, the
+  format of listings and `verbose`. Each question shows the current value, Enter keeps it, and nothing is written
+  before the summary. `sde config list` lists the settings; `config pick` also shows the current value.
 - **Help is a word**: `sde help`, `sde get help`, `sde config pick help` (or `sde help config pick`). `-h` /
   `--help` are gone; typing one says what to type instead. Bare `sde` prints the overview.
 - **`get` only moves files**: the files on a tape WAV are taken off with `convert tape.wav[:NAME]` (`get

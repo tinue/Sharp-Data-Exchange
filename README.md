@@ -409,7 +409,8 @@ computers are preferred), `link`, `port`, `emulator.dir`, `audio.output`,
 a single command. The full list: [Manual §4](docs/Manual.md#4-configuration).
 
 ```
-sde config                          # every setting, its value and where it comes from
+sde config                          # the setup: the settings most setups need, one by one
+sde config list                     # every setting, its value and where it comes from
 sde config set device pc1600, pc1403
 sde config pick pc1600.port         # choose from the ports plugged in
 sde config pick audio.output        # choose from the audio outputs
@@ -785,7 +786,8 @@ The `kind:` line is the same one-word token the library returns from
 ### `config` — Settings in `~/.sderc`
 
 ```
-sde config [list]
+sde config                  # the setup: computers, links, ports, audio, a few preferences
+sde config list
 sde config get <key>
 sde config set <key> <value>
 sde config unset <key>

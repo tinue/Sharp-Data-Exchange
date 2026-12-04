@@ -230,7 +230,8 @@ enum Command {
     },
 
     /// Show and change settings (`~/.sderc`): every option is a setting with the same
-    /// name, for all computers (`eol`) or for one (`pc1600.eol`).
+    /// name, for all computers (`eol`) or for one (`pc1600.eol`). `sde config` alone walks
+    /// through the settings most setups need, showing each current value.
     Config {
         #[command(subcommand)]
         action: Option<ConfigAction>,
@@ -239,7 +240,7 @@ enum Command {
 
 #[derive(Subcommand)]
 enum ConfigAction {
-    /// Every setting: its value, and where the value comes from (the default action).
+    /// Every setting: its value, and where the value comes from.
     List,
     /// Print the value of `key` (for one computer: `pc1600.eol`).
     Get {
@@ -1014,7 +1015,8 @@ fn run() -> Result<()> {
             Ok(())
         }
 
-        Command::Config { action } => run_config(action.unwrap_or(ConfigAction::List), config),
+        Command::Config { action: Some(action) } => run_config(action, config),
+        Command::Config { action: None } => run_setup(config),
     }
 }
 
@@ -1056,7 +1058,7 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
         }
         ConfigAction::Pick { key } => {
             let key = key.to_ascii_lowercase();
-            let Some((spec, _)) = spec_for(&key) else {
+            let Some((spec, dev)) = spec_for(&key) else {
                 bail!("unknown setting {key:?} (`sde config list` shows them all)");
             };
             // The choices, each with a note.
@@ -1078,29 +1080,19 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
             if choices.is_empty() {
                 bail!("nothing to choose from for {key}: none connected");
             }
-            let w = choices.iter().map(|c| c.0.chars().count()).max().unwrap_or(0);
-            for (i, (c, note)) in choices.iter().enumerate() {
-                println!("{}", format!("{:>3}  {c:<w$}  {note}", i + 1).trim_end());
-            }
-            let n = choices.len();
-            if many {
-                print!("Choose one or more, in order (e.g. 2,1): ");
-            } else {
-                print!("Choose 1–{n}: ");
-            }
-            std::io::stdout().flush().ok();
-            let mut line = String::new();
-            std::io::stdin().read_line(&mut line)?;
-            let mut picked = Vec::new();
-            for t in line.split([',', ' ']).map(str::trim).filter(|t| !t.is_empty()) {
-                match t.parse::<usize>() {
-                    Ok(i) if (1..=n).contains(&i) => picked.push(choices[i - 1].0.as_str()),
-                    _ => bail!("{t:?}: give a number from 1 to {n}"),
-                }
-            }
-            if picked.is_empty() || (!many && picked.len() > 1) {
-                bail!("give {} number from 1 to {n}", if many { "at least one" } else { "one" });
-            }
+            let current = config
+                .lookup(spec.key, dev)
+                .filter(|_| !key.starts_with("ext."))
+                .or(config.lookup(&key, None))
+                .map(|(v, _)| v.to_string());
+            let (stdin, mut stdout) = (std::io::stdin(), std::io::stdout());
+            let question = if many { "Choose" } else { "Choose one" };
+            let Some(picked) =
+                sharpdx::setup::choose(&mut stdin.lock(), &mut stdout, question, &choices, many, current.as_deref())?
+            else {
+                println!("{key} unchanged");
+                return Ok(());
+            };
             // A serial port is stored by its name in /dev, which is how it is shown elsewhere.
             let value = picked.join(", ");
             let value = if spec.key == "port" { value.trim_start_matches("/dev/").to_string() } else { value };
@@ -1108,6 +1100,30 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
             let v = config.set(&key, &value)?;
             println!("{key} = {v}");
         }
+    }
+    Ok(())
+}
+
+/// `sde config` alone: the setup (Manual §4.2), then its changes written.
+fn run_setup(mut config: Config) -> Result<()> {
+    use std::io::IsTerminal;
+    if !std::io::stdin().is_terminal() {
+        bail!("`sde config` asks questions and needs a terminal; `sde config list` shows the settings, `sde config set` changes one");
+    }
+    let probe = link::RealProbe;
+    let changes = sharpdx::setup::run(&config, &probe, &mut std::io::stdin().lock(), &mut std::io::stdout())?;
+    for c in &changes {
+        match &c.value {
+            Some(v) => {
+                config.set(&c.key, v)?;
+            }
+            None => {
+                config.unset(&c.key)?;
+            }
+        }
+    }
+    if !changes.is_empty() {
+        println!("Written. `sde config list` shows every setting, `sde config set` changes the rest.");
     }
     Ok(())
 }
