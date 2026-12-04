@@ -47,9 +47,30 @@ GitHub release notes, so keep entries user-facing.
     format. When several computers are left, the setting `device` picks one. `info` shows the computer and why; with
     `-v` what each clue ruled out. `-d` that contradicts a header is an error.
   - Bare program lines (`.img`) convert without `-d`: their dialect comes from the line structure.
+- **Steps ③ and ④: links and ports** (Manual §2.4). Each computer has a list of links (setting `link`): PC-1500
+  serial; PC-1600 serial, then the emulator (used when its socket exists); PC-1403 audio. `put` takes the first one
+  that is available:
+  - Serial ports: `--port`, else the setting `port` for the computer (`pc1600.port`), else the only USB serial
+    port no other computer is assigned. Names may be shortened (`--port D30IUOSH`). Several ports and none
+    assigned: sde stops and says how to choose.
+  - Audio: `--port` or the setting `audio.output` (shortened names allowed), else the system default output. A
+    configured output that isn't connected stops sde with the list of outputs.
+  - The connected ports are a clue for step ②: a computer none of whose links is there is ruled out.
+- **`put` without options** (Manual §1.3): `sde put globe.bas` finds the PC-1600 by its keywords and sends over its
+  serial port; `sde put charset.bas` finds the PC-1403 and plays the tape (no `-f wav` needed for a computer whose
+  link is audio). Every `put` prints the **decision line** on stderr (`globe.bas: BASIC listing → PC-1600
+  (keywords: PSET, LLINE) → serial cu.usbserial-FTD4RJIR (RTS/CTS)`); `-v` adds what each clue ruled out.
+  `--dry-run` stops after deciding, and reports what is missing when the computer can't be reached now.
+- **`get` over serial finds the port first** (Manual §3.3): `--port`, else a port assigned to a computer, else the
+  only one plugged in; then the computer from the port's assignment, `-d`, or the setting `device`. It prints
+  `Waiting on <port> (<computer>, <baud> baud) …`, warns when the file came from another computer than expected,
+  and writes machine code as binary without `-f binary`.
 
 ### Changed
 
+- `-d` that contradicts a file's header is an error (it was a warning for a PC-1600 header).
+- A `.txt` file is sent as text, even when it looks like a listing (`-f binary` tokenizes it).
+- `put` to the PC-1403 needs no `-f wav`; `put -f wav` plays through the output the settings name.
 - `~/.sderc`: the key `pc1600emul.port` is now `emulator.dir` (the old key is still read, and replaced when
   `emulator.dir` is set). Unknown keys and bad values in the file are reported and ignored.
 
