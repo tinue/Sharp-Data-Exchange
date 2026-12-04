@@ -302,6 +302,10 @@ typedef enum {
      PC-1600 with CE-1600P, MODE 0.
      */
     SDE_TAPE_FORMAT_PC1600_CE1600P = 1,
+    /*
+     PC-1403 / PC-1403H with CE-126P.
+     */
+    SDE_TAPE_FORMAT_PC1403_CE126P = 2,
 } SdeTapeFormat;
 
 /*
@@ -656,13 +660,15 @@ int32_t sde_disk_set_attr(uint8_t *side_buf,
 
 /*
  Classify `in` as a one-word token: `basic-ascii`, `basic-pc1500`, `basic-pc1600`,
- `basic-pc1403`, `ml-lh5801`, `ml-z80`, `ml-sc61860`, `raw-lh5801`, `raw-z80`, `raw`, `reserve`, `reserve-text`,
- `variables`, `variables-text`, `text`, `empty`, `wav-pc1500`, `wav-pc1600`, `wav` —
+ `basic-pc1403`, `ml-lh5801`, `ml-z80`, `ml-sc61860`, `data-pc1403`, `raw-lh5801`, `raw-z80`, `raw`, `reserve`, `reserve-text`,
+ `variables`, `variables-text`, `text`, `empty`, `wav-pc1500`, `wav-pc1600`, `wav-pc1403`, `wav` —
  or `damaged` if the file has a fatal problem (`SDE_PROBLEM_FATAL`). `raw-*` are
  heuristic CPU guesses. For a cassette WAV (`wav-*`) the other `SdeFileInfo` fields
- describe the first file on the tape; `sde_wav_decode` gets its serial image. For a
+ describe the first file on the tape; `sde_wav_decode` gets its serial image (PC-1403:
+ its tape image). For a
  PC-1403 tape image (`basic-pc1403`, `ml-sc61860`) `payload_offset` is 0 and
- `payload_len` the payload without the tape checksums; `sde_payload` gives it.
+ `payload_len` the payload without the tape checksums; `sde_payload` gives it. A
+ `PRINT#` file (`data-pc1403`) has no payload: `payload_len` is 0.
  `*out_kind` receives a static NUL-terminated string: do not free it.
 
  # Safety
@@ -714,7 +720,8 @@ int32_t sde_wav_count(const uint8_t *input, size_t in_len, size_t *out_count, si
 
 /*
  Decode file `index` (0-based, in tape order) of the tape in `in` to its serial image
- (CE-158 / PC-1600 header + payload) in `*out` / `*out_len` (free with
+ (CE-158 / PC-1600 header + payload; for a PC-1403 tape the `.tap` tape image, which
+ `sde_convert` de-tokenizes) in `*out` / `*out_len` (free with
  `sde_buf_free`). `*out_file` (may be NULL) receives its description. With no file at
  `index`, the error explains why (e.g. the checksum error of a damaged file).
 
@@ -731,10 +738,11 @@ int32_t sde_wav_decode(const uint8_t *input,
 
 /*
  Encode a serial image (CE-158 or PC-1600 header + payload: BASIC, machine code, or
- PC-1500 reserve) as a cassette WAV (16-bit mono, `sample_rate` at least 16000) in
- `*out` / `*out_len` (free with
- `sde_buf_free`). The tape format follows the header: CE-158 → PC-1500 / CE-150,
- PC-1600 → CE-1600P. `name` (may be NULL) overrides the file name on the tape;
+ PC-1500 reserve) or a PC-1403 tape image (`.tap`: BASIC, `CSAVE M`, `PRINT#`) as a
+ cassette WAV (16-bit mono, `sample_rate` at least 16000) in `*out` / `*out_len` (free
+ with `sde_buf_free`). The tape format follows the header: CE-158 → PC-1500 / CE-150,
+ PC-1600 → CE-1600P, a tape image → PC-1403 / CE-126P. `name` (may be NULL) overrides
+ the file name on the tape (PC-1403: upper case, at most 7 characters);
  `leader_ms` is the lead-in length (`SDE_WAV_LEADER_DEFAULT`, `SDE_WAV_LEADER_ROM`,
  or milliseconds).
 

@@ -13,6 +13,17 @@ GitHub release notes, so keep entries user-facing.
 
 ## [0.4.0] - WIP
 
+### Added
+
+- **PC-1403 cassette WAVs** (library and C ABI): tapes of the PC-1403 / PC-1403H with a CE-126P are read and
+  written next to the PC-1500 and PC-1600. Reading finds every file on a tape and returns only files whose every
+  checksum matches; a real PC-1403H recording at −26 dBFS reads. Writing frames each byte with the stop bits the
+  PC-1403 ROM uses, and every tape written was loaded by the ROM's `CLOAD`, `CLOAD M` and `INPUT#` in Calc-U-1403.
+  `SdeTapeFormat` gains `SDE_TAPE_FORMAT_PC1403_CE126P`; `sde_wav_decode` returns a PC-1403 file as its `.tap` tape
+  image, and `sde_wav_encode` takes one.
+- **PC-1403 `PRINT#` files** (tape ID 74): tape images with fixed variables, simple variables and arrays are read and
+  written; `info` lists their blocks. New `sde_file_kind` tokens: `data-pc1403` and `wav-pc1403`.
+
 ## [0.3.9] - WIP
 
 ## [0.3.8] - 2026-12-01

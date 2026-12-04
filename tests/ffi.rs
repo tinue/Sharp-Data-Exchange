@@ -570,6 +570,27 @@ fn wav_round_trip_both_formats() {
     }
 }
 
+/// A PC-1403 tape image in, a PC-1403 tape out; decoding gives the tape image back, with
+/// the new name.
+#[test]
+fn wav_round_trip_pc1403() {
+    let tap = fixture("pc1403/tap/CHRONO.tap");
+    let wav = wav_encode(&tap, 500, Some("clock"));
+    assert_eq!(file_kind(&wav), "wav-pc1403");
+    let mut out = ptr::null_mut();
+    let mut out_len = 0usize;
+    let mut f = std::mem::MaybeUninit::<SdeWavFile>::uninit();
+    let rc = unsafe { sde_wav_decode(wav.as_ptr(), wav.len(), 0, &mut out, &mut out_len, f.as_mut_ptr()) };
+    assert_eq!(rc, SDE_OK, "err: {}", last_error());
+    let got = take_buf(out, out_len);
+    let f = unsafe { f.assume_init() };
+    assert_eq!((f.format, f.kind, cstr(f.name.as_ptr()).as_str()), (SdeTapeFormat::Pc1403Ce126p, SdeTapeKind::Basic, "CLOCK"));
+    let (a, b) = (sharpdx::pc1403::tape::parse(&got).unwrap(), sharpdx::pc1403::tape::parse(&tap).unwrap());
+    assert_eq!((a.name.as_str(), &a.payload, a.problems.len()), ("CLOCK", &b.payload, 0));
+    assert_eq!(f.payload_len, b.payload.len());
+    assert_eq!(file_kind(&got), "basic-pc1403");
+}
+
 #[test]
 fn wav_errors() {
     let mut count = 0usize;

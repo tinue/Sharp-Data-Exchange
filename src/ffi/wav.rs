@@ -33,6 +33,8 @@ pub enum SdeTapeFormat {
     Pc1500Ce150 = 0,
     /// PC-1600 with CE-1600P, MODE 0.
     Pc1600Ce1600p = 1,
+    /// PC-1403 / PC-1403H with CE-126P.
+    Pc1403Ce126p = 2,
 }
 
 /// What a tape file holds.
@@ -120,7 +122,8 @@ pub unsafe extern "C" fn sde_wav_count(
 }
 
 /// Decode file `index` (0-based, in tape order) of the tape in `in` to its serial image
-/// (CE-158 / PC-1600 header + payload) in `*out` / `*out_len` (free with
+/// (CE-158 / PC-1600 header + payload; for a PC-1403 tape the `.tap` tape image, which
+/// `sde_convert` de-tokenizes) in `*out` / `*out_len` (free with
 /// `sde_buf_free`). `*out_file` (may be NULL) receives its description. With no file at
 /// `index`, the error explains why (e.g. the checksum error of a damaged file).
 ///
@@ -166,6 +169,7 @@ pub unsafe extern "C" fn sde_wav_decode(
                 format: match f.format {
                     TapeFormat::Pc1500Ce150 => SdeTapeFormat::Pc1500Ce150,
                     TapeFormat::Pc1600Ce1600p => SdeTapeFormat::Pc1600Ce1600p,
+                    TapeFormat::Pc1403Ce126p => SdeTapeFormat::Pc1403Ce126p,
                 },
                 kind: match f.kind {
                     TapeKind::Basic => SdeTapeKind::Basic,
@@ -189,10 +193,11 @@ pub unsafe extern "C" fn sde_wav_decode(
 }
 
 /// Encode a serial image (CE-158 or PC-1600 header + payload: BASIC, machine code, or
-/// PC-1500 reserve) as a cassette WAV (16-bit mono, `sample_rate` at least 16000) in
-/// `*out` / `*out_len` (free with
-/// `sde_buf_free`). The tape format follows the header: CE-158 → PC-1500 / CE-150,
-/// PC-1600 → CE-1600P. `name` (may be NULL) overrides the file name on the tape;
+/// PC-1500 reserve) or a PC-1403 tape image (`.tap`: BASIC, `CSAVE M`, `PRINT#`) as a
+/// cassette WAV (16-bit mono, `sample_rate` at least 16000) in `*out` / `*out_len` (free
+/// with `sde_buf_free`). The tape format follows the header: CE-158 → PC-1500 / CE-150,
+/// PC-1600 → CE-1600P, a tape image → PC-1403 / CE-126P. `name` (may be NULL) overrides
+/// the file name on the tape (PC-1403: upper case, at most 7 characters);
 /// `leader_ms` is the lead-in length (`SDE_WAV_LEADER_DEFAULT`, `SDE_WAV_LEADER_ROM`,
 /// or milliseconds).
 ///

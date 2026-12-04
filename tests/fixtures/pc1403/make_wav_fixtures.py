@@ -16,6 +16,12 @@ INPUT#); a scenario whose data does not come back stops the script.
 
     python3 tests/fixtures/pc1403/make_wav_fixtures.py [--calcu DIR]
     python3 tests/fixtures/pc1403/make_wav_fixtures.py --trim REAL.wav OUT.wav
+    python3 tests/fixtures/pc1403/make_wav_fixtures.py --check DIR
+
+`--check DIR` is the other direction: DIR holds `<name>.wav` tapes written by sde (the
+ignored test `write_encoded_fixture_tapes` in tests/pc1403.rs writes them from the `.tap`
+files here). For each scenario the data is set up as for the recording, cleared, and the
+ROM loads sde's tape; the data must come back.
 
 DIR defaults to ~/Development/calc-u/Calc-U. `--trim` applies the same halving and leader cut
 to a real recording. sde's tests only read the files written here.
@@ -164,6 +170,10 @@ def scenario_list():
                             saves=['PRINT# "R";B(*)'], clear=lambda c: [c.typed(f"B({i})=0") for i in range(4)],
                             load=lambda c: c.typed('INPUT# "R";B(*)'),
                             back=lambda c: [c.typed(f"B({i})") for i in range(4)]),
+        "print-array-str": dict(setup=lambda c: [c.typed("DIM X$(2)*5")] + [c.typed(f'X$({i})="AB{i}"') for i in range(3)],
+                                saves=['PRINT# "T";X$(*)'], clear=lambda c: [c.typed(f'X$({i})=""') for i in range(3)],
+                                load=lambda c: c.typed('INPUT# "T";X$(*)'),
+                                back=lambda c: [c.typed(f"X$({i})") for i in range(3)]),
         "print-mixed": dict(setup=lambda c: [c.typed("A=1.5"), c.typed('B$="XY"'), c.typed("DIM C(1)"),
                                              c.typed("C(0)=7"), c.typed("C(1)=8")],
                             saves=['PRINT# "M";A,B$,C(*)'],
@@ -235,11 +245,32 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--calcu", default=os.path.expanduser("~/Development/calc-u/Calc-U"))
     ap.add_argument("--trim", nargs=2, metavar=("IN", "OUT"))
+    ap.add_argument("--check", metavar="DIR")
     ap.add_argument("only", nargs="*")
     args = ap.parse_args()
     if args.trim:
         print(f"{args.trim[1]}: {trim(*args.trim):.1f} s")
         return
+    if args.check:
+        failed = 0
+        for name, sc in scenario_list().items():
+            if args.only and name not in args.only:
+                continue
+            wav = os.path.join(os.path.abspath(args.check), name + ".wav")
+            c = Calcu(args.calcu)
+            c.boot(os.path.join(tempfile.gettempdir(), "sde-check-unused.wav"))
+            sc["setup"](c)
+            want = sc["back"](c)
+            c.line("eject cassette")
+            sc["clear"](c)
+            c.insert(wav)
+            sc["load"](c)
+            got = sc["back"](c)
+            c.close()
+            ok = got == want
+            failed += not ok
+            print(f"{name}: {'loads on the ROM' if ok else f'FAILED: got {got!r}, want {want!r}'}")
+        sys.exit(1 if failed else 0)
     os.makedirs(OUT, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         for name, sc in scenario_list().items():

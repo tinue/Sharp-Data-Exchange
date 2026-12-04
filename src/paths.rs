@@ -94,6 +94,11 @@ pub fn run_convert(infile: &str, outfile: Option<&str>, opts: &ConvertOptions) -
             return strip_header(&in_path, outfile, &raw, opts);
         }
         Content::Pc1403Machine => return strip_tape(&in_path, outfile, &raw, opts),
+        Content::Pc1403Data => bail!(
+            "{} holds variables saved by PRINT# (PC-1403 tape ID 74); there is nothing to convert them to. \
+             `sde info` lists them",
+            in_path.display()
+        ),
         Content::Text | Content::Unknown if crate::pc1403::basic::is_bare_program(&raw) => bail!(
             "{} holds bare tokenized program lines with no header, so the machine can't be told; \
              give --device pc1403 for a PC-1403 image (.img; bare images are read for the PC-1403 only)",

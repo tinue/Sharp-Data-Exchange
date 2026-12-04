@@ -76,10 +76,6 @@ fn corpus_sweep() {
             empty += 1; // failed emulator runs leave empty files
             continue;
         }
-        let pc1261_etc = p.to_string_lossy().contains("-1261") || p.to_string_lossy().contains("-140");
-        if pc1261_etc {
-            continue; // other pocket computers, not supported
-        }
         assert!(r.issues.is_empty(), "{}: {:?}", p.display(), r.issues);
         assert!(!r.files.is_empty(), "{}: nothing decoded", p.display());
         ok += 1;

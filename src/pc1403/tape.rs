@@ -6,12 +6,23 @@
 //!
 //! | Part | Bytes |
 //! |---|---|
-//! | ID | `70` BASIC, `71` BASIC with password, `76` machine code |
+//! | ID | `70` BASIC, `71` BASIC with password, `74` data (`PRINT#`), `76` machine code |
 //! | Name | 8 bytes: the name field (`F5`, up to 7 characters, `00` padding) in reverse, each byte nibble-swapped (the tape sends it low nibble first); then its checksum |
 //! | Password (`71`) | 8 bytes in the same form; then its checksum |
 //! | Header (`76`) | 8 bytes, nibble-swapped: 4 bytes of unsettled meaning, start address high, low, length − 1 high, low; then its checksum |
 //! | Body | the program lines (BASIC) or the data (machine code); a checksum after every 120 bytes |
 //! | End | `FF FF`, then the checksum of the last 0–119 body bytes and the first `FF` |
+//!
+//! A data file (`74`, `PRINT#`) has no body and no end mark after the name; instead come
+//! blocks, one per variable or array, until the image ends:
+//!
+//! | Block | Bytes |
+//! |---|---|
+//! | Fixed variables (A–Z, A(n)) | label `FE 00 00 00 00` (nibble-swapped) and its checksum; 8-byte items, each followed by its checksum; `F0` |
+//! | Simple variable or array | label: total length high, low, DIM 1, DIM 2, item length (nibble-swapped) and its checksum; total length − 3 data bytes with a checksum after every 8 and after the last |
+//!
+//! The data bytes are kept as they are in the image. A simple variable has DIM 1 = DIM 2 = 0
+//! (PC-1403-Ref `Shared/Tape-Format.md`, checked against the ROM's `PRINT#` in the emulator).
 //!
 //! Checksum: per byte, add the high nibble (carry out of bit 7 adds 1), then the low
 //! nibble (carry dropped); the sum starts at 0 before each checksummed part and after each
@@ -28,6 +39,8 @@ pub enum TapeType {
     Basic,
     /// `71`: `CSAVE` of a password-protected BASIC program.
     BasicPassword,
+    /// `74`: `PRINT#` of variables.
+    Data,
     /// `76`: `CSAVE M`.
     Machine,
 }
@@ -37,6 +50,7 @@ impl TapeType {
         match self {
             TapeType::Basic => 0x70,
             TapeType::BasicPassword => 0x71,
+            TapeType::Data => 0x74,
             TapeType::Machine => 0x76,
         }
     }
@@ -45,6 +59,7 @@ impl TapeType {
         match id {
             0x70 => Some(TapeType::Basic),
             0x71 => Some(TapeType::BasicPassword),
+            0x74 => Some(TapeType::Data),
             0x76 => Some(TapeType::Machine),
             _ => None,
         }
@@ -74,6 +89,47 @@ impl MachineHeader {
     }
 }
 
+/// The label of a fixed-variable block (true byte values).
+pub const FIXED_LABEL: [u8; 5] = [0xFE, 0, 0, 0, 0];
+/// The end code after a fixed-variable block.
+const FIXED_END: u8 = 0xF0;
+
+/// One block of a data file (`74`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DataBlock {
+    /// The 5-byte label (true byte values, not nibble-swapped): [`FIXED_LABEL`], or total
+    /// length high, low, DIM 1, DIM 2, item length.
+    pub label: [u8; 5],
+    /// The data bytes as in the image, without checksums: 8 per fixed variable.
+    pub data: Vec<u8>,
+    /// A fixed-variable block ended by `F0` (the ROM leaves it out after an `A(n)` extension).
+    pub end_code: bool,
+}
+
+impl DataBlock {
+    /// True for a block of fixed variables.
+    pub fn is_fixed(&self) -> bool {
+        self.label == FIXED_LABEL
+    }
+
+    /// An array or simple-variable block: `dims` (DIM 1, DIM 2), `item` bytes per element.
+    pub fn array(dims: (u8, u8), item: u8, data: Vec<u8>) -> Self {
+        let total = (data.len() + 3) as u16;
+        let [h, l] = total.to_be_bytes();
+        DataBlock { label: [h, l, dims.0, dims.1, item], data, end_code: false }
+    }
+
+    /// A fixed-variable block of 8-byte items.
+    pub fn fixed(data: Vec<u8>) -> Self {
+        DataBlock { label: FIXED_LABEL, data, end_code: true }
+    }
+
+    /// The data length the label promises (arrays and simple variables).
+    fn declared_len(&self) -> usize {
+        (u16::from_be_bytes([self.label[0], self.label[1]]) as usize).saturating_sub(3)
+    }
+}
+
 /// A parsed tape-file image.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TapeFile {
@@ -84,6 +140,8 @@ pub struct TapeFile {
     pub password: Option<String>,
     /// The header of a `76` file.
     pub machine: Option<MachineHeader>,
+    /// The blocks of a `74` file.
+    pub blocks: Vec<DataBlock>,
     /// The program lines (BASIC, no end marker) or the data (machine code), without the
     /// checksums. For a damaged file, as much as could be read.
     pub payload: Vec<u8>,
@@ -261,6 +319,7 @@ pub fn parse(data: &[u8]) -> Option<TapeFile> {
         name: decode_name(&data[1..9]),
         password: None,
         machine: None,
+        blocks: Vec::new(),
         payload: Vec::new(),
         problems: Vec::new(),
         trailing: 0,
@@ -280,6 +339,10 @@ pub fn parse(data: &[u8]) -> Option<TapeFile> {
     };
     match kind {
         TapeType::Basic => {}
+        TapeType::Data => {
+            read_data(data, pos, &mut f);
+            return Some(f);
+        }
         TapeType::BasicPassword => match block("password", &mut f) {
             Some(b) => f.password = Some(decode_name(&b)),
             None => return Some(f),
@@ -317,6 +380,99 @@ pub fn parse(data: &[u8]) -> Option<TapeFile> {
         f.trailing = data.len() - r.pos;
     }
     Some(f)
+}
+
+/// `n` bytes at `*pos` and their checksum, appended to `out`; false (and `Truncated`) if
+/// the image ends first.
+fn data_group(data: &[u8], pos: &mut usize, n: usize, what: &str, out: &mut Vec<u8>, f: &mut TapeFile) -> bool {
+    let Some(g) = data.get(*pos..*pos + n + 1) else {
+        f.problems.push(TapeProblem::Truncated);
+        return false;
+    };
+    if checksum(&g[..n]) != g[n] {
+        f.problems.push(TapeProblem::Checksum { what: what.into(), offset: *pos + n });
+    }
+    out.extend_from_slice(&g[..n]);
+    *pos += n + 1;
+    true
+}
+
+/// The blocks of a data file, from `pos` to the end of the image.
+fn read_data(data: &[u8], mut pos: usize, f: &mut TapeFile) {
+    while pos < data.len() {
+        let no = f.blocks.len() + 1;
+        let mut raw = Vec::new();
+        if !data_group(data, &mut pos, 5, &format!("label {no}"), &mut raw, f) {
+            return;
+        }
+        let mut block = DataBlock { label: [0; 5], data: Vec::new(), end_code: false };
+        for (l, &b) in block.label.iter_mut().zip(&raw) {
+            *l = swap(b);
+        }
+        let ok = if block.is_fixed() {
+            // Items until the end code or the image's end (no F0 after an A(n) extension).
+            loop {
+                match data.get(pos) {
+                    None => break true,
+                    Some(&FIXED_END) => {
+                        block.end_code = true;
+                        pos += 1;
+                        break true;
+                    }
+                    Some(_) => {
+                        if !data_group(data, &mut pos, 8, &format!("block {no} item"), &mut block.data, f) {
+                            break false;
+                        }
+                    }
+                }
+            }
+        } else {
+            let mut left = block.declared_len();
+            let mut ok = true;
+            while ok && left > 0 {
+                let n = left.min(8);
+                ok = data_group(data, &mut pos, n, &format!("block {no} data"), &mut block.data, f);
+                left -= n;
+            }
+            ok
+        };
+        f.blocks.push(block);
+        if !ok {
+            return;
+        }
+    }
+}
+
+/// Write a data-file image (`74`).
+pub fn build_data(name: &str, blocks: &[DataBlock]) -> Result<Vec<u8>> {
+    let mut out = vec![TapeType::Data.id()];
+    let group = |out: &mut Vec<u8>, b: &[u8]| {
+        out.extend_from_slice(b);
+        out.push(checksum(b));
+    };
+    group(&mut out, &encode_name(name, "name")?);
+    for b in blocks {
+        group(&mut out, &b.label.map(swap));
+        if b.is_fixed() {
+            if b.data.len() % 8 != 0 {
+                bail!("fixed variables are 8 bytes each, not {} bytes in all", b.data.len());
+            }
+            for item in b.data.chunks(8) {
+                group(&mut out, item);
+            }
+            if b.end_code {
+                out.push(FIXED_END);
+            }
+        } else {
+            if b.data.len() != b.declared_len() {
+                bail!("the label promises {} data bytes, the block has {}", b.declared_len(), b.data.len());
+            }
+            for g in b.data.chunks(8) {
+                group(&mut out, g);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Walk BASIC lines until the `FF` that starts the end mark; true if the end mark is
@@ -384,6 +540,7 @@ pub fn build(
             }
             payload.strip_suffix(&[END_MARKER]).unwrap_or(payload)
         }
+        TapeType::Data => bail!("a data file (74) is written with build_data"),
         TapeType::Machine => {
             let Some(h) = machine else { bail!("machine code needs a start address") };
             if payload.is_empty() || payload.len() > 0x1_0000 {
@@ -493,6 +650,49 @@ mod tests {
         let img = build(TapeType::Machine, "M", None, Some(h), &[0; 121]).unwrap();
         assert_eq!(img.len(), 19 + 121 + 1 + 3);
         assert_eq!(parse(&img).unwrap().problems, []);
+    }
+
+    /// Every ROM-made fixture parses without a problem and builds back to the same bytes.
+    #[test]
+    fn rom_fixtures_parse_and_build_back() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pc1403/wav");
+        let mut seen = 0;
+        for e in std::fs::read_dir(dir).unwrap() {
+            let path = e.unwrap().path();
+            if path.extension().and_then(|x| x.to_str()) != Some("tap") || path.ends_with("two-files.tap") {
+                continue;
+            }
+            let img = std::fs::read(&path).unwrap();
+            let f = parse(&img).unwrap();
+            assert_eq!((f.problems.as_slice(), f.trailing), (&[][..], 0), "{path:?}");
+            let back = match f.kind {
+                TapeType::Data => build_data(&f.name, &f.blocks),
+                k => build(k, &f.name, f.password.as_deref(), f.machine, &f.payload),
+            };
+            assert_eq!(back.unwrap(), img, "{path:?}");
+            seen += 1;
+        }
+        assert!(seen >= 10);
+    }
+
+    #[test]
+    fn rom_data_blocks() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pc1403/wav/");
+        let read = |n: &str| parse(&std::fs::read(format!("{dir}{n}.tap")).unwrap()).unwrap();
+        // PRINT# "V";AB,CD$: two simple variables, DIM 1 = DIM 2 = 0.
+        let f = read("print-simple");
+        assert_eq!(f.kind, TapeType::Data);
+        let labels: Vec<_> = f.blocks.iter().map(|b| b.label).collect();
+        assert_eq!(labels, [[0, 11, 0, 0, 8], [0, 19, 0, 0, 16]]);
+        // PRINT# "M";A,B$,C(*): two fixed-variable blocks, each with F0, then the array.
+        let f = read("print-mixed");
+        let shape: Vec<_> = f.blocks.iter().map(|b| (b.is_fixed(), b.data.len(), b.end_code)).collect();
+        assert_eq!(shape, [(true, 8, true), (true, 8, true), (false, 16, false)]);
+        // DIM X$(2)*5: 15 data bytes, checksums after bytes 8 and 15.
+        let f = read("print-array-str");
+        assert_eq!((f.blocks[0].label, f.blocks[0].data.len()), ([0, 18, 2, 0, 5], 15));
+        assert_eq!(f.blocks[0], DataBlock::array((2, 0), 5, f.blocks[0].data.clone()));
+        assert_eq!(read("print-num").blocks, [DataBlock::fixed(read("print-num").blocks[0].data.clone())]);
     }
 
     #[test]

@@ -1,4 +1,5 @@
-//! Cassette-tape WAV files: PC-1500 + CE-150 and PC-1600 + CE-1600P (MODE 0).
+//! Cassette-tape WAV files: PC-1500 + CE-150, PC-1600 + CE-1600P (MODE 0) and PC-1403 +
+//! CE-126P.
 //!
 //! Pure buffer-in / buffer-out, no I/O, no dependencies — shared by the CLI and the C ABI.
 //!
@@ -9,14 +10,18 @@
 //!   leader by default ([`Leader`]).
 //! * [`to_image`] / [`from_image`] convert between a tape file and the CE-158 / PC-1600
 //!   *serial image* (header + payload) the rest of the crate already handles, so
-//!   `info`, de-tokenizing, `put` and disk images work on tape files unchanged.
+//!   `info`, de-tokenizing, `put` and disk images work on tape files unchanged. For the
+//!   PC-1403, which has no serial header, the image is the `.tap` tape image.
 //!
 //! Formats, as verified against ROM-made recordings (Calc-U-1600 `CSAVE`) and the
 //! CE-150 / CE-1600P ROMs, are documented in `PC-1600-Ref`
-//! `Shared/Data-Formats/WAV-Cassette-Format-1500-1600.md` and in [`pc1500`] / [`pc1600`].
+//! `Shared/Data-Formats/WAV-Cassette-Format-1500-1600.md` and in [`pc1500`] / [`pc1600`];
+//! the PC-1403's, verified against the ROM's own `CSAVE` / `PRINT#` in Calc-U-1403, in
+//! PC-1403-Ref `Shared/Tape-Format.md` and in [`pc1403`].
 
 mod demod;
 mod encode;
+pub mod pc1403;
 pub mod pc1500;
 pub mod pc1600;
 mod riff;
@@ -35,6 +40,8 @@ pub enum TapeFormat {
     Pc1500Ce150,
     /// PC-1600 with CE-1600P, MODE 0 (native).
     Pc1600Ce1600p,
+    /// PC-1403 / PC-1403H with CE-126P (any new-series cassette interface).
+    Pc1403Ce126p,
 }
 
 impl TapeFormat {
@@ -42,16 +49,15 @@ impl TapeFormat {
         match self {
             TapeFormat::Pc1500Ce150 => Device::Pc1500,
             TapeFormat::Pc1600Ce1600p => Device::Pc1600,
+            TapeFormat::Pc1403Ce126p => Device::Pc1403,
         }
     }
 
-    /// # Panics
-    /// For [`Device::Pc1403`]: PC-1403 cassette WAVs are not supported yet.
     pub fn for_device(d: Device) -> Self {
         match d {
             Device::Pc1500 => TapeFormat::Pc1500Ce150,
             Device::Pc1600 => TapeFormat::Pc1600Ce1600p,
-            Device::Pc1403 => panic!("PC-1403 cassette WAVs are not supported yet"),
+            Device::Pc1403 => TapeFormat::Pc1403Ce126p,
         }
     }
 
@@ -59,6 +65,7 @@ impl TapeFormat {
         match self {
             TapeFormat::Pc1500Ce150 => "PC-1500 (CE-150)",
             TapeFormat::Pc1600Ce1600p => "PC-1600 (CE-1600P, MODE 0)",
+            TapeFormat::Pc1403Ce126p => "PC-1403 (CE-126P)",
         }
     }
 }
@@ -71,7 +78,8 @@ pub enum TapeKind {
     Reserve,
     /// PC-1500 `DEF` (sub-type 03) — recognised, not converted.
     DefKeys,
-    /// PC-1500 `DAT` / PC-1600 data file — recognised, not converted.
+    /// PC-1500 `DAT` / PC-1600 data file — recognised, not converted. PC-1403 `PRINT#`
+    /// (ID 74): its image is the `.tap`.
     Data,
     /// PC-1600 `CSAVE ,A` ASCII program — recognised, not converted.
     Ascii,
@@ -104,7 +112,8 @@ pub struct TapeFile {
     /// The payload proper: no tape header, no checksums, and for PC-1500 BASIC no
     /// trailing `FF` end mark — i.e. exactly the CE-158 / PC-1600 serial payload.
     pub payload: Vec<u8>,
-    /// The tape header bytes (40 for PC-1500, 48 for PC-1600) as read or written.
+    /// The tape header bytes (40 for PC-1500, 48 for PC-1600) as read or written. PC-1403:
+    /// the whole tape image (`.tap`: ID, name, …, checksums), which [`to_image`] returns.
     pub header: Vec<u8>,
     /// Where the file starts / ends on the tape, seconds.
     pub start_time: f64,
@@ -162,7 +171,7 @@ pub enum TapeError {
     NotWav(String),
     /// A WAV, but in a form or with content this crate doesn't handle.
     Unsupported(String),
-    /// A WAV with no recognisable PC-1500 / PC-1600 tape signal.
+    /// A WAV with no recognisable PC-1500 / PC-1600 / PC-1403 tape signal.
     NoSignal,
     /// A tape file that was found but failed its checksums / structure checks.
     Corrupt(String),
@@ -174,7 +183,7 @@ impl fmt::Display for TapeError {
             TapeError::NotWav(m) => write!(f, "not a WAV file: {m}"),
             TapeError::Unsupported(m) => write!(f, "unsupported: {m}"),
             TapeError::NoSignal => {
-                write!(f, "no PC-1500 (CE-150) or PC-1600 (CE-1600P) tape signal found in the WAV file")
+                write!(f, "no PC-1500 (CE-150), PC-1600 (CE-1600P) or PC-1403 tape signal found in the WAV file")
             }
             TapeError::Corrupt(m) => write!(f, "tape could not be decoded safely: {m}"),
         }
@@ -189,9 +198,10 @@ pub fn decode(wav: &[u8]) -> Result<DecodeReport, TapeError> {
     let pcm = riff::read(wav)?;
     let e = demod::edges(|| pcm.samples(), pcm.sample_rate);
     let (mut files, mut issues) = pc1500::decode(&e.times);
-    let (f16, i16) = pc1600::decode(&e.times);
-    files.extend(f16);
-    issues.extend(i16);
+    for (f, i) in [pc1600::decode(&e.times), pc1403::decode(&e.times)] {
+        files.extend(f);
+        issues.extend(i);
+    }
     files.sort_by(|a, b| a.start_time.total_cmp(&b.start_time));
     issues.sort_by(|a, b| a.time.total_cmp(&b.time));
     Ok(DecodeReport {
@@ -285,6 +295,7 @@ pub fn encode_samples(files: &[TapeFile], opts: &EncodeOptions) -> Result<Vec<f3
         match f.format {
             TapeFormat::Pc1500Ce150 => pc1500::encode(&mut synth, f, opts.leader)?,
             TapeFormat::Pc1600Ce1600p => pc1600::encode(&mut synth, f, opts.leader)?,
+            TapeFormat::Pc1403Ce126p => pc1403::encode(&mut synth, f, opts.leader)?,
         }
     }
     Ok(synth.finish())
@@ -303,8 +314,12 @@ pub fn duration(samples: &[f32], rate: u32) -> f64 {
 }
 
 /// The CE-158 / PC-1600 serial image (header + payload) for a decoded tape file — the
-/// form `sde` stores binary files in and every other module understands.
+/// form `sde` stores binary files in and every other module understands. PC-1403: the
+/// `.tap` tape image.
 pub fn to_image(f: &TapeFile) -> Result<Vec<u8>, TapeError> {
+    if f.format == TapeFormat::Pc1403Ce126p {
+        return Ok(f.header.clone());
+    }
     let file_type = match (f.format, f.kind) {
         (_, TapeKind::Basic) => FileType::Basic,
         (_, TapeKind::Machine) => FileType::Machine,
@@ -329,10 +344,14 @@ pub fn to_image(f: &TapeFile) -> Result<Vec<u8>, TapeError> {
     Ok(out)
 }
 
-/// A tape file from a serial image (CE-158 or PC-1600 header + payload). The tape
-/// format follows the header; `name` overrides the header's file name (the PC-1600
-/// header has none).
+/// A tape file from a serial image (CE-158 or PC-1600 header + payload) or a PC-1403
+/// tape image (`.tap`). The tape format follows the header; `name` overrides the
+/// header's file name (the PC-1600 header has none).
 pub fn from_image(raw: &[u8], name: Option<&str>) -> Result<TapeFile, TapeError> {
+    if crate::pc1403::tape::looks_like_tape(raw) {
+        let name = name.map(|n| crate::pc1403::tape_name(Some(n)));
+        return pc1403::from_tap(raw, name.as_deref());
+    }
     let h = header::find(raw)
         .ok_or_else(|| TapeError::Unsupported("the input has no CE-158 / PC-1600 header to put on tape".into()))?;
     let kind = match h.file_type {
@@ -348,6 +367,7 @@ pub fn from_image(raw: &[u8], name: Option<&str>) -> Result<TapeFile, TapeError>
     let limit = match format {
         TapeFormat::Pc1500Ce150 => 0x1_0000,
         TapeFormat::Pc1600Ce1600p => 0x100_0000,
+        TapeFormat::Pc1403Ce126p => unreachable!("header::find never returns a PC-1403 header"),
     };
     if end - start >= limit {
         return Err(TapeError::Unsupported(format!("{} bytes is too long for a tape file", end - start)));

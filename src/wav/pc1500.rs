@@ -30,11 +30,17 @@ const BASIC_START: u32 = 0x40C5;
 const DEFAULT_LEADER_SECS: f64 = 2.0;
 const ROM_LEADER_BITS: usize = 2540;
 
+/// The shortest "1" half period accepted as a PC-1500 leader: its 2500 Hz (the ROM's
+/// 2667 Hz) up to 25 % fast. The PC-1403, which shares the bit scheme at 4000 Hz, has
+/// its own window ([`super::pc1403`]); where the two meet (3000–3400 Hz) both decoders
+/// try, and the checksums let only the right one return a file.
+pub(super) const MIN_LEADER_HALF: f64 = 1.0 / (2.0 * 3400.0);
+
 /// A demodulated bit with the time it starts.
 #[derive(Clone, Copy)]
-struct Bit {
-    v: u8,
-    t: f64,
+pub(super) struct Bit {
+    pub v: u8,
+    pub t: f64,
 }
 
 pub(super) fn decode(edges: &[f64]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
@@ -43,7 +49,11 @@ pub(super) fn decode(edges: &[f64]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
     let mut pos = 0;
     // Each pass: find a leader, demodulate up to the next silence, parse what's there.
     while let Some((start, short)) = find_steady(&d, pos, 256) {
-        let (bits, end) = demodulate(&d, edges, start, short);
+        if short < MIN_LEADER_HALF {
+            pos = skip_tone(&d, start, short);
+            continue;
+        }
+        let (bits, end) = demodulate(&d, edges, start, short, BIT_SECS);
         parse_stream(&bits, nominal_speed(short), &mut files, &mut issues);
         pos = end.max(start + 1);
     }
@@ -55,10 +65,18 @@ fn nominal_speed(short: f64) -> f64 {
     (0.5 / F1) / short
 }
 
+/// The index after the steady tone of half period `short` that starts at `start`: where
+/// a decoder resumes after a leader that isn't its own.
+pub(super) fn skip_tone(d: &[f64], start: usize, short: f64) -> usize {
+    let end = d[start..].iter().position(|&x| (x - short).abs() > short * 0.5).map_or(d.len(), |p| start + p);
+    end.max(start + 1)
+}
+
 /// Half-periods → bits, by run length: a run of n long halves is n/8 "0" bits, a run of
 /// n short halves n/16 "1" bits — independent of speed, and a glitch inside a run
-/// rounds away. Stops at a gap (silence or dropout).
-fn demodulate(d: &[f64], edges: &[f64], start: usize, short: f64) -> (Vec<Bit>, usize) {
+/// rounds away. Stops at a gap (silence or dropout). `bit_secs` (the nominal length of
+/// a bit) only times the bits. The PC-1403 uses the same scheme at 4000 / 2000 Hz.
+pub(super) fn demodulate(d: &[f64], edges: &[f64], start: usize, short: f64, bit_secs: f64) -> (Vec<Bit>, usize) {
     let mut tr = Tracker::new(short, 2.0);
     let mut bits = Vec::new();
     let mut i = start;
@@ -68,7 +86,7 @@ fn demodulate(d: &[f64], edges: &[f64], start: usize, short: f64) -> (Vec<Bit>, 
     let flush = |bits: &mut Vec<Bit>, long: bool, n: usize, t: f64| {
         let (per, v) = if long { (8.0, 0) } else { (16.0, 1) };
         let count = (n as f64 / per).round() as usize;
-        let dur = BIT_SECS; // only used for error positions
+        let dur = bit_secs; // only used for error positions
         for k in 0..count {
             bits.push(Bit { v, t: t + k as f64 * dur });
         }

@@ -56,10 +56,11 @@ python3 tests/fixtures/pc1403/make_wav_fixtures.py [scenario…]   # needs ~/Dev
 | `print-num`, `print-str` | `PRINT#` of the fixed variables `A` (57) and `A$` |
 | `print-simple` | `PRINT#` of the simple variables `AB` (−0.25) and `CD$` |
 | `print-array` | `PRINT#` of `B(*)`, `DIM B(3)` |
+| `print-array-str` | `PRINT#` of `X$(*)`, `DIM X$(2)*5`: 15 data bytes, a checksum after byte 8 and after byte 15 |
 | `print-mixed` | `PRINT# "M";A,B$,C(*)` |
 | `two-files` | `CSAVE "P1"` and `CSAVE M "M1"` on one tape; its `.tap` is the two files one after the other |
 
-`real/cal-csave.wav` was recorded from a real PC-1403H and CE-126P (`CSAVE "CAL"`, a 23-line program; 2026-12-04, the
+`real/cal-csave.wav` was recorded from a real PC-1403H and CE-126P (`CSAVE "CAL"`, a 20-line program; 2026-12-04, the
 `MIC` plug into a line input, about −26 dBFS). It is trimmed the same way (`make_wav_fixtures.py --trim`) but not
 amplified. It is too quiet to load in the emulator, as it would be on the machine; it is here for the decoder's
 tolerance to real audio.

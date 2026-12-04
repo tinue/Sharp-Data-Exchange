@@ -127,6 +127,7 @@ impl From<Content> for SdeContent {
             Content::Ce158Machine
             | Content::Pc1600Machine
             | Content::Pc1403Machine
+            | Content::Pc1403Data
             | Content::Ce158Reserve
             | Content::Ce158Variables
             | Content::Unknown => SdeContent::Unknown,

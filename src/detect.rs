@@ -29,6 +29,9 @@ pub enum Content {
     /// SC61860 machine code in a PC-1403 tape image (`CSAVE M`, tape ID 76). `convert`
     /// strips the header.
     Pc1403Machine,
+    /// Variables saved by `PRINT#` in a PC-1403 tape image (tape ID 74). `info` shows the
+    /// blocks; `convert` has nothing to turn them into.
+    Pc1403Data,
     /// Plain UTF-8 text that is not a BASIC listing or marker format (assembler
     /// source, config files, …). Every character maps to the Sharp (CP437) set.
     Text,
@@ -48,6 +51,7 @@ impl Content {
             Content::Ce158Variables => "Variables (CE-158 header)",
             Content::Pc1403Basic => "tokenized BASIC (PC-1403 tape image)",
             Content::Pc1403Machine => "machine language (PC-1403 tape image)",
+            Content::Pc1403Data => "PRINT# data (PC-1403 tape image)",
             Content::Text => "text",
             Content::Unknown => "unrecognized content",
         }
@@ -84,6 +88,7 @@ pub fn detect_from_header(header: Option<&header::ParsedHeader>, data: &[u8]) ->
     if crate::pc1403::tape::looks_like_tape(data) {
         return match crate::pc1403::tape::TapeType::from_id(data[0]) {
             Some(crate::pc1403::tape::TapeType::Machine) => Content::Pc1403Machine,
+            Some(crate::pc1403::tape::TapeType::Data) => Content::Pc1403Data,
             _ => Content::Pc1403Basic,
         };
     }
