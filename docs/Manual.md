@@ -611,7 +611,8 @@ detect.extension  on                          built-in
 …
 ```
 
-**The setup.** `sde config` alone asks first which pocket computers you use, most used
+**The setup.** Plug in your cables and turn on the CE-158 first: the setup lists the ports
+and audio devices connected at that moment. `sde config` alone then asks which pocket computers you use, most used
 first, and then only about those: how each is connected (serial cable, emulator, tape), its
 serial port, for the PC-1600 whether the cable has RTS/CTS, whether tapes play at once; then
 the audio output and input (once for all computers), the format of listings and whether sde
@@ -622,6 +623,13 @@ storing it.
 
 ```
 $ sde config
+sde setup: the settings most setups need. The value in [brackets] is the current one;
+Enter keeps it. Nothing is written before the summary at the end.
+
+First connect everything you use with your pocket computers: the USB serial cables, the
+audio interface, and turn on the CE-158. sde can only list what is connected now.
+Press Enter to start (Ctrl-C quits):
+
 ── Pocket computers ──
   1  pc1500  PC-1500 / PC-1500A
   2  pc1600  PC-1600 (also Calc-U-1600)

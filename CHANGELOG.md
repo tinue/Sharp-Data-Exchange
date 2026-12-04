@@ -94,7 +94,8 @@ GitHub release notes, so keep entries user-facing.
   emulator for the PC-1500 too.
 - **`emulator.dir` defaults to `~/Calc-U-1600`** (was `/tmp`), where Calc-U-1600 creates its sockets; a leading
   `~` in the setting is the home folder.
-- **`sde config` is a setup**: alone, it asks which pocket computers you use (most used first), then only about
+- **`sde config` is a setup**: alone, it first asks you to connect your cables and turn on the CE-158, then asks
+  which pocket computers you use (most used first), then only about
   those: link, serial port, RTS/CTS of the PC-1600 cable, playing tapes at once, the audio output and input, the
   format of listings and `verbose`. Each question shows the current value, Enter keeps it, and nothing is written
   before the summary. `sde config list` lists the settings; `config pick` also shows the current value.

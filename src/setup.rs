@@ -371,6 +371,12 @@ fn link_from_key(k: &str) -> Option<Link> {
 pub fn run(config: &Config, probe: &dyn Probe, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<Vec<Change>> {
     writeln!(out, "sde setup: the settings most setups need. The value in [brackets] is the current one;")?;
     writeln!(out, "Enter keeps it. Nothing is written before the summary at the end.")?;
+    writeln!(out)?;
+    writeln!(out, "First connect everything you use with your pocket computers: the USB serial cables, the")?;
+    writeln!(out, "audio interface, and turn on the CE-158. sde can only list what is connected now.")?;
+    write!(out, "Press Enter to start (Ctrl-C quits): ")?;
+    out.flush()?;
+    read_answer(input)?;
     let mut s = Setup { config, probe, input, out, changes: Vec::new(), asked_emulator_dir: false };
     let devices = s.computers()?;
     let mut audio = false;
@@ -417,7 +423,8 @@ mod tests {
     /// Run the setup on `rc` with `answers` (one per line); the changes and the output.
     fn setup(rc: &str, answers: &[&str]) -> (Result<Vec<Change>>, String) {
         let config = Config::from_text(rc);
-        let text: String = answers.iter().map(|a| format!("{a}\n")).collect();
+        // The first Enter starts the setup.
+        let text: String = std::iter::once(&"").chain(answers).map(|a| format!("{a}\n")).collect();
         let mut input = text.as_bytes();
         let mut out = Vec::new();
         let r = run(&config, &fake(), &mut input, &mut out);
