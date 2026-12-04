@@ -33,3 +33,33 @@ examples of [PhilippeCavenel/SharpManager-Updated](https://github.com/PhilippeCa
 PocketTools (`bas2img`, `bin2wav --tap`), not saved by a PC-1403: PocketTools drops the space after `REM`, which the
 ROM keeps, so `tests/pc1403.rs` compares them with the listings minus that space. All their checksums are correct;
 `CHRONO.tap` has one 120-byte block checksum.
+
+## Tapes from the real ROM (`wav/`)
+
+Made by `make_wav_fixtures.py` with Calc-U-1403: a PC-1403H with a CE-126P, cold boot, the data typed, then the save
+command recorded onto a blank tape. A breakpoint on the ROM's byte writer `TAPE_WRBYTE` (09EE) reads every byte the
+ROM sends, so `NAME.tap` holds the ROM's own bytes in sde's `.tap` layout (first nibble sent in the high half), not
+bytes made by sde. `NAME.wav` is the emulator's recording, halved from 48 to 24 kHz (the mean of each pair) and with
+each ≈ 8 s leader cut to 1 s. Each trimmed WAV was put back into the emulator and loaded by the ROM (`CLOAD`,
+`CLOAD M`, `INPUT#`), and the data came back.
+
+```sh
+python3 tests/fixtures/pc1403/make_wav_fixtures.py [scenario…]   # needs ~/Development/calc-u/Calc-U built
+```
+
+| Fixture | Saved with |
+|---|---|
+| `csave` | `CSAVE "CAL"` of a 4-line program (its `.tap` equals sde's for the same listing) |
+| `csave-password` | `CSAVE "CAL","PW"`: ID 71 |
+| `csave-120` | `CSAVE` of exactly 120 body bytes: `FF FF` follows the full block with no block checksum |
+| `csave-m`, `csave-m-130` | `CSAVE M` of 4 and of 130 bytes (one block checksum) |
+| `print-num`, `print-str` | `PRINT#` of the fixed variables `A` (57) and `A$` |
+| `print-simple` | `PRINT#` of the simple variables `AB` (−0.25) and `CD$` |
+| `print-array` | `PRINT#` of `B(*)`, `DIM B(3)` |
+| `print-mixed` | `PRINT# "M";A,B$,C(*)` |
+| `two-files` | `CSAVE "P1"` and `CSAVE M "M1"` on one tape; its `.tap` is the two files one after the other |
+
+`real/cal-csave.wav` was recorded from a real PC-1403H and CE-126P (`CSAVE "CAL"`, a 23-line program; 2026-12-04, the
+`MIC` plug into a line input, about −26 dBFS). It is trimmed the same way (`make_wav_fixtures.py --trim`) but not
+amplified. It is too quiet to load in the emulator, as it would be on the machine; it is here for the decoder's
+tolerance to real audio.
