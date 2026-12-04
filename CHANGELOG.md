@@ -11,7 +11,7 @@ GitHub release notes, so keep entries user-facing.
 
 ## [Unreleased]
 
-## [0.4.1] - WIP
+## [0.4.1] - 2026-12-04
 
 ### Fixed
 
