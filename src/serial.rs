@@ -113,25 +113,7 @@ impl RealSerial {
     /// returns a full device path on macOS/Linux, e.g. `/dev/cu.usbserial-XXXX`, not
     /// the bare device name).
     pub fn autodetect() -> Result<String> {
-        let ports = serialport::available_ports()
-            .context("could not list serial ports")?;
-        let candidates: Vec<String> = ports
-            .into_iter()
-            .map(|p| p.port_name)
-            .filter(|name| {
-                let basename = std::path::Path::new(name)
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(name);
-                if cfg!(target_os = "macos") {
-                    basename.starts_with("cu.usb")
-                } else if cfg!(target_os = "linux") {
-                    basename.starts_with("ttyACM") || basename.starts_with("ttyUSB")
-                } else {
-                    false
-                }
-            })
-            .collect();
+        let candidates = usb_serial_ports()?;
         match candidates.len() {
             1 => Ok(candidates[0].clone()),
             0 => bail!("no serial port found; specify --port explicitly"),
@@ -303,6 +285,26 @@ pub fn open_transport(port_name: &str, device: PocketDevice, no_flow_control: bo
         return Ok(Box::new(PtySerial::open(port_name)?));
     }
     Ok(Box::new(RealSerial::open(port_name, device, no_flow_control)?))
+}
+
+/// The USB serial ports plugged in, by full name: `cu.usb*` on macOS, `ttyACM*` /
+/// `ttyUSB*` on Linux. None elsewhere (Windows: name the port).
+pub fn usb_serial_ports() -> Result<Vec<String>> {
+    let ports = serialport::available_ports().context("could not list serial ports")?;
+    Ok(ports
+        .into_iter()
+        .map(|p| p.port_name)
+        .filter(|name| {
+            let basename = std::path::Path::new(name).file_name().and_then(|s| s.to_str()).unwrap_or(name);
+            if cfg!(target_os = "macos") {
+                basename.starts_with("cu.usb")
+            } else if cfg!(target_os = "linux") {
+                basename.starts_with("ttyACM") || basename.starts_with("ttyUSB")
+            } else {
+                false
+            }
+        })
+        .collect())
 }
 
 /// Resolve the port to use: explicit `--port` wins; for `pc1600emul`, the port is

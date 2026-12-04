@@ -26,6 +26,8 @@ pub struct PutOptions {
     /// `--no-flowcontrol`: no RTS/CTS handshaking on a real PC-1600; pace instead.
     pub no_flow_control: bool,
     pub input_file: String,
+    /// What step ① found the input to be; `None`: from its content alone.
+    pub content: Option<Content>,
 }
 
 /// Resolve the effective device (header vs. `--device`):
@@ -94,7 +96,7 @@ pub fn run_put(opts: &PutOptions, config: &Config) -> Result<String> {
     }
 
     let header = header::find(&raw);
-    let content = detect::detect_from_header(header.as_ref(), &raw);
+    let content = opts.content.unwrap_or_else(|| detect::detect_from_header(header.as_ref(), &raw));
 
     if let Some(h) = &header {
         crate::verbosity::narrate(opts.verbose, format!("Header already present ({:?}, offset {})", h.file_type, h.offset));
@@ -202,6 +204,7 @@ mod tests {
             no_flow_control: false,
             verbose: false,
             input_file: input_file.to_string(),
+            content: None,
         }
     }
 

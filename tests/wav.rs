@@ -173,7 +173,9 @@ mod cli {
         assert!(ok(&d, &["info", "cal.wav"]).contains("kind:         wav-pc1403"));
         let out = ok(&d, &["put", "cal.bas", "-d", "pc1403", "-f", "wav", "--dry-run"]);
         assert!(out.contains("PC-1403 (CE-126P) tape"), "{out}");
-        assert!(fails(&d, &["put", "cal.bas", "-d", "pc1403"]).contains("put -f wav"));
+        // The PC-1403's link is audio: no -f wav needed.
+        let (success, _, stderr) = sde(&d, &["put", "cal.bas", "-d", "pc1403", "--dry-run"]);
+        assert!(success && stderr.contains("cal.bas: BASIC listing → PC-1403 (-d) → tape via"), "{stderr}");
         assert!(fails(&d, &["get", "-d", "pc1403", "-f", "wav", "x.wav"]).contains("not supported yet"));
         // A file with a CE-158 header is not a PC-1403 file.
         assert!(fails(&d, &["convert", "depreciation-tokenized-ce158header.bin", "-d", "pc1403", "-f", "wav"])
@@ -277,6 +279,6 @@ mod cli {
         let out = ok(&d, &["put", "depreciation.bas", "-f", "wav", "--dry-run", "--leader", "rom"]);
         assert!(out.contains("PC-1500 (CE-150) tape") && out.contains("would play"), "{out}");
         assert!(fails(&d, &["put", "depreciation.bas", "-f", "wav", "f.floppy.yaml:A:"]).contains("audio output"));
-        assert!(fails(&d, &["put", "depreciation.bas", "--clean"]).contains("-f wav"));
+        assert!(fails(&d, &["put", "depreciation.bas", "-d", "pc1500", "--clean", "--dry-run"]).contains("only apply to a tape"));
     }
 }

@@ -9,6 +9,8 @@
 //! tape image, a tape signal), clues (extension, keywords, characters, line structure,
 //! connected ports), the settings, the built-in defaults.
 
+pub mod link;
+
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
@@ -351,6 +353,11 @@ pub fn decide_device(
     for clue in &found {
         let out: Vec<Device> = left.iter().copied().filter(|d| !clue.keeps.contains(d)).collect();
         if out.is_empty() {
+            continue;
+        }
+        if clue.detector == "ports" && out.len() == left.len() {
+            // Nothing that fits can be reached: the link step says what is missing.
+            detail.push(format!("{} would rule out every computer left ({}); not used", clue.label, clue.why));
             continue;
         }
         let names: Vec<&str> = out.iter().map(|d| computer_name(*d)).collect();

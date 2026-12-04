@@ -172,3 +172,13 @@ fn keyword_scan() {
     let k = listing_keywords("10 IFA=1THENPRINT\"GOTO\":GOSUB 100\n20 REM CLS\n");
     assert_eq!(k, ["IF", "THEN", "PRINT", "GOSUB", "REM"]);
 }
+
+#[test]
+fn a_ports_clue_that_rules_out_everything_is_not_used() {
+    let c = cfg("");
+    let globe = b"10 PSET (1,2)\n";
+    let k = kind_of(None, globe, &c);
+    let port = Clue { detector: "ports", label: "port".into(), keeps: vec![Device::Pc1403], why: "none".into() };
+    let d = decide_device(&k, globe, None, None, &COMPUTERS, &[port], &c).unwrap();
+    assert_eq!(d.device, Device::Pc1600);
+}

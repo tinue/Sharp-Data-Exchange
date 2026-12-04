@@ -1,0 +1,88 @@
+//! The decision line of the Manual's examples (§1.3, §2.2, §2.3), each with `--dry-run`
+//! and its own `HOME`. What is plugged in differs from machine to machine, so only the
+//! part of the line it doesn't change is compared.
+#![cfg(feature = "cli")]
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn scratch(test: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("sde_decide_{test}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("globe.bas"), "10 PSET (1,2)\n20 LLINE (0,0)-(5,5)\n").unwrap();
+    std::fs::write(dir.join("charset.bas"), "10 FOR I=0 TO 7\n20 PRINT DECI 255\n30 NEXT I\n").unwrap();
+    std::fs::write(dir.join("hello.bas"), "10 PRINT \"HELLO\"\n20 GOTO 10\n").unwrap();
+    dir
+}
+
+/// stdout and stderr of a successful `sde`.
+fn ok(dir: &Path, args: &[&str]) -> (String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_sde"))
+        .args(args)
+        .current_dir(dir)
+        .env("HOME", dir)
+        .env("USERPROFILE", dir)
+        .output()
+        .unwrap();
+    let (stdout, stderr) =
+        (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
+    assert!(out.status.success(), "sde {args:?} failed: {stderr}");
+    (stdout, stderr)
+}
+
+#[test]
+fn keywords_decide_the_computer() {
+    let d = scratch("keywords");
+    let (out, err) = ok(&d, &["put", "globe.bas", "--dry-run"]);
+    assert!(err.starts_with("globe.bas: BASIC listing → PC-1600 (keywords: PSET, LLINE) → "), "{err}");
+    assert!(out.contains("Dry run: would send"), "{out}");
+    let (out, err) = ok(&d, &["put", "charset.bas", "--dry-run"]);
+    assert!(err.starts_with("charset.bas: BASIC listing → PC-1403 (keywords: DECI) → tape via \""), "{err}");
+    assert!(out.contains("PC-1403 (CE-126P) tape") && out.contains("nothing played"), "{out}");
+}
+
+#[test]
+fn the_setting_device_breaks_a_tie() {
+    let d = scratch("tie");
+    // Without the ports clue, nothing in hello.bas tells the computers apart.
+    let (_, err) = ok(&d, &["put", "hello.bas", "--dry-run", "--set", "detect.device=keywords"]);
+    assert!(err.starts_with("hello.bas: BASIC listing → PC-1500 (setting device) → serial "), "{err}");
+    let (_, err) =
+        ok(&d, &["put", "hello.bas", "--dry-run", "--set", "detect.device=keywords", "--set", "device=pc1403,pc1600"]);
+    assert!(err.starts_with("hello.bas: BASIC listing → PC-1403 (setting device) → tape via"), "{err}");
+}
+
+#[test]
+fn an_extension_that_does_not_fit() {
+    let d = scratch("ext");
+    let code =
+        sharpdx::convert::add_machine_header(&[0x9A], sharpdx::registry::Device::Pc1500, Some("P"), 0x4000, None)
+            .unwrap();
+    std::fs::write(d.join("prog.bas"), code).unwrap();
+    let (_, err) = ok(&d, &["put", "prog.bas", "--dry-run"]);
+    assert!(
+        err.starts_with("prog.bas: machine code, CE-158 header (extension .bas ignored) → PC-1500 → serial"),
+        "{err}"
+    );
+    let (out, _) = ok(&d, &["info", "prog.bas"]);
+    assert!(
+        out.contains("extension:")
+            && out.contains(".bas suggests BASIC; content is machine code, CE-158 header, so it was ignored"),
+        "{out}"
+    );
+}
+
+#[test]
+fn links_and_outputs() {
+    let d = scratch("links");
+    // The PC-1600 as a tape (pc1600.link = audio); pc1600emul is the emulator link.
+    let (_, err) = ok(&d, &["put", "globe.bas", "--dry-run", "--set", "pc1600.link=audio"]);
+    assert!(err.contains("→ PC-1600 (keywords: PSET, LLINE) → tape via"), "{err}");
+    let (_, err) = ok(&d, &["put", "globe.bas", "-d", "pc1600emul", "--dry-run", "--set", "emulator.dir=/nowhere"]);
+    assert!(err.contains("→ PC-1600 (-d) → emulator /nowhere/calcu1600-rs232c.serial"), "{err}");
+    // A text file stays text, whatever it looks like.
+    std::fs::copy(d.join("globe.bas"), d.join("globe.txt")).unwrap();
+    let (_, err) = ok(&d, &["put", "globe.txt", "-d", "pc1600", "--dry-run"]);
+    assert!(err.starts_with("globe.txt: text → PC-1600 (-d)"), "{err}");
+}

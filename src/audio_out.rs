@@ -30,6 +30,19 @@ pub struct Output {
 }
 
 impl Output {
+    /// The output named `name` (as [`device_names`] lists it), or the default output.
+    pub fn open(name: Option<&str>) -> Result<Self> {
+        let Some(name) = name else { return Self::open_default() };
+        let host = cpal::default_host();
+        let device = host
+            .output_devices()
+            .context("cannot list the audio outputs")?
+            .find(|d| d.description().is_ok_and(|x| x.name() == name))
+            .ok_or_else(|| anyhow!("the audio output {name:?} is not connected"))?;
+        let config = device.default_output_config().context("cannot query the audio output")?;
+        Ok(Output { device, config })
+    }
+
     pub fn open_default() -> Result<Self> {
         let host = cpal::default_host();
         let device = host.default_output_device().ok_or_else(|| {

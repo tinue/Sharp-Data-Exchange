@@ -19,7 +19,8 @@ pub use crate::transfer::Format;
 pub struct GetOptions {
     pub device: PocketDevice,
     pub port: Option<String>,
-    pub format: Format,
+    /// `None`: per content (BASIC and text as listings, machine code as binary).
+    pub format: Option<Format>,
     /// `-f wav`: write the received file as a cassette WAV instead.
     pub tape: Option<crate::wav_cmd::TapeOptions>,
     pub skip_header: bool,
@@ -137,10 +138,22 @@ fn process_normal(raw: &[u8], opts: &GetOptions) -> Result<Outcome> {
         Some(h) => crate::verbosity::narrate(opts.verbose, format!("Header found: {:?} ({:?})", h.file_type, h.device)),
         None => crate::verbosity::narrate(opts.verbose, "No header in received data"),
     }
+    // The file is written for the computer that sent it; the port only ran at the
+    // expected computer's speed.
+    if let Some(h) = header.as_ref().filter(|h| h.device != opts.device.to_registry_device()) {
+        eprintln!(
+            "WARNING: the file came from a {} ({} header), but the port was opened for the {} ({} baud); \
+             if it is garbled, give -d",
+            crate::decide::computer_name(h.device),
+            h.device.header_name(),
+            crate::decide::computer_name(opts.device.to_registry_device()),
+            opts.device.baud_rate()
+        );
+    }
 
     let extracted = transfer::extract(
         raw,
-        &GetSpec { format: Some(opts.format), skip_header: opts.skip_header, eol: opts.eol },
+        &GetSpec { format: opts.format, skip_header: opts.skip_header, eol: opts.eol },
     )?;
     if header.is_none() && extracted.content == crate::detect::Content::Unknown {
         eprintln!("WARNING: No recognizable header in received data");
@@ -182,7 +195,7 @@ mod tests {
         GetOptions {
             device: PocketDevice::Pc1500,
             port: None,
-            format: Format::Ascii,
+            format: Some(Format::Ascii),
             skip_header: false,
             eol: LineEnding::Lf,
             raw: false,
@@ -223,7 +236,7 @@ mod tests {
         let mut data = header_bytes.clone();
         data.extend_from_slice(&[1, 2, 3, 4]);
         let mut o = opts();
-        o.format = Format::Binary;
+        o.format = Some(Format::Binary);
         let outcome = process_normal(&data, &o).unwrap();
         assert_eq!(outcome.bytes, data);
         assert!(outcome.path.ends_with(".bin"));
@@ -235,7 +248,7 @@ mod tests {
         let mut data = header_bytes.clone();
         data.extend_from_slice(&[1, 2, 3, 4]);
         let mut o = opts();
-        o.format = Format::Binary;
+        o.format = Some(Format::Binary);
         o.skip_header = true;
         let outcome = process_normal(&data, &o).unwrap();
         assert_eq!(outcome.bytes, vec![1, 2, 3, 4]);
@@ -354,7 +367,7 @@ mod tests {
         let mut data = header_bytes;
         data.extend_from_slice(&payload);
         let mut o = opts();
-        o.format = Format::Binary;
+        o.format = Some(Format::Binary);
         o.skip_header = true;
         let outcome = process_normal(&data, &o).unwrap();
         assert_eq!(outcome.bytes, payload.to_vec());

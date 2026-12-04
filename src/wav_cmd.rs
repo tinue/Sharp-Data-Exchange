@@ -376,8 +376,10 @@ pub fn run_convert_to_wav(
 
 #[cfg(feature = "audio")]
 pub struct PlayOptions {
-    /// The explicit `--device`, for inputs without a header.
+    /// The computer the tape is for (inputs without a header are tokenized for it).
     pub device: Option<Device>,
+    /// The audio output, by name; `None` for the system default.
+    pub output: Option<String>,
     pub start_address: Option<u32>,
     pub run_address: Option<u32>,
     pub tape: TapeOptions,
@@ -434,10 +436,11 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
             let s = wav::encode_samples(&files, &opts(o.tape.sample_rate))?;
             wav::duration(&s, o.tape.sample_rate)
         };
-        return Ok(format!("Dry run: would play {what} ({fmt} tape, {secs:.1} s) through the default audio output"));
+        let through = o.output.as_ref().map_or("the default audio output".to_string(), |n| format!("\"{n}\""));
+        return Ok(format!("Dry run: would play {what} ({fmt} tape, {secs:.1} s) through {through}; nothing played"));
     }
 
-    let out = crate::audio_out::Output::open_default()?;
+    let out = crate::audio_out::Output::open(o.output.as_deref())?;
     let rate = out.sample_rate();
     let samples = if as_recorded {
         let path = &src.as_ref().expect("as_recorded => WAV").path;
