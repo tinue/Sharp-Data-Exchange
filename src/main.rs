@@ -94,22 +94,27 @@ enum Command {
         verbosity: VerbosityArgs,
     },
 
-    /// Receive from the Pocket Computer over serial, copy a file off a disk image
-    /// (`sde get <image>.floppy.yaml:<A|B>:<NAME.EXT|pattern> [output]`) or a cassette
-    /// WAV (`sde get <tape.wav>[:NAME] [output]`), and write it to a file.
+    /// Receive from the Pocket Computer over serial, or copy files off a disk image
+    /// (`sde get <image>.floppy.yaml:<A|B>:<NAME.EXT|pattern> [output]`) or a host drive
+    /// (`sde get <folder>:<NAME.EXT|pattern> [output]`), and write them to files. To take
+    /// the files off a cassette WAV, use `convert`.
     Get {
         /// Serial: `[output_file]` (derived from the header, or `unnamed`, if omitted).
         /// Disk image: `<image>:<side>:<name> [output file or directory]`.
-        /// Cassette WAV: `<tape.wav>[:NAME] [output file or directory]`.
+        /// Host drive: `<folder>:<name> [output file or directory]`.
         #[arg(num_args = 0..=2)]
         args: Vec<String>,
-        /// Target device: determines baud rate (default pc1500). Disk images are PC-1600.
+        /// Serial: the computer when the port is not assigned to one (sets the baud rate;
+        /// default: the first of the setting `device` with a serial port). Disk image or
+        /// host drive: `pc1403` reads text files in the PC-1403's characters.
         #[arg(short, long, value_enum)]
         device: Option<DeviceArg>,
-        /// Serial port name (auto-detected if omitted).
+        /// Serial port: a name or an unambiguous part of one. Default: the port assigned
+        /// to a computer (setting `pc1600.port`, …), else the only one plugged in.
         #[arg(short, long)]
         port: Option<String>,
-        /// Output format (serial default: ascii; disk and WAV default: per content).
+        /// Output format (default: per content: listings and text as ascii, machine code
+        /// binary).
         /// `ascii` on machine-language content is an error; `wav` writes a cassette WAV.
         #[arg(short = 'f', long, value_enum)]
         format: Option<FormatArg>,
@@ -139,25 +144,29 @@ enum Command {
         verbosity: VerbosityArgs,
     },
 
-    /// Read a file and send it to the Pocket Computer over serial, store files on a disk
-    /// image (`sde put <file>... <image>.floppy.yaml:<A|B>:[NAME.EXT]`) or in a folder
-    /// used as a PC-1600 disk, such as Calc-U-1600's host drive (`sde put <file>... <dir>`),
-    /// or play it as a cassette tape through the audio output (`-f wav`). A cassette WAV
-    /// input (`<tape.wav>[:NAME]`) is decoded first.
+    /// Send a file to the Pocket Computer (over serial, to the emulator, or as a tape
+    /// through the audio output: whichever link the computer has), or store files on a disk
+    /// image (`sde put <file>... <image>.floppy.yaml:<A|B>:[NAME.EXT]`) or a host drive
+    /// (`sde put <file>... <dir>`), each for its own computer (PC-1600 or PC-1403). sde
+    /// decides the computer from the file and prints its decision. A cassette WAV input
+    /// (`<tape.wav>[:NAME]`) is decoded first.
     Put {
         /// Serial: the input file. Disk image: input file(s), then the target
         /// `<image>:<side>:` (optionally with a file name for a single input). Folder:
         /// input file(s), then an existing directory.
         #[arg(required = true)]
         inputs: Vec<String>,
-        /// Target device. Optional if the file already carries a recognized header.
+        /// The computer. Default: from the file (header, keywords, characters …), else the
+        /// setting `device`.
         #[arg(short, long, value_enum)]
         device: Option<DeviceArg>,
-        /// Serial port name (auto-detected if omitted).
+        /// Serial port or audio output: a name or an unambiguous part of one. Default: the
+        /// setting (`pc1600.port`, `audio.output`), else the only USB serial port free, or
+        /// the system's default output.
         #[arg(short, long)]
         port: Option<String>,
         /// `binary` (default) tokenizes a BASIC listing, `ascii` sends or stores it as text;
-        /// `wav` plays the file as a cassette tape through the default audio output.
+        /// `wav` plays the file as a cassette tape (any computer).
         #[arg(short = 'f', long, value_enum)]
         format: Option<FormatArg>,
         #[command(flatten)]
@@ -250,7 +259,8 @@ enum DeviceArg {
     Pc1500a,
     Pc1600,
     Pc1600emul,
-    /// PC-1403 / PC-1403H: `convert`, `info` and `put -f wav` (tape images `.tap`, cassette WAVs).
+    /// PC-1403 / PC-1403H: tapes through the audio output (CE-126P), floppy images and host
+    /// drives (CE-140F); tape images `.tap`.
     Pc1403,
 }
 
@@ -505,9 +515,9 @@ fn run() -> Result<()> {
                 bail!("-f img tokenizes a listing file into bare program lines (no --start-address, no stdin)");
             }
             let tape = tape.for_format(format.filter(|&f| f != FormatArg::Img), &s)?;
-            // A whole cassette WAV (no `:NAME`) converts to the files on it.
+            // A cassette WAV converts to the files on it (`tape.wav:NAME`: that one).
             let wav_src = match (&infile, &tape) {
-                (Some(path), None) => wav_cmd::wav_source(path).filter(|s| s.name.is_none()),
+                (Some(path), None) => wav_cmd::wav_source(path),
                 _ => None,
             };
             match (infile, tape, wav_src) {
@@ -646,25 +656,11 @@ fn run() -> Result<()> {
                 bail!("get --device pc1403: receiving from a PC-1403 is not supported yet (to take files off a tape WAV, use convert)");
             }
             if let Some(first) = args.first() {
-                // A cassette WAV as the source (by content). With -f wav the first
-                // argument is the output file, never a source.
-                if let Some(src) = wav_cmd::wav_source(first).filter(|_| tape.is_none()) {
-                    if device.is_some() || port.is_some() || no_flowcontrol || raw {
-                        bail!("--device, --port, --no-flowcontrol and --raw do not apply to a cassette WAV source");
-                    }
-                    let o = WavGetOptions {
-                        format: host_format(format),
-                        skip_header,
-                        eol,
-                        dry_run,
-                        verbose: verbosity,
-                    };
-                    let out = args.get(1).map(String::as_str);
-                    println!(
-                        "{}",
-                        wav_cmd::run_get_wav(&src, out, std::path::Path::new("."), &o)?
-                    );
-                    return Ok(());
+                // A cassette WAV is converted, not got (Manual §3.3). With -f wav the
+                // first argument is the output file, never a source.
+                if wav_cmd::wav_source(first).is_some() && tape.is_none() {
+                    let out = args.get(1).map(|o| format!(" {o}")).unwrap_or_default();
+                    bail!("{first} is a tape recording: `get` moves files from the pocket computer. To take the files off the tape: sde convert {first}{out}");
                 }
             }
             if args.len() > 1 {

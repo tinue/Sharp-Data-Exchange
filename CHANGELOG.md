@@ -76,6 +76,9 @@ GitHub release notes, so keep entries user-facing.
 
 ### Changed
 
+- **`get` only moves files**: the files on a tape WAV are taken off with `convert tape.wav[:NAME]` (`get
+  tape.wav` stops and names the `convert` command). `convert` takes `tape.wav:NAME` for one file.
+- Help texts describe the decision chain, ports by part of their name, host drives and the PC-1403.
 - Floppy images and host drives no longer refuse non-PC-1600 files outright: a PC-1500 file or `-d pc1500` is
   refused because the PC-1500 has no disk drive.
 - `-d` that contradicts a file's header is an error (it was a warning for a PC-1600 header).

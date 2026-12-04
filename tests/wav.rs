@@ -241,18 +241,19 @@ mod cli {
         assert!(info.starts_with("PC-1500 (CE-150) cassette WAV: BASIC program \"depreciation\""), "{info}");
         assert!(info.contains("kind:") && info.contains("wav-pc1500"), "{info}");
 
-        // get: by content, no option; binary keeps the header.
-        ok(&d, &["get", "tape.wav", "-f", "binary", "out.bin"]);
-        let got = std::fs::read(d.join("out.bin")).unwrap();
-        let want = fixture("depreciation-tokenized-ce158header.bin");
-        // Same header fields (the CE-158 name is written upper-case) and payload.
-        assert_eq!(got[..5], want[..5]);
-        assert_eq!(&got[5..17], b"DEPRECIATION");
-        assert_eq!(got[17..], want[17..]);
+        // convert takes the files off the tape (by content, no option); `get` moves files
+        // from the pocket computer and points to convert.
+        ok(&d, &["convert", "tape.wav", "--eol", "lf", "out.bas"]);
+        let listing = std::fs::read_to_string(d.join("out.bas")).unwrap();
+        let want = ok(&d, &["convert", "depreciation-tokenized-ce158header.bin", "--eol", "lf", "want.bas"]);
+        assert!(want.contains("want.bas"), "{want}");
+        assert_eq!(listing, std::fs::read_to_string(d.join("want.bas")).unwrap());
+        let e = fails(&d, &["get", "tape.wav", "x.bas"]);
+        assert!(e.contains("sde convert tape.wav x.bas"), "{e}");
         // Picking a file by name, and a wrong name.
-        ok(&d, &["get", "tape.wav:DEPRECIATION", "named.bas"]);
+        ok(&d, &["convert", "tape.wav:DEPRECIATION", "named.bas"]);
         assert!(d.join("named.bas").exists());
-        assert!(fails(&d, &["get", "tape.wav:NOPE"]).contains("no file \"NOPE\""));
+        assert!(fails(&d, &["convert", "tape.wav:NOPE"]).contains("no file \"NOPE\""));
 
         // put: the WAV is decoded and sent like the image.
         let sent = ok(&d, &["put", "tape.wav", "--dry-run"]);
