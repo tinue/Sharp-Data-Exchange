@@ -17,7 +17,7 @@ use super::{find_steady, Leader, TapeError, TapeFile, TapeFormat, TapeIssue, Tap
 
 const F1: f64 = 2500.0;
 const F0: f64 = 1250.0;
-const BIT_SECS: f64 = 8.0 / F1;
+pub(super) const BIT_SECS: f64 = 8.0 / F1;
 const BLOCK: usize = 80;
 const HEADER_LEN: usize = 40;
 /// Stop bits the ROM writes after every nibble.
@@ -49,20 +49,34 @@ pub(super) fn decode(edges: &[f64]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
     let mut pos = 0;
     // Each pass: find a leader, demodulate up to the next silence, parse what's there.
     while let Some((start, short)) = find_steady(&d, pos, 256) {
-        if short < MIN_LEADER_HALF {
+        if !leader_ok(short) {
             pos = skip_tone(&d, start, short);
             continue;
         }
         let (bits, end) = demodulate(&d, edges, start, short, BIT_SECS);
-        parse_stream(&bits, nominal_speed(short), &mut files, &mut issues);
+        let (f, i) = parse_bits(&bits, short);
+        files.extend(f);
+        issues.extend(i);
         pos = end.max(start + 1);
     }
     (files, issues)
 }
 
+/// A steady tone of half period `short` can be this format's leader.
+pub(super) fn leader_ok(short: f64) -> bool {
+    short >= MIN_LEADER_HALF
+}
+
 /// Nominal "1" half-period over the measured one.
-fn nominal_speed(short: f64) -> f64 {
+pub(super) fn nominal_speed(short: f64) -> f64 {
     (0.5 / F1) / short
+}
+
+/// The files in one stream of bits that began on a leader of half period `short`.
+pub(super) fn parse_bits(bits: &[Bit], short: f64) -> (Vec<TapeFile>, Vec<TapeIssue>) {
+    let (mut files, mut issues) = (Vec::new(), Vec::new());
+    parse_stream(bits, nominal_speed(short), &mut files, &mut issues);
+    (files, issues)
 }
 
 /// The index after the steady tone of half period `short` that starts at `start`: where

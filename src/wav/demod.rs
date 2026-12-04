@@ -78,6 +78,16 @@ impl EdgeDetector {
         self.primed = true;
     }
 
+    /// Below this filtered level nothing is an edge.
+    pub fn set_gate(&mut self, gate: f64) {
+        self.gate = gate;
+    }
+
+    /// The last high-passed sample.
+    pub fn filtered(&self) -> f64 {
+        self.yp
+    }
+
     /// Feed one sample; the time of the edge it completes, if any.
     pub fn push(&mut self, x: f32) -> Option<f64> {
         if !self.primed {

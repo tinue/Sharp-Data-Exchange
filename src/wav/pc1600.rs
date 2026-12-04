@@ -27,9 +27,10 @@ const MIN_DATA_LEADER: usize = 6_000;
 /// Date written into the header: 1 January, 00:00 (what an unset clock gives).
 const DATE: [u8; 4] = [1, 1, 0, 0];
 
-struct Block {
+#[derive(Clone, Debug)]
+pub(super) struct Block {
     t: f64,
-    bytes: Vec<u8>,
+    pub(super) bytes: Vec<u8>,
     speed: f64,
     end: f64,
 }
@@ -64,11 +65,25 @@ fn decode_cycles(t: &[f64]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
             bits.push((b, t[i]));
             i += 1;
         }
-        let speed = (1.0 / F0) / short;
-        read_blocks(&bits, speed, &mut blocks);
+        read_blocks(&bits, nominal_speed(short), &mut blocks);
         pos = i + 1;
     }
     interpret(&blocks)
+}
+
+/// Nominal "0" cycle over the measured one.
+pub(super) fn nominal_speed(short: f64) -> f64 {
+    (1.0 / F0) / short
+}
+
+/// The byte blocks in one stream of bits (`(bit, time)`), appended to `out`.
+pub(super) fn blocks_of(bits: &[(u8, f64)], short: f64, out: &mut Vec<Block>) {
+    read_blocks(bits, nominal_speed(short), out);
+}
+
+/// The files in a run of blocks (from one or more streams).
+pub(super) fn files_of(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
+    interpret(blocks)
 }
 
 /// Whole cycles → bits, one cycle at a time (shared with the live decoder).

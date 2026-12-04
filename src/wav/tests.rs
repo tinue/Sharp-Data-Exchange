@@ -6,7 +6,7 @@ use super::*;
 /// Every format, each with the kinds a test file can have.
 const ALL: [TapeFormat; 3] = [TapeFormat::Pc1500Ce150, TapeFormat::Pc1600Ce1600p, TapeFormat::Pc1403Ce126p];
 
-fn file(format: TapeFormat, kind: TapeKind, len: usize) -> TapeFile {
+pub(super) fn file(format: TapeFormat, kind: TapeKind, len: usize) -> TapeFile {
     let mut x = 0x1234_5678u32;
     let payload = (0..len)
         .map(|_| {

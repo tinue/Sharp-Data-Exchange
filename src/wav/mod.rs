@@ -21,6 +21,7 @@
 
 mod demod;
 mod encode;
+pub mod live;
 pub mod pc1403;
 pub mod pc1500;
 pub mod pc1600;

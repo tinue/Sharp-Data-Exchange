@@ -21,7 +21,7 @@ use crate::pc1403::tape::{self as image, TapeType};
 
 const F1: f64 = 4000.0;
 const F0: f64 = 2000.0;
-const BIT_SECS: f64 = 8.0 / F1;
+pub(super) const BIT_SECS: f64 = 8.0 / F1;
 /// The longest "1" half period accepted as a leader: 4000 Hz down to 25 % slow (see
 /// [`super::pc1500::MIN_LEADER_HALF`] for the PC-1500's window).
 const MAX_LEADER_HALF: f64 = 1.0 / (2.0 * 2900.0);
@@ -41,15 +41,33 @@ pub(super) fn decode(edges: &[f64]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
     let (mut files, mut issues) = (Vec::new(), Vec::new());
     let mut pos = 0;
     while let Some((start, short)) = find_steady(&d, pos, 256) {
-        if short > MAX_LEADER_HALF {
+        if !leader_ok(short) {
             pos = skip_tone(&d, start, short);
             continue;
         }
         let (bits, end) = demodulate(&d, edges, start, short, BIT_SECS);
-        let bytes = read_bytes(&bits);
-        parse_stream(&bytes, (0.5 / F1) / short, &mut files, &mut issues);
+        let (f, i) = parse_bits(&bits, short);
+        files.extend(f);
+        issues.extend(i);
         pos = end.max(start + 1);
     }
+    (files, issues)
+}
+
+/// A steady tone of half period `short` can be this format's leader.
+pub(super) fn leader_ok(short: f64) -> bool {
+    short <= MAX_LEADER_HALF
+}
+
+/// Nominal "1" half period over the measured one.
+pub(super) fn nominal_speed(short: f64) -> f64 {
+    (0.5 / F1) / short
+}
+
+/// The files in one stream of bits that began on a leader of half period `short`.
+pub(super) fn parse_bits(bits: &[Bit], short: f64) -> (Vec<TapeFile>, Vec<TapeIssue>) {
+    let (mut files, mut issues) = (Vec::new(), Vec::new());
+    parse_stream(&read_bytes(bits), nominal_speed(short), &mut files, &mut issues);
     (files, issues)
 }
 
