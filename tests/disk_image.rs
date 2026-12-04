@@ -262,7 +262,8 @@ fn pc1403_rom_files_off_a_host_drive() {
     }
     std::fs::create_dir(dir.join("out")).unwrap();
     let out = ok(&dir, &["get", "hd:*.BAS", "out", "--eol", "lf"]);
-    assert!(out.contains("CAL.BAS -> out/CAL.bas") && out.contains("CALA.BAS -> out/CALA.bas"), "{out}");
+    let sep = std::path::MAIN_SEPARATOR;
+    assert!(out.contains(&format!("CAL.BAS -> out{sep}CAL.bas")) && out.contains(&format!("CALA.BAS -> out{sep}CALA.bas")), "{out}");
     // The program was typed as `10 REM CAL`; the ROM's own listing (SAVE ,A) puts a space
     // after REM.
     let want = "10 REM CAL\n20 INPUT \"A=\";A\n30 PRINT A*A\n40 GOTO 20\n";
