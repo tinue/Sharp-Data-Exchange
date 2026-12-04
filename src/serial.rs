@@ -318,9 +318,7 @@ pub fn resolve_port(
         return Ok(p.to_string());
     }
     if device.is_emulator() {
-        let dir = config
-            .get(crate::config::KEY_PC1600EMUL_PORT)
-            .unwrap_or(crate::config::DEFAULT_PC1600EMUL_DIR);
+        let dir = config.emulator_dir();
         // Always joined with `/`, never `std::path::Path` (whose `.join()` uses `\`
         // on Windows): this is a Unix pty path string, consumed only by the
         // `#[cfg(unix)]` PtySerial -- never a path interpreted by the build host's
@@ -418,7 +416,7 @@ mod tests {
     #[test]
     fn resolve_port_emulator_joins_configured_directory_with_fixed_filename() {
         let mut entries = std::collections::BTreeMap::new();
-        entries.insert(crate::config::KEY_PC1600EMUL_PORT.to_string(), "/tmp/emul".to_string());
+        entries.insert(crate::config::KEY_EMULATOR_DIR.to_string(), "/tmp/emul".to_string());
         let config = crate::config::Config::from_entries_for_test(entries);
         let port = resolve_port(PocketDevice::Pc1600Emul, None, &config).unwrap();
         assert_eq!(port, "/tmp/emul/calcu1600-rs232c.serial");

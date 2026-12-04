@@ -26,7 +26,7 @@ fn scratch(test: &str) -> PathBuf {
 }
 
 fn sde(dir: &Path, args: &[&str]) -> (bool, String, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_sde")).args(args).current_dir(dir).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_sde")).args(args).current_dir(dir).env("HOME", dir).env("USERPROFILE", dir).output().unwrap();
     (
         out.status.success(),
         String::from_utf8_lossy(&out.stdout).into_owned(),

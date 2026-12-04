@@ -27,6 +27,22 @@ GitHub release notes, so keep entries user-facing.
   (BASIC, `CSAVE M`, `PRINT#`) needs no `-d`. `sde convert tape.wav` takes the files off a PC-1403 tape: BASIC as a
   listing, machine code and `PRINT#` data as `.tap`. `sde put … -d pc1403 -f wav` plays the tape for the CE-126P.
   `sde info tape.wav` describes it. Receiving from a PC-1403 (`get`) is not supported yet.
+- **Settings** (Manual §4): every option is a setting with the same name (`eol`, `no-flowcontrol`, `leader`, …),
+  except `--start-address`, `--run-address`, `--raw`, `--force` and `--name`. A setting applies to all computers
+  (`eol = crlf`) or to one (`pc1600.eol = crlf`); an option on the command line wins, then `--set key=value` (new,
+  for every command), then the computer's key, then the key, then the built-in default. New settings: `device` (the
+  computers in order of preference; `convert` without `-d` tokenizes for the first), `emulator.dir`, `link`,
+  `audio.output`, `audio.input`, `detect.extension`, `detect.device`, `ext.<extension>` (the last six are used from
+  the next steps on).
+- `sde config` lists every setting with its value and where it comes from; `config set` checks keys and values;
+  `config unset` removes one; `config pick` chooses from a numbered list (the words a setting takes, the serial
+  ports plugged in, the audio outputs). Editing keeps the file's comments.
+- `convert` and `info` take `-q`, and read the setting `verbose`.
+
+### Changed
+
+- `~/.sderc`: the key `pc1600emul.port` is now `emulator.dir` (the old key is still read, and replaced when
+  `emulator.dir` is set). Unknown keys and bad values in the file are reported and ignored.
 
 ## [0.3.9] - WIP
 

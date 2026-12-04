@@ -8,6 +8,21 @@ use anyhow::{anyhow, bail, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 
+/// The names of the audio outputs (`inputs`: inputs) connected now, the system default
+/// marked `true`.
+pub fn device_names(inputs: bool) -> Result<Vec<(String, bool)>> {
+    let host = cpal::default_host();
+    let name = |d: &cpal::Device| d.description().map(|d| d.name().to_string()).ok();
+    let default = if inputs { host.default_input_device() } else { host.default_output_device() };
+    let default = default.as_ref().and_then(name);
+    let devices: Vec<cpal::Device> = if inputs {
+        host.input_devices().context("cannot list the audio inputs")?.collect()
+    } else {
+        host.output_devices().context("cannot list the audio outputs")?.collect()
+    };
+    Ok(devices.iter().filter_map(name).map(|n| (n.clone(), Some(&n) == default.as_ref())).collect())
+}
+
 /// The default output device: its name and native sample rate.
 pub struct Output {
     device: cpal::Device,
