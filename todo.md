@@ -149,7 +149,9 @@ would change behaviour or is too large for a cleanup pass. Grouped by why it was
       edge-difference vectors (pc1600 twice, once per polarity, plus strided copies), and
       the two decoders run one after the other. Since samples stream (no copy of the
       recording), these vectors are most of the remaining decode memory: a 24 KB
-      PC-1500 tape (30 min, 171 MB mono WAV) peaks at 466 MB, about 300 MB of it edges. Fix: compute `d` once (a PC-1600 cycle is
+      PC-1500 tape (30 min, 171 MB mono WAV) peaks at 466 MB, about 300 MB of it edges.
+      The PC-1403 decoder (`decode_runs` via `pc1403::RUNS`) now builds the same `d` and
+      sweeps it a third time. Fix: compute `d` once (a PC-1600 cycle is
       `d[i] + d[i+1]`), and optionally run the sweeps under `std::thread::scope`.
 - [ ] **Channel selection.** `wav/riff.rs` picks the loudest channel with
       2·channels + 1 passes and re-matches the sample format per sample. Fix: one pass
@@ -207,3 +209,68 @@ would change behaviour or is too large for a cleanup pass. Grouped by why it was
       lines. It could walk lines over the bytes lazily.
 - Kept on purpose: `PocketDevice::supports_flow_control` (an alias of
   `is_pc1600_family`, but it states intent at the call site).
+
+## 8. Code-quality follow-ups (skipped by the 2026-12-04 `/simplify` pass)
+
+The second simplify (since tag `simplified`, commits `677d271`, `4df944a`) left these
+alone, for the same reasons as §7.
+
+### 8a. Would change behaviour
+
+- [ ] **Two answers to "has a serial port".** `get` without `-d` picks the first
+      computer with `!matches!(d, DeviceArg::Pc1403)` (main.rs), while
+      `link::get_route` asks `links_for(d).contains(&Link::Serial)`, which follows the
+      `link` setting. Use the second in both places.
+- [ ] **`get` works out the emulator socket itself** (main.rs, the `Pc1500emul` /
+      `Pc1600emul` arms) instead of `link::route(d, Some(Link::Emulator), …)` as `put`
+      does. Its error texts would change.
+- [ ] **Disk `put` of a PC-1403 listing** (`transfer::build_disk_put_pc1403`) decodes
+      with `decode_host_text` (UTF-8 only, BOM stripped). `convert::tokenize_listing`
+      (used by `convert`, tape `put` and `info`) uses `decode_bas_listing` (CP437
+      fallback, CR/CRLF, trailing `1A`). Switching makes disk `put` accept what the others
+      do.
+- [ ] **"Damaged PC-1403 tape image" texts.** `pc1403::tape::read` now serves convert,
+      transfer and `disk::from_tap`. `paths::strip_tape` ("{path} is a damaged …") and
+      `wav::pc1403::{from_tap, schedule}` (`TapeError`, "PC-1403 tape image: …") still
+      word it their own way.
+- [ ] **`sde config pick port|audio.*`** asks `serial::usb_serial_ports()` and
+      `audio_out::device_names()` directly. `link::RealProbe` would do (and is what setup
+      uses), but it turns a listing error into an empty list ("nothing to choose from").
+- [ ] **`computer_from_key("pc1600emul")`** can only be reached from an old settings
+      file's `device` line. Drop it once such files can no longer be around.
+
+### 8b. Too large for a cleanup pass
+
+- [ ] **`put` with a WAV input decodes it two or three times.** `put_input` (main.rs)
+      runs `wav::decode_files` only to learn the computer. Then `run_play` →
+      `decode_source` decodes again (and `read_samples` parses it a third time), and on
+      serial `read_put_input` → `decode_source` decodes again. Fix: decode once in
+      `put_input` and pass the `DecodeReport` down (supersedes the §7b `put -f wav` item).
+- [ ] **Audio devices listed twice.** `link::audio_route` lists them (`device_names`),
+      then `Input::open` / `Output::open` list them again to find the one by name (slow
+      on ALSA). Fix: the route keeps the `cpal::Device` it matched.
+- [ ] **Header family type.** `ParsedHeader.device` / `BuildHeader.device` are
+      `registry::Device`, but a serial header is only CE-158 or PC-1600: seven
+      `Pc1403 => unreachable!` arms and one `panic!` (header.rs, detect.rs, info.rs,
+      put_cmd.rs, paths.rs, wav/mod.rs). Fix: `header::Family { Ce158, Pc1600 }`.
+- [ ] **Computer facts on `registry::Device`.** Names and keys (`decide::computer_name`,
+      `computer_key`/`computer_from_key`, `DeviceArg::scope`/`from_scope`, a list in
+      info.rs), "has a disk drive" (main.rs and disk_cmd.rs, same error text), disk
+      time stamps (disk_cmd.rs), default links and emulator socket (link.rs), setup
+      options and the keyword pool by index (decide/mod.rs). Fix: `Device::ALL`,
+      `name()`, `key()`, `has_disk()`, `default_links()`, …
+- [ ] **One file-form wrapper per computer.** "CE-158 header, PC-1600 header or PC-1403
+      tape image" is decided branch by branch (convert.rs `tokenize_listing`, paths.rs
+      extension/tag picks, transfer.rs). Fix: `wrap_basic(device, name, payload)` next
+      to `add_machine_header`, with the extension and description beside it. Pairs with
+      the §7a machine-header builder.
+- [ ] **`PocketDevice` built three ways** (`From<DeviceArg>`, and separate `match`es in
+      `get` and `put`). The `unreachable!` in `From<DeviceArg>` claims
+      `reject_convert_only` runs first, which only rejects `-f img`. Fix: one
+      `PocketDevice::new(device, link, pc1500a)`.
+- [ ] **The PC-1403 `PRINT#` rule** ("blocks, no end mark: complete when the signal
+      ends") is written in `wav_cmd` and in `wav::live::waits_for_end`. Fix:
+      `TapeFile::open_ended()` (and `set_name()` for the name inside the image).
+
+Kept on purpose: `prepare_disk_puts` repeats `check_disk_options`' PC-1500 rejection;
+`run_put_disk` / `run_put_dir` are library functions and keep their own guard.
