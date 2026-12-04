@@ -1116,9 +1116,10 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
                 println!("{key} unchanged");
                 return Ok(());
             };
-            // A serial port is stored by its name in /dev, which is how it is shown elsewhere.
+            // A serial port is stored by its last name part, which is how it is shown elsewhere
+            // (`cu.usbserial-…`, `usb-FTDI_…-if00-port0`, `COM3`).
             let value = picked.join(", ");
-            let value = if spec.key == "port" { value.trim_start_matches("/dev/").to_string() } else { value };
+            let value = if spec.key == "port" { link::port_basename(&value).to_string() } else { value };
             normalize(&key, &value)?;
             let v = config.set(&key, &value)?;
             println!("{key} = {v}");

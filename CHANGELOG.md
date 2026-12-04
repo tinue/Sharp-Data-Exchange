@@ -118,6 +118,9 @@ GitHub release notes, so keep entries user-facing.
   one runs, else through ALSA as before. Through ALSA alone the output was "busy" whenever another program played
   through PipeWire (on Raspberry Pi OS, the FluidSynth service always does), and the device list had a dozen
   entries with the same names. Pure Rust: no extra library to install.
+- **Linux: serial ports by their stable name**: a USB serial port is listed as its `/dev/serial/by-id` name
+  (`usb-FTDI_TTL232R_FTD4RJIR-if00-port0`), not `ttyUSB0`, whose number depends on the order of plugging in. The
+  name holds the cable's serial number, so `pc1600.port = FTD4RJIR` works on Linux as on macOS.
 - **Windows: USB serial ports are found**: they were never listed, so `pc1500.port = COM3` counted as not plugged
   in, `put` without `-d` ruled out the PC-1500 and PC-1600, and `get` needed `--port`. Ports are now recognized
   as USB by the system on every platform (by name too on macOS and Linux). `config pick port` lists the same USB

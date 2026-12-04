@@ -142,7 +142,10 @@ the devices are listed by their ALSA descriptions.
 `sde` finds the serial port for the PC-1500 and PC-1600:
 
 - **macOS**: the USB serial devices, by their `cu.` name (`cu.usbserial-…`)
-- **Linux**: the USB serial devices (`ttyUSB*`, `ttyACM*`). Opening one needs membership
+- **Linux**: the USB serial devices, by their stable name in `/dev/serial/by-id`
+  (`usb-FTDI_TTL232R_FTD4RJIR-if00-port0`), which holds the cable's serial number. A setting
+  such as `pc1600.port = FTD4RJIR` then names the same cable on Linux as on macOS, whatever
+  `ttyUSB*` number it gets. Opening one needs membership
   in the group that owns it: `dialout` on Debian/Ubuntu/Fedora, `uucp` on Arch
   (`sudo usermod -aG dialout $USER`, then log in again).
 - **Windows**: the COM ports of USB serial devices (`COM3`, …)

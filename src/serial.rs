@@ -287,16 +287,45 @@ pub fn open_transport(port_name: &str, device: PocketDevice, no_flow_control: bo
     Ok(Box::new(RealSerial::open(port_name, device, no_flow_control)?))
 }
 
-/// The USB serial ports plugged in, by full name (`/dev/cu.usbserial-…`, `/dev/ttyUSB0`,
-/// `COM3`): the ports the system reports as USB, and on macOS and Linux also those whose
-/// name says so (in case the type is unknown, e.g. Linux without udev).
+/// The USB serial ports plugged in, by full name (`/dev/cu.usbserial-…`, `COM3`): the
+/// ports the system reports as USB, and on macOS and Linux also those whose name says so
+/// (in case the type is unknown, e.g. Linux without udev). On Linux a port goes by its
+/// stable name in `/dev/serial/by-id` (`usb-FTDI_TTL232R_FTD4RJIR-if00-port0`, with the
+/// cable's serial number), not `ttyUSB0`, whose number depends on the order of plugging in.
 pub fn usb_serial_ports() -> Result<Vec<String>> {
     let ports = serialport::available_ports().context("could not list serial ports")?;
-    Ok(ports
+    let ports: Vec<String> = ports
         .into_iter()
         .filter(|p| is_usb_serial(&p.port_name, matches!(p.port_type, serialport::SerialPortType::UsbPort(_)), OS))
         .map(|p| p.port_name)
-        .collect())
+        .collect();
+    Ok(if OS == "linux" { by_id_names(ports, &by_id_links(BY_ID_DIR)) } else { ports })
+}
+
+/// Where Linux (udev) keeps a stable name for each serial device.
+const BY_ID_DIR: &str = "/dev/serial/by-id";
+
+/// The links in `dir`: each link's path and the device it points to.
+fn by_id_links(dir: &str) -> Vec<(String, std::path::PathBuf)> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut links: Vec<(String, std::path::PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| Some((e.path().to_str()?.to_string(), std::fs::canonicalize(e.path()).ok()?)))
+        .collect();
+    links.sort();
+    links
+}
+
+/// `ports` with each one that a link points to replaced by the link (the first, if
+/// several do); a port without one keeps its name.
+fn by_id_names(ports: Vec<String>, links: &[(String, std::path::PathBuf)]) -> Vec<String> {
+    ports
+        .into_iter()
+        .map(|p| {
+            let dev = std::fs::canonicalize(&p).unwrap_or_else(|_| std::path::PathBuf::from(&p));
+            links.iter().find(|(_, target)| *target == dev).map_or(p, |(link, _)| link.clone())
+        })
+        .collect()
 }
 
 const OS: &str = std::env::consts::OS;
@@ -442,6 +471,25 @@ mod tests {
         assert!(is_usb_serial("/dev/ttyUSB0", false, "linux"));
         assert!(is_usb_serial("/dev/ttyACM0", false, "linux"));
         assert!(!is_usb_serial("/dev/ttyS0", false, "linux"));
+    }
+
+    #[test]
+    fn linux_ports_by_id() {
+        let links = vec![
+            ("/dev/serial/by-id/usb-FTDI_TTL232R_FTD4RJIR-if00-port0".to_string(), "/dev/ttyUSB0".into()),
+            ("/dev/serial/by-id/usb-FTDI_FT232R_D30IUOSH-if00-port0".to_string(), "/dev/ttyUSB1".into()),
+        ];
+        let ports = vec!["/dev/ttyUSB1".to_string(), "/dev/ttyUSB0".to_string(), "/dev/ttyACM0".to_string()];
+        assert_eq!(
+            by_id_names(ports, &links),
+            [
+                "/dev/serial/by-id/usb-FTDI_FT232R_D30IUOSH-if00-port0",
+                "/dev/serial/by-id/usb-FTDI_TTL232R_FTD4RJIR-if00-port0",
+                "/dev/ttyACM0",
+            ]
+        );
+        // No such folder (macOS, Windows, Linux without udev): nothing to rename.
+        assert!(by_id_links("/nonexistent/by-id").is_empty());
     }
 
     #[test]
