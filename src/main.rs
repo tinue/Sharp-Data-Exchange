@@ -591,8 +591,10 @@ fn run() -> Result<()> {
             let mut decided = None;
             if let Some(p) = &infile {
                 let path = sharpdx::paths::append_bas_if_missing(p);
-                if let Ok(data) = std::fs::read(&path) {
-                    if !data.is_empty() && !sharpdx::wav::is_wav(&data) {
+                // A WAV is not read here: it can be long, and it names its own computer.
+                let data = if wav_cmd::is_wav_file(&path) { None } else { std::fs::read(&path).ok() };
+                if let Some(data) = data {
+                    if !data.is_empty() {
                         let k = decide::kind_of(Some(&path), &data, &config);
                         let d = decide::decide_device(&k, &data, typed, None, &decide::COMPUTERS, &[], &config)?;
                         verbosity::narrate(verbose, format!("{}: {} → {}", path.display(), k.describe(), d.describe()));
@@ -721,7 +723,9 @@ fn run() -> Result<()> {
             // The setting only counts where --skip-header would apply.
             let skip_header = skip_header || (s.flag(false, "skip-header") && format == Some(FormatArg::Binary));
             if let Some(first) = args.first() {
-                if let Some(addr) = disk_cmd::parse_image_addr(first)? {
+                let image = disk_cmd::parse_image_addr(first)?;
+                let dir = if image.is_none() { disk_cmd::parse_dir_addr(first) } else { None };
+                if image.is_some() || dir.is_some() {
                     check_disk_options(device, port.as_deref(), no_flowcontrol)?;
                     let opts = DiskGetOptions {
                         device: device.map(Device::from),
@@ -733,22 +737,13 @@ fn run() -> Result<()> {
                         dry_run,
                         verbose: verbosity,
                     };
-                    println!("{}", disk_cmd::run_get_disk(first, &addr, args.get(1).map(String::as_str), &opts)?);
-                    return Ok(());
-                }
-                if let Some((dir, name)) = disk_cmd::parse_dir_addr(first) {
-                    check_disk_options(device, port.as_deref(), no_flowcontrol)?;
-                    let opts = DiskGetOptions {
-                        device: device.map(Device::from),
-                        format: host_format(format),
-                        tape,
-                        skip_header,
-                        raw,
-                        eol,
-                        dry_run,
-                        verbose: verbosity,
+                    let out = args.get(1).map(String::as_str);
+                    let msg = match (image, dir) {
+                        (Some(addr), _) => disk_cmd::run_get_disk(first, &addr, out, &opts)?,
+                        (_, Some((dir, name))) => disk_cmd::run_get_dir(&dir, &name, out, &opts)?,
+                        _ => unreachable!(),
                     };
-                    println!("{}", disk_cmd::run_get_dir(&dir, &name, args.get(1).map(String::as_str), &opts)?);
+                    println!("{msg}");
                     return Ok(());
                 }
             }
@@ -774,7 +769,7 @@ fn run() -> Result<()> {
                     bail!("get from the audio input takes at most one output file");
                 }
                 let link::Route::Audio { output, .. } =
-                    link::audio_route(d, port.as_deref(), &config, &link::RealProbe, true)?
+                    link::audio_route(d, port.as_deref(), &config, &link::RealProbe::default(), true)?
                 else {
                     unreachable!("audio_route returns an audio route")
                 };
@@ -804,7 +799,7 @@ fn run() -> Result<()> {
                 (pocket, socket)
             } else {
                 let typed: Option<Device> = device.map(Into::into);
-                let (port, dev, how) = link::get_route(port.as_deref(), typed, &config, &link::RealProbe)?;
+                let (port, dev, how) = link::get_route(port.as_deref(), typed, &config, &link::RealProbe::default())?;
                 let pocket = match dev {
                     Device::Pc1600 => PocketDevice::Pc1600,
                     _ if matches!(device, Some(DeviceArg::Pc1500a)) => PocketDevice::Pc1500a,
@@ -860,6 +855,17 @@ fn run() -> Result<()> {
             let dry_run = s.flag(dry_run, "dry-run");
             let last = inputs.last().expect("clap requires at least one input");
             let wav_format = format == Some(FormatArg::Wav);
+            // For a disk image or folder target.
+            let opts = DiskPutOptions {
+                device: device.map(Device::from),
+                format: host_format(format),
+                start_address,
+                run_address,
+                raw,
+                force,
+                dry_run,
+                verbose: verbosity,
+            };
             if let Some(addr) = disk_cmd::parse_image_addr(last)? {
                 if wav_format {
                     bail!("put -f wav plays one file through the audio output (no disk image target)");
@@ -868,32 +874,12 @@ fn run() -> Result<()> {
                     bail!("put needs the file(s) to store before the disk image target");
                 }
                 check_disk_options(device, port.as_deref(), no_flowcontrol)?;
-                let opts = DiskPutOptions {
-                    device: device.map(Device::from),
-                    format: host_format(format),
-                    start_address,
-                    run_address,
-                    raw,
-                    force,
-                    dry_run,
-                    verbose: verbosity,
-                };
                 let files = &inputs[..inputs.len() - 1];
                 println!("{}", disk_cmd::run_put_disk(files, last, &addr, &opts, &config)?);
                 return Ok(());
             }
             if inputs.len() > 1 && std::path::Path::new(last).is_dir() && !wav_format {
                 check_disk_options(device, port.as_deref(), no_flowcontrol)?;
-                let opts = DiskPutOptions {
-                    device: device.map(Device::from),
-                    format: host_format(format),
-                    start_address,
-                    run_address,
-                    raw,
-                    force,
-                    dry_run,
-                    verbose: verbosity,
-                };
                 let files = &inputs[..inputs.len() - 1];
                 println!("{}", disk_cmd::run_put_dir(files, std::path::Path::new(last), &opts, &config)?);
                 return Ok(());
@@ -916,7 +902,7 @@ fn run() -> Result<()> {
             } else {
                 None
             };
-            let probe = link::RealProbe;
+            let probe = link::RealProbe::default();
             let clues: Vec<decide::Clue> = match (forced, typed, certain) {
                 (None, None, None) => link::ports_clue(port.as_deref(), &config, &probe).into_iter().collect(),
                 _ => Vec::new(),
@@ -1036,7 +1022,7 @@ fn run() -> Result<()> {
 
 /// `sde config …` (Manual §4.2).
 fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
-    use sharpdx::config::{normalize, spec_for, ValueType};
+    use sharpdx::config::{known_spec, ValueType};
     match action {
         ConfigAction::List => {
             let rows = config.list();
@@ -1049,10 +1035,8 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
         }
         ConfigAction::Get { key } => {
             let key = key.to_ascii_lowercase();
-            let Some((spec, dev)) = spec_for(&key) else {
-                bail!("unknown setting {key:?} (`sde config list` shows them all)");
-            };
-            match config.lookup(spec.key, dev).filter(|_| !key.starts_with("ext.")).or(config.lookup(&key, None)) {
+            let (spec, _) = known_spec(&key)?;
+            match config.current(&key) {
                 Some((v, src)) => println!("{v}    ({src})"),
                 None if spec.default.is_empty() => println!("(not set)"),
                 None => println!("{}    (built-in)", spec.default),
@@ -1072,9 +1056,7 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
         }
         ConfigAction::Pick { key } => {
             let key = key.to_ascii_lowercase();
-            let Some((spec, dev)) = spec_for(&key) else {
-                bail!("unknown setting {key:?} (`sde config list` shows them all)");
-            };
+            let (spec, _) = known_spec(&key)?;
             // The choices, each with a note.
             let (choices, many): (Vec<(String, String)>, bool) = match (spec.ty, spec.key) {
                 (ValueType::Bool, _) => (vec![("true".into(), String::new()), ("false".into(), String::new())], false),
@@ -1103,11 +1085,7 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
             if choices.is_empty() {
                 bail!("nothing to choose from for {key}: none connected (`sde config set {key} <name>` takes any name)");
             }
-            let current = config
-                .lookup(spec.key, dev)
-                .filter(|_| !key.starts_with("ext."))
-                .or(config.lookup(&key, None))
-                .map(|(v, _)| v.to_string());
+            let current = config.current(&key).map(|(v, _)| v.to_string());
             let (stdin, mut stdout) = (std::io::stdin(), std::io::stdout());
             let question = if many { "Choose" } else { "Choose one" };
             let Some(picked) =
@@ -1120,7 +1098,6 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
             // (`cu.usbserial-…`, `usb-FTDI_…-if00-port0`, `COM3`).
             let value = picked.join(", ");
             let value = if spec.key == "port" { link::port_basename(&value).to_string() } else { value };
-            normalize(&key, &value)?;
             let v = config.set(&key, &value)?;
             println!("{key} = {v}");
         }
@@ -1134,7 +1111,7 @@ fn run_setup(mut config: Config) -> Result<()> {
     if !std::io::stdin().is_terminal() {
         bail!("`sde config` asks questions and needs a terminal; `sde config list` shows the settings, `sde config set` changes one");
     }
-    let probe = link::RealProbe;
+    let probe = link::RealProbe::default();
     let changes = sharpdx::setup::run(&config, &probe, &mut std::io::stdin().lock(), &mut std::io::stdout())?;
     for c in &changes {
         match &c.value {

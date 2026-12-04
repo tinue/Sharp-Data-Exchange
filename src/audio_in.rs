@@ -90,7 +90,7 @@ impl Input {
                 bail!("the audio input failed while recording");
             }
             let more = match rx.recv_timeout(Duration::from_millis(100)) {
-                Ok(frames) => on_chunk(&mix.mono(&frames)),
+                Ok(frames) => on_chunk(&mix.mono(frames)),
                 Err(mpsc::RecvTimeoutError::Timeout) => on_chunk(&[]),
                 Err(mpsc::RecvTimeoutError::Disconnected) => bail!("the audio input stopped"),
             };
@@ -114,9 +114,9 @@ impl Downmix {
         Downmix { channels, power: vec![0.0; channels], pick: 0 }
     }
 
-    fn mono(&mut self, frames: &[f32]) -> Vec<f32> {
+    fn mono(&mut self, frames: Vec<f32>) -> Vec<f32> {
         if self.channels == 1 {
-            return frames.to_vec();
+            return frames;
         }
         for frame in frames.chunks_exact(self.channels) {
             for (p, &s) in self.power.iter_mut().zip(frame) {
@@ -140,7 +140,7 @@ mod tests {
         let mut m = Downmix::new(2);
         // Left silent, right a tone.
         let frames: Vec<f32> = (0..20_000).flat_map(|i| [0.0, if i % 2 == 0 { 0.1 } else { -0.1 }]).collect();
-        let out = m.mono(&frames);
+        let out = m.mono(frames);
         assert_eq!(out.len(), 20_000);
         assert!(out[10_000..].iter().all(|x| x.abs() == 0.1));
     }

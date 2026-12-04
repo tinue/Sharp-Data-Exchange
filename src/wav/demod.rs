@@ -18,16 +18,20 @@ pub struct Edges {
 pub fn edges<I: ExactSizeIterator<Item = f32>>(samples: impl Fn() -> I, rate: u32) -> Edges {
     let dt = 1.0 / rate as f64;
     let reference = level(high_pass(samples(), dt));
-    let level_dbfs = if reference > 0.0 { 20.0 * reference.log10() } else { f64::NEG_INFINITY };
+    let level_dbfs = dbfs(reference);
     // Below 2 % of the file's own level counts as silence: no edges from hiss.
     let mut det = EdgeDetector::new(rate, reference * 0.02);
-    let mut samples = samples();
-    if let Some(first) = samples.next() {
-        det.prime(first);
-        det.push(first);
-    }
-    let times = samples.filter_map(|x| det.push(x)).collect();
+    let times = samples().filter_map(|x| det.push(x)).collect();
     Edges { times, level_dbfs }
+}
+
+/// `x` (a linear level) in dBFS; silence is minus infinity.
+pub fn dbfs(x: f64) -> f64 {
+    if x > 0.0 {
+        20.0 * x.log10()
+    } else {
+        f64::NEG_INFINITY
+    }
 }
 
 /// The edge pass of [`edges`], one sample at a time: 40 Hz high-pass, an envelope-relative
@@ -72,12 +76,6 @@ impl EdgeDetector {
         }
     }
 
-    /// Start the high-pass at `x` (the first sample) instead of at zero, as [`edges`] does.
-    pub fn prime(&mut self, x: f32) {
-        self.xp = x as f64;
-        self.primed = true;
-    }
-
     /// Below this filtered level nothing is an edge.
     pub fn set_gate(&mut self, gate: f64) {
         self.gate = gate;
@@ -90,10 +88,12 @@ impl EdgeDetector {
 
     /// Feed one sample; the time of the edge it completes, if any.
     pub fn push(&mut self, x: f32) -> Option<f64> {
-        if !self.primed {
-            self.prime(x);
-        }
         let x = x as f64;
+        // Start the high-pass at the first sample instead of at zero.
+        if !self.primed {
+            self.xp = x;
+            self.primed = true;
+        }
         self.yp = self.a * (self.yp + x - self.xp);
         self.xp = x;
         let (v, i, dt) = (self.yp, self.i, self.dt);

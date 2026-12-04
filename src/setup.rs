@@ -224,7 +224,7 @@ impl Setup<'_> {
                 Some(picked) => {
                     let v = picked.join(", ");
                     self.record(&format!("{key}.link"), current.as_deref(), Some(v.clone()), Some(&builtin))?;
-                    v.split(", ").filter_map(link_from_key).collect()
+                    v.split(", ").filter_map(Link::from_key).collect()
                 }
                 None => links_for(d, self.config),
             }
@@ -360,10 +360,6 @@ impl Setup<'_> {
 /// The settings names of `links`, joined as the file stores them.
 fn keys(links: &[Link]) -> String {
     links.iter().map(|l| l.key()).collect::<Vec<_>>().join(", ")
-}
-
-fn link_from_key(k: &str) -> Option<Link> {
-    [Link::Serial, Link::Emulator, Link::Audio].into_iter().find(|l| l.key() == k)
 }
 
 /// Ask the questions; returns the changes to write (none if nothing changed or the user

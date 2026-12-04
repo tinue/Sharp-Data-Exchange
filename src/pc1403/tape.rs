@@ -308,6 +308,15 @@ impl<'a> BodyReader<'a> {
     }
 }
 
+/// Parse a tape image that must be whole: not one, or one with a problem, is an error.
+pub fn read(data: &[u8]) -> Result<TapeFile> {
+    let Some(f) = parse(data) else { bail!("not a PC-1403 tape image") };
+    if let Some(p) = f.problems.first() {
+        bail!("damaged PC-1403 tape image: {p}");
+    }
+    Ok(f)
+}
+
 /// Parse a tape image. `None` if `data` does not start like one ([`looks_like_tape`]).
 pub fn parse(data: &[u8]) -> Option<TapeFile> {
     if !looks_like_tape(data) {

@@ -142,6 +142,25 @@ unsafe fn side<'a>(p: *const u8, len: usize) -> Option<&'a [u8]> {
     Some(std::slice::from_raw_parts(p, len))
 }
 
+/// Run `edit` on a copy of the side `bytes` (read from `side_buf`) and write the copy
+/// back only if it succeeds, so a failed edit leaves the side as it was. The error is
+/// already reported ([`fail`]): `Err` holds the code to return.
+unsafe fn edit_side<T>(
+    side_buf: *mut u8,
+    bytes: &[u8],
+    edit: impl FnOnce(&mut Volume<&mut [u8]>) -> anyhow::Result<T>,
+) -> Result<T, i32> {
+    let mut copy = bytes.to_vec();
+    let result = Volume::open_floppy_side(&mut copy[..]).map_err(anyhow::Error::from).and_then(|mut vol| edit(&mut vol));
+    match result {
+        Ok(v) => {
+            std::slice::from_raw_parts_mut(side_buf, bytes.len()).copy_from_slice(&copy);
+            Ok(v)
+        }
+        Err(e) => Err(fail(e)),
+    }
+}
+
 fn kind_of(k: DiskFileKind) -> (SdeDiskKind, u32, u32) {
     match k {
         DiskFileKind::Basic { .. } => (SdeDiskKind::Basic, 0, 0),
@@ -287,9 +306,7 @@ pub unsafe extern "C" fn sde_disk_put(
             let w = &*when;
             DosTimestamp::new(w.month, w.day, w.hour, w.minute, w.second)
         };
-        let mut copy = bytes.to_vec();
-        let result = (|| -> anyhow::Result<()> {
-            let mut vol = Volume::open_floppy_side(&mut copy[..])?;
+        let result = edit_side(side_buf, bytes, |vol| {
             let n = FileName::parse(name)?;
             let h = crate::header::find(data);
             let content = crate::detect::detect_from_header(h.as_ref(), data);
@@ -313,14 +330,8 @@ pub unsafe extern "C" fn sde_disk_put(
             let out = transfer::build_put(data, if machine { None } else { h.as_ref() }, content, &spec)?;
             vol.write(&n, &out.bytes, ts, flags & SDE_DISK_FORCE != 0)?;
             Ok(())
-        })();
-        match result {
-            Ok(()) => {
-                std::slice::from_raw_parts_mut(side_buf, side_len).copy_from_slice(&copy);
-                SDE_OK
-            }
-            Err(e) => fail(e),
-        }
+        });
+        result.err().unwrap_or(SDE_OK)
     })
 }
 
@@ -343,24 +354,21 @@ pub unsafe extern "C" fn sde_disk_delete(
         let (Some(bytes), Some(pat)) = (side(side_buf, side_len), opt_str(name_or_pattern)) else {
             return SDE_ERR_ARGS;
         };
-        let mut copy = bytes.to_vec();
-        let result = (|| -> anyhow::Result<usize> {
-            let mut vol = Volume::open_floppy_side(&mut copy[..])?;
+        let result = edit_side(side_buf, bytes, |vol| {
             let entries = vol.matching(pat)?;
             for e in &entries {
                 vol.delete(e, flags & SDE_DISK_FORCE != 0)?;
             }
             Ok(entries.len())
-        })();
+        });
         match result {
             Ok(n) => {
-                std::slice::from_raw_parts_mut(side_buf, side_len).copy_from_slice(&copy);
                 if !out_deleted.is_null() {
                     *out_deleted = n;
                 }
                 SDE_OK
             }
-            Err(e) => fail(e),
+            Err(code) => code,
         }
     })
 }
@@ -400,21 +408,13 @@ pub unsafe extern "C" fn sde_disk_rename(
         let (Some(bytes), Some(from), Some(to)) = (side(side_buf, side_len), opt_str(from), opt_str(to)) else {
             return SDE_ERR_ARGS;
         };
-        let mut copy = bytes.to_vec();
-        let result = (|| -> anyhow::Result<()> {
-            let mut vol = Volume::open_floppy_side(&mut copy[..])?;
+        let result = edit_side(side_buf, bytes, |vol| {
             let (a, b) = (FileName::parse(from)?, FileName::parse(to)?);
             let e = vol.find(&a).ok_or_else(|| DiskError::NotFound(a.to_string()))?;
             vol.rename(&e, &b)?;
             Ok(())
-        })();
-        match result {
-            Ok(()) => {
-                std::slice::from_raw_parts_mut(side_buf, side_len).copy_from_slice(&copy);
-                SDE_OK
-            }
-            Err(e) => fail(e),
-        }
+        });
+        result.err().unwrap_or(SDE_OK)
     })
 }
 
@@ -437,24 +437,21 @@ pub unsafe extern "C" fn sde_disk_set_attr(
         let (Some(bytes), Some(pat)) = (side(side_buf, side_len), opt_str(name_or_pattern)) else {
             return SDE_ERR_ARGS;
         };
-        let mut copy = bytes.to_vec();
-        let result = (|| -> anyhow::Result<usize> {
-            let mut vol = Volume::open_floppy_side(&mut copy[..])?;
+        let result = edit_side(side_buf, bytes, |vol| {
             let entries = vol.matching(pat)?;
             for e in &entries {
                 vol.set_attr(e, set_mask, clear_mask);
             }
             Ok(entries.len())
-        })();
+        });
         match result {
             Ok(n) => {
-                std::slice::from_raw_parts_mut(side_buf, side_len).copy_from_slice(&copy);
                 if !out_count.is_null() {
                     *out_count = n;
                 }
                 SDE_OK
             }
-            Err(e) => fail(e),
+            Err(code) => code,
         }
     })
 }

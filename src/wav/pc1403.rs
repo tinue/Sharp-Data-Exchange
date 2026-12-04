@@ -15,8 +15,8 @@
 //! * Leader ≈ 8 s of "1"s before the ID; `CLOAD` needs only 128 cycles of it.
 
 use super::encode::Synth;
-use super::pc1500::{demodulate, skip_tone, Bit};
-use super::{find_steady, Leader, TapeError, TapeFile, TapeFormat, TapeIssue, TapeKind};
+use super::pc1500::{decode_runs, Bit, RunFormat};
+use super::{Leader, TapeError, TapeFile, TapeFormat, TapeIssue, TapeKind};
 use crate::pc1403::tape::{self as image, TapeType};
 
 const F1: f64 = 4000.0;
@@ -36,22 +36,10 @@ struct TapeByte {
     t: f64,
 }
 
+pub(super) const RUNS: RunFormat = RunFormat { bit_secs: BIT_SECS, leader_ok, nominal_speed, parse_bits };
+
 pub(super) fn decode(edges: &[f64]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
-    let d: Vec<f64> = edges.windows(2).map(|w| w[1] - w[0]).collect();
-    let (mut files, mut issues) = (Vec::new(), Vec::new());
-    let mut pos = 0;
-    while let Some((start, short)) = find_steady(&d, pos, 256) {
-        if !leader_ok(short) {
-            pos = skip_tone(&d, start, short);
-            continue;
-        }
-        let (bits, end) = demodulate(&d, edges, start, short, BIT_SECS);
-        let (f, i) = parse_bits(&bits, short);
-        files.extend(f);
-        issues.extend(i);
-        pos = end.max(start + 1);
-    }
-    (files, issues)
+    decode_runs(edges, &RUNS)
 }
 
 /// A steady tone of half period `short` can be this format's leader.
@@ -182,8 +170,8 @@ pub(super) fn debug_gaps(wav: &[u8]) -> Vec<(u8, usize)> {
     let d: Vec<f64> = e.times.windows(2).map(|w| w[1] - w[0]).collect();
     let mut out = Vec::new();
     let mut pos = 0;
-    while let Some((start, short)) = find_steady(&d, pos, 256) {
-        let (bits, end) = demodulate(&d, &e.times, start, short, BIT_SECS);
+    while let Some((start, short)) = super::find_steady(&d, pos, 256) {
+        let (bits, end) = super::pc1500::demodulate(&d, &e.times, start, short, BIT_SECS);
         out.extend(read_bytes(&bits).iter().map(|b| (b.v, b.ones_before)));
         let tail = bits.iter().rev().take_while(|b| b.v == 1).count();
         out.push((0xEE, tail));
@@ -246,11 +234,7 @@ fn schedule(tap: &[u8], leader_bits: usize) -> Result<(Vec<(u8, usize)>, usize),
 }
 
 pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), TapeError> {
-    let leader_bits = match leader {
-        Leader::Default => (DEFAULT_LEADER_SECS / BIT_SECS).round() as usize,
-        Leader::Rom => ROM_LEADER_BITS,
-        Leader::Seconds(secs) => ((secs as f64 / BIT_SECS).round() as usize).max(1),
-    };
+    let leader_bits = leader.bits(DEFAULT_LEADER_SECS, ROM_LEADER_BITS, BIT_SECS);
     let (bytes, tail) = schedule(&f.header, leader_bits)?;
     let bit = |s: &mut Synth, v: u8| if v == 1 { s.tone(F1, 8.0) } else { s.tone(F0, 4.0) };
     let nibble = |s: &mut Synth, n: u8| {

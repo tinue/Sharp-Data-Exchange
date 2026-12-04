@@ -13,10 +13,10 @@
 
 use std::collections::VecDeque;
 
-use super::demod::EdgeDetector;
+use super::demod::{dbfs, EdgeDetector};
 use super::pc1500::{skip_tone, Bit, RunDemod};
 use super::pc1600::{Block, CycleDemod};
-use super::{find_steady, issue_text, pc1403, pc1500, pc1600, TapeFile, TapeFormat, TapeIssue, TapeKind};
+use super::{find_steady, issue_text, pc1600, TapeFile, TapeFormat, TapeIssue, TapeKind};
 
 /// Level windows (RMS, peaks), seconds.
 const WINDOW_SECS: f64 = 0.02;
@@ -302,12 +302,9 @@ impl LiveDecoder {
                 let c: Vec<f64> = even.windows(2).map(|w| w[1] - w[0]).collect();
                 find_steady(&c, 0, 256).map(|(s, short)| (off + 2 * s, short))
             }
-            _ => {
+            f => {
+                let ok = f.runs().expect("a run-length format").leader_ok;
                 let d: Vec<f64> = t.windows(2).map(|w| w[1] - w[0]).collect();
-                let ok = |short| match self.format {
-                    TapeFormat::Pc1403Ce126p => pc1403::leader_ok(short),
-                    _ => pc1500::leader_ok(short),
-                };
                 let mut pos = 0;
                 let mut hit = None;
                 while let Some((s, short)) = find_steady(&d, pos, 256) {
@@ -335,16 +332,12 @@ impl LiveDecoder {
                 phases: [0, 1].map(|_| Phase { demod: CycleDemod::new(short), bits: Vec::new(), prev: None }),
             },
             f => {
-                let bit_secs = if f == TapeFormat::Pc1403Ce126p { pc1403::BIT_SECS } else { pc1500::BIT_SECS };
+                let bit_secs = f.runs().expect("a run-length format").bit_secs;
                 Pipe::Runs { demod: RunDemod::new(short, bit_secs), bits: Vec::new(), prev: t[start] }
             }
         };
         let now = self.now();
-        let speed = match self.format {
-            TapeFormat::Pc1403Ce126p => pc1403::nominal_speed(short),
-            TapeFormat::Pc1500Ce150 => pc1500::nominal_speed(short),
-            TapeFormat::Pc1600Ce1600p => pc1600::nominal_speed(short),
-        };
+        let speed = self.format.nominal_speed(short);
         if self.resume_until.is_none() {
             self.lock = None;
             self.lock_due = Some((t[start] + MEASURE_SECS, speed));
@@ -496,11 +489,7 @@ impl LiveDecoder {
                 }
                 // Blocks, but none of them a header: a file was there and is lost.
                 Verdict::Nothing if self.carried.iter().flatten().any(|b| !b.bytes.is_empty()) => {
-                    self.outcome = Some(Outcome::Failed(format!(
-                        "{seconds:.1} s of {} tape signal, but no file could be read from it{}",
-                        self.format.describe(),
-                        self.level_hint()
-                    )));
+                    self.outcome = Some(self.no_file(seconds));
                 }
                 Verdict::Nothing => {
                     self.carried = [Vec::new(), Vec::new()];
@@ -517,16 +506,21 @@ impl LiveDecoder {
                 issue_text(&i),
                 self.level_hint()
             ))),
-            Verdict::Nothing if data_seen => Some(Outcome::Failed(format!(
-                "{seconds:.1} s of {} tape signal, but no file could be read from it{}",
-                self.format.describe(),
-                self.level_hint()
-            ))),
+            Verdict::Nothing if data_seen => Some(self.no_file(seconds)),
             Verdict::Nothing => {
                 self.lock = None;
                 None
             }
         };
+    }
+
+    /// `seconds` of tape signal that held no readable file.
+    fn no_file(&self, seconds: f64) -> Outcome {
+        Outcome::Failed(format!(
+            "{seconds:.1} s of {} tape signal, but no file could be read from it{}",
+            self.format.describe(),
+            self.level_hint()
+        ))
     }
 
     fn level_hint(&self) -> String {
@@ -548,10 +542,8 @@ impl LiveDecoder {
                 // The run in progress, as far as it goes (never more bits than it will have).
                 let mut all = bits.clone();
                 demod.clone().finish(&mut all);
-                let (files, issues) = match self.format {
-                    TapeFormat::Pc1403Ce126p => pc1403::parse_bits(&all, seg.short),
-                    _ => pc1500::parse_bits(&all, seg.short),
-                };
+                let parse = self.format.runs().expect("a run-length format").parse_bits;
+                let (files, issues) = parse(&all, seg.short);
                 judge(files, issues)
             }
             Pipe::Cycles { phases } => {
@@ -606,14 +598,6 @@ fn median(v: &[f64]) -> f64 {
     let mut v = v.to_vec();
     v.sort_by(f64::total_cmp);
     v[v.len() / 2]
-}
-
-fn dbfs(x: f64) -> f64 {
-    if x > 0.0 {
-        20.0 * x.log10()
-    } else {
-        f64::NEG_INFINITY
-    }
 }
 
 #[cfg(test)]

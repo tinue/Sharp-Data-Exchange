@@ -57,7 +57,8 @@ pub fn wav_source(arg: &str) -> Option<WavSource> {
         .then(|| WavSource { path: path.into(), name: Some(name.to_string()) })
 }
 
-fn is_wav_file(p: &Path) -> bool {
+/// Whether `p` is a WAV file, from its first 12 bytes.
+pub fn is_wav_file(p: &Path) -> bool {
     use std::io::Read;
     let mut head = [0u8; 12];
     p.is_file() && std::fs::File::open(p).and_then(|mut f| f.read_exact(&mut head)).is_ok() && wav::is_wav(&head)
@@ -226,13 +227,7 @@ fn pc1403_tape_file(
             true,
             crate::scanner::SegmentMarker::Wire,
         )?,
-        None if crate::pc1403::basic::is_bare_program(raw) => crate::pc1403::tape::build(
-            crate::pc1403::tape::TapeType::Basic,
-            &crate::pc1403::tape_name(Some(&name)),
-            None,
-            None,
-            raw,
-        )?,
+        None if crate::pc1403::basic::is_bare_program(raw) => crate::pc1403::basic_tape(raw, Some(&name))?,
         None => bail!(
             "{source_name}: {} can't be put on a PC-1403 tape (machine code needs --start-address)",
             content.describe()

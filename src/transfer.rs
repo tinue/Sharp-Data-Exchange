@@ -517,10 +517,7 @@ pub fn extract(raw: &[u8], spec: &GetSpec) -> Result<Extracted> {
 fn extract_pc1403(raw: &[u8], content: Content, spec: &GetSpec) -> Result<Extracted> {
     let disk = crate::pc1403::disk::is_disk_file(raw);
     let tap = crate::pc1403::disk::tape_form(raw);
-    let f = crate::pc1403::tape::parse(&tap).expect("detect() found a PC-1403 file");
-    if let Some(p) = f.problems.first() {
-        bail!("damaged PC-1403 tape image: {p}");
-    }
+    let f = crate::pc1403::tape::read(&tap)?;
     let raw = if disk { raw } else { &raw[..raw.len() - f.trailing] };
     let basic = content == Content::Pc1403Basic;
     let format = spec.format.unwrap_or(if basic { Format::Ascii } else { Format::Binary });

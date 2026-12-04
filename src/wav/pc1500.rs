@@ -43,18 +43,40 @@ pub(super) struct Bit {
     pub t: f64,
 }
 
+/// The files read from a stream of bits, and what went wrong.
+pub(super) type Parsed = (Vec<TapeFile>, Vec<TapeIssue>);
+
+/// What tells the run-length formats (PC-1500 and PC-1403) apart: they share the bit
+/// scheme at different speeds, so one leader search and demodulator serve both.
+pub(super) struct RunFormat {
+    pub bit_secs: f64,
+    /// A steady tone of half period `short` can be this format's leader.
+    pub leader_ok: fn(f64) -> bool,
+    /// Nominal "1" half period over the measured one.
+    pub nominal_speed: fn(f64) -> f64,
+    /// The files in one stream of bits that began on a leader of half period `short`.
+    pub parse_bits: fn(&[Bit], f64) -> Parsed,
+}
+
+pub(super) const RUNS: RunFormat = RunFormat { bit_secs: BIT_SECS, leader_ok, nominal_speed, parse_bits };
+
 pub(super) fn decode(edges: &[f64]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
+    decode_runs(edges, &RUNS)
+}
+
+/// Decode a run-length format: each pass finds a leader, demodulates up to the next
+/// silence and parses what's there.
+pub(super) fn decode_runs(edges: &[f64], fmt: &RunFormat) -> (Vec<TapeFile>, Vec<TapeIssue>) {
     let d: Vec<f64> = edges.windows(2).map(|w| w[1] - w[0]).collect();
     let (mut files, mut issues) = (Vec::new(), Vec::new());
     let mut pos = 0;
-    // Each pass: find a leader, demodulate up to the next silence, parse what's there.
     while let Some((start, short)) = find_steady(&d, pos, 256) {
-        if !leader_ok(short) {
+        if !(fmt.leader_ok)(short) {
             pos = skip_tone(&d, start, short);
             continue;
         }
-        let (bits, end) = demodulate(&d, edges, start, short, BIT_SECS);
-        let (f, i) = parse_bits(&bits, short);
+        let (bits, end) = demodulate(&d, edges, start, short, fmt.bit_secs);
+        let (f, i) = (fmt.parse_bits)(&bits, short);
         files.extend(f);
         issues.extend(i);
         pos = end.max(start + 1);
@@ -346,11 +368,7 @@ pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), 
     hdr[36..38].copy_from_slice(&((body.len() - 1) as u16).to_be_bytes());
     hdr[38..40].copy_from_slice(&(entry as u16).to_be_bytes());
 
-    let leader_bits = match leader {
-        Leader::Default => (DEFAULT_LEADER_SECS / BIT_SECS).round() as usize,
-        Leader::Rom => ROM_LEADER_BITS,
-        Leader::Seconds(secs) => ((secs as f64 / BIT_SECS).round() as usize).max(1),
-    };
+    let leader_bits = leader.bits(DEFAULT_LEADER_SECS, ROM_LEADER_BITS, BIT_SECS);
     let mut w = Writer { s };
     w.s.silence(0.5);
     for _ in 0..leader_bits {

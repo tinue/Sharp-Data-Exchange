@@ -12,6 +12,11 @@ pub fn tape_name(name: Option<&str>) -> String {
     name.unwrap_or("").chars().take(7).collect::<String>().to_uppercase()
 }
 
+/// Tokenized BASIC lines as a `CSAVE` tape image.
+pub fn basic_tape(lines: &[u8], name: Option<&str>) -> Result<Vec<u8>> {
+    tape::build(tape::TapeType::Basic, &tape_name(name), None, None, lines)
+}
+
 /// Headerless machine code as a `CSAVE M` tape image loading at `start`. The header's
 /// four unsettled bytes are written as `00` (see [`tape::MachineHeader::reserved`]). The
 /// PC-1403 tape format has no run address.

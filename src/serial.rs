@@ -334,7 +334,7 @@ const OS: &str = std::env::consts::OS;
 /// it. On macOS every device is there twice, as `tty.*` (for incoming calls) and `cu.*`:
 /// only the `cu.` one counts.
 fn is_usb_serial(name: &str, usb: bool, os: &str) -> bool {
-    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let base = crate::decide::link::port_basename(name);
     match os {
         "macos" => base.starts_with("cu.") && (usb || base.starts_with("cu.usb")),
         "linux" => usb || base.starts_with("ttyACM") || base.starts_with("ttyUSB"),

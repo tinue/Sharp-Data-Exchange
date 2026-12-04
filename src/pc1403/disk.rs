@@ -16,7 +16,7 @@
 use anyhow::{bail, Result};
 
 use super::basic::END_MARKER;
-use super::tape::{self, MachineHeader, TapeType};
+use super::tape::{self, TapeType};
 
 pub const HEADER_LEN: usize = 16;
 const TYPE_PROGRAM: u8 = 0x21;
@@ -99,22 +99,17 @@ fn header(kind: u8, len: u32, start: u16, entry: u16) -> Vec<u8> {
 /// The tape image (`.tap`) of a disk file, named `name` (the disk name's stem). A
 /// `SAVE M` entry address has no place on a tape: it is returned so the caller can say so.
 pub fn to_tap(file: &DiskFile, name: &str) -> Result<(Vec<u8>, Option<u16>)> {
-    let name = super::tape_name(Some(name));
     match file {
-        DiskFile::Basic(lines) => Ok((tape::build(TapeType::Basic, &name, None, None, lines)?, None)),
+        DiskFile::Basic(lines) => Ok((super::basic_tape(lines, Some(name))?, None)),
         DiskFile::Machine { code, start, entry } => {
-            let h = MachineHeader { reserved: [0; 4], start: *start, length: code.len() };
-            Ok((tape::build(TapeType::Machine, &name, None, Some(h), code)?, *entry))
+            Ok((super::machine_tape(code, Some(name), *start as u32, None)?, *entry))
         }
     }
 }
 
 /// The disk file for a tape image (`CSAVE` → `SAVE`, `CSAVE M` → `SAVE M`).
 pub fn from_tap(tap: &[u8]) -> Result<Vec<u8>> {
-    let Some(f) = tape::parse(tap) else { bail!("not a PC-1403 tape image") };
-    if let Some(p) = f.problems.first() {
-        bail!("damaged PC-1403 tape image: {p}");
-    }
+    let f = tape::read(tap)?;
     match f.kind {
         TapeType::Basic | TapeType::BasicPassword => Ok(build_basic(&f.payload)),
         TapeType::Machine => build_machine(&f.payload, f.machine.map_or(0, |h| h.start), None),

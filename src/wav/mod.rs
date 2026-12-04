@@ -69,6 +69,23 @@ impl TapeFormat {
             TapeFormat::Pc1403Ce126p => "PC-1403 (CE-126P)",
         }
     }
+
+    /// The run-length codec of the PC-1500 and PC-1403; `None` for the PC-1600's cycles.
+    fn runs(self) -> Option<&'static pc1500::RunFormat> {
+        match self {
+            TapeFormat::Pc1500Ce150 => Some(&pc1500::RUNS),
+            TapeFormat::Pc1403Ce126p => Some(&pc1403::RUNS),
+            TapeFormat::Pc1600Ce1600p => None,
+        }
+    }
+
+    /// Nominal "1" half period over the measured leader half period `short`.
+    fn nominal_speed(self, short: f64) -> f64 {
+        match self.runs() {
+            Some(r) => (r.nominal_speed)(short),
+            None => pc1600::nominal_speed(short),
+        }
+    }
 }
 
 /// What a tape file holds, from its header type byte(s).
@@ -253,6 +270,18 @@ pub enum Leader {
     /// Any length, in seconds (the PC-1600 data leader never drops below what `CLOAD`
     /// needs to find it).
     Seconds(f32),
+}
+
+impl Leader {
+    /// The leader in bits of `bit_secs` for a run-length format whose default is
+    /// `default_secs` and whose ROM writes `rom_bits`.
+    pub(super) fn bits(self, default_secs: f64, rom_bits: usize, bit_secs: f64) -> usize {
+        match self {
+            Leader::Default => (default_secs / bit_secs).round() as usize,
+            Leader::Rom => rom_bits,
+            Leader::Seconds(secs) => ((secs as f64 / bit_secs).round() as usize).max(1),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

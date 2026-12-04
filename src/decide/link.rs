@@ -29,7 +29,7 @@ impl Link {
         }
     }
 
-    fn from_key(k: &str) -> Option<Link> {
+    pub(crate) fn from_key(k: &str) -> Option<Link> {
         Some(match k {
             "serial" => Link::Serial,
             "emulator" => Link::Emulator,
@@ -55,8 +55,7 @@ pub fn links_for(d: Device, config: &Config) -> Vec<Link> {
         return v.split(", ").filter_map(Link::from_key).collect();
     }
     match d {
-        Device::Pc1500 => vec![Link::Serial, Link::Emulator],
-        Device::Pc1600 => vec![Link::Serial, Link::Emulator],
+        Device::Pc1500 | Device::Pc1600 => vec![Link::Serial, Link::Emulator],
         Device::Pc1403 => vec![Link::Audio],
     }
 }
@@ -331,19 +330,19 @@ pub fn get_route(
     let plugged = probe.serial_ports();
     // 1. The port: --port, else a port assigned to -d's computer (or to any computer),
     // else the only one plugged in.
-    let (port, port_how) = if let Some(t) = typed_port {
+    let port = if let Some(t) = typed_port {
         let c = serial_port(typed.unwrap_or(Device::Pc1500), Some(t), config, &plugged)?.expect("typed");
-        (c.port, c.how)
+        c.port
     } else if let Some(d) = typed {
         match serial_port(d, None, config, &plugged)? {
-            Some(c) => (c.port, c.how),
+            Some(c) => c.port,
             None => bail!("no serial port for the {} is plugged in", computer_name(d)),
         }
     } else {
         let assigned: Vec<&String> = plugged.iter().filter(|p| !assigned_to(p, config, &plugged).is_empty()).collect();
         match (&assigned[..], &plugged[..]) {
-            ([one], _) => ((*one).clone(), "assigned".into()),
-            ([], [one]) => (one.clone(), "the only one plugged in".into()),
+            ([one], _) => (*one).clone(),
+            ([], [one]) => one.clone(),
             ([], []) => bail!("no USB serial port is plugged in (get never listens on the audio input without -d)"),
             ([], many) => bail!(
                 "{} serial ports are plugged in ({}); name one: --port, or for good `sde config pick <computer>.port`",
@@ -370,23 +369,30 @@ pub fn get_route(
             (d, "setting device".to_string())
         }
     };
-    let _ = port_how;
     Ok((port, device, how))
 }
 
 /// The real [`Probe`]: serial ports through `serialport`, audio devices through `cpal`.
-pub struct RealProbe;
+/// The ports are listed once per probe (one command asks several times).
+#[derive(Default)]
+pub struct RealProbe {
+    ports: std::cell::OnceCell<Vec<String>>,
+}
 
 impl Probe for RealProbe {
     fn serial_ports(&self) -> Vec<String> {
-        #[cfg(feature = "serial")]
-        {
-            crate::serial::usb_serial_ports().unwrap_or_default()
-        }
-        #[cfg(not(feature = "serial"))]
-        {
-            Vec::new()
-        }
+        self.ports
+            .get_or_init(|| {
+                #[cfg(feature = "serial")]
+                {
+                    crate::serial::usb_serial_ports().unwrap_or_default()
+                }
+                #[cfg(not(feature = "serial"))]
+                {
+                    Vec::new()
+                }
+            })
+            .clone()
     }
 
     fn exists(&self, path: &str) -> bool {

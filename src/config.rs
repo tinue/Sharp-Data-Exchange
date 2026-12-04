@@ -121,12 +121,18 @@ pub fn spec_for(key: &str) -> Option<(Spec, Option<&'static str>)> {
     Some((*s, Some(*dev)))
 }
 
+/// [`spec_for`], with the error for an unknown key.
+pub fn known_spec(key: &str) -> Result<(Spec, Option<&'static str>)> {
+    match spec_for(key) {
+        Some(s) => Ok(s),
+        None => bail!("unknown setting {key:?} (`sde config list` shows them all)"),
+    }
+}
+
 /// Check `value` for `key` and return it in its stored form (lower case words, lists
 /// joined with `, `). The error says what the key takes.
 pub fn normalize(key: &str, value: &str) -> Result<String> {
-    let Some((spec, _)) = spec_for(key) else {
-        bail!("unknown setting {key:?} (`sde config list` shows them all)");
-    };
+    let (spec, _) = known_spec(key)?;
     let v = value.trim();
     let lower = v.to_ascii_lowercase();
     let bad = |what: String| -> Result<String> { bail!("{key}: {v:?} is not {what}") };
@@ -217,11 +223,6 @@ impl Config {
         Ok(PathBuf::from(home).join(".sderc"))
     }
 
-    /// Load the settings file; none at all is an empty one.
-    pub fn load() -> Result<Config> {
-        Self::load_with(&[])
-    }
-
     /// Load the settings file and apply `--set key=value` entries. A bad `--set` is an
     /// error; a bad line in the file only a [`Config::problems`] entry.
     pub fn load_with(sets: &[String]) -> Result<Config> {
@@ -275,6 +276,14 @@ impl Config {
     #[cfg(test)]
     pub fn from_entries_for_test(entries: BTreeMap<String, String>) -> Config {
         Config { entries, overrides: BTreeMap::new(), problems: Vec::new() }
+    }
+
+    /// The value of the setting `key` as written (`pc1600.port`, `eol`, `ext.txt`): for a
+    /// per-computer key also the general one. `None` when only the built-in default
+    /// applies, or for an unknown key.
+    pub fn current(&self, key: &str) -> Option<(&str, Source)> {
+        let (spec, dev) = spec_for(key)?;
+        self.lookup(spec.key, dev).filter(|_| !key.starts_with("ext.")).or(self.lookup(key, None))
     }
 
     /// The value of `key` for `device` (a [`DEVICES`] name, or `None` for no computer),

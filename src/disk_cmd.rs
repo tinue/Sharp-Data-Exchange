@@ -234,7 +234,8 @@ fn get_one(
     output: Option<&str>,
     o: &DiskGetOptions,
 ) -> Result<String> {
-    let device = disk_file_device(stored).or(o.device);
+    let stored_device = disk_file_device(stored);
+    let device = stored_device.or(o.device);
     if let Some(tape) = &o.tape {
         let device = device.unwrap_or(Device::Pc1600);
         let data = crate::pc1403::disk::tape_form(stored);
@@ -248,7 +249,7 @@ fn get_one(
     }
     let (bytes, host_name, what) = if o.raw {
         (stored.to_vec(), name.to_string(), "unchanged".to_string())
-    } else if device == Some(Device::Pc1403) && disk_file_device(stored).is_none() {
+    } else if device == Some(Device::Pc1403) && stored_device.is_none() {
         pc1403_text(name, stored, o)?
     } else {
         let spec = GetSpec { format: o.format, skip_header: o.skip_header, eol: o.eol };
