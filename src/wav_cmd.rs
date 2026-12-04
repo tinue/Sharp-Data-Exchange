@@ -66,6 +66,11 @@ fn is_wav_file(p: &Path) -> bool {
 /// One-line description of a tape file.
 pub fn describe(f: &TapeFile) -> String {
     let name = if f.name.is_empty() { "(no name)".to_string() } else { format!("\"{}\"", f.name) };
+    if f.format == wav::TapeFormat::Pc1403Ce126p && f.kind == wav::TapeKind::Data {
+        // A PRINT# file has blocks (one per variable or array), no payload.
+        let blocks = crate::pc1403::tape::parse(&f.header).map_or(0, |t| t.blocks.len());
+        return format!("{name} (PRINT# data, {blocks} block{})", if blocks == 1 { "" } else { "s" });
+    }
     format!("{name} ({}, {} bytes)", f.kind.describe(), f.payload.len())
 }
 
@@ -154,9 +159,21 @@ pub fn tape_files_from(
     if wav::is_wav(raw) {
         let mut files = wav::decode_files(raw)?;
         if let (Some(n), [f]) = (&opts.name, files.as_mut_slice()) {
-            f.name = n.clone();
+            if f.format == wav::TapeFormat::Pc1403Ce126p {
+                // The name is part of the PC-1403 tape image: rebuild it.
+                *f = wav::from_image(&wav::to_image(f)?, Some(n))?;
+            } else {
+                f.name = n.clone();
+            }
         }
         return Ok(files);
+    }
+    // A PC-1403 tape image goes on tape as it is, for any --device.
+    if crate::pc1403::tape::looks_like_tape(raw) {
+        return Ok(vec![wav::from_image(raw, opts.name.as_deref())?]);
+    }
+    if device == Device::Pc1403 {
+        return Ok(vec![pc1403_tape_file(raw, source_name, start, run, opts)?]);
     }
     let h = header::find(raw);
     let content = crate::detect::detect_from_header(h.as_ref(), raw);
@@ -183,6 +200,45 @@ pub fn tape_files_from(
         f.name = crate::filename::synth_basename(source_name);
     }
     Ok(vec![f])
+}
+
+/// A PC-1403 tape file from a listing (tokenized for the PC-1403), bare program lines
+/// (`.img`), or headerless machine code with `start` (`CSAVE M`).
+fn pc1403_tape_file(
+    raw: &[u8],
+    source_name: &str,
+    start: Option<u32>,
+    run: Option<u32>,
+    opts: &TapeOptions,
+) -> Result<TapeFile> {
+    if let Some(h) = header::find(raw) {
+        bail!("{source_name} has a {} header: it is not a PC-1403 file", h.device.header_name());
+    }
+    let name = opts.name.clone().unwrap_or_else(|| crate::filename::synth_basename(source_name));
+    let content = crate::detect::detect(raw);
+    let tap = match start {
+        Some(start) => crate::pc1403::machine_tape(raw, Some(&name), start, run)?,
+        None if run.is_some() => bail!("--run-address needs --start-address"),
+        None if content == crate::detect::Content::AsciiBasic => crate::convert::tokenize_listing(
+            raw,
+            Device::Pc1403,
+            Some(&name),
+            true,
+            crate::scanner::SegmentMarker::Wire,
+        )?,
+        None if crate::pc1403::basic::is_bare_program(raw) => crate::pc1403::tape::build(
+            crate::pc1403::tape::TapeType::Basic,
+            &crate::pc1403::tape_name(Some(&name)),
+            None,
+            None,
+            raw,
+        )?,
+        None => bail!(
+            "{source_name}: {} can't be put on a PC-1403 tape (machine code needs --start-address)",
+            content.describe()
+        ),
+    };
+    Ok(wav::from_image(&tap, None)?)
 }
 
 /// Encode `files` and write them as one WAV.
@@ -334,7 +390,7 @@ pub struct PlayOptions {
 }
 
 /// `sde put <input> -f wav`: play the input as a cassette tape through the default
-/// audio output, for a CE-150 / CE-152 / CE-1600P to `CLOAD`.
+/// audio output, for a CE-150 / CE-152 / CE-1600P / CE-126P to `CLOAD`.
 #[cfg(feature = "audio")]
 pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
     use std::io::Write;
@@ -365,6 +421,7 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
     let fmt = files.first().map(|f| f.format.describe()).unwrap_or("unknown");
     let load = match files.first().map(|f| f.kind) {
         Some(wav::TapeKind::Machine) => "CLOAD M",
+        Some(wav::TapeKind::Data) => "INPUT# with the variables",
         _ => "CLOAD",
     };
     let opts = |rate| EncodeOptions { sample_rate: rate, leader: o.tape.leader };

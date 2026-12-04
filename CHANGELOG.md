@@ -23,6 +23,10 @@ GitHub release notes, so keep entries user-facing.
   image, and `sde_wav_encode` takes one.
 - **PC-1403 `PRINT#` files** (tape ID 74): tape images with fixed variables, simple variables and arrays are read and
   written; `info` lists their blocks. New `sde_file_kind` tokens: `data-pc1403` and `wav-pc1403`.
+- **PC-1403 tapes on the command line**: `sde convert prog.bas -d pc1403 -f wav` writes a tape; a `.tap` tape image
+  (BASIC, `CSAVE M`, `PRINT#`) needs no `-d`. `sde convert tape.wav` takes the files off a PC-1403 tape: BASIC as a
+  listing, machine code and `PRINT#` data as `.tap`. `sde put … -d pc1403 -f wav` plays the tape for the CE-126P.
+  `sde info tape.wav` describes it. Receiving from a PC-1403 (`get`) is not supported yet.
 
 ## [0.3.9] - WIP
 

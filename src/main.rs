@@ -12,7 +12,7 @@
 //! Computer over serial, or to/from a Calc-U-1600 floppy image; `sde dir`/`sde del` list
 //! and delete files on such an image.
 //!
-//! Cassette WAV files (PC-1500 + CE-150, PC-1600 + CE-1600P) are read wherever a file is
+//! Cassette WAV files (PC-1500 + CE-150, PC-1600 + CE-1600P, PC-1403 + CE-126P) are read wherever a file is
 //! (recognized by content), and written only with `-f wav`: `get -f wav` / `convert -f
 //! wav` write a WAV file, `put -f wav` plays the tape through the audio output.
 
@@ -231,7 +231,7 @@ enum DeviceArg {
     Pc1500a,
     Pc1600,
     Pc1600emul,
-    /// PC-1403 / PC-1403H: `convert` and `info` only (tape images, `.tap`).
+    /// PC-1403 / PC-1403H: `convert`, `info` and `put -f wav` (tape images `.tap`, cassette WAVs).
     Pc1403,
 }
 
@@ -244,12 +244,12 @@ impl From<DeviceArg> for Device {
     }
 }
 
-/// The options `get`/`put` don't take. They move files over serial, to disk images and as
-/// PC-1500/1600 tapes; none of that exists for the PC-1403 yet, and `-f img` is a
+/// The options `get`/`put` don't take. They move files over serial and to disk images,
+/// which don't exist for the PC-1403 yet (its tapes do: `put -f wav`), and `-f img` is a
 /// convert output.
 fn reject_convert_only(device: Option<DeviceArg>, format: Option<FormatArg>) -> Result<()> {
-    if matches!(device, Some(DeviceArg::Pc1403)) {
-        bail!("--device pc1403 only works with convert and info (no serial, disk or WAV transfer for the PC-1403 yet)");
+    if matches!(device, Some(DeviceArg::Pc1403)) && format != Some(FormatArg::Wav) {
+        bail!("--device pc1403 works with convert, info and put -f wav (no serial or disk transfer for the PC-1403 yet)");
     }
     if format == Some(FormatArg::Img) {
         bail!("-f img only applies to convert");
@@ -273,7 +273,7 @@ impl From<DeviceArg> for PocketDevice {
 enum FormatArg {
     Ascii,
     Binary,
-    /// A cassette tape (PC-1500: CE-150, PC-1600: CE-1600P).
+    /// A cassette tape (PC-1500: CE-150, PC-1600: CE-1600P, PC-1403: CE-126P).
     Wav,
     /// `convert` only: the bare tokenized program lines, no header (`.img`, as
     /// PocketTools' bas2img writes them).
@@ -400,9 +400,6 @@ fn run() -> Result<()> {
                 bail!("-f img tokenizes a listing file into bare program lines (no --start-address, no stdin)");
             }
             let tape = tape.for_format(format.filter(|&f| f != FormatArg::Img))?;
-            if tape.is_some() && matches!(device, DeviceArg::Pc1403) {
-                bail!("-f wav: PC-1403 cassette WAVs are not supported yet");
-            }
             // A whole cassette WAV (no `:NAME`) converts to the files on it.
             let wav_src = match (&infile, &tape) {
                 (Some(path), None) => wav_cmd::wav_source(path).filter(|s| s.name.is_none()),
@@ -484,6 +481,9 @@ fn run() -> Result<()> {
         }
 
         Command::Get { args, device, port, format, tape, skip_header, eol, raw, dry_run, no_flowcontrol, verbosity } => {
+            if matches!(device, Some(DeviceArg::Pc1403)) {
+                bail!("get --device pc1403: receiving from a PC-1403 is not supported yet (to take files off a tape WAV, use convert)");
+            }
             reject_convert_only(device, format)?;
             let config = Config::load()?;
             let verbosity = verbosity.resolve(&config);

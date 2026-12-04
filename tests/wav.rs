@@ -140,6 +140,46 @@ mod cli {
         stderr
     }
 
+    /// PC-1403: a listing becomes a tape with `-d pc1403 -f wav`, and the tape a listing
+    /// again; tape images and PRINT# files go on tape as they are.
+    #[test]
+    fn pc1403_tapes() {
+        let d = scratch("pc1403");
+        std::fs::write(d.join("cal.bas"), "10 REM CAL\n20 INPUT \"A=\";A\n30 PRINT A*A\n40 GOTO 20\n").unwrap();
+        let pc = fixture_dir().join("pc1403/wav");
+        for f in ["csave-m.tap", "print-mixed.tap", "two-files.wav"] {
+            std::fs::copy(pc.join(f), d.join(f)).unwrap();
+        }
+        ok(&d, &["convert", "cal.bas", "-d", "pc1403", "-f", "wav", "--leader", "0.5"]);
+        let r = wav::decode(&std::fs::read(d.join("cal.wav")).unwrap()).unwrap();
+        assert_eq!(r.files.len(), 1);
+        // The tape holds exactly the bytes the ROM's own CSAVE sends for this program.
+        assert_eq!(wav::to_image(&r.files[0]).unwrap(), std::fs::read(pc.join("csave.tap")).unwrap());
+        ok(&d, &["convert", "cal.wav", "back.bas"]);
+        assert_eq!(std::fs::read_to_string(d.join("back.bas")).unwrap().lines().nth(1), Some("20 INPUT \"A=\";A"));
+        // Machine code and PRINT# tape images, named on tape as given.
+        ok(&d, &["convert", "csave-m.tap", "-f", "wav", "--name", "code"]);
+        let f = &wav::decode_files(&std::fs::read(d.join("csave-m.wav")).unwrap()).unwrap()[0];
+        assert_eq!((f.kind, f.name.as_str(), f.load, &f.payload[..]), (wav::TapeKind::Machine, "CODE", 0x8100, &[1, 2, 3, 4][..]));
+        ok(&d, &["convert", "print-mixed.tap", "-f", "wav"]);
+        let out = ok(&d, &["convert", "print-mixed.wav"]);
+        assert!(out.contains("PRINT# data, 3 blocks"), "{out}");
+        assert_eq!(std::fs::read(d.join("M.tap")).unwrap(), std::fs::read(pc.join("print-mixed.tap")).unwrap());
+        // A tape with two files: BASIC as a listing, machine code as its tape image.
+        ok(&d, &["convert", "two-files.wav"]);
+        assert_eq!(std::fs::read_to_string(d.join("P1.bas")).unwrap().trim_end(), "10 PRINT 1");
+        assert!(std::fs::read(d.join("M1.tap")).unwrap().starts_with(&[0x76]));
+        // info names the format; put -f wav plays it (dry run); get is not for the PC-1403.
+        assert!(ok(&d, &["info", "cal.wav"]).contains("kind:         wav-pc1403"));
+        let out = ok(&d, &["put", "cal.bas", "-d", "pc1403", "-f", "wav", "--dry-run"]);
+        assert!(out.contains("PC-1403 (CE-126P) tape"), "{out}");
+        assert!(fails(&d, &["put", "cal.bas", "-d", "pc1403"]).contains("put -f wav"));
+        assert!(fails(&d, &["get", "-d", "pc1403", "-f", "wav", "x.wav"]).contains("not supported yet"));
+        // A file with a CE-158 header is not a PC-1403 file.
+        assert!(fails(&d, &["convert", "depreciation-tokenized-ce158header.bin", "-d", "pc1403", "-f", "wav"])
+            .contains("not a PC-1403 file"));
+    }
+
     #[test]
     fn convert_listing_to_wav_and_back() {
         let d = scratch("convert");

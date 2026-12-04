@@ -347,6 +347,9 @@ pub struct Extracted {
 pub fn extract(raw: &[u8], spec: &GetSpec) -> Result<Extracted> {
     let header = header::find(raw);
     let mut content = crate::detect::detect_from_header(header.as_ref(), raw);
+    if matches!(content, Content::Pc1403Basic | Content::Pc1403Machine | Content::Pc1403Data) {
+        return extract_pc1403(raw, content, spec);
+    }
     let file_type = header.as_ref().map(|h| h.file_type);
     let mut notes = Vec::new();
 
@@ -426,6 +429,39 @@ pub fn extract(raw: &[u8], spec: &GetSpec) -> Result<Extracted> {
         None => filename::BASIC_ASCII_EXT,
     };
     Ok(Extracted { bytes, content, ext, header, notes })
+}
+
+/// A PC-1403 tape image (`.tap`): BASIC as a listing, or with `-f binary` the tape image;
+/// machine code and `PRINT#` data always as the tape image. `--skip-header` (with
+/// `-f binary`) leaves the bare program lines (`.img`) or the bare code (`.bin`).
+fn extract_pc1403(raw: &[u8], content: Content, spec: &GetSpec) -> Result<Extracted> {
+    let f = crate::pc1403::tape::parse(raw).expect("detect() found a tape image");
+    if let Some(p) = f.problems.first() {
+        bail!("damaged PC-1403 tape image: {p}");
+    }
+    let raw = &raw[..raw.len() - f.trailing];
+    let basic = content == Content::Pc1403Basic;
+    let format = spec.format.unwrap_or(if basic { Format::Ascii } else { Format::Binary });
+    let mut notes = Vec::new();
+    let (bytes, ext) = match format {
+        Format::Ascii if basic => {
+            let text = crate::pc1403::basic::detokenize_to_text(&f.payload, spec.eol)?;
+            (text.into_bytes(), filename::BASIC_ASCII_EXT)
+        }
+        Format::Ascii => bail!("{} cannot be converted to ASCII; use --format binary", content.describe()),
+        Format::Binary if spec.skip_header && content == Content::Pc1403Data => {
+            bail!("a PRINT# file has no header to skip; its blocks are the file")
+        }
+        Format::Binary if spec.skip_header => {
+            notes.push(
+                "--skip-header leaves out the tape header (name, addresses): the file cannot be identified later"
+                    .into(),
+            );
+            (f.payload.clone(), if basic { "img" } else { filename::MACHINE_EXT })
+        }
+        Format::Binary => (raw.to_vec(), "tap"),
+    };
+    Ok(Extracted { bytes, content, ext, header: None, notes })
 }
 
 /// Host text bytes (UTF-8, optional BOM) as a `String`. Errors on invalid UTF-8.
