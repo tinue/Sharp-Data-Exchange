@@ -22,6 +22,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use sharpdx::config::Config;
+use sharpdx::decide;
 use sharpdx::disk_cmd::{self, DiskGetOptions, DiskPutOptions};
 use sharpdx::get_cmd::{self, GetOptions};
 use sharpdx::pocket_device::PocketDevice;
@@ -478,11 +479,28 @@ fn run() -> Result<()> {
     }
     match cli.command {
         Command::Convert { infile, outfile, device, eol, format, tape, start_address, run_address, verbosity } => {
-            let device = device
-                .or_else(|| config.device_order().first().and_then(|d| DeviceArg::from_scope(d)))
-                .unwrap_or(DeviceArg::Pc1500);
-            let s = Settings { config: &config, scope: Some(device.scope()) };
             let verbose = verbosity.resolve(&config);
+            let typed: Option<Device> = device.map(Into::into);
+            // Steps ① and ② for an input file (a cassette WAV carries its own computer).
+            let mut kind = None;
+            let mut decided = None;
+            if let Some(p) = &infile {
+                let path = sharpdx::paths::append_bas_if_missing(p);
+                if let Ok(data) = std::fs::read(&path) {
+                    if !data.is_empty() && !sharpdx::wav::is_wav(&data) {
+                        let k = decide::kind_of(Some(&path), &data, &config);
+                        let d = decide::decide_device(&k, &data, typed, None, &decide::COMPUTERS, &[], &config)?;
+                        verbosity::narrate(verbose, format!("{}: {} → {}", path.display(), k.describe(), d.describe()));
+                        for line in &d.detail {
+                            verbosity::narrate(verbose, format!("  {line}"));
+                        }
+                        kind = Some(k);
+                        decided = Some(d.device);
+                    }
+                }
+            }
+            let device: Device = decided.or(typed).unwrap_or_else(|| first_computer(&config));
+            let s = Settings { config: &config, scope: Some(decide::computer_key(device)) };
             let eol = s.eol(eol);
             if matches!(format, Some(FormatArg::Ascii | FormatArg::Binary)) {
                 bail!("convert takes only -f wav or -f img (otherwise the direction is detected from file content)");
@@ -502,7 +520,7 @@ fn run() -> Result<()> {
                     let msg = wav_cmd::run_convert_to_wav(
                         &path,
                         outfile.as_deref(),
-                        device.into(),
+                        device,
                         start_address,
                         run_address,
                         &t,
@@ -533,12 +551,13 @@ fn run() -> Result<()> {
                 }
                 (Some(path), None, None) => {
                     let opts = sharpdx::paths::ConvertOptions {
-                        device: device.into(),
+                        device,
                         eol,
                         start_address,
                         run_address,
                         bare,
                         verbose,
+                        kind,
                     };
                     let msg = sharpdx::paths::run_convert(&path, outfile.as_deref(), &opts)?;
                     println!("{msg}");
@@ -547,7 +566,7 @@ fn run() -> Result<()> {
                 (None, None, _) if start_address.is_some() => {
                     bail!("--start-address needs an input file (stdin mode only tokenizes BASIC)")
                 }
-                (None, None, _) => run_stdio(device.into(), eol)?,
+                (None, None, _) => run_stdio(typed, eol, &config)?,
             }
             Ok(())
         }
@@ -558,7 +577,7 @@ fn run() -> Result<()> {
             if data.is_empty() {
                 bail!("{file} is empty");
             }
-            let info = sharpdx::info::describe(&data);
+            let info = sharpdx::info::describe_file(std::path::Path::new(&file), &data, &config);
             println!("{}", info.summary);
             let width = info.details.iter().map(|(k, _)| k.len()).max().unwrap_or(0) + 1;
             for (key, value) in &info.details {
@@ -882,12 +901,19 @@ fn check_disk_options(device: Option<DeviceArg>, port: Option<&str>, no_flowcont
 }
 
 
-fn run_stdio(device: Device, eol: LineEnding) -> Result<()> {
+/// The first computer of the setting `device`.
+fn first_computer(config: &Config) -> Device {
+    config.device_order().first().and_then(|k| decide::computer_from_key(k)).unwrap_or(Device::Pc1500)
+}
+
+fn run_stdio(typed: Option<Device>, eol: LineEnding, config: &Config) -> Result<()> {
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input)?;
     if input.is_empty() {
         bail!("no input on stdin");
     }
+    let kind = decide::kind_of(None, &input, config);
+    let device = decide::decide_device(&kind, &input, typed, None, &decide::COMPUTERS, &[], config)?.device;
     let outcome = sharpdx::convert_with(&input, device, None, true, eol, sharpdx::SegmentMarker::Wire)?;
     std::io::stdout().write_all(&outcome.bytes)?;
     Ok(())

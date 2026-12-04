@@ -39,6 +39,9 @@ pub struct ConvertOptions {
     /// `-f img`: tokenize without a header (bare program lines, `.img`).
     pub bare: bool,
     pub verbose: bool,
+    /// What step ① of the decision chain found the input to be (with `device` from step
+    /// ②). `None`: decided from the content alone.
+    pub kind: Option<crate::decide::Kind>,
 }
 
 /// Run one `convert`: read `infile`, convert, write the derived (or given) output file.
@@ -62,28 +65,38 @@ pub fn run_convert(infile: &str, outfile: Option<&str>, opts: &ConvertOptions) -
     }
     narrate(opts.verbose, format!("Read {} bytes from {}", raw.len(), in_path.display()));
 
-    let content = crate::detect::detect(&raw);
+    let (content, bare_lines) = match &opts.kind {
+        Some(k) => (k.content, k.bare_basic),
+        None => (crate::detect::detect(&raw), false),
+    };
     narrate(opts.verbose, format!("Detected content: {}", content.describe()));
+    if let Some((ext, says)) = opts.kind.as_ref().and_then(|k| k.ext_ignored.as_ref()) {
+        narrate(
+            opts.verbose,
+            format!(".{ext} suggests {}; the content is {}, so the extension was ignored", says.describe(), content.describe()),
+        );
+    }
 
     if let Some(start) = opts.start_address {
         return add_header(&in_path, outfile, &raw, content, start, opts);
     }
-    note_extension_mismatch(&in_path, content, opts.verbose);
 
     if opts.bare && content != Content::AsciiBasic {
         bail!("-f img tokenizes a BASIC listing; {} is {}", in_path.display(), content.describe());
     }
-    // A headerless PC-1403 program image (PocketTools' .img): only the device argument
-    // says whose it is, as the line format is shared.
-    if opts.device == Device::Pc1403
-        && matches!(content, Content::Unknown | Content::Text)
-        && crate::pc1403::basic::is_bare_program(&raw)
-    {
-        narrate(opts.verbose, "Headerless program lines; de-tokenizing as PC-1403 BASIC (--device pc1403)");
-        let listing = crate::convert::detokenize_payload(&raw, Device::Pc1403, opts.eol)?;
+    // Headerless program lines (PocketTools' .img): the dialect is the computer of step
+    // ②, found from the token format of the lines.
+    if bare_lines {
+        narrate(opts.verbose, format!("Headerless program lines; de-tokenizing as {:?} BASIC", opts.device));
+        let listing = crate::convert::detokenize_payload(&raw, opts.device, opts.eol)?;
         let out_path = derive_convert_output(outfile, &in_path, ASCII_EXT)?;
         write_output(&in_path, &out_path, listing.as_bytes(), opts.verbose)?;
-        return Ok(format!("Converted {} -> {} (ASCII, Pc1403, from a bare image)", in_path.display(), out_path.display()));
+        return Ok(format!(
+            "Converted {} -> {} (ASCII, {:?}, from bare program lines)",
+            in_path.display(),
+            out_path.display(),
+            opts.device
+        ));
     }
     let (target_ext, tokenizing) = match content {
         Content::AsciiBasic if opts.bare => (IMG_EXT, true),
@@ -97,11 +110,6 @@ pub fn run_convert(infile: &str, outfile: Option<&str>, opts: &ConvertOptions) -
         Content::Pc1403Data => bail!(
             "{} holds variables saved by PRINT# (PC-1403 tape ID 74); there is nothing to convert them to. \
              `sde info` lists them",
-            in_path.display()
-        ),
-        Content::Text | Content::Unknown if crate::pc1403::basic::is_bare_program(&raw) => bail!(
-            "{} holds bare tokenized program lines with no header, so the machine can't be told; \
-             give --device pc1403 for a PC-1403 image (.img; bare images are read for the PC-1403 only)",
             in_path.display()
         ),
         Content::Text | Content::Unknown => bail!(
@@ -133,8 +141,13 @@ pub fn run_convert(infile: &str, outfile: Option<&str>, opts: &ConvertOptions) -
     } else {
         narrate(opts.verbose, "De-tokenizing; keyword table taken from the header");
     }
-    let outcome =
-        crate::convert::convert_with(&raw, opts.device, name, !opts.bare, opts.eol, SegmentMarker::Wire)?;
+    let outcome = if tokenizing {
+        // The listing as step ① found it (a loose listing under .bas, too).
+        let bytes = crate::convert::tokenize_listing(&raw, opts.device, name, !opts.bare, SegmentMarker::Wire)?;
+        crate::convert::ConvertOutcome { bytes, content, device: opts.device }
+    } else {
+        crate::convert::convert_with(&raw, opts.device, name, !opts.bare, opts.eol, SegmentMarker::Wire)?
+    };
     let out_path = derive_convert_output(outfile, &in_path, target_ext)?;
     // Tokenized `PROG.BAS` (a PC-1600 disk's naming): its listing's default name is the
     // input itself, so the input moves aside to `PROG.bbas`, sde's name for it.
@@ -403,26 +416,13 @@ fn derive_machine_output(outfile: Option<&str>, in_path: &Path, tag: Option<&str
 }
 
 /// If the final path segment has no `.`, append `.bas`.
-fn append_bas_if_missing(file: &str) -> PathBuf {
+/// The input file `convert` reads for `file`: `.bas` is appended when it has no extension.
+pub fn append_bas_if_missing(file: &str) -> PathBuf {
     PathBuf::from(crate::filename::append_ext_if_missing(file, ASCII_EXT))
 }
 
 fn ext_of(p: &Path) -> Option<String> {
     p.extension().and_then(|s| s.to_str()).map(|s| s.to_ascii_lowercase())
-}
-
-/// The content decides, not the extension; say so when `.bas` / `.bbas` disagrees with it.
-fn note_extension_mismatch(in_path: &Path, content: Content, verbose: bool) {
-    let tokenized = matches!(content, Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic);
-    let named = match ext_of(in_path).as_deref() {
-        Some(TOKENIZED_EXT) if !tokenized => TOKENIZED_EXT,
-        Some(ASCII_EXT) if content != Content::AsciiBasic => ASCII_EXT,
-        _ => return,
-    };
-    narrate(
-        verbose,
-        format!("{} is named *.{named} but holds {}; going by its content", in_path.display(), content.describe()),
-    );
 }
 
 fn derive_convert_output(outfile: Option<&str>, in_path: &Path, target_ext: &str) -> Result<PathBuf> {
@@ -495,6 +495,7 @@ mod tests {
             run_address: None,
             bare: false,
             verbose: false,
+            kind: None,
         }
     }
 
@@ -555,14 +556,18 @@ mod tests {
         run_convert(bas.to_str().unwrap(), None, &o(true, None)).unwrap();
         let img = std::fs::read(d.join("prog.img")).unwrap();
         assert_eq!(img, [0, 10, 6, 0xDE, b'"', b'H', b'I', b'"', 13, 0, 20, 4, 0xC6, b'1', b'0', 13]);
-        // Back: the tape image by content, the bare image only with --device pc1403.
+        // Back: the tape image by content; the bare image as step ① finds it (bare lines),
+        // in the dialect of step ②.
         std::fs::remove_file(&bas).unwrap();
         run_convert(d.join("prog.tap").to_str().unwrap(), None, &opts(None)).unwrap();
         assert_eq!(std::fs::read_to_string(&bas).unwrap(), "10 PRINT \"HI\"\n20 GOTO 10\n");
         let img_path = d.join("prog.img");
         let e = run_convert(img_path.to_str().unwrap(), Some(d.join("x.bas").to_str().unwrap()), &opts(None)).unwrap_err();
-        assert!(e.to_string().contains("--device pc1403"), "{e}");
-        run_convert(img_path.to_str().unwrap(), Some(d.join("x.bas").to_str().unwrap()), &o(false, None)).unwrap();
+        assert!(e.to_string().contains("not a BASIC listing"), "{e}");
+        let kind = crate::decide::kind_of(Some(&img_path), &img, &crate::config::Config::from_text(""));
+        assert!(kind.bare_basic);
+        let with_kind = ConvertOptions { kind: Some(kind), ..o(false, None) };
+        run_convert(img_path.to_str().unwrap(), Some(d.join("x.bas").to_str().unwrap()), &with_kind).unwrap();
         assert_eq!(std::fs::read(d.join("x.bas")).unwrap(), std::fs::read(&bas).unwrap());
         // Machine code: wrapped into a CSAVE M image and stripped again.
         let bin = d.join("code.bin");

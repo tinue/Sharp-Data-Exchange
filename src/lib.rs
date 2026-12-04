@@ -7,6 +7,7 @@
 pub mod bcd;
 pub mod cpu_guess;
 pub mod cp437;
+pub mod decide;
 pub mod detect;
 pub mod detokenize;
 pub mod header;

@@ -177,7 +177,7 @@ mod cli {
         assert!(fails(&d, &["get", "-d", "pc1403", "-f", "wav", "x.wav"]).contains("not supported yet"));
         // A file with a CE-158 header is not a PC-1403 file.
         assert!(fails(&d, &["convert", "depreciation-tokenized-ce158header.bin", "-d", "pc1403", "-f", "wav"])
-            .contains("not a PC-1403 file"));
+            .contains("but -d says PC-1403"));
     }
 
     #[test]

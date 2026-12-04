@@ -38,6 +38,15 @@ GitHub release notes, so keep entries user-facing.
   `config unset` removes one; `config pick` chooses from a numbered list (the words a setting takes, the serial
   ports plugged in, the audio outputs). Editing keeps the file's comments.
 - `convert` and `info` take `-q`, and read the setting `verbose`.
+- **How sde decides, steps ① and ②** (Manual §2.2, §2.3), for `convert` and `info`:
+  - The file extension is trusted first and checked against the content; when it doesn't fit, it is ignored
+    (`info` says so). Under `.bas` a looser listing check applies (lines start with line numbers); a `.txt` file
+    stays text. The table can be changed (`ext.<extension>`) or switched off (`detect.extension = off`).
+  - The computer of a listing without a header comes from clues: keywords (`PSET` → PC-1600, `DECI` → PC-1403,
+    `CLS` → not the PC-1403), characters (`√`, `π`, `♠` → PC-1403), and for bare program lines (`.img`) their token
+    format. When several computers are left, the setting `device` picks one. `info` shows the computer and why; with
+    `-v` what each clue ruled out. `-d` that contradicts a header is an error.
+  - Bare program lines (`.img`) convert without `-d`: their dialect comes from the line structure.
 
 ### Changed
 

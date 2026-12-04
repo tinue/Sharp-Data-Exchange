@@ -220,6 +220,12 @@ enum Decoded {
 }
 
 fn analyze(data: &[u8]) -> Analysis<'_> {
+    analyze_as(data, None)
+}
+
+/// [`analyze`], with the content read as `content` when the caller knows better (a `.txt`
+/// listing is text, a loose listing named `.bas` is a listing).
+fn analyze_as(data: &[u8], content: Option<Content>) -> Analysis<'_> {
     let mut a = Analysis {
         summary: FileSummary {
             kind: FileKind::Empty,
@@ -244,7 +250,7 @@ fn analyze(data: &[u8]) -> Analysis<'_> {
         analyze_tape(&mut a, f);
         return a;
     }
-    let content = detect::detect_from_header(a.header.as_ref(), data);
+    let content = content.unwrap_or_else(|| detect::detect_from_header(a.header.as_ref(), data));
     if let Some(h) = a.header.clone() {
         analyze_headered(&mut a, data, &h);
         return a;
@@ -429,12 +435,56 @@ fn finish(a: &mut Analysis) {
     }
 }
 
+/// [`describe`] a file read from `path`, with the steps of the decision chain the file
+/// alone settles (Manual §2.2, §2.3): what its extension said, and for a listing or bare
+/// program lines the computer it is for and why.
+pub fn describe_file(path: &std::path::Path, data: &[u8], config: &crate::config::Config) -> FileInfo {
+    use crate::decide;
+    if data.is_empty() || wav::is_wav(data) {
+        return describe(data);
+    }
+    let kind = decide::kind_of(Some(path), data, config);
+    let plain = detect::detect(data);
+    let mut info = describe_as(data, Some(kind.content));
+    let content_word = |k: &decide::Kind| k.describe();
+    if let Some((ext, says)) = &kind.ext_ignored {
+        info.detail(
+            "extension",
+            format!(".{ext} suggests {}; content is {}, so it was ignored", says.describe(), content_word(&kind)),
+        );
+    } else if let Some((ext, _)) = &kind.ext_used {
+        if kind.content != plain {
+            let how = match kind.content {
+                Content::AsciiBasic => "read as a listing (its lines start with line numbers)",
+                Content::Text => "stays text, though it looks like a listing",
+                _ => "decides how the content is read",
+            };
+            info.detail("extension", format!(".{ext}: {how}"));
+        }
+    }
+    if kind.content == Content::AsciiBasic || kind.bare_basic {
+        info.details.retain(|(k, v)| !(k == "note" && v.starts_with("bare tokenized program lines")));
+        match decide::decide_device(&kind, data, None, None, &decide::COMPUTERS, &[], config) {
+            Ok(d) => {
+                info.detail("computer", d.describe());
+                info.evidence.extend(d.detail);
+            }
+            Err(e) => info.detail("computer", format!("{e:#}")),
+        }
+    }
+    info
+}
+
 /// Describe `data`, the whole content of a file.
 pub fn describe(data: &[u8]) -> FileInfo {
     if wav::is_wav(data) {
         return describe_wav(data);
     }
-    let a = analyze(data);
+    describe_as(data, None)
+}
+
+fn describe_as(data: &[u8], content: Option<Content>) -> FileInfo {
+    let a = analyze_as(data, content);
     let s = &a.summary;
     let mut info = FileInfo::default();
     info.detail("kind", s.kind.as_str());
