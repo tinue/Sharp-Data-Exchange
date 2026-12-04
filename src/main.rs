@@ -816,7 +816,7 @@ fn run() -> Result<()> {
             let s = Settings { config: &config, scope: Some(decide::computer_key(pocket.to_registry_device())) };
             let opts = GetOptions {
                 device: pocket,
-                port: Some(port),
+                port,
                 format: host_format(format),
                 tape,
                 skip_header,
@@ -827,7 +827,7 @@ fn run() -> Result<()> {
                 no_flow_control: no_flowcontrol || (pocket == PocketDevice::Pc1600 && s.flag(false, "no-flowcontrol")),
                 output_file: args.into_iter().next(),
             };
-            let msg = get_cmd::run_get(&opts, &config)?;
+            let msg = get_cmd::run_get(&opts)?;
             println!("{msg}");
             Ok(())
         }
@@ -988,7 +988,7 @@ fn run() -> Result<()> {
             };
             let opts = PutOptions {
                 device: Some(pocket),
-                port: Some(port),
+                port,
                 format: host_format(format),
                 start_address,
                 run_address,
@@ -999,7 +999,7 @@ fn run() -> Result<()> {
                 input_file: input,
                 content: (!kind.wav).then_some(kind.content),
             };
-            let msg = put_cmd::run_put(&opts, &config)?;
+            let msg = put_cmd::run_put(&opts)?;
             println!("{msg}");
             Ok(())
         }

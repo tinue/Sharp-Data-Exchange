@@ -12,15 +12,31 @@ use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 /// marked `true`.
 pub fn device_names(inputs: bool) -> Result<Vec<(String, bool)>> {
     let host = cpal::default_host();
-    let name = |d: &cpal::Device| d.description().map(|d| d.name().to_string()).ok();
     let default = if inputs { host.default_input_device() } else { host.default_output_device() };
-    let default = default.as_ref().and_then(name);
-    let devices: Vec<cpal::Device> = if inputs {
-        host.input_devices().context("cannot list the audio inputs")?.collect()
+    let default = default.as_ref().and_then(device_name);
+    let names = devices(&host, inputs)?.filter_map(|d| device_name(&d));
+    Ok(names.map(|n| (n.clone(), Some(&n) == default.as_ref())).collect())
+}
+
+/// A device's name, as [`device_names`] lists it.
+pub(crate) fn device_name(d: &cpal::Device) -> Option<String> {
+    d.description().map(|d| d.name().to_string()).ok()
+}
+
+/// The output (`inputs`: input) named `name`, as [`device_names`] lists it.
+pub(crate) fn find_device(inputs: bool, name: &str) -> Result<cpal::Device> {
+    let what = if inputs { "input" } else { "output" };
+    devices(&cpal::default_host(), inputs)?
+        .find(|d| device_name(d).as_deref() == Some(name))
+        .ok_or_else(|| anyhow!("the audio {what} {name:?} is not connected"))
+}
+
+fn devices(host: &cpal::Host, inputs: bool) -> Result<Box<dyn Iterator<Item = cpal::Device>>> {
+    Ok(if inputs {
+        Box::new(host.input_devices().context("cannot list the audio inputs")?)
     } else {
-        host.output_devices().context("cannot list the audio outputs")?.collect()
-    };
-    Ok(devices.iter().filter_map(name).map(|n| (n.clone(), Some(&n) == default.as_ref())).collect())
+        Box::new(host.output_devices().context("cannot list the audio outputs")?)
+    })
 }
 
 /// The default output device: its name and native sample rate.
@@ -33,12 +49,7 @@ impl Output {
     /// The output named `name` (as [`device_names`] lists it), or the default output.
     pub fn open(name: Option<&str>) -> Result<Self> {
         let Some(name) = name else { return Self::open_default() };
-        let host = cpal::default_host();
-        let device = host
-            .output_devices()
-            .context("cannot list the audio outputs")?
-            .find(|d| d.description().is_ok_and(|x| x.name() == name))
-            .ok_or_else(|| anyhow!("the audio output {name:?} is not connected"))?;
+        let device = find_device(false, name)?;
         let config = device.default_output_config().context("cannot query the audio output")?;
         Ok(Output { device, config })
     }
@@ -53,7 +64,7 @@ impl Output {
     }
 
     pub fn name(&self) -> String {
-        self.device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "default output".into())
+        device_name(&self.device).unwrap_or_else(|| "default output".into())
     }
 
     pub fn sample_rate(&self) -> u32 {

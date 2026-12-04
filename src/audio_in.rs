@@ -13,6 +13,8 @@ use anyhow::{anyhow, bail, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 
+use crate::audio_out::{device_name, find_device};
+
 /// An audio input: its device and native configuration.
 pub struct Input {
     device: cpal::Device,
@@ -23,21 +25,16 @@ impl Input {
     /// The input named `name` (as [`crate::audio_out::device_names`] lists it), or the
     /// system's default input.
     pub fn open(name: Option<&str>) -> Result<Self> {
-        let host = cpal::default_host();
         let device = match name {
-            Some(name) => host
-                .input_devices()
-                .context("cannot list the audio inputs")?
-                .find(|d| d.description().is_ok_and(|x| x.name() == name))
-                .ok_or_else(|| anyhow!("the audio input {name:?} is not connected"))?,
-            None => host.default_input_device().ok_or_else(|| anyhow!("no audio input device found"))?,
+            Some(name) => find_device(true, name)?,
+            None => cpal::default_host().default_input_device().ok_or_else(|| anyhow!("no audio input device found"))?,
         };
         let config = device.default_input_config().context("cannot query the audio input")?;
         Ok(Input { device, config })
     }
 
     pub fn name(&self) -> String {
-        self.device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "default input".into())
+        device_name(&self.device).unwrap_or_else(|| "default input".into())
     }
 
     pub fn sample_rate(&self) -> u32 {

@@ -103,26 +103,6 @@ impl RealSerial {
             .with_context(|| format!("could not open serial port {port_name}"))?;
         Ok(RealSerial { port })
     }
-
-    /// Enumerate candidate ports for auto-detection: `cu.usb*` on macOS, `ttyACM*` /
-    /// `ttyUSB*` on Linux. Succeeds only when exactly one candidate matches;
-    /// `pc1600emul` never calls this (its pseudo-terminal is never
-    /// enumerated) and must be resolved via `--port` or the config-file default instead.
-    ///
-    /// Matches against the final path component (`serialport::available_ports()`
-    /// returns a full device path on macOS/Linux, e.g. `/dev/cu.usbserial-XXXX`, not
-    /// the bare device name).
-    pub fn autodetect() -> Result<String> {
-        let candidates = usb_serial_ports()?;
-        match candidates.len() {
-            1 => Ok(candidates[0].clone()),
-            0 => bail!("no serial port found; specify --port explicitly"),
-            n => bail!(
-                "{n} candidate serial ports found ({}); specify --port explicitly",
-                candidates.join(", ")
-            ),
-        }
-    }
 }
 
 impl Transport for RealSerial {
@@ -342,27 +322,6 @@ fn is_usb_serial(name: &str, usb: bool, os: &str) -> bool {
     }
 }
 
-/// Resolve the port to use: explicit `--port` wins; for the emulator, the socket of the
-/// interface in `emulator.dir`: `calcu1600-rs232c.serial` for `pc1600emul`,
-/// `calcu1600-ce158.serial` for `pc1500emul` (the file names are fixed — the setting only
-/// says which folder); otherwise auto-detect.
-pub fn resolve_port(
-    device: PocketDevice,
-    explicit: Option<&str>,
-    config: &crate::config::Config,
-) -> Result<String> {
-    if let Some(p) = explicit {
-        return Ok(p.to_string());
-    }
-    if device.is_emulator() {
-        // Joined with `/`, never `std::path::Path`: a Unix pty path, used only by the
-        // `#[cfg(unix)]` PtySerial.
-        return crate::decide::link::emulator_socket(device.to_registry_device(), config)
-            .ok_or_else(|| anyhow::anyhow!("Calc-U-1600 has no serial socket for {device}"));
-    }
-    RealSerial::autodetect()
-}
-
 /// In-memory test double. Records every write and every requested sleep (in order) so
 /// pacing logic can be asserted exactly, without actually waiting.
 #[cfg(test)]
@@ -441,22 +400,6 @@ mod tests {
     }
 
     #[test]
-    fn resolve_port_prefers_explicit() {
-        let config = crate::config::Config::from_entries_for_test(Default::default());
-        let port = resolve_port(PocketDevice::Pc1600Emul, Some("/dev/ttys006"), &config).unwrap();
-        assert_eq!(port, "/dev/ttys006");
-    }
-
-    #[test]
-    fn resolve_port_emulator_joins_configured_directory_with_fixed_filename() {
-        let mut entries = std::collections::BTreeMap::new();
-        entries.insert(crate::config::KEY_EMULATOR_DIR.to_string(), "/tmp/emul".to_string());
-        let config = crate::config::Config::from_entries_for_test(entries);
-        let port = resolve_port(PocketDevice::Pc1600Emul, None, &config).unwrap();
-        assert_eq!(port, "/tmp/emul/calcu1600-rs232c.serial");
-    }
-
-    #[test]
     fn usb_serial_ports_on_each_system() {
         // Windows: whatever the system reports as USB (a CE-158X, an FTDI cable).
         assert!(is_usb_serial("COM3", true, "windows"));
@@ -493,18 +436,21 @@ mod tests {
     }
 
     #[test]
-    fn resolve_port_emulator_ce158_for_the_pc1500() {
+    fn emulator_socket_per_interface_in_the_configured_folder() {
+        use crate::decide::link::emulator_socket;
+        use crate::registry::Device;
         let mut entries = std::collections::BTreeMap::new();
         entries.insert(crate::config::KEY_EMULATOR_DIR.to_string(), "/tmp/emul".to_string());
         let config = crate::config::Config::from_entries_for_test(entries);
-        let port = resolve_port(PocketDevice::Pc1500Emul, None, &config).unwrap();
-        assert_eq!(port, "/tmp/emul/calcu1600-ce158.serial");
+        assert_eq!(emulator_socket(Device::Pc1600, &config).unwrap(), "/tmp/emul/calcu1600-rs232c.serial");
+        assert_eq!(emulator_socket(Device::Pc1500, &config).unwrap(), "/tmp/emul/calcu1600-ce158.serial");
+        assert_eq!(emulator_socket(Device::Pc1403, &config), None);
     }
 
     #[test]
-    fn resolve_port_emulator_defaults_to_the_calc_u_folder() {
+    fn emulator_socket_defaults_to_the_calc_u_folder() {
         let config = crate::config::Config::from_entries_for_test(Default::default());
-        let port = resolve_port(PocketDevice::Pc1600Emul, None, &config).unwrap();
+        let port = crate::decide::link::emulator_socket(crate::registry::Device::Pc1600, &config).unwrap();
         assert!(port.ends_with("/Calc-U-1600/calcu1600-rs232c.serial"), "{port}");
     }
 }

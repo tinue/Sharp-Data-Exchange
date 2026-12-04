@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 
-use crate::config::Config;
 use crate::detokenize::LineEnding;
 use crate::header::{self, ParsedHeader};
 use crate::pocket_device::PocketDevice;
@@ -18,7 +17,8 @@ pub use crate::transfer::Format;
 
 pub struct GetOptions {
     pub device: PocketDevice,
-    pub port: Option<String>,
+    /// The serial port or the emulator's socket.
+    pub port: String,
     /// `None`: per content (BASIC and text as listings, machine code as binary).
     pub format: Option<Format>,
     /// `-f wav`: write the received file as a cassette WAV instead.
@@ -44,13 +44,13 @@ pub struct Outcome {
     pub summary: String,
 }
 
-pub fn run_get(opts: &GetOptions, config: &Config) -> Result<String> {
+pub fn run_get(opts: &GetOptions) -> Result<String> {
     if opts.raw && opts.output_file.is_none() {
         bail!("--raw requires an explicit output file");
     }
 
     opts.device.check_no_flow_control(opts.no_flow_control)?;
-    let port_name = serial::resolve_port(opts.device, opts.port.as_deref(), config)?;
+    let port_name = opts.port.clone();
     crate::verbosity::narrate(opts.verbose, format!("Using port {port_name}"));
     let mut transport = serial::open_transport(&port_name, opts.device, opts.no_flow_control)?;
     let idle_timeout = Duration::from_millis(opts.device.idle_timeout_ms());
@@ -194,7 +194,7 @@ mod tests {
     fn opts() -> GetOptions {
         GetOptions {
             device: PocketDevice::Pc1500,
-            port: None,
+            port: String::new(),
             format: Some(Format::Ascii),
             skip_header: false,
             eol: LineEnding::Lf,
