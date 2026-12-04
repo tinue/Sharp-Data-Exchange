@@ -13,6 +13,11 @@ GitHub release notes, so keep entries user-facing.
 
 ## [0.4.1] - WIP
 
+### Changed
+
+- `install.sh` installs `sde` to `~/.local/bin`, where `release` puts the signed
+  binary, instead of `~/Applications`: one place, so no stale copy shadows the other.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added
