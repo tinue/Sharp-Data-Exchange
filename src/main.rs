@@ -1088,9 +1088,10 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
                     true,
                 ),
                 (ValueType::List { of, .. }, _) => (of.iter().map(|w| (w.to_string(), String::new())).collect(), true),
+                // The USB serial ports, as `put` and `get` see them (another port: `config set`).
                 (ValueType::Name, "port") => {
-                    let ports = serialport::available_ports().context("could not list serial ports")?;
-                    (ports.into_iter().map(|p| (p.port_name, String::new())).collect(), false)
+                    let ports = sharpdx::serial::usb_serial_ports()?;
+                    (ports.into_iter().map(|p| (p, String::new())).collect(), false)
                 }
                 (ValueType::Name, k) => {
                     let names = sharpdx::audio_out::device_names(k == "audio.input")?;
@@ -1100,7 +1101,7 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
                 _ => bail!("{key} has no fixed choice; use `sde config set {key} <value>`"),
             };
             if choices.is_empty() {
-                bail!("nothing to choose from for {key}: none connected");
+                bail!("nothing to choose from for {key}: none connected (`sde config set {key} <name>` takes any name)");
             }
             let current = config
                 .lookup(spec.key, dev)

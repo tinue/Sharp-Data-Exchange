@@ -129,13 +129,23 @@ the output once with `sde config pick audio.output`. To receive, connect the CE-
 plug to the audio input, start `sde get -d pc1403` and type `CSAVE`: sde decodes the tape
 while it plays (input chosen with `sde config pick audio.input`; no level to set).
 
+**Linux:** sde plays and records through ALSA, which every distro has; on distros with
+PipeWire or PulseAudio, ALSA programs go through them (the `pipewire-alsa` or
+`pulseaudio-alsa` package, usually installed). The outputs and inputs are listed by their
+ALSA names, such as `default`, `pipewire` or `hw:CARD=Device,DEV=0`. Choose `default` (or
+`pipewire`) and pick the interface in the system's sound settings. A raw `hw:` device can
+fail while PipeWire holds the card, or when it doesn't take the sample format.
+**Windows:** outputs and inputs are listed by their names in the sound settings.
+
 ### Serial Ports
 
 `sde` finds the serial port for the PC-1500 and PC-1600:
 
-- **macOS**: looks for `cu.usb*`
-- **Linux**: looks for `ttyACM*` or `ttyUSB*`
-- **Windows**: not yet implemented — always pass `--port` explicitly, or set it
+- **macOS**: the USB serial devices, by their `cu.` name (`cu.usbserial-…`)
+- **Linux**: the USB serial devices (`ttyUSB*`, `ttyACM*`). Opening one needs membership
+  in the group that owns it: `dialout` on Debian/Ubuntu/Fedora, `uucp` on Arch
+  (`sudo usermod -aG dialout $USER`, then log in again).
+- **Windows**: the COM ports of USB serial devices (`COM3`, …)
 
 With both computers' cables plugged in, assign each port to its computer once
 (`sde config pick pc1500.port`, `sde config pick pc1600.port`): the port then also tells

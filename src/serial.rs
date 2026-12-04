@@ -287,24 +287,30 @@ pub fn open_transport(port_name: &str, device: PocketDevice, no_flow_control: bo
     Ok(Box::new(RealSerial::open(port_name, device, no_flow_control)?))
 }
 
-/// The USB serial ports plugged in, by full name: `cu.usb*` on macOS, `ttyACM*` /
-/// `ttyUSB*` on Linux. None elsewhere (Windows: name the port).
+/// The USB serial ports plugged in, by full name (`/dev/cu.usbserial-…`, `/dev/ttyUSB0`,
+/// `COM3`): the ports the system reports as USB, and on macOS and Linux also those whose
+/// name says so (in case the type is unknown, e.g. Linux without udev).
 pub fn usb_serial_ports() -> Result<Vec<String>> {
     let ports = serialport::available_ports().context("could not list serial ports")?;
     Ok(ports
         .into_iter()
+        .filter(|p| is_usb_serial(&p.port_name, matches!(p.port_type, serialport::SerialPortType::UsbPort(_)), OS))
         .map(|p| p.port_name)
-        .filter(|name| {
-            let basename = std::path::Path::new(name).file_name().and_then(|s| s.to_str()).unwrap_or(name);
-            if cfg!(target_os = "macos") {
-                basename.starts_with("cu.usb")
-            } else if cfg!(target_os = "linux") {
-                basename.starts_with("ttyACM") || basename.starts_with("ttyUSB")
-            } else {
-                false
-            }
-        })
         .collect())
+}
+
+const OS: &str = std::env::consts::OS;
+
+/// Whether a port is one of [`usb_serial_ports`]: `usb` is what the system says about
+/// it. On macOS every device is there twice, as `tty.*` (for incoming calls) and `cu.*`:
+/// only the `cu.` one counts.
+fn is_usb_serial(name: &str, usb: bool, os: &str) -> bool {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    match os {
+        "macos" => base.starts_with("cu.") && (usb || base.starts_with("cu.usb")),
+        "linux" => usb || base.starts_with("ttyACM") || base.starts_with("ttyUSB"),
+        _ => usb,
+    }
 }
 
 /// Resolve the port to use: explicit `--port` wins; for the emulator, the socket of the
@@ -419,6 +425,23 @@ mod tests {
         let config = crate::config::Config::from_entries_for_test(entries);
         let port = resolve_port(PocketDevice::Pc1600Emul, None, &config).unwrap();
         assert_eq!(port, "/tmp/emul/calcu1600-rs232c.serial");
+    }
+
+    #[test]
+    fn usb_serial_ports_on_each_system() {
+        // Windows: whatever the system reports as USB (a CE-158X, an FTDI cable).
+        assert!(is_usb_serial("COM3", true, "windows"));
+        assert!(!is_usb_serial("COM1", false, "windows"));
+        // macOS: the cu. device, never its tty. twin; by type or by name.
+        assert!(is_usb_serial("/dev/cu.usbserial-D30IUOSH", true, "macos"));
+        assert!(is_usb_serial("/dev/cu.usbserial-D30IUOSH", false, "macos"));
+        assert!(is_usb_serial("/dev/cu.SLAB_USBtoUART", true, "macos"));
+        assert!(!is_usb_serial("/dev/tty.usbserial-D30IUOSH", true, "macos"));
+        assert!(!is_usb_serial("/dev/cu.Bluetooth-Incoming-Port", false, "macos"));
+        // Linux: by type, or ttyUSB / ttyACM when udev can't tell.
+        assert!(is_usb_serial("/dev/ttyUSB0", false, "linux"));
+        assert!(is_usb_serial("/dev/ttyACM0", false, "linux"));
+        assert!(!is_usb_serial("/dev/ttyS0", false, "linux"));
     }
 
     #[test]

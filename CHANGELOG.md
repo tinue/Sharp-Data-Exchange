@@ -111,6 +111,13 @@ GitHub release notes, so keep entries user-facing.
 - `~/.sderc`: the key `pc1600emul.port` is now `emulator.dir` (the old key is still read, and replaced when
   `emulator.dir` is set). Unknown keys and bad values in the file are reported and ignored.
 
+### Fixed
+
+- **Windows: USB serial ports are found**: they were never listed, so `pc1500.port = COM3` counted as not plugged
+  in, `put` without `-d` ruled out the PC-1500 and PC-1600, and `get` needed `--port`. Ports are now recognized
+  as USB by the system on every platform (by name too on macOS and Linux). `config pick port` lists the same USB
+  ports (no more Bluetooth or debug consoles on macOS).
+
 ## [0.3.9] - WIP
 
 ## [0.3.8] - 2026-12-01
