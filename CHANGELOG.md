@@ -113,6 +113,10 @@ GitHub release notes, so keep entries user-facing.
 
 ### Fixed
 
+- **Linux: tapes play and record through the sound server** (PulseAudio, or PipeWire via `pipewire-pulse`), when
+  one runs, else through ALSA as before. Through ALSA alone the output was "busy" whenever another program played
+  through PipeWire (on Raspberry Pi OS, the FluidSynth service always does), and the device list had a dozen
+  entries with the same names. Pure Rust: no extra library to install.
 - **Windows: USB serial ports are found**: they were never listed, so `pc1500.port = COM3` counted as not plugged
   in, `put` without `-d` ruled out the PC-1500 and PC-1600, and `get` needed `--port`. Ports are now recognized
   as USB by the system on every platform (by name too on macOS and Linux). `config pick port` lists the same USB

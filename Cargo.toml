@@ -25,6 +25,12 @@ libc = { version = "0.2", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
 cpal = { version = "0.18.2", optional = true }
 
+# Linux: play and record through the sound server (PulseAudio, or PipeWire via
+# pipewire-pulse) when one runs, else plain ALSA. Pure Rust: no extra system library.
+# Through ALSA alone, a device the sound server holds is "busy" for sde.
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { version = "0.18.2", optional = true, features = ["pulseaudio"] }
+
 # The C ABI (`ffi`) never touches serial or audio, so embedders (e.g. Calc-U-1600) build
 # with `--no-default-features --lib` and skip `serialport`, `cpal` and their platform
 # library baggage.
@@ -35,8 +41,8 @@ default = ["cli"]
 cli = ["serial", "audio", "dep:clap", "dep:chrono"]
 # `get`/`put` serial transport modules.
 serial = ["dep:serialport", "dep:libc"]
-# `put -f wav`: play a tape through the default audio output (cpal; on Linux it needs
-# the ALSA development package, e.g. `libasound2-dev`).
+# Tapes through the audio output and input (cpal; on Linux it needs the ALSA
+# development package, e.g. `libasound2-dev`, for the fallback without a sound server).
 audio = ["dep:cpal"]
 
 [build-dependencies]

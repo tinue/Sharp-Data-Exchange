@@ -129,12 +129,12 @@ the output once with `sde config pick audio.output`. To receive, connect the CE-
 plug to the audio input, start `sde get -d pc1403` and type `CSAVE`: sde decodes the tape
 while it plays (input chosen with `sde config pick audio.input`; no level to set).
 
-**Linux:** sde plays and records through ALSA, which every distro has; on distros with
-PipeWire or PulseAudio, ALSA programs go through them (the `pipewire-alsa` or
-`pulseaudio-alsa` package, usually installed). The outputs and inputs are listed by their
-ALSA names, such as `default`, `pipewire` or `hw:CARD=Device,DEV=0`. Choose `default` (or
-`pipewire`) and pick the interface in the system's sound settings. A raw `hw:` device can
-fail while PipeWire holds the card, or when it doesn't take the sample format.
+**Linux:** sde plays and records through the sound server, PulseAudio or PipeWire (through
+`pipewire-pulse`, part of every PipeWire desktop, Raspberry Pi OS included), so it shares
+the output with other programs. Outputs and inputs are listed by the names the sound
+settings show. A "Monitor of …" input is the sound of that output, not a microphone; use it
+only to listen to your own computer. Without a sound server, sde uses ALSA directly, and
+the devices are listed by their ALSA descriptions.
 **Windows:** outputs and inputs are listed by their names in the sound settings.
 
 ### Serial Ports
