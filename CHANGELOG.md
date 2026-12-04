@@ -11,6 +11,8 @@ GitHub release notes, so keep entries user-facing.
 
 ## [Unreleased]
 
+## [0.4.0] - WIP
+
 ## [0.3.9] - WIP
 
 ## [0.3.8] - 2026-12-01
@@ -463,7 +465,8 @@ GitHub release notes, so keep entries user-facing.
   it lower-case); `testsuite.md` marks those bytes "don't care". Payloads match
   the Java output exactly.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.9...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.9...v0.4.0
 [0.3.9]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.6...v0.3.7
