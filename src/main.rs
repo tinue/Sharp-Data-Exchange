@@ -652,9 +652,6 @@ fn run() -> Result<()> {
                     return Ok(());
                 }
             }
-            if matches!(device, Some(DeviceArg::Pc1403)) {
-                bail!("get --device pc1403: receiving from a PC-1403 is not supported yet (to take files off a tape WAV, use convert)");
-            }
             if let Some(first) = args.first() {
                 // A cassette WAV is converted, not got (Manual §3.3). With -f wav the
                 // first argument is the output file, never a source.
@@ -662,6 +659,34 @@ fn run() -> Result<()> {
                     let out = args.get(1).map(|o| format!(" {o}")).unwrap_or_default();
                     bail!("{first} is a tape recording: `get` moves files from the pocket computer. To take the files off the tape: sde convert {first}{out}");
                 }
+            }
+            // -d for a computer whose first link is audio (the PC-1403; the PC-1600 with
+            // `pc1600.link = audio`): record the tape from the audio input. Never without -d.
+            let audio = device
+                .filter(|d| !matches!(d, DeviceArg::Pc1600emul))
+                .map(Device::from)
+                .filter(|d| link::links_for(*d, &config).first() == Some(&Link::Audio));
+            if let Some(d) = audio {
+                if raw || no_flowcontrol {
+                    bail!("--raw and --no-flowcontrol do not apply to the audio input");
+                }
+                if args.len() > 1 {
+                    bail!("get from the audio input takes at most one output file");
+                }
+                let link::Route::Audio { output, .. } =
+                    link::audio_route(d, port.as_deref(), &config, &link::RealProbe, true)?
+                else {
+                    unreachable!("audio_route returns an audio route")
+                };
+                let o = wav_cmd::AudioGetOptions {
+                    format: sharpdx::wav::TapeFormat::for_device(d),
+                    input: output,
+                    output: args.into_iter().next(),
+                    get: WavGetOptions { format: host_format(format), skip_header, eol, dry_run, verbose: verbosity },
+                    tape,
+                };
+                println!("{}", wav_cmd::run_get_audio(&o)?);
+                return Ok(());
             }
             if args.len() > 1 {
                 bail!("serial get takes at most one output file (for a disk image use <image>.floppy.yaml:<side>:<name>)");

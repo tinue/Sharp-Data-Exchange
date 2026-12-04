@@ -169,14 +169,18 @@ mod cli {
         ok(&d, &["convert", "two-files.wav"]);
         assert_eq!(std::fs::read_to_string(d.join("P1.bas")).unwrap().trim_end(), "10 PRINT 1");
         assert!(std::fs::read(d.join("M1.tap")).unwrap().starts_with(&[0x76]));
-        // info names the format; put -f wav plays it (dry run); get is not for the PC-1403.
+        // info names the format; put -f wav plays it (dry run).
         assert!(ok(&d, &["info", "cal.wav"]).contains("kind:         wav-pc1403"));
         let out = ok(&d, &["put", "cal.bas", "-d", "pc1403", "-f", "wav", "--dry-run"]);
         assert!(out.contains("PC-1403 (CE-126P) tape"), "{out}");
         // The PC-1403's link is audio: no -f wav needed.
         let (success, _, stderr) = sde(&d, &["put", "cal.bas", "-d", "pc1403", "--dry-run"]);
         assert!(success && stderr.contains("cal.bas: BASIC listing → PC-1403 (-d) → tape via"), "{stderr}");
-        assert!(fails(&d, &["get", "-d", "pc1403", "-f", "wav", "x.wav"]).contains("not supported yet"));
+        // get -d pc1403 records from the audio input: an input that isn't there stops it
+        // before anything is opened, and so do serial-only options.
+        let e = fails(&d, &["get", "-d", "pc1403", "--port", "no-such-input-xyz"]);
+        assert!(e.contains("audio input \"no-such-input-xyz\"") && e.contains("not connected"), "{e}");
+        assert!(fails(&d, &["get", "-d", "pc1403", "--raw", "x.bin"]).contains("do not apply to the audio input"));
         // A file with a CE-158 header is not a PC-1403 file.
         assert!(fails(&d, &["convert", "depreciation-tokenized-ce158header.bin", "-d", "pc1403", "-f", "wav"])
             .contains("but -d says PC-1403"));

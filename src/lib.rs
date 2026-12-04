@@ -65,6 +65,9 @@ pub mod wav_cmd;
 /// CLI-only: `put -f wav` playback through the default audio output.
 #[cfg(feature = "audio")]
 pub mod audio_out;
+
+#[cfg(feature = "audio")]
+pub mod audio_in;
 /// CLI-only: `dir`/`del` and the disk-image forms of `get`/`put`.
 #[cfg(feature = "cli")]
 pub mod disk_cmd;
