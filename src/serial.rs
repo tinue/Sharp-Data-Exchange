@@ -307,10 +307,10 @@ pub fn usb_serial_ports() -> Result<Vec<String>> {
         .collect())
 }
 
-/// Resolve the port to use: explicit `--port` wins; for `pc1600emul`, the port is
-/// `<configured-or-default directory>/calcu1600-rs232c.serial` (the socket filename is
-/// always fixed — the config key only sets which directory it lives
-/// in); otherwise auto-detect.
+/// Resolve the port to use: explicit `--port` wins; for the emulator, the socket of the
+/// interface in `emulator.dir`: `calcu1600-rs232c.serial` for `pc1600emul`,
+/// `calcu1600-ce158.serial` for `pc1500emul` (the file names are fixed — the setting only
+/// says which folder); otherwise auto-detect.
 pub fn resolve_port(
     device: PocketDevice,
     explicit: Option<&str>,
@@ -320,13 +320,10 @@ pub fn resolve_port(
         return Ok(p.to_string());
     }
     if device.is_emulator() {
-        let dir = config.emulator_dir();
-        // Always joined with `/`, never `std::path::Path` (whose `.join()` uses `\`
-        // on Windows): this is a Unix pty path string, consumed only by the
-        // `#[cfg(unix)]` PtySerial -- never a path interpreted by the build host's
-        // own filesystem conventions.
-        let dir = dir.trim_end_matches('/');
-        return Ok(format!("{dir}/{}", crate::config::PC1600EMUL_SOCKET_FILENAME));
+        // Joined with `/`, never `std::path::Path`: a Unix pty path, used only by the
+        // `#[cfg(unix)]` PtySerial.
+        return crate::decide::link::emulator_socket(device.to_registry_device(), config)
+            .ok_or_else(|| anyhow::anyhow!("Calc-U-1600 has no serial socket for {device}"));
     }
     RealSerial::autodetect()
 }
@@ -425,9 +422,18 @@ mod tests {
     }
 
     #[test]
-    fn resolve_port_emulator_defaults_to_tmp_without_config() {
+    fn resolve_port_emulator_ce158_for_the_pc1500() {
+        let mut entries = std::collections::BTreeMap::new();
+        entries.insert(crate::config::KEY_EMULATOR_DIR.to_string(), "/tmp/emul".to_string());
+        let config = crate::config::Config::from_entries_for_test(entries);
+        let port = resolve_port(PocketDevice::Pc1500Emul, None, &config).unwrap();
+        assert_eq!(port, "/tmp/emul/calcu1600-ce158.serial");
+    }
+
+    #[test]
+    fn resolve_port_emulator_defaults_to_the_calc_u_folder() {
         let config = crate::config::Config::from_entries_for_test(Default::default());
         let port = resolve_port(PocketDevice::Pc1600Emul, None, &config).unwrap();
-        assert_eq!(port, "/tmp/calcu1600-rs232c.serial");
+        assert!(port.ends_with("/Calc-U-1600/calcu1600-rs232c.serial"), "{port}");
     }
 }

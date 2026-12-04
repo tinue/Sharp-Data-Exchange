@@ -273,7 +273,11 @@ enum DeviceArg {
     Pc1500,
     Pc1500a,
     Pc1600,
+    /// The PC-1600 in Calc-U-1600: its RS-232C socket (`-d pc1600` plus the emulator link).
     Pc1600emul,
+    /// The PC-1500 in Calc-U-1600: the emulated CE-158's socket (`-d pc1500` plus the
+    /// emulator link). Also a PC-1600 there with its CE-158, as a PC-1500.
+    Pc1500emul,
     /// PC-1403 / PC-1403H: tapes through the audio output and input (CE-126P), floppy images and host
     /// drives (CE-140F); tape images `.tap`.
     Pc1403,
@@ -283,7 +287,7 @@ impl DeviceArg {
     /// The name settings are scoped with (`pc1600.eol`).
     fn scope(self) -> &'static str {
         match self {
-            DeviceArg::Pc1500 => "pc1500",
+            DeviceArg::Pc1500 | DeviceArg::Pc1500emul => "pc1500",
             DeviceArg::Pc1500a => "pc1500a",
             DeviceArg::Pc1600 | DeviceArg::Pc1600emul => "pc1600",
             DeviceArg::Pc1403 => "pc1403",
@@ -326,6 +330,7 @@ impl From<DeviceArg> for PocketDevice {
             DeviceArg::Pc1500a => PocketDevice::Pc1500a,
             DeviceArg::Pc1600 => PocketDevice::Pc1600,
             DeviceArg::Pc1600emul => PocketDevice::Pc1600Emul,
+            DeviceArg::Pc1500emul => PocketDevice::Pc1500Emul,
             DeviceArg::Pc1403 => unreachable!("reject_convert_only runs first"),
         }
     }
@@ -758,7 +763,7 @@ fn run() -> Result<()> {
             // -d for a computer whose first link is audio (the PC-1403; the PC-1600 with
             // `pc1600.link = audio`): record the tape from the audio input. Never without -d.
             let audio = device
-                .filter(|d| !matches!(d, DeviceArg::Pc1600emul))
+                .filter(|d| !matches!(d, DeviceArg::Pc1600emul | DeviceArg::Pc1500emul))
                 .map(Device::from)
                 .filter(|d| link::links_for(*d, &config).first() == Some(&Link::Audio));
             if let Some(d) = audio {
@@ -787,10 +792,16 @@ fn run() -> Result<()> {
                 bail!("serial get takes at most one output file (for a disk image use <image>.floppy.yaml:<side>:<name>)");
             }
             // Over serial: the port first, then the computer (Manual §3.3).
-            let (pocket, port) = if matches!(device, Some(DeviceArg::Pc1600emul)) {
-                let socket = port.unwrap_or_else(|| link::emulator_socket(&config));
-                eprintln!("Waiting on {socket} (PC-1600 in Calc-U-1600) …");
-                (PocketDevice::Pc1600Emul, socket)
+            let emul = device.filter(|d| matches!(d, DeviceArg::Pc1600emul | DeviceArg::Pc1500emul));
+            let (pocket, port) = if let Some(d) = emul {
+                let pocket = PocketDevice::from(d);
+                let dev = pocket.to_registry_device();
+                let socket = match port {
+                    Some(p) => p,
+                    None => link::emulator_socket(dev, &config).expect("PC-1500 and PC-1600 have a socket"),
+                };
+                eprintln!("Waiting on {socket} ({} in Calc-U-1600) …", decide::computer_name(dev));
+                (pocket, socket)
             } else {
                 let typed: Option<Device> = device.map(Into::into);
                 let (port, dev, how) = link::get_route(port.as_deref(), typed, &config, &link::RealProbe)?;
@@ -900,7 +911,7 @@ fn run() -> Result<()> {
             let typed: Option<Device> = device.map(Into::into);
             let forced = if wav_format {
                 Some(Link::Audio)
-            } else if matches!(device, Some(DeviceArg::Pc1600emul)) {
+            } else if matches!(device, Some(DeviceArg::Pc1600emul | DeviceArg::Pc1500emul)) {
                 Some(Link::Emulator)
             } else {
                 None
@@ -920,7 +931,9 @@ fn run() -> Result<()> {
                     let first = forced.or_else(|| link::links_for(d.device, &config).first().copied());
                     let r = match first {
                         Some(Link::Audio) => link::Route::Audio { output: None, name: "(not connected)".into() },
-                        Some(Link::Emulator) => link::Route::Emulator { socket: link::emulator_socket(&config) },
+                        Some(Link::Emulator) => link::Route::Emulator {
+                            socket: link::emulator_socket(d.device, &config).unwrap_or_else(|| "(no socket)".into()),
+                        },
                         _ => link::Route::Serial { port: "(no port)".into(), how: String::new() },
                     };
                     (r, Some(e))
@@ -929,7 +942,8 @@ fn run() -> Result<()> {
             };
             let s = Settings { config: &config, scope: Some(decide::computer_key(d.device)) };
             let pocket = match (d.device, &route) {
-                (_, link::Route::Emulator { .. }) => PocketDevice::Pc1600Emul,
+                (Device::Pc1600, link::Route::Emulator { .. }) => PocketDevice::Pc1600Emul,
+                (_, link::Route::Emulator { .. }) => PocketDevice::Pc1500Emul,
                 (Device::Pc1600, _) => PocketDevice::Pc1600,
                 (_, _) if matches!(device, Some(DeviceArg::Pc1500a)) => PocketDevice::Pc1500a,
                 _ => PocketDevice::Pc1500,
@@ -1138,7 +1152,7 @@ fn run_setup(mut config: Config) -> Result<()> {
 
 /// Disk images are PC-1600 media and involve no serial port.
 fn check_disk_options(device: Option<DeviceArg>, port: Option<&str>, no_flowcontrol: bool) -> Result<()> {
-    if matches!(device, Some(DeviceArg::Pc1500 | DeviceArg::Pc1500a)) {
+    if matches!(device, Some(DeviceArg::Pc1500 | DeviceArg::Pc1500a | DeviceArg::Pc1500emul)) {
         bail!("the PC-1500 has no disk drive: floppy images and host drives are for the PC-1600 and the PC-1403");
     }
     if port.is_some() || no_flowcontrol {
@@ -1249,7 +1263,7 @@ mod tests {
     fn device_scopes_are_setting_scopes() {
         for d in DeviceArg::value_variants() {
             assert!(sharpdx::config::DEVICES.contains(&d.scope()));
-            if !matches!(d, DeviceArg::Pc1600emul) {
+            if !matches!(d, DeviceArg::Pc1600emul | DeviceArg::Pc1500emul) {
                 assert!(DeviceArg::from_scope(d.scope()).is_some());
             }
         }

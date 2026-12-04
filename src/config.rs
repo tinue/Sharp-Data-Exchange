@@ -15,10 +15,14 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 
-/// The fixed name of the Calc-U-1600 pseudo-terminal socket inside `emulator.dir`.
+/// Calc-U-1600's pseudo-terminal sockets inside `emulator.dir`, one per interface: the
+/// PC-1600's own RS-232C (there while the PC-1600 is the running model) …
 pub const PC1600EMUL_SOCKET_FILENAME: &str = "calcu1600-rs232c.serial";
-/// `emulator.dir` when it is not set.
-pub const DEFAULT_PC1600EMUL_DIR: &str = "/tmp";
+/// … and the emulated CE-158 (there while it is powered). A PC-1500 is reached through
+/// it, and so is a PC-1600 with a CE-158, as a PC-1500.
+pub const CE158EMUL_SOCKET_FILENAME: &str = "calcu1600-ce158.serial";
+/// `emulator.dir` when it is not set (`~` is the home folder).
+pub const DEFAULT_PC1600EMUL_DIR: &str = "~/Calc-U-1600";
 /// The setting `emulator.dir`.
 pub const KEY_EMULATOR_DIR: &str = "emulator.dir";
 /// The key 0.3.x used for `emulator.dir`; still read.
@@ -319,9 +323,19 @@ impl Config {
         self.get(KEY_VERBOSE).map(|v| v == "true")
     }
 
-    /// `emulator.dir`, or its default.
-    pub fn emulator_dir(&self) -> &str {
-        self.get(KEY_EMULATOR_DIR).unwrap_or(DEFAULT_PC1600EMUL_DIR)
+    /// `emulator.dir`, or its default, with a leading `~` replaced by the home folder.
+    pub fn emulator_dir(&self) -> String {
+        let dir = self.get(KEY_EMULATOR_DIR).unwrap_or(DEFAULT_PC1600EMUL_DIR);
+        match dir.strip_prefix('~') {
+            Some(rest) if rest.is_empty() || rest.starts_with('/') => {
+                let home = if cfg!(windows) { std::env::var("USERPROFILE") } else { std::env::var("HOME") };
+                match home {
+                    Ok(h) => format!("{}{rest}", h.trim_end_matches('/')),
+                    Err(_) => dir.to_string(),
+                }
+            }
+            _ => dir.to_string(),
+        }
     }
 
     /// The setting `device`: the computers in order of preference.
@@ -502,7 +516,10 @@ mod tests {
         assert_eq!(c.emulator_dir(), "/new");
         let c = Config::from_text("pc1600emul.port = /old\nemulator.dir = /new\n");
         assert_eq!(c.emulator_dir(), "/new");
-        assert_eq!(Config::from_text("").emulator_dir(), DEFAULT_PC1600EMUL_DIR);
+        let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap();
+        assert_eq!(Config::from_text("").emulator_dir(), format!("{}/Calc-U-1600", home.trim_end_matches('/')));
+        assert_eq!(Config::from_text("emulator.dir = ~/x\n").emulator_dir(), format!("{}/x", home.trim_end_matches('/')));
+        assert_eq!(Config::from_text("emulator.dir = ~x\n").emulator_dir(), "~x");
     }
 
     #[test]

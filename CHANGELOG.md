@@ -87,6 +87,13 @@ GitHub release notes, so keep entries user-facing.
 
 ### Changed
 
+- **The PC-1500 in Calc-U-1600**: the emulator link reaches the PC-1500 through the emulated CE-158's socket
+  (`calcu1600-ce158.serial`), the PC-1600 through its RS-232C (`calcu1600-rs232c.serial`); the socket belongs to
+  the interface, so a PC-1600 there with its CE-158 is reached as a PC-1500. New `-d pc1500emul`; the PC-1500's
+  links are now `serial, emulator`. When only one socket exists, it tells sde the computer. The setup offers the
+  emulator for the PC-1500 too.
+- **`emulator.dir` defaults to `~/Calc-U-1600`** (was `/tmp`), where Calc-U-1600 creates its sockets; a leading
+  `~` in the setting is the home folder.
 - **`sde config` is a setup**: alone, it asks which pocket computers you use (most used first), then only about
   those: link, serial port, RTS/CTS of the PC-1600 cable, playing tapes at once, the audio output and input, the
   format of listings and `verbose`. Each question shows the current value, Enter keeps it, and nothing is written

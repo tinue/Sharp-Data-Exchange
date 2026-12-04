@@ -91,6 +91,8 @@ struct Setup<'a> {
     input: &'a mut dyn BufRead,
     out: &'a mut dyn Write,
     changes: Vec<Change>,
+    /// `emulator.dir` is one folder for all computers: asked once.
+    asked_emulator_dir: bool,
 }
 
 impl Setup<'_> {
@@ -198,10 +200,14 @@ impl Setup<'_> {
         let key = computer_key(d);
         self.heading(name)?;
         let options: &[(&str, &str)] = match d {
-            Device::Pc1500 => &[("serial", "USB serial cable (CE-158 / CE-158X)"), ("audio", "tapes, through the audio output (CE-150)")],
+            Device::Pc1500 => &[
+                ("serial", "USB serial cable (CE-158 / CE-158X)"),
+                ("emulator", "Calc-U-1600, its CE-158"),
+                ("audio", "tapes, through the audio output (CE-150)"),
+            ],
             Device::Pc1600 => &[
                 ("serial", "USB serial cable"),
-                ("emulator", "Calc-U-1600 on this computer"),
+                ("emulator", "Calc-U-1600, its RS-232C"),
                 ("audio", "tapes, through the audio output (CE-1600P)"),
             ],
             Device::Pc1403 => &[],
@@ -232,10 +238,11 @@ impl Setup<'_> {
                 self.record(&format!("{key}.no-flowcontrol"), current.as_deref(), Some((!now).to_string()), Some("false"))?;
             }
         }
-        if links.contains(&Link::Emulator) {
+        if links.contains(&Link::Emulator) && !self.asked_emulator_dir {
+            self.asked_emulator_dir = true;
             let current = self.current("emulator.dir", None);
             let shown = self.config.emulator_dir().to_string();
-            if let Some(dir) = self.text("Folder of Calc-U-1600's serial socket", &shown)? {
+            if let Some(dir) = self.text("Folder of Calc-U-1600's serial sockets", &shown)? {
                 self.record("emulator.dir", current.as_deref(), Some(dir), Some(DEFAULT_PC1600EMUL_DIR))?;
             }
         }
@@ -364,7 +371,7 @@ fn link_from_key(k: &str) -> Option<Link> {
 pub fn run(config: &Config, probe: &dyn Probe, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<Vec<Change>> {
     writeln!(out, "sde setup: the settings most setups need. The value in [brackets] is the current one;")?;
     writeln!(out, "Enter keeps it. Nothing is written before the summary at the end.")?;
-    let mut s = Setup { config, probe, input, out, changes: Vec::new() };
+    let mut s = Setup { config, probe, input, out, changes: Vec::new(), asked_emulator_dir: false };
     let devices = s.computers()?;
     let mut audio = false;
     for d in devices {
@@ -423,7 +430,7 @@ mod tests {
 
     #[test]
     fn enter_everywhere_changes_nothing() {
-        // device; PC-1500: link, port; PC-1600: link, port, RTS, emulator folder; PC-1403:
+        // device; PC-1500: link, port, emulator folder; PC-1600: link, port, RTS; PC-1403:
         // yes; output, input; format, verbose.
         let (r, out) = setup("", &[""; 12]);
         assert_eq!(r.unwrap(), vec![], "{out}");
@@ -434,7 +441,7 @@ mod tests {
     fn only_the_chosen_computers_are_asked() {
         // pc1403, pc1500: PC-1403 yes; PC-1500 link = audio, yes; output, input; format,
         // verbose; write.
-        let (r, out) = setup("", &["3,1", "y", "2", "", "2", "", "", "y", ""]);
+        let (r, out) = setup("", &["3,1", "y", "3", "", "2", "", "", "y", ""]);
         assert!(!out.contains("── PC-1600"), "{out}");
         assert_eq!(
             r.unwrap(),
@@ -452,7 +459,7 @@ mod tests {
     fn serial_and_audio_per_computer() {
         // pc1600, pc1500: PC-1600 serial, port BBB, RTS no; PC-1500 audio, yes; output
         // TS4, input TS4; format ascii; verbose; write.
-        let (r, out) = setup("", &["2,1", "1", "2", "n", "2", "y", "2", "2", "2", "", ""]);
+        let (r, out) = setup("", &["2,1", "1", "2", "n", "3", "y", "2", "2", "2", "", ""]);
         assert_eq!(
             r.unwrap(),
             vec![
@@ -473,8 +480,8 @@ mod tests {
     #[test]
     fn the_built_in_value_removes_the_key() {
         let rc = "device = pc1403\npc1403.yes = true\naudio.output = TS4 Out\n";
-        // device back to the built-in order; PC-1500 link, port; PC-1600 link, port, RTS,
-        // emulator folder; PC-1403 yes off; output system default; input; format; verbose;
+        // device back to the built-in order; PC-1500 link, port, emulator folder; PC-1600
+        // link, port, RTS; PC-1403 yes off; output system default; input; format; verbose;
         // write.
         let (r, out) = setup(rc, &["1,2,3", "", "", "", "", "", "", "n", "3", "", "", "", ""]);
         assert!(out.contains("[pc1403]"), "the current value is shown: {out}");
@@ -491,6 +498,24 @@ mod tests {
         assert!(out.contains("not a number from 1 to 3"), "{out}");
         assert!(out.contains("given twice"), "{out}");
         assert_eq!(r.unwrap(), vec![change("device", Some("pc1403"))]);
+    }
+
+    /// The PC-1500 in the emulator; the folder is asked once for both computers.
+    #[test]
+    fn the_emulator_folder_is_asked_once() {
+        // pc1500, pc1600: PC-1500 link emulator, folder; PC-1600 link emulator; format,
+        // verbose; write.
+        let (r, out) = setup("", &["1,2", "2", "~/emu", "2", "", "", ""]);
+        assert_eq!(out.matches("serial sockets").count(), 1, "{out}");
+        assert_eq!(
+            r.unwrap(),
+            vec![
+                change("device", Some("pc1500, pc1600")),
+                change("pc1500.link", Some("emulator")),
+                change("emulator.dir", Some("~/emu")),
+                change("pc1600.link", Some("emulator")),
+            ]
+        );
     }
 
     #[test]

@@ -6,7 +6,7 @@
 use anyhow::{bail, Result};
 
 use super::{computer_key, computer_name, Clue, COMPUTERS};
-use crate::config::{Config, PC1600EMUL_SOCKET_FILENAME};
+use crate::config::{Config, CE158EMUL_SOCKET_FILENAME, PC1600EMUL_SOCKET_FILENAME};
 use crate::registry::Device;
 
 /// A way to reach a pocket computer.
@@ -55,15 +55,22 @@ pub fn links_for(d: Device, config: &Config) -> Vec<Link> {
         return v.split(", ").filter_map(Link::from_key).collect();
     }
     match d {
-        Device::Pc1500 => vec![Link::Serial],
+        Device::Pc1500 => vec![Link::Serial, Link::Emulator],
         Device::Pc1600 => vec![Link::Serial, Link::Emulator],
         Device::Pc1403 => vec![Link::Audio],
     }
 }
 
-/// The emulator socket: `--port` when it names a path, else `<emulator.dir>/calcu1600-rs232c.serial`.
-pub fn emulator_socket(config: &Config) -> String {
-    format!("{}/{PC1600EMUL_SOCKET_FILENAME}", config.emulator_dir().trim_end_matches('/'))
+/// The emulator's socket for `d`, by interface: the PC-1600's RS-232C
+/// (`<emulator.dir>/calcu1600-rs232c.serial`), or for the PC-1500 the emulated CE-158
+/// (`calcu1600-ce158.serial`). `None` for a computer Calc-U-1600 has no socket for.
+pub fn emulator_socket(d: Device, config: &Config) -> Option<String> {
+    let name = match d {
+        Device::Pc1500 => CE158EMUL_SOCKET_FILENAME,
+        Device::Pc1600 => PC1600EMUL_SOCKET_FILENAME,
+        Device::Pc1403 => return None,
+    };
+    Some(format!("{}/{name}", config.emulator_dir().trim_end_matches('/')))
 }
 
 /// The last path component of a port name (`cu.usbserial-D30IUOSH`).
@@ -169,7 +176,7 @@ fn available(
 ) -> bool {
     match link {
         Link::Serial => matches!(serial_port(d, typed_port, config, plugged), Ok(Some(_)) | Err(_)),
-        Link::Emulator => d == Device::Pc1600 && probe.exists(&emulator_socket(config)),
+        Link::Emulator => emulator_socket(d, config).is_some_and(|s| probe.exists(&s)),
         Link::Audio => true,
     }
 }
@@ -263,16 +270,19 @@ pub fn route(
                 }),
             },
             Link::Emulator => {
-                let socket = match typed_port {
-                    Some(p) => p.to_string(),
-                    None => emulator_socket(config),
+                let socket = match (typed_port, emulator_socket(d, config)) {
+                    (_, None) => {
+                        tried.push(format!("emulator: Calc-U-1600 has no serial socket for the {}", computer_name(d)));
+                        continue;
+                    }
+                    (Some(p), _) => p.to_string(),
+                    (None, Some(s)) => s,
                 };
-                if d != Device::Pc1600 {
-                    tried.push(format!("emulator: only the PC-1600 has one, not the {}", computer_name(d)));
-                } else if forced.is_some() || probe.exists(&socket) {
+                if forced.is_some() || probe.exists(&socket) {
                     return Ok(Route::Emulator { socket });
                 } else {
-                    tried.push(format!("emulator: {socket} doesn't exist (is Calc-U-1600 running?)"));
+                    let what = if d == Device::Pc1500 { "with its CE-158 powered" } else { "the PC-1600" };
+                    tried.push(format!("emulator: {socket} doesn't exist (is Calc-U-1600 running {what}?)"));
                 }
             }
             Link::Audio => return audio_route(d, typed_port, config, probe, false),
@@ -402,7 +412,8 @@ mod tests {
 
     struct Fake {
         ports: Vec<&'static str>,
-        socket: bool,
+        /// The emulator sockets that exist (file names).
+        sockets: Vec<&'static str>,
         outputs: Vec<(&'static str, bool)>,
     }
 
@@ -410,8 +421,8 @@ mod tests {
         fn serial_ports(&self) -> Vec<String> {
             self.ports.iter().map(|s| s.to_string()).collect()
         }
-        fn exists(&self, _: &str) -> bool {
-            self.socket
+        fn exists(&self, path: &str) -> bool {
+            self.sockets.iter().any(|s| path.ends_with(&format!("/{s}")))
         }
         fn audio_devices(&self, _: bool) -> Result<Vec<(String, bool)>> {
             Ok(self.outputs.iter().map(|(n, d)| (n.to_string(), *d)).collect())
@@ -424,7 +435,7 @@ mod tests {
     fn fake(ports: &[&'static str]) -> Fake {
         Fake {
             ports: ports.to_vec(),
-            socket: false,
+            sockets: vec![],
             outputs: vec![("MacBook Pro Speakers", true), ("CalDigit TS4 Audio - Rear", false)],
         }
     }
@@ -466,25 +477,51 @@ mod tests {
         assert_eq!(route(Device::Pc1500, None, None, &c, &both).unwrap().describe(), "serial cu.usbserial-D30IUOSH");
     }
 
+    const RS232C: &str = "calcu1600-rs232c.serial";
+    const CE158: &str = "calcu1600-ce158.serial";
+
     #[test]
     fn emulator_link() {
         let c = cfg("emulator.dir = /tmp/emu/\n");
         let mut p = fake(&[]);
-        p.socket = true;
+        p.sockets = vec![RS232C];
         assert_eq!(
             route(Device::Pc1600, None, None, &c, &p).unwrap(),
             Route::Emulator { socket: "/tmp/emu/calcu1600-rs232c.serial".into() }
         );
-        p.socket = false;
+        p.sockets = vec![];
         let e = route(Device::Pc1600, None, None, &c, &p).unwrap_err();
-        assert!(e.to_string().contains("is Calc-U-1600 running?"), "{e}");
+        assert!(e.to_string().contains("is Calc-U-1600 running the PC-1600?"), "{e}");
         // pc1600.link = emulator, serial: the emulator first.
         let c = cfg("pc1600.link = emulator, serial\n");
         let mut p = fake(&[A]);
-        p.socket = true;
+        p.sockets = vec![RS232C];
         assert_eq!(route(Device::Pc1600, None, None, &c, &p).unwrap().link(), Link::Emulator);
-        p.socket = false;
+        p.sockets = vec![];
         assert_eq!(route(Device::Pc1600, None, None, &c, &p).unwrap().link(), Link::Serial);
+        // The PC-1403 has no socket.
+        let e = route(Device::Pc1403, Some(Link::Emulator), None, &c, &p).unwrap_err();
+        assert!(e.to_string().contains("no serial socket for the PC-1403"), "{e}");
+    }
+
+    /// The PC-1500 is reached through the emulated CE-158's socket, after the cable.
+    #[test]
+    fn emulator_ce158() {
+        let c = cfg("emulator.dir = /tmp/emu\n");
+        let mut p = fake(&[]);
+        p.sockets = vec![CE158];
+        assert_eq!(
+            route(Device::Pc1500, None, None, &c, &p).unwrap(),
+            Route::Emulator { socket: "/tmp/emu/calcu1600-ce158.serial".into() }
+        );
+        // Not the PC-1600's socket.
+        p.sockets = vec![RS232C];
+        let e = route(Device::Pc1500, None, None, &c, &p).unwrap_err();
+        assert!(e.to_string().contains("running with its CE-158 powered"), "{e}");
+        // A cable plugged in comes first.
+        p = fake(&[A]);
+        p.sockets = vec![CE158];
+        assert_eq!(route(Device::Pc1500, None, None, &c, &p).unwrap().link(), Link::Serial);
     }
 
     #[test]
@@ -517,10 +554,15 @@ mod tests {
         // The only port is the PC-1600's: the PC-1500 is out.
         let c = cfg("pc1500.port = D30IUOSH\npc1600.port = FTD4RJIR\n");
         assert_eq!(ports_clue(None, &c, &fake(&[B])).unwrap().keeps, [Device::Pc1600, Device::Pc1403]);
-        // The emulator's socket keeps the PC-1600.
+        // The emulator's RS-232C socket keeps the PC-1600, its CE-158 the PC-1500.
         let mut p = fake(&[]);
-        p.socket = true;
+        p.sockets = vec![RS232C];
         assert_eq!(ports_clue(None, &cfg(""), &p).unwrap().keeps, [Device::Pc1600, Device::Pc1403]);
+        p.sockets = vec![CE158];
+        assert_eq!(ports_clue(None, &cfg(""), &p).unwrap().keeps, [Device::Pc1500, Device::Pc1403]);
+        // Both (a PC-1600 with its CE-158 powered): the clue leaves both.
+        p.sockets = vec![RS232C, CE158];
+        assert!(ports_clue(None, &cfg(""), &p).is_none());
     }
 
     #[test]

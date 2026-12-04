@@ -72,7 +72,8 @@ and wildcards in one go, and name the files as the pocket computer expects.
 |---|---|---|
 | PC-1500, PC-1500A | CE-158X, USB port U1 | USB serial, 19200 baud |
 | PC-1600 | FTDI USB/UART cable (inverted) on the 15-pin port | USB serial, 9600 baud, RTS/CTS |
-| PC-1600 in Calc-U-1600 | the emulator's serial socket | `/tmp/calcu1600-rs232c.serial` |
+| PC-1600 in Calc-U-1600 | the emulated RS-232C | `~/Calc-U-1600/calcu1600-rs232c.serial` |
+| PC-1500 in Calc-U-1600 (or a PC-1600 there with its CE-158, as a PC-1500) | the emulated CE-158 | `~/Calc-U-1600/calcu1600-ce158.serial` |
 | PC-1403, PC-1403H | cassette interface (for example CE-126P), connected to your computer's audio output and input | audio output (`put`), audio input (`get`) |
 
 Wiring and adapter notes: [HardwareNotes.md](HardwareNotes.md). The commands to type on the
@@ -301,7 +302,7 @@ flowchart LR
 | **keywords** | BASIC listings | every computer that doesn't know a keyword the listing uses. Strings, `REM` and `DATA` are skipped. Only upper-case words count: keywords are typed in upper case on every Sharp computer. |
 | **characters** | BASIC listings | characters a computer can't show. For example `√`, `π` and `♠` exist only on the PC-1403. |
 | **structure** | tokenized BASIC without a header (`.img`) | every dialect whose token format the lines don't follow: one-byte tokens (PC-1403) or two-byte tokens (PC-1500/1600) |
-| **ports** | `put` and `get` | computers whose link isn't there. If only the emulator socket exists, it must be the PC-1600. If the only USB port plugged in is the one you assigned to the PC-1500, it is the PC-1500 ([4.4](#44-settings-for-one-pocket-computer)). |
+| **ports** | `put` and `get` | computers whose link isn't there. Calc-U-1600's sockets count too: if only its RS-232C socket exists, it must be the PC-1600; if only its CE-158 socket exists, the PC-1500. If the only USB port plugged in is the one you assigned to the PC-1500, it is the PC-1500 ([4.4](#44-settings-for-one-pocket-computer)). |
 | **cpu** (off by default) | machine code without a header | Z80 code rules out the PC-1500. This is a heuristic, so it is off unless you switch it on. |
 
 What the keywords can show:
@@ -332,8 +333,8 @@ available:
 
 | Computer | Links, in order | Available when |
 |---|---|---|
-| PC-1500, PC-1500A | serial | a USB serial port is there |
-| PC-1600 | serial, emulator | serial: a USB serial port is there. emulator: Calc-U-1600's socket file exists |
+| PC-1500, PC-1500A | serial, emulator | serial: a USB serial port is there. emulator: Calc-U-1600's CE-158 socket exists (the CE-158 is powered) |
+| PC-1600 | serial, emulator | serial: a USB serial port is there. emulator: Calc-U-1600's RS-232C socket exists (the PC-1600 is the running model) |
 | PC-1403 | audio | always (an audio output is always there) |
 
 A target on the command line overrides the list: a floppy image (`disk.floppy.yaml:A:`) or a
@@ -347,7 +348,7 @@ flowchart LR
     s -- "one assigned to this computer" --> sp["that port"]
     s -- "exactly one, unassigned" --> sp
     s -- "several, none assigned" --> e1["stop: name one<br/>(--port or setting port)"]
-    l -- emulator --> ep["(emulator.dir)/<br/>calcu1600-rs232c.serial"]
+    l -- emulator --> ep["(emulator.dir)/<br/>calcu1600-rs232c.serial (PC-1600)<br/>calcu1600-ce158.serial (PC-1500)"]
     l -- audio --> a{"setting audio.output"}
     a -- "not set" --> ad["the system's default output"]
     a -- "set, connected" --> an["that output"]
@@ -398,7 +399,7 @@ sense for one file.
 
 | Option | Meaning |
 |---|---|
-| `-d`, `--device <computer>` | `pc1500`, `pc1500a`, `pc1600`, `pc1403`. Skips step ②. `pc1600emul` is short for `-d pc1600` plus the emulator link. |
+| `-d`, `--device <computer>` | `pc1500`, `pc1500a`, `pc1600`, `pc1403`. Skips step ②. `pc1600emul` is short for `-d pc1600` plus the emulator link, `pc1500emul` for `-d pc1500` plus the emulator link (the emulated CE-158; a PC-1600 in Calc-U-1600 with its CE-158 is reached this way, as a PC-1500). |
 | `-p`, `--port <name>` | the serial port, the emulator socket, or the audio output, depending on the link. May be shortened. |
 | `-f`, `--format <form>` | `ascii`, `binary`, `wav`, `img`, see the commands below |
 | `-v`, `--verbose` | explain every decision on stderr: which clues ruled out what, which setting decided |
@@ -603,7 +604,7 @@ device            pc1600, pc1500, pc1403      ~/.sderc
 audio.output      CalDigit TS4 Audio - Rear   ~/.sderc
 pc1600.port       cu.usbserial-FTD4RJIR           ~/.sderc
 port              (automatic)                 built-in
-emulator.dir      /tmp                        built-in
+emulator.dir      ~/Calc-U-1600               built-in
 eol               auto                        built-in
 yes               false                       built-in
 detect.extension  on                          built-in
@@ -632,9 +633,10 @@ Tapes, through the audio output and input (CE-126P).
 Play tapes at once, without waiting for Enter? [y/N]: y
 
 ── PC-1500 ──
-  1  serial  USB serial cable (CE-158 / CE-158X)
-  2  audio   tapes, through the audio output (CE-150)
-How is it connected? Preferred first (one or more, in order, e.g. 2,1) [serial]:
+  1  serial    USB serial cable (CE-158 / CE-158X)
+  2  emulator  Calc-U-1600, its CE-158
+  3  audio     tapes, through the audio output (CE-150)
+How is it connected? Preferred first (one or more, in order, e.g. 2,1) [serial, emulator]:
   1  cu.usbserial-D30IUOSH
   2  automatic              the only port plugged in
 Serial port of the PC-1500 (1–2) [automatic]: 1
@@ -697,7 +699,7 @@ Put the computer's name in front of the key. These are the most useful ones:
 | `device` | list of `pc1500`, `pc1500a`, `pc1600`, `pc1403` | `pc1500, pc1600, pc1403` | — |
 | `link` | list of `serial`, `emulator`, `audio` | see [2.4](#24-which-link-and-which-port) | yes |
 | `port` | serial port name (may be shortened) | automatic | yes (assigns the port) |
-| `emulator.dir` | folder holding `calcu1600-rs232c.serial` | `/tmp` | — |
+| `emulator.dir` | folder holding Calc-U-1600's sockets (`calcu1600-rs232c.serial`, `calcu1600-ce158.serial`) | `~/Calc-U-1600` | — |
 | `audio.output` | output name (may be shortened) | the system default | yes |
 | `audio.input` | input name for `get` (may be shortened) | the system default | yes |
 | `format` | `ascii`, `binary` | `put`: `binary`; `get`: `ascii` | yes |
@@ -846,7 +848,7 @@ Everything not listed here works as it did in 0.3.x.
 | `get` over serial | `-d`, else PC-1500; port found automatically | port first (none or several: stop, no fallback to the audio input), then the computer from the port or `device`, then the file from its header |
 | `get` through audio | not possible | `get -d pc1403` (or any computer whose link is audio) decodes the tape from the audio input while it plays |
 | Links | `-f wav` per command; `pc1600emul` as a device | a list of links per computer; `pc1600emul` is short for the PC-1600 plus the emulator link |
-| Emulator | always assumed present for `pc1600emul` | used when its socket file exists |
+| Emulator | always assumed present for `pc1600emul`; `/tmp` | used when its socket file exists; one socket per interface (RS-232C: PC-1600, CE-158: PC-1500, `pc1500emul`) in `~/Calc-U-1600` |
 | Audio output | the system default only | `audio.output`, `--port`, `config pick` |
 | Ports | automatic, or `--port` | also assigned per computer, which identifies the computer too |
 | Decision line | only with `-v` | always printed |

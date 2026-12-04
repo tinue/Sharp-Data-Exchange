@@ -142,27 +142,35 @@ With both computers' cables plugged in, assign each port to its computer once
 sde which computer a file goes to. `--port` and the settings accept a part of the name
 that matches one port (`--port FTD4`). See [Manual §2.4](docs/Manual.md#24-which-link-and-which-port).
 
-### Emulators (`pc1600emul`)
+### Emulators (`pc1600emul`, `pc1500emul`)
 
-To exchange data with a PC-1600 emulator instead of real hardware, use
-`--device pc1600emul`. The emulator is reached over a host pseudo-terminal, which
-the Calc-U-1600 emulator creates while it runs as a file always named
-`calcu1600-rs232c.serial` inside some directory: the setting `emulator.dir` (default
-`/tmp`), or `--port <full-path-to-calcu1600-rs232c.serial>`:
+Calc-U-1600 offers one pseudo-terminal per serial interface, as a file in the setting
+`emulator.dir` (default `~/Calc-U-1600`):
+
+| Socket | Interface | There while | sde uses it for |
+|---|---|---|---|
+| `calcu1600-rs232c.serial` | the PC-1600's RS-232C | the PC-1600 is the running model | the PC-1600: `-d pc1600emul` |
+| `calcu1600-ce158.serial` | the emulated CE-158 | the CE-158 is powered | the PC-1500: `-d pc1500emul` |
+
+The socket belongs to the interface, not to the computer: a PC-1600 in Calc-U-1600 with its
+CE-158 is reached through `pc1500emul`, and sde treats it as a PC-1500 (tokens, header,
+pacing).
 
 ```
-sde config set emulator.dir /tmp/my-emulator-dir
-sde put myprogram.bas -d pc1600emul       # uses /tmp/my-emulator-dir/calcu1600-rs232c.serial
+sde put myprogram.bas -d pc1600emul       # ~/Calc-U-1600/calcu1600-rs232c.serial
+sde put game.bas -d pc1500emul            # ~/Calc-U-1600/calcu1600-ce158.serial
+sde config set emulator.dir /other/dir    # if the sockets are elsewhere
 ```
 
-`pc1600emul` is short for the PC-1600 reached through the emulator. The PC-1600's links
-are serial, then the emulator: without a serial port plugged in, `sde put globe.bas` uses
-the emulator when its socket file exists. (The old key `pc1600emul.port` is still read as
+`pc1600emul` and `pc1500emul` are short for the computer reached through the emulator.
+Both computers' links are serial, then the emulator: without a serial port plugged in,
+`sde put globe.bas` uses the emulator when that computer's socket exists, and when only
+one of the two sockets exists, it also tells sde which computer is meant. (The old key `pc1600emul.port` is still read as
 `emulator.dir`.)
 
 `pc1600emul` sends the same data as `pc1600`, but a pseudo-terminal has no
 handshake lines: it never uses RTS/CTS and always paces the transfer like the
-PC-1500. A real `pc1600` uses RTS/CTS hardware flow control by default (see
+PC-1500. `pc1500emul` sends exactly what `pc1500` sends. A real `pc1600` uses RTS/CTS hardware flow control by default (see
 [Sharp PC-1600](#sharp-pc-1600)).
 
 ---
@@ -441,7 +449,7 @@ for tokenized BASIC, `.bin` for machine language).
 
 | Option | Description |
 |---|---|
-| `-d`, `--device <device>` | `pc1500`, `pc1500a`, `pc1600`, `pc1600emul`, `pc1403`. The computer when the port isn't assigned to one; default: the first of the setting `device` that has a serial port. Configures baud rate and flow control before data arrives; decoding uses the device recorded in the received header, so a wrong guess doesn't corrupt the output, and sde warns about it. `pc1403` (or a computer whose link is audio): record the tape from the audio input (`--port` or the setting `audio.input` names the input) and decode it while it plays. |
+| `-d`, `--device <device>` | `pc1500`, `pc1500a`, `pc1600`, `pc1600emul`, `pc1500emul`, `pc1403`. The computer when the port isn't assigned to one; default: the first of the setting `device` that has a serial port. Configures baud rate and flow control before data arrives; decoding uses the device recorded in the received header, so a wrong guess doesn't corrupt the output, and sde warns about it. `pc1403` (or a computer whose link is audio): record the tape from the audio input (`--port` or the setting `audio.input` names the input) and decode it while it plays. |
 | `-p`, `--port <port>` | Serial port: a name or a part of one. Default: the port assigned to a computer, else the only one plugged in (see [Serial Ports](#serial-ports)). sde prints `Waiting on <port> (<computer>, <baud> baud) …`. |
 | `--no-flowcontrol` | `pc1600` only: open the port without RTS/CTS hardware flow control. Receiving needs no handshake (the host is fast enough), so this rarely matters for `get`. See [Sharp PC-1600](#sharp-pc-1600). |
 | `-f`, `--format <format>` | Output format: `ascii` (default for BASIC and text), `binary` (default for machine code), `wav`. |
@@ -649,7 +657,7 @@ not accepted).
 
 | Option | Description |
 |---|---|
-| `-d`, `--device <device>` | `pc1500`, `pc1500a`, `pc1600`, `pc1600emul`, `pc1403`. Selects the keyword table + header flavor when tokenizing, and the header flavor for `--start-address`. Default: the clues (keywords, characters), then the setting `device`. Ignored when de-tokenizing or stripping (the device comes from the input). |
+| `-d`, `--device <device>` | `pc1500`, `pc1500a`, `pc1600`, `pc1600emul`, `pc1500emul`, `pc1403`. Selects the keyword table + header flavor when tokenizing, and the header flavor for `--start-address`. Default: the clues (keywords, characters), then the setting `device`. Ignored when de-tokenizing or stripping (the device comes from the input). |
 | `-f`, `--format <fmt>` | `wav`: write a cassette WAV. `img`: tokenize into bare program lines, no header (`.img`). |
 | `--eol <eol>` | Line ending for a de-tokenized listing: `auto` (default; CRLF on Windows, LF elsewhere), `lf`, `crlf`, `cr`. Ignored when tokenizing — CR and CRLF input are always accepted. |
 | `--start-address <hex>` | Add a machine-code header with this load address to a headerless input (e.g. `38C5` or `0x38C5`). PC-1500: 16-bit. PC-1600: 24-bit, bank in the top byte (e.g. `1C000` = bank 1, `C000`). |
@@ -1117,16 +1125,15 @@ sde convert tape.wav programs/  # every file on it
 sde convert tape.wav clean.wav -f wav   # a clean copy for playing back later
 ```
 
-### Set up `pc1600emul` once, then omit `--port` every time
+### The emulator without `--port`
 
 ```
-sde config set emulator.dir /tmp/my-emulator-dir
-sde put myprogram.bas -d pc1600emul     # uses /tmp/my-emulator-dir/calcu1600-rs232c.serial
-sde get -d pc1600emul
+sde put myprogram.bas -d pc1600emul     # ~/Calc-U-1600/calcu1600-rs232c.serial
+sde get -d pc1500emul                   # ~/Calc-U-1600/calcu1600-ce158.serial
 ```
 
-Or rely on the built-in `/tmp` default and skip `config set` entirely, if your
-emulator happens to create `/tmp/calcu1600-rs232c.serial`.
+The sockets are found in `~/Calc-U-1600`, Calc-U-1600's own folder. If yours are
+elsewhere: `sde config set emulator.dir <folder>`.
 
 ### Preview a `put` without touching hardware
 
