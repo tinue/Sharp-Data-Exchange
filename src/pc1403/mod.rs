@@ -1,6 +1,7 @@
 //! Sharp PC-1403 / PC-1403H (SC61860): BASIC lines and the program files they come in.
 
 pub mod basic;
+pub mod disk;
 pub mod tape;
 
 use anyhow::{bail, Result};

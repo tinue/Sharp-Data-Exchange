@@ -61,6 +61,14 @@ GitHub release notes, so keep entries user-facing.
   link is audio). Every `put` prints the **decision line** on stderr (`globe.bas: BASIC listing → PC-1600
   (keywords: PSET, LLINE) → serial cu.usbserial-FTD4RJIR (RTS/CTS)`); `-v` adds what each clue ruled out.
   `--dry-run` stops after deciding, and reports what is missing when the computer can't be reached now.
+- **PC-1403 on floppy images and host drives** (CE-140F; Manual §1.6, §2.4): `put` stores each file for its own
+  computer (step ②, the PC-1500 ruled out: it has no disk drive), so one floppy can hold PC-1600 and PC-1403
+  programs. PC-1403 files are written as its ROM writes them (checked byte for byte against `SAVE`, `SAVE …,A` and
+  `SAVE M` in Calc-U-1403): `SAVE` (16-byte header, tokenized), `-f ascii` → `SAVE …,A`, `--start-address` /
+  `--run-address` → `SAVE M` with its entry address, text in the PC-1403's characters; a `.tap` becomes the
+  matching disk file. No time stamp on a floppy: the CE-140F has no clock. `get`, `convert` and `info` read the
+  PC-1403's disk files; `get -d pc1403` reads text files in its characters (√, π, ♠ …).
+- **`get <folder>:<NAME|pattern>`** takes files off a host drive, wildcards included.
 - **`get` over serial finds the port first** (Manual §3.3): `--port`, else a port assigned to a computer, else the
   only one plugged in; then the computer from the port's assignment, `-d`, or the setting `device`. It prints
   `Waiting on <port> (<computer>, <baud> baud) …`, warns when the file came from another computer than expected,
@@ -68,6 +76,8 @@ GitHub release notes, so keep entries user-facing.
 
 ### Changed
 
+- Floppy images and host drives no longer refuse non-PC-1600 files outright: a PC-1500 file or `-d pc1500` is
+  refused because the PC-1500 has no disk drive.
 - `-d` that contradicts a file's header is an error (it was a warning for a PC-1600 header).
 - A `.txt` file is sent as text, even when it looks like a listing (`-f binary` tokenizes it).
 - `put` to the PC-1403 needs no `-f wav`; `put -f wav` plays through the output the settings name.

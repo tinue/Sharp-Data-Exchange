@@ -8,6 +8,8 @@
 *.bin binary
 # Device files copied off a PC-1600 disk: CRLF and the 1A end byte are the content.
 *.PUN binary
+# Files the PC-1403 ROM wrote on its disk drive: CRLF and the 1A end byte are the content.
+tests/fixtures/pc1403/disk/** binary
 
 # Shell scripts stay LF and executable.
 *.sh text eol=lf

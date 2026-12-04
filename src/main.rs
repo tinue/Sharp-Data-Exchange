@@ -588,9 +588,6 @@ fn run() -> Result<()> {
         }
 
         Command::Get { args, device, port, format, tape, skip_header, eol, raw, dry_run, no_flowcontrol, verbosity } => {
-            if matches!(device, Some(DeviceArg::Pc1403)) {
-                bail!("get --device pc1403: receiving from a PC-1403 is not supported yet (to take files off a tape WAV, use convert)");
-            }
             reject_convert_only(format)?;
             // Without -d, the first computer of the setting `device` that has a serial port.
             let serial_device = device.unwrap_or_else(|| {
@@ -617,6 +614,7 @@ fn run() -> Result<()> {
                 if let Some(addr) = disk_cmd::parse_image_addr(first)? {
                     check_disk_options(device, port.as_deref(), no_flowcontrol)?;
                     let opts = DiskGetOptions {
+                        device: device.map(Device::from),
                         format: host_format(format),
                         tape,
                         skip_header,
@@ -628,6 +626,26 @@ fn run() -> Result<()> {
                     println!("{}", disk_cmd::run_get_disk(first, &addr, args.get(1).map(String::as_str), &opts)?);
                     return Ok(());
                 }
+                if let Some((dir, name)) = disk_cmd::parse_dir_addr(first) {
+                    check_disk_options(device, port.as_deref(), no_flowcontrol)?;
+                    let opts = DiskGetOptions {
+                        device: device.map(Device::from),
+                        format: host_format(format),
+                        tape,
+                        skip_header,
+                        raw,
+                        eol,
+                        dry_run,
+                        verbose: verbosity,
+                    };
+                    println!("{}", disk_cmd::run_get_dir(&dir, &name, args.get(1).map(String::as_str), &opts)?);
+                    return Ok(());
+                }
+            }
+            if matches!(device, Some(DeviceArg::Pc1403)) {
+                bail!("get --device pc1403: receiving from a PC-1403 is not supported yet (to take files off a tape WAV, use convert)");
+            }
+            if let Some(first) = args.first() {
                 // A cassette WAV as the source (by content). With -f wav the first
                 // argument is the output file, never a source.
                 if let Some(src) = wav_cmd::wav_source(first).filter(|_| tape.is_none()) {
@@ -724,6 +742,7 @@ fn run() -> Result<()> {
                 }
                 check_disk_options(device, port.as_deref(), no_flowcontrol)?;
                 let opts = DiskPutOptions {
+                    device: device.map(Device::from),
                     format: host_format(format),
                     start_address,
                     run_address,
@@ -733,12 +752,13 @@ fn run() -> Result<()> {
                     verbose: verbosity,
                 };
                 let files = &inputs[..inputs.len() - 1];
-                println!("{}", disk_cmd::run_put_disk(files, last, &addr, &opts)?);
+                println!("{}", disk_cmd::run_put_disk(files, last, &addr, &opts, &config)?);
                 return Ok(());
             }
             if inputs.len() > 1 && std::path::Path::new(last).is_dir() && !wav_format {
                 check_disk_options(device, port.as_deref(), no_flowcontrol)?;
                 let opts = DiskPutOptions {
+                    device: device.map(Device::from),
                     format: host_format(format),
                     start_address,
                     run_address,
@@ -748,7 +768,7 @@ fn run() -> Result<()> {
                     verbose: verbosity,
                 };
                 let files = &inputs[..inputs.len() - 1];
-                println!("{}", disk_cmd::run_put_dir(files, std::path::Path::new(last), &opts)?);
+                println!("{}", disk_cmd::run_put_dir(files, std::path::Path::new(last), &opts, &config)?);
                 return Ok(());
             }
             if inputs.len() > 1 {
@@ -980,7 +1000,7 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
 /// Disk images are PC-1600 media and involve no serial port.
 fn check_disk_options(device: Option<DeviceArg>, port: Option<&str>, no_flowcontrol: bool) -> Result<()> {
     if matches!(device, Some(DeviceArg::Pc1500 | DeviceArg::Pc1500a)) {
-        bail!("disk images are PC-1600 media; --device pc1500/pc1500a does not apply");
+        bail!("the PC-1500 has no disk drive: floppy images and host drives are for the PC-1600 and the PC-1403");
     }
     if port.is_some() || no_flowcontrol {
         bail!("--port and --no-flowcontrol do not apply to disk images");

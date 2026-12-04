@@ -112,7 +112,8 @@ pub fn convert_with(
             Ok(ConvertOutcome { bytes: listing.into_bytes(), content, device: h.device })
         }
         Content::Pc1403Basic => {
-            let f = pc1403::tape::parse(input).expect("detect() guarantees a tape image here");
+            let tap = pc1403::disk::tape_form(input);
+            let f = pc1403::tape::parse(&tap).expect("detect() guarantees a PC-1403 file here");
             if let Some(p) = f.problems.first() {
                 bail!("damaged PC-1403 tape image: {p}");
             }

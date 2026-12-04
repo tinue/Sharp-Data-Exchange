@@ -49,8 +49,8 @@ impl Content {
             Content::Pc1600Machine => "machine language (PC-1600 header)",
             Content::Ce158Reserve => "Reserve Area (CE-158 header)",
             Content::Ce158Variables => "Variables (CE-158 header)",
-            Content::Pc1403Basic => "tokenized BASIC (PC-1403 tape image)",
-            Content::Pc1403Machine => "machine language (PC-1403 tape image)",
+            Content::Pc1403Basic => "tokenized BASIC (PC-1403)",
+            Content::Pc1403Machine => "machine language (PC-1403)",
             Content::Pc1403Data => "PRINT# data (PC-1403 tape image)",
             Content::Text => "text",
             Content::Unknown => "unrecognized content",
@@ -83,6 +83,13 @@ pub fn detect_from_header(header: Option<&header::ParsedHeader>, data: &[u8]) ->
                 }
             },
             Device::Pc1403 => unreachable!("header::find never returns a PC-1403 header"),
+        };
+    }
+    if crate::pc1403::disk::is_disk_file(data) {
+        return match crate::pc1403::disk::parse(data) {
+            Ok(crate::pc1403::disk::DiskFile::Machine { .. }) => Content::Pc1403Machine,
+            Ok(_) => Content::Pc1403Basic,
+            Err(_) => Content::Unknown,
         };
     }
     if crate::pc1403::tape::looks_like_tape(data) {

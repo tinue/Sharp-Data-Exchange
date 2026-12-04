@@ -257,8 +257,8 @@ mod cli {
         // put: the WAV is decoded and sent like the image.
         let sent = ok(&d, &["put", "tape.wav", "--dry-run"]);
         assert!(sent.contains("613 bytes"), "{sent}");
-        // PC-1500 tapes don't go onto the PC-1600 floppy (same rule as the image).
-        assert!(fails(&d, &["put", "tape.wav", "f.floppy.yaml:A:"]).contains("PC-1600 only"));
+        // PC-1500 tapes don't go onto a floppy: the PC-1500 has no disk drive.
+        assert!(fails(&d, &["put", "tape.wav", "f.floppy.yaml:A:"]).contains("the PC-1500 has no disk drive"));
     }
 
     #[test]

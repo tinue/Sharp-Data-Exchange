@@ -246,7 +246,7 @@ fn analyze_as(data: &[u8], content: Option<Content>) -> Analysis<'_> {
     if data.is_empty() {
         return a;
     }
-    if let Some(f) = pc1403::tape::parse(data) {
+    if let Some(f) = pc1403::tape::parse(&pc1403::disk::tape_form(data)) {
         analyze_tape(&mut a, f);
         return a;
     }
@@ -518,7 +518,23 @@ fn describe_as(data: &[u8], content: Option<Content>) -> FileInfo {
             unreachable!("handled by describe_wav")
         }
     };
-    if let Some(f) = &a.tape {
+    if let Ok(file) = pc1403::disk::parse(data) {
+        info.summary = match file {
+            pc1403::disk::DiskFile::Basic(_) => "PC-1403 tokenized BASIC program, disk file (SAVE)".into(),
+            pc1403::disk::DiskFile::Machine { .. } => "SC61860 machine code, PC-1403 disk file (SAVE M)".into(),
+        };
+        info.detail("header", "PC-1403 disk header, 16 bytes");
+        match file {
+            pc1403::disk::DiskFile::Basic(lines) => info.detail("payload", format!("{} bytes", lines.len())),
+            pc1403::disk::DiskFile::Machine { code, start, entry } => {
+                info.detail("load address", format!("0x{start:04X}"));
+                info.detail("end address", format!("0x{:04X}", start as usize + code.len() - 1));
+                info.detail("payload", format!("{} bytes", code.len()));
+                let entry = entry.map_or("none".to_string(), |e| format!("0x{e:04X} (LOAD M starts it)"));
+                info.detail("entry address", entry);
+            }
+        }
+    } else if let Some(f) = &a.tape {
         tape_details(&mut info, f);
     }
 

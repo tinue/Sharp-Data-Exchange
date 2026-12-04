@@ -315,7 +315,8 @@ fn strip_header(in_path: &Path, outfile: Option<&str>, raw: &[u8], opts: &Conver
 
 /// A PC-1403 `CSAVE M` tape image: write the bare data.
 fn strip_tape(in_path: &Path, outfile: Option<&str>, raw: &[u8], opts: &ConvertOptions) -> Result<String> {
-    let f = crate::pc1403::tape::parse(raw).expect("detect() found a tape image");
+    let tap = crate::pc1403::disk::tape_form(raw);
+    let f = crate::pc1403::tape::parse(&tap).expect("detect() found a PC-1403 file");
     if let Some(p) = f.problems.first() {
         bail!("{} is a damaged PC-1403 tape image: {p}", in_path.display());
     }

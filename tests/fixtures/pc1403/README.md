@@ -64,3 +64,12 @@ python3 tests/fixtures/pc1403/make_wav_fixtures.py [scenario…]   # needs ~/Dev
 `MIC` plug into a line input, about −26 dBFS). It is trimmed the same way (`make_wav_fixtures.py --trim`) but not
 amplified. It is too quiet to load in the emulator, as it would be on the machine; it is here for the decoder's
 tolerance to real audio.
+
+## Disk files (`disk/`)
+
+What the real PC-1403H ROM wrote with its own disk commands onto Calc-U-1403's host drive (CE-140F), made by
+`make_disk_fixtures.py` (needs Calc-U built): `CAL.BAS` (`SAVE`: 16-byte header type 21, the program area with its
+`FF` markers), `CALA.BAS` (`SAVE …,A`: the ROM's listing, CR LF, `1A`), `AE.BIN` (`SAVE M` with an entry address:
+header type 10, length, start, entry), `D.TXT` (`PRINT#` of `"AB"+CHR$ 252` and `12`). The program is the one of
+`wav/csave.tap`. `tests/disk_image.rs` checks that sde reads them and writes the same bytes. `--check FOLDER` runs the
+other direction: the ROM loads (and runs) what sde stored in FOLDER.
