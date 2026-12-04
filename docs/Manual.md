@@ -406,6 +406,10 @@ sense for one file.
 | `--dry-run` | decide everything and print the decision line, but send, play or write nothing |
 | `--set <key>=<value>` | use a setting for this command only, for example `--set detect.extension=off` |
 
+Help is a word, not an option: `sde help` lists the commands, `sde put help` explains `put`,
+`sde config pick help` one of `config`'s actions (`sde help config pick` works as well). A file
+named `help` is still a file: `sde put help` asks for help, `sde put ./help` sends it.
+
 `--dry-run` is the way to ask "what would you do?":
 
 ```

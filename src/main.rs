@@ -19,7 +19,7 @@
 use std::io::{Read, Write};
 
 use anyhow::{bail, Context, Result};
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
 use sharpdx::config::Config;
 use sharpdx::decide::{self, link::{self, Link}};
@@ -242,19 +242,29 @@ enum ConfigAction {
     /// Every setting: its value, and where the value comes from (the default action).
     List,
     /// Print the value of `key` (for one computer: `pc1600.eol`).
-    Get { key: String },
+    Get {
+        /// The setting, e.g. `eol` or `pc1600.port` (`sde config list` shows them all).
+        key: String,
+    },
     /// Store `key = value`. Unknown keys and invalid values are refused.
     Set {
+        /// The setting, e.g. `eol` or `pc1600.port` (`sde config list` shows them all).
         key: String,
         /// The value; a list may be given as several words (`device pc1600 pc1403`).
         #[arg(required = true, num_args = 1..)]
         value: Vec<String>,
     },
     /// Remove `key` (the built-in default applies again).
-    Unset { key: String },
+    Unset {
+        /// The setting, e.g. `eol` or `pc1600.port`.
+        key: String,
+    },
     /// Choose a value from a numbered list: the words a setting takes, the serial ports
     /// plugged in, the audio outputs.
-    Pick { key: String },
+    Pick {
+        /// The setting, e.g. `device`, `pc1600.port` or `audio.output`.
+        key: String,
+    },
 }
 
 #[derive(Copy, Clone, ValueEnum)]
@@ -480,8 +490,88 @@ fn main() {
     }
 }
 
+/// The parser: clap's own `--help` / `help` are off, because help is a word anywhere in
+/// the command (`sde help`, `sde config help`, `sde config pick help`; see [`help_path`]).
+fn cli_command() -> clap::Command {
+    fn no_help(c: clap::Command) -> clap::Command {
+        c.disable_help_flag(true).disable_help_subcommand(true).mut_subcommands(no_help)
+    }
+    let mut cmd = no_help(Cli::command())
+        .arg_required_else_help(true)
+        .after_help("`sde <command> help` explains a command (e.g. `sde get help`), `sde config <action> help` one of config's actions.")
+        .mut_subcommand("config", |c| c.after_help("`sde config <action> help` explains an action (e.g. `sde config pick help`)."));
+    cmd.build();
+    cmd
+}
+
+/// The command a help request is about: `args` (without the program name) are the word
+/// `help` and, before and/or after it, a chain of command names (`config pick help`,
+/// `help config pick`). `None` when it is not a help request, e.g. `put help.bas` or
+/// `put foo help` (a file named `help`).
+fn help_path(args: &[String], root: &clap::Command) -> Option<Vec<String>> {
+    let at = args.iter().position(|a| a == "help")?;
+    let mut cmd = root;
+    let mut path = Vec::new();
+    for a in args[..at].iter().chain(&args[at + 1..]) {
+        cmd = cmd.find_subcommand(a)?;
+        path.push(a.clone());
+    }
+    Some(path)
+}
+
+/// Print the help for the command at `path` (as found by [`help_path`]).
+fn print_help(root: &mut clap::Command, path: &[String]) -> Result<()> {
+    let mut cmd = root;
+    for p in path {
+        cmd = cmd.find_subcommand_mut(p).expect("help_path checked the path");
+    }
+    cmd.print_long_help()?;
+    Ok(())
+}
+
+/// A usage error: clap's message, its hint pointing to `help` instead of `--help`.
+fn usage_error(e: clap::Error, args: &[String], root: &clap::Command) -> ! {
+    use clap::error::ErrorKind;
+    if matches!(e.kind(), ErrorKind::DisplayVersion | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand) {
+        e.exit();
+    }
+    // The commands typed so far, for the hint.
+    let mut cmd = root;
+    let mut words = vec!["sde".to_string()];
+    for a in args {
+        match cmd.find_subcommand(a) {
+            Some(c) => {
+                cmd = c;
+                words.push(a.clone());
+            }
+            None if a.starts_with('-') => continue,
+            None => break,
+        }
+    }
+    let hint = format!("'{} help'", words.join(" "));
+    // `--help` / `-h` are gone: help is a word.
+    let before_dashes = args.iter().take_while(|a| *a != "--");
+    if let Some(flag) = before_dashes.into_iter().find(|a| *a == "--help" || *a == "-h") {
+        eprintln!("error: there is no {flag}: help is a word. Try {hint}.");
+        std::process::exit(2);
+    }
+    // With clap's help switched off, its message has no hint of its own.
+    eprint!("{}", e.render());
+    eprintln!("\nFor more information, try {hint}.");
+    std::process::exit(2);
+}
+
 fn run() -> Result<()> {
-    let cli = Cli::parse();
+    let args: Vec<String> = std::env::args().collect();
+    let mut root = cli_command();
+    if let Some(path) = help_path(&args[1..], &root) {
+        return print_help(&mut root, &path);
+    }
+    let matches = match root.clone().try_get_matches_from(&args) {
+        Ok(m) => m,
+        Err(e) => usage_error(e, &args[1..], &root),
+    };
+    let cli = <Cli as clap::FromArgMatches>::from_arg_matches(&matches).map_err(|e| anyhow::anyhow!("{e}"))?;
     let config = Config::load_with(&cli.set)?;
     for p in config.problems() {
         eprintln!("WARNING: ~/.sderc: {p}");
@@ -1079,17 +1169,45 @@ fn run_stdio(typed: Option<Device>, eol: LineEnding, config: &Config) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::CommandFactory;
+
+    fn words(s: &str) -> Vec<String> {
+        s.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn help_is_a_word() {
+        let root = cli_command();
+        let path = |s: &str| help_path(&words(s), &root);
+        assert_eq!(path("help"), Some(vec![]));
+        assert_eq!(path("config help"), Some(words("config")));
+        assert_eq!(path("config pick help"), Some(words("config pick")));
+        assert_eq!(path("help config pick"), Some(words("config pick")));
+        assert_eq!(path("config help pick"), Some(words("config pick")));
+        assert_eq!(path("put help.bas"), None);
+        assert_eq!(path("put foo help"), None);
+        assert_eq!(path("config frob help"), None);
+        assert_eq!(path("get"), None);
+    }
+
+    #[test]
+    fn there_is_no_help_option() {
+        fn check(c: &clap::Command) {
+            assert!(c.get_arguments().all(|a| a.get_long() != Some("help") && a.get_short() != Some('h')), "{}", c.get_name());
+            assert!(c.find_subcommand("help").is_none(), "{} has a help subcommand", c.get_name());
+            c.get_subcommands().for_each(check);
+        }
+        check(&cli_command());
+    }
 
     /// Every option is a setting with the same name (Manual §4.1), except the ones that
     /// belong to one file, `-q` (the opposite of `verbose`) and `--set` itself.
     #[test]
     fn every_option_is_a_setting() {
-        let cli = Cli::command();
+        let cli = cli_command();
         for cmd in cli.get_subcommands() {
             for arg in cmd.get_arguments() {
                 let Some(long) = arg.get_long() else { continue };
-                if ["help", "version", "set", "quiet"].contains(&long)
+                if ["version", "set", "quiet"].contains(&long)
                     || sharpdx::config::NOT_SETTINGS.contains(&long)
                 {
                     continue;

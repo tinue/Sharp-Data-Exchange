@@ -87,6 +87,8 @@ GitHub release notes, so keep entries user-facing.
 
 ### Changed
 
+- **Help is a word**: `sde help`, `sde get help`, `sde config pick help` (or `sde help config pick`). `-h` /
+  `--help` are gone; typing one says what to type instead. Bare `sde` prints the overview.
 - **`get` only moves files**: the files on a tape WAV are taken off with `convert tape.wav[:NAME]` (`get
   tape.wav` stops and names the `convert` command). `convert` takes `tape.wav:NAME` for one file.
 - Help texts describe the decision chain, ports by part of their name, host drives and the PC-1403.

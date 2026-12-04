@@ -254,6 +254,11 @@ flowchart LR
   a machine-code header, unpacks or writes a cassette WAV.
 - **`info`** describes what a file holds.
 - **`dir`** and **`del`** list and delete files on a floppy image.
+- **`config`** shows and changes the settings; `sde config` alone walks through a setup.
+
+**Help is a word**, not an option: `sde help` lists the commands, `sde get help` explains
+`get`, `sde config pick help` one of `config`'s actions (`sde help config pick` works too).
+There is no `--help`. `sde --version` prints the version.
 
 ### Disk images (Calc-U-1600, Calc-U-1403)
 
@@ -444,7 +449,6 @@ for tokenized BASIC, `.bin` for machine language).
 | `--raw` | Dump the received bytes verbatim, with no header/content detection at all. Requires an output file. See below. |
 | `--dry-run` | Perform the real receive, run detection, but skip the file write — reports what would have been written. |
 | `-v`, `--verbose` / `-q`, `--quiet` | See [Verbosity](#verbosity--v---q--config-default). |
-| `-h`, `--help` | Print help. (`--version`/`-V` is top-level only: `sde --version`, not `sde get --version`.) |
 
 **`--raw`:** for capturing an arbitrary byte stream that carries no serial
 header at all — for example, a hand-written assembly program that just writes
@@ -484,7 +488,6 @@ file is played as a tape.
 | `--force` | Disk images and folders only: replace an existing file of the same name. |
 | `--dry-run` | Decide, and report what would be sent (header present/added/omitted, size, addresses), without opening the port or the audio output. If the computer can't be reached now, says what is missing. |
 | `-v`, `--verbose` / `-q`, `--quiet` | See [Verbosity](#verbosity--v---q--config-default). |
-| `-h`, `--help` | Print help. (`--version`/`-V` is top-level only: `sde --version`, not `sde put --version`.) |
 
 **Header handling:**
 - A file that already carries a recognized CE-158/PC-1600 header is sent as-is.
