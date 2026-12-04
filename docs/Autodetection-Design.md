@@ -1,6 +1,9 @@
 # Design: `sde put file.bas` with no options
 
-Status: draft, first decisions taken 2026-12-02 (see §6). Nothing here is implemented.
+Status: implemented in sde 0.4.0 (2026-12-04), except `get` through the audio input (§7).
+[Manual.md](Manual.md) is the specification and wins where the two differ; this document keeps
+the reasoning. Code: `src/config.rs` (settings), `src/decide/` (steps ①–④, the decision line),
+`src/pc1403/disk.rs` (CE-140F files).
 
 Goal: the common case needs no options. Three tools get us there:
 
@@ -348,13 +351,22 @@ Taken 2026-12-02:
 
 ## 7. Still open
 
-To settle when the spec is finalized (the manual states only the intent):
+Done in 0.4.0: settings for every option (`config list/get/set/unset/pick`, `--set`, device
+scope), the decision chain ①–④ with the decision line, links per computer, port assignment and
+shortened names, audio-output selection, `.img` by structure, PC-1403 tapes (WAV read, write,
+play), PC-1403 on floppy images and host drives (checked against the ROM's `SAVE`, `SAVE …,A`,
+`SAVE M` in Calc-U-1403), `get <folder>:<pattern>`, `convert tape.wav` in place of `get`.
+Choices made while building: a `ports` clue that would rule out every computer left is not
+used (the link step then says what is missing); a dry run that can't reach the computer still
+prints the decision line, with a warning.
+
+Planned, a separate piece of work:
 
 - **`get` through the audio input**: record until the audio level drops, then decode what was
   recorded. Thresholds, timeout before any signal, several files in one recording.
 - **`get -f wav` from audio**: decode, then write a cleanly re-encoded tape, not the recording.
 
-1. **Order**: suggested order of work: (a) settings infrastructure (`list`/`unset`/`pick`,
+1. **Order** (done in this order, 2026-12-04): (a) settings infrastructure (`list`/`unset`/`pick`,
    generated keys, device scope), (b) device profiles plus the link axis, (c) audio-output
    selection, (d) keyword device detection, (e) extension detector and `.img` structure
    detector, (f) port↔device binding. (a)+(b) alone already remove most of the `-d` options.
@@ -364,8 +376,8 @@ To settle when the spec is finalized (the manual states only the intent):
       WAVs (`CSAVE` with and without password, `CSAVE M`, `PRINT#`, a 120-byte body) and
       settles the open label of a simple variable in `PRINT#` files. Done 2026-12-04: every
       one of these saves loads back by `CLOAD`, `CLOAD M` or `INPUT#` in the emulator, and the
-      program bytes of a `CSAVE` equal sde's `.img` of the same listing. The simple
-      variable's label is still to be read from the `PRINT#` tapes.
+      program bytes of a `CSAVE` equal sde's `.img` of the same listing. A simple variable
+      has DIM 1 = DIM 2 = 0 (PC-1403-Ref `Shared/Tape-Format.md`).
    2. **The emulator is the source for every file type.** It runs the same ROM, so its tapes
       carry the bytes the real machine writes; no real recording per file type is needed.
    3. **The real PC-1403H and CE-126P check the raw audio only**, because the physics of the
@@ -374,7 +386,7 @@ To settle when the spec is finalized (the manual states only the intent):
       (2026-12-04, line input, about −26 dBFS; loads in the emulator only when amplified, as
       such a recording would on the machine); `CLOAD` of an emulator-recorded WAV through EAR
       (level and polarity) is still to do.
-   4. **WAV codec here**, on top of the existing `.tap` bytes (`src/pc1403/tape.rs`): written
+   4. **WAV codec here** (done, 0.4.0), on top of the existing `.tap` bytes (`src/pc1403/tape.rs`): written
       WAVs checked by `CLOAD` in the emulator, the reader by the emulator recordings and, for
       tolerance to real audio, the real one. Once `sde get` and `sde put` play and record
       PC-1403 tapes, the real machine validates them.

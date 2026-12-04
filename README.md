@@ -1,11 +1,18 @@
 # Sharp-Data-Exchange (`sde`)
 
-Transfer BASIC programs and machine-language code to/from a Sharp PC-1500 /
-PC-1500A / PC-1600 pocket computer over serial, read and write files on
-[Calc-U-1600](https://github.com/tinue/Calc-U-1600) CE-1600F floppy images, read and
-write cassette-tape WAV files (and play them to a CE-150 / CE-1600P through the sound
-output), and tokenize/de-tokenize BASIC listings offline — PC-1403 / PC-1403H BASIC and
-tape images (`.tap`) included — no Java runtime, a single self-contained binary. This is the
+Transfer BASIC programs and machine-language code to and from a Sharp PC-1500 /
+PC-1500A / PC-1600 / PC-1403 / PC-1403H pocket computer (over serial, to the Calc-U-1600
+emulator, or as a cassette tape through the audio output), read and write files on the
+floppy images and host drives of the [Calc-U](https://github.com/tinue/Calc-U-1600)
+emulators (CE-1600F, CE-140F), read and write cassette-tape WAV files, and tokenize /
+de-tokenize BASIC listings offline. No Java runtime, a single self-contained binary.
+
+**No options needed** (0.4.0): `sde put globe.bas` works out which computer the program is
+for (from a header, its keywords and characters, the ports plugged in), how to reach it and
+on which port, and prints its decision on one line. Every option can be made a setting, per
+computer. The [**User Manual**](docs/Manual.md) describes how sde decides, every option and
+the settings; this README covers installation, the hardware, the file formats and
+troubleshooting. This is the
 Rust reimplementation of the Java
 [`SharpDataExchangeJava`](https://github.com/tinue/SharpDataExchangeJava), with
 **byte-identical `convert` output** to the Java tool on the checked-in fixtures.
@@ -112,38 +119,45 @@ Wiring (pin 1 is the rightmost pin of the PC-1600's 15-pin connector):
 
 Do not connect the red (5V) wire of the adapter.
 
-### Serial Port Auto-Detection
+### PC-1403 / PC-1403H: CE-126P (audio)
 
-`sde` automatically detects the serial port for `pc1500`, `pc1500a`, and
-`pc1600`:
+The PC-1403 has no serial interface sde can use; it loads programs from tape. Connect the
+computer's headphone output to the CE-126P's tape input (the plug that normally goes into
+the recorder's `EAR` socket) and turn the volume up. `sde put program.bas` plays the tape
+when the program is for the PC-1403; type `CLOAD` (`CLOAD M` for machine code) first. Pick
+the output once with `sde config pick audio.output`. Receiving from the PC-1403 through the
+audio input is planned.
+
+### Serial Ports
+
+`sde` finds the serial port for the PC-1500 and PC-1600:
 
 - **macOS**: looks for `cu.usb*`
 - **Linux**: looks for `ttyACM*` or `ttyUSB*`
-- **Windows**: not yet implemented — always pass `--port` explicitly
+- **Windows**: not yet implemented — always pass `--port` explicitly, or set it
 
-If more than one matching port is present, or auto-detection isn't supported on
-your platform, use `-p`/`--port` to specify the port explicitly.
+With both computers' cables plugged in, assign each port to its computer once
+(`sde config pick pc1500.port`, `sde config pick pc1600.port`): the port then also tells
+sde which computer a file goes to. `--port` and the settings accept a part of the name
+that matches one port (`--port FTD4`). See [Manual §2.4](docs/Manual.md#24-which-link-and-which-port).
 
 ### Emulators (`pc1600emul`)
 
 To exchange data with a PC-1600 emulator instead of real hardware, use
 `--device pc1600emul`. The emulator is reached over a host pseudo-terminal, which
 the Calc-U-1600 emulator creates while it runs as a file always named
-`calcu1600-rs232c.serial` inside some directory. Pseudo-terminal paths are never
-auto-detected, so `sde` needs to know that directory — either given
-per-invocation with `--port <full-path-to-calcu1600-rs232c.serial>`, or configured
-once as a default **directory** (see [Config file](#config-file)):
+`calcu1600-rs232c.serial` inside some directory: the setting `emulator.dir` (default
+`/tmp`), or `--port <full-path-to-calcu1600-rs232c.serial>`:
 
 ```
-sde config set pc1600emul.port /tmp/my-emulator-dir
-sde put myprogram.bas --device pc1600emul       # uses /tmp/my-emulator-dir/calcu1600-rs232c.serial
+sde config set emulator.dir /tmp/my-emulator-dir
+sde put myprogram.bas -d pc1600emul       # uses /tmp/my-emulator-dir/calcu1600-rs232c.serial
 ```
 
-`sde config set pc1600emul.port <dir>` stores the *directory*, not the full
-port path — `sde` always appends the fixed filename `calcu1600-rs232c.serial` itself.
-If you never set this, the default directory is `/tmp`, so
-`--device pc1600emul` with no `--port` and no config resolves to
-`/tmp/calcu1600-rs232c.serial` out of the box.
+`pc1600emul` is short for the PC-1600 reached through the emulator. The PC-1600's links
+are serial, then the emulator: without a serial port plugged in, `sde put globe.bas` uses
+the emulator when its socket file exists. (The old key `pc1600emul.port` is still read as
+`emulator.dir`.)
 
 `pc1600emul` sends the same data as `pc1600`, but a pseudo-terminal has no
 handshake lines: it never uses RTS/CTS and always paces the transfer like the
@@ -163,9 +177,10 @@ sde convert myprogram.bas       # -> myprogram.bbas (CE-158 header + tokens)
 ### Load a program from a cassette WAV, or play one to the pocket computer
 
 ```
-sde info game.wav               # what's on the tape (PC-1500 or PC-1600, every file)
-sde get game.wav                # -> GAME.bas (de-tokenized listing) / GAME.bin
+sde info game.wav               # what's on the tape (PC-1500, PC-1600 or PC-1403, every file)
+sde convert game.wav            # -> GAME.bas (de-tokenized listing) / GAME.bin
 sde put myprogram.bas -f wav    # play it as a tape; type CLOAD on the pocket computer
+sde put charset.bas             # a PC-1403 program (DECI): played as a tape, no -f wav needed
 ```
 
 ### Receive a BASIC program from the PC-1500
@@ -193,9 +208,13 @@ sde put myprogram.bas
 ### Receive from / send to the PC-1600
 
 ```
-sde get myprogram.bas --device pc1600
-sde put myprogram.bas --device pc1600
+sde put globe.bas      # globe.bas: BASIC listing → PC-1600 (keywords: PSET, LLINE) → serial …
+sde get myprogram.bas  # the port assigned to the PC-1600, or -d pc1600
 ```
+
+A listing that only uses keywords every computer has goes to the first computer of the
+setting `device` (built in: PC-1500); `-d pc1600` or `sde config set device pc1600`
+changes that.
 
 See [Pocket Computer Commands](#pocket-computer-commands) for the PC-1600's
 one-time-per-session serial setup commands.
@@ -215,16 +234,17 @@ Pocket Computer, `get` pairs with a **save** command (`CSAVE`, `SAVE`) and `put`
 flowchart LR
     host["Files on the PC<br/>.bas .bbas .bin …"]
     pc["Pocket computer<br/>(serial)"]
-    floppy["Calc-U-1600 floppy image<br/>disk.floppy.yaml:A:"]
-    folder["Folder as PC-1600 disk<br/>(Calc-U-1600 S3:)"]
+    floppy["Floppy image (PC-1600, PC-1403)<br/>disk.floppy.yaml:A:"]
+    folder["Host drive<br/>(Calc-U S3: / X:)"]
     wav["Cassette WAV"]
-    audio["Audio output →<br/>CE-150 / CE-1600P"]
+    audio["Audio output →<br/>CE-150 / CE-1600P / CE-126P"]
     host -- put --> pc
     pc -- get --> host
     host -- put --> floppy
     floppy -- get --> host
     host -- put --> folder
-    wav -- "get, convert" --> host
+    folder -- get --> host
+    wav -- convert --> host
     host -- "convert -f wav" --> wav
     host -- "put -f wav" --> audio
 ```
@@ -234,11 +254,11 @@ flowchart LR
 - **`info`** describes what a file holds.
 - **`dir`** and **`del`** list and delete files on a floppy image.
 
-### Disk images (Calc-U-1600)
+### Disk images (Calc-U-1600, Calc-U-1403)
 
-`get` and `put` can also take a file off, or store one on, a CE-1600F floppy image
-of the [Calc-U-1600](https://github.com/tinue/Calc-U-1600) emulator
-(`<name>.floppy.yaml`) instead of talking to the serial port. `dir` lists such an
+`get` and `put` can also take a file off, or store one on, a floppy image of the
+Calc-U emulators (`<name>.floppy.yaml`) instead of talking to the pocket computer. The
+same image goes into Calc-U-1600's CE-1600F and Calc-U-1403's CE-140F. `dir` lists such an
 image and `del` deletes files from it. A file on the image is addressed as
 
 ```
@@ -250,8 +270,10 @@ image and `del` deletes files from it. A file on the image is addressed as
 - Names are 8.3 and upper-case on the disk (`prog.bas` is stored as `PROG.BAS`).
 - `get` and `del` accept `*` and `?` wildcards (DOS rules: `*.BAS`, `G*.*`, `*`).
   Quote them so the shell doesn't expand them: `'disk.floppy.yaml:A:*.BAS'`.
-- The floppy is PC-1600 media, so everything is PC-1600: BASIC is tokenized with the
-  PC-1600 keyword table, and files with a PC-1500 (CE-158) header are refused.
+- Each file is stored for its own computer, found as for `put` (`-d`, a header, keywords,
+  characters, the setting `device`): a PC-1600 program in the PC-1600's form, a PC-1403
+  program as the PC-1403 `SAVE`s it. A file only loads on the computer it was made for.
+  The PC-1500 has no disk drive: its files and `-d pc1500` are refused.
 - The image is always rewritten whole and atomically, and only if every file of the
   command succeeded — a failing `put` of three files stores none of them.
 
@@ -265,28 +287,28 @@ filesystem inside a side is Sharp's (see the `PC-1600-Ref` corpus,
 
 ### Cassette WAV files
 
-The CE-150 (PC-1500 / PC-1500A) and the CE-1600P (PC-1600, MODE 0) save programs to
-cassette; a recording of such a tape is a WAV file. `sde` reads one wherever it reads
-a file, **recognized by content** (any `.wav` name, or none):
+The CE-150 (PC-1500 / PC-1500A), the CE-1600P (PC-1600, MODE 0) and the CE-126P
+(PC-1403) save programs to cassette; a recording of such a tape is a WAV file. `sde` reads
+one wherever it reads a file, **recognized by content** (any `.wav` name, or none):
 
-- `sde info tape.wav` names the tape format — PC-1500 (CE-150) or PC-1600 (CE-1600P) —
-  and every file on it, with its type, name, addresses and content.
-- `sde get tape.wav [output]` and `sde convert tape.wav [output]` write each file on
-  the tape as `get` writes a received one (BASIC as a listing, machine code with its
-  header). `tape.wav:NAME` picks one file of several.
+- `sde info tape.wav` names the tape format — PC-1500 (CE-150), PC-1600 (CE-1600P) or
+  PC-1403 (CE-126P) — and every file on it, with its type, name, addresses and content.
+- `sde convert tape.wav [output]` writes each file on the tape as `get` writes a received
+  one (BASIC as a listing, machine code with its header; PC-1403 machine code as a `.tap`).
+  `tape.wav:NAME` picks one file of several.
 - `sde put tape.wav` sends the file on the tape over serial (or onto a floppy image,
   `sde put tape.wav disk.floppy.yaml:A:`).
 
 A WAV is **written only with `-f wav`**; no default changes:
 
 - `sde convert prog.bas -f wav` / `sde get -f wav` write a WAV file,
-- `sde put prog.bas -f wav` plays the tape through the computer's **default audio
-  output** — for loading programs into a pocket computer that has a CE-150 or
-  CE-1600P (with a cable from the headphone jack to the recorder input) but no CE-158
-  serial interface.
+- `sde put prog.bas -f wav` plays the tape through the audio output (the setting
+  `audio.output`, else the system default) — for loading programs into a pocket computer
+  that has a CE-150 or CE-1600P (with a cable from the headphone jack to the recorder
+  input) but no serial interface. For the PC-1403, whose only link is audio, `put` plays
+  the tape without `-f wav`.
 
-The tape format follows the file's header (CE-158 → PC-1500, PC-1600 header →
-PC-1600), else `--device`.
+The tape format follows the computer sde decides on (a header, keywords, `-d`, …).
 
 **Reading is tolerant, but safe.** Recordings may be at any sample rate from 5 kHz, 8 to
 32 bits or float, mono or stereo (the louder channel is used), quiet (down to about
@@ -301,7 +323,8 @@ tone (PC-1500 about 8 s); sde writes about 2 s (PC-1500) or 3 s (PC-1600) by def
 enough for `CLOAD` with the recorder on the remote. `--leader <seconds>` sets any
 length, `--leader rom` the original one.
 
-Supported: BASIC programs and machine code on both, plus the PC-1500's Reserve Area.
+Supported: BASIC programs and machine code on all three, the PC-1500's Reserve Area and
+the PC-1403's `PRINT#` data (shown by `info`).
 PC-1500 `DAT` / `DEF` files and PC-1600 ASCII (`CSAVE ,A`) and data files are
 recognized and reported, but not converted.
 
@@ -311,12 +334,14 @@ For `get`: start `sde get` first, then issue the save command on the Pocket
 Computer. For `put`: issue the load command on the Pocket Computer first, then
 run `sde put`. The device does not buffer outgoing data, so the ordering matters.
 
-### Content detection, never file names
+### What a file is: extension first, then content
 
-`sde` identifies data type from its content, not the file name or extension —
-`.bas`, `.bin`, or any other extension can be used freely for `get`/`put`/`convert`
-input files. A `.bas` file holding tokenized BASIC (as a PC-1600 disk stores it) is
-fine; `-v` mentions it.
+sde takes the extension as the first guess (`.bas` a listing, `.bin` machine code, `.tap`
+a PC-1403 tape image, `.txt` text, …) and checks the content. If the content doesn't fit,
+the extension is ignored and the content decides; the decision line says so (`prog.bas:
+machine code, CE-158 header (extension .bas ignored)`). A `.txt` file stays text even when
+it looks like a listing. The table is a setting (`ext.<x>`), and `detect.extension = off`
+goes by content alone. Details: [Manual §2.2](docs/Manual.md#22-what-is-the-file).
 
 When sde names a file it writes, it uses one convention everywhere (serial, disk image,
 tape, `convert`):
@@ -332,9 +357,9 @@ tape, `convert`):
 | Text | `.txt` | — |
 | Unrecognized data | — | `.bin` |
 
-The exception is a PC-1600 disk (a floppy image or a [host folder](#calc-u-1600-host-drive-s3)):
-there BASIC is `NAME.BAS` in both forms, because that is how the PC-1600 itself saves
-it.
+The exception is a disk (a floppy image or a [host drive](#calc-u-1600-host-drive-s3)):
+there BASIC is `NAME.BAS` in both forms, because that is how the PC-1600 and the PC-1403
+save it.
 
 ### Scope: BASIC, machine language, Reserve Area, and Variables
 
@@ -351,7 +376,7 @@ error). `-v`/`--verbose` narrates every non-obvious decision made along the way
 which content type was detected, etc.) to stderr. `-q`/`--quiet` is *not* a
 lower verbosity than the default — it exists only to force narration off for
 one invocation when a config-file default has turned it on. Precedence:
-`-v` > `-q` > config file `verbose` setting > off.
+`-v` > `-q` > the setting `verbose` > off.
 
 ### `--dry-run`
 
@@ -368,28 +393,25 @@ one invocation when a config-file default has turned it on. Precedence:
 
 ### Config file
 
-`sde` reads optional defaults from `~/.sderc` (`%USERPROFILE%\.sderc` on
-Windows) — a plain `key = value` text file, modeled on `git config --global`
-but simpler (no sections, no nesting). It's entirely optional; nothing breaks
-if it's absent. Manage it with `sde config get/set` rather than hand-editing,
-though the format is simple enough to edit directly if you prefer.
-
-Keys:
-
-| key | meaning |
-|---|---|
-| `pc1600emul.port` | **directory** holding the `pc1600emul` pseudo-terminal socket, whose filename is always `calcu1600-rs232c.serial`. Defaults to `/tmp` when unset — i.e. `/tmp/calcu1600-rs232c.serial` — if `--port` is also not given. |
-| `verbose` | default verbosity (`true`/`false`) when neither `-v` nor `-q` is given |
-
-An explicit `--port`/`-v`/`-q` on the command line always overrides the config
-file.
+`sde` reads settings from `~/.sderc` (`%USERPROFILE%\.sderc` on Windows), a plain
+`key = value` text file; nothing breaks if it's absent. **Every option is a setting**
+(`eol = lf`, `leader = rom`, …) except `--start-address`, `--run-address`, `--raw`,
+`--force` and `--name`, plus settings without an option: `device` (the order in which
+computers are preferred), `link`, `port`, `emulator.dir`, `audio.output`,
+`detect.extension`, `detect.device`, `ext.<x>`. A setting can be for one computer only:
+`pc1600.port`, `pc1600.eol`. Keys and values are checked; `--set key=value` sets one for
+a single command. The full list: [Manual §4](docs/Manual.md#4-configuration).
 
 ```
-sde config set pc1600emul.port /tmp/my-emulator-dir
-sde config set verbose true
-sde config get verbose
-sde config get pc1600emul.port
+sde config                          # every setting, its value and where it comes from
+sde config set device pc1600, pc1403
+sde config pick pc1600.port         # choose from the ports plugged in
+sde config pick audio.output        # choose from the audio outputs
+sde config unset device
+sde put prog.bas --set eol=crlf
 ```
+
+An option typed on the command line always wins over a setting.
 
 ---
 
@@ -407,15 +429,15 @@ If `<output-file>` is omitted, the filename is derived from the serial header
 sent by the Pocket Computer; if the header also lacks a filename, `unnamed` is
 used (a warning is printed in both fallback cases). If a filename is given but
 lacks an extension, one is appended based on the data type and `--format`, per the
-[extension table](#content-detection-never-file-names) (`.bas` for a listing, `.bbas`
+[extension table](#what-a-file-is-extension-first-then-content) (`.bas` for a listing, `.bbas`
 for tokenized BASIC, `.bin` for machine language).
 
 | Option | Description |
 |---|---|
-| `-d`, `--device <device>` | Target device: `pc1500` (default), `pc1500a`, `pc1600`, `pc1600emul`. Configures baud rate and flow control before data arrives; decoding uses the device recorded in the received header when one is found, so an incorrect `--device` doesn't corrupt the output content — only the transport timing. |
-| `-p`, `--port <port>` | Serial port name (auto-detected if omitted; see [Serial Port Auto-Detection](#serial-port-auto-detection)). |
+| `-d`, `--device <device>` | `pc1500`, `pc1500a`, `pc1600`, `pc1600emul`. The computer when the port isn't assigned to one; default: the first of the setting `device` that has a serial port. Configures baud rate and flow control before data arrives; decoding uses the device recorded in the received header, so a wrong guess doesn't corrupt the output, and sde warns about it. (`-d pc1403`, receiving through the audio input, is planned.) |
+| `-p`, `--port <port>` | Serial port: a name or a part of one. Default: the port assigned to a computer, else the only one plugged in (see [Serial Ports](#serial-ports)). sde prints `Waiting on <port> (<computer>, <baud> baud) …`. |
 | `--no-flowcontrol` | `pc1600` only: open the port without RTS/CTS hardware flow control. Receiving needs no handshake (the host is fast enough), so this rarely matters for `get`. See [Sharp PC-1600](#sharp-pc-1600). |
-| `-f`, `--format <format>` | Output format: `ascii` (default), `binary`. `ascii` on machine-language content is rejected — machine language can't be de-tokenized, so pass `--format binary` for it. |
+| `-f`, `--format <format>` | Output format: `ascii` (default for BASIC and text), `binary` (default for machine code), `wav`. |
 | `--eol <eol>` | Line ending of a de-tokenized listing or text file: `auto` (default: CRLF on Windows, LF elsewhere), `lf`, `crlf`, `cr`. |
 | `--skip-header` | Omit the serial header from the saved binary file (`--format binary` only). The resulting file can't be auto-identified or reloaded by `sde` without it — a warning is printed. |
 | `--raw` | Dump the received bytes verbatim, with no header/content detection at all. Requires an output file. See below. |
@@ -444,20 +466,22 @@ against a checksum the sender computes independently — printed even under
 sde put [options] <input-file>
 ```
 
-Reads `<input-file>` and sends it to the Pocket Computer. Content is always
-detected from the file's bytes, never its name.
+Reads `<input-file>` and sends it to the Pocket Computer: sde decides what the file is,
+which computer it is for, and the link and port (see [Manual §2](docs/Manual.md#2-how-sde-decides)),
+and prints the decision line on stderr. Over the audio link (the PC-1403, or `-f wav`) the
+file is played as a tape.
 
 | Option | Description |
 |---|---|
-| `-d`, `--device <device>` | Target device. Optional if the file already carries a recognized header — the device is then inferred from it. A PC-1600 header always means `pc1600` (or `pc1600emul`, if given); a PC-1500-family `--device` is overridden with a warning. A CE-158 header with a PC-1600-family `--device` is an error. Without a header and without `--device`, defaults to `pc1500`. |
-| `-p`, `--port <port>` | Serial port name (auto-detected if omitted). |
+| `-d`, `--device <device>` | The computer. Default: a header or tape image decides; else the clues (keywords only one computer has, characters, the ports plugged in), then the setting `device`. `-d` that contradicts a header is an error. |
+| `-p`, `--port <port>` | Serial port or audio output: a name or a part of one. Default: the setting for the computer, else the only free USB serial port / the default audio output. |
 | `--no-flowcontrol` | `pc1600` only: disable RTS/CTS hardware flow control and pace the transfer byte-by-byte instead, like `pc1600emul`. By default a `pc1600` transfer is sent unpaced and the PC-1600's RTS throttles it. Use this when the cable has no working RTS/CTS lines (the transfer hangs); see [Sharp PC-1600](#sharp-pc-1600). |
 | `-f`, `--format <format>` | For headerless ASCII BASIC input: `binary` (default when omitted) tokenizes it before sending; `ascii` sends it line-by-line, untokenized (slower; mirrors the device's `CLOADa`/ASCII load). On input detected as [text](#text), `binary` forces it to be tokenized as a BASIC listing — the override when a listing is not recognized as BASIC. Has no effect on machine language (always sent as raw binary) or on input that already has a header (always sent as-is). |
 | `--start-address <hex>` | Load address for a **headerless** machine-language input (e.g. `38C5` or `0x38C5`). Required to send headerless machine code — see below. |
 | `--run-address <hex>` | Auto-run address for a headerless machine-language input; requires `--start-address`. Defaults to `0xFFFF` (no auto-run) if `--start-address` is given without it. |
 | `--raw` | Send a headerless machine-language file exactly as read, unmodified — even without `--start-address`. Overrides the error below. |
 | `--force` | Disk images and folders only: replace an existing file of the same name. |
-| `--dry-run` | Report what would be sent (header present/added/omitted, size, addresses), without opening the serial port. |
+| `--dry-run` | Decide, and report what would be sent (header present/added/omitted, size, addresses), without opening the port or the audio output. If the computer can't be reached now, says what is missing. |
 | `-v`, `--verbose` / `-q`, `--quiet` | See [Verbosity](#verbosity--v---q--config-default). |
 | `-h`, `--help` | Print help. (`--version`/`-V` is top-level only: `sde --version`, not `sde put --version`.) |
 
@@ -484,12 +508,13 @@ sde put [options] <file>... <directory>
 sde del [--force] [--dry-run] <image>.floppy.yaml:<side>:<NAME.EXT|pattern>...
 ```
 
-See [Disk images](#disk-images-calc-u-1600) for the addressing and the "eject first"
+See [Disk images](#disk-images-calc-u-1600-calc-u-1403) for the addressing and the "eject first"
 rule. `dir` lists name, size, date and time, attributes (`P` write-protected, `H`
 hidden, `I` unknown) and the file's type, found from its content (the directory does
 not record it), plus the free space. Without a side it lists both.
 
-What `put` stores and `get` returns, by what the file contains:
+What `put` stores and `get` returns for the PC-1600, by what the file contains (the
+PC-1403 follows below):
 
 | Content | `put` stores (default) | `get` writes (default) | Options |
 |---|---|---|---|
@@ -517,20 +542,28 @@ otherwise the host extension). A name after the side renames it (one input file 
 `--raw` writes every file exactly as stored. `--dry-run` never changes the image.
 `--port`, `--no-flowcontrol` and `--device pc1500`/`pc1500a` don't apply to images.
 
+**PC-1403 files** are stored as the PC-1403's ROM saves them on the CE-140F (checked byte
+for byte against the ROM in Calc-U-1403): a listing tokenized as `SAVE` writes it (a 16-byte
+header `FF 20 …`, then the program); `-f ascii` as `SAVE …,A` (CR LF, final `1A`); machine
+code with `--start-address` / `--run-address` as `SAVE M` (the run address is where
+`LOAD M` starts it); text in the PC-1403's characters; a `.tap` becomes the matching disk
+file. They carry no time stamp: the CE-140F has no clock. `get` writes a listing (or with
+`-f binary` the stored file, `.bbas` / `.bin`); `-d pc1403` reads a text file in the
+PC-1403's characters (√, π, ♠ …).
+
 **A folder as the disk.** With an existing directory as the last argument, `put`
 stores the files there exactly as on a floppy side: same conversions, 8.3 names, BASIC
 tokenized as `NAME.BAS`, `-f ascii` for an ASCII program, `--force` to replace,
 `--dry-run`. New files are created upper-case; an existing file is matched ignoring
 case and keeps its host spelling. A host file whose name isn't 8.3 is refused (rename
-it first). This prepares a folder for Calc-U-1600's host drive, see
-[below](#calc-u-1600-host-drive-s3). `get`, `dir` and `del` don't take a folder: the
-files are ordinary host files, so read one with `sde convert DIR/PROG.BAS`.
+it first). This prepares a folder for Calc-U-1600's or Calc-U-1403's host drive, see
+[below](#calc-u-1600-host-drive-s3). `get <folder>:<NAME|pattern>` takes files off it the
+same way (`sde get ~/s3:'*.BAS' listings/`); `dir` and `del` don't take a folder.
 
-### Cassette WAV files: `get`, `put`, `convert`
+### Cassette WAV files: `convert`, `put`, `info`
 
 ```
-sde get     [options] <tape.wav>[:<NAME>] [<output-file-or-dir>]
-sde convert [options] <tape.wav> [<output-file-or-dir>]
+sde convert [options] <tape.wav>[:<NAME>] [<output-file-or-dir>]
 sde put     [options] <tape.wav>[:<NAME>] [<image>.floppy.yaml:<side>:[<NAME.EXT>]]
 
 sde convert [options] <input> [<output.wav>] -f wav
@@ -540,12 +573,11 @@ sde put     [options] <input> -f wav
 ```
 
 See [Cassette WAV files](#cassette-wav-files). A WAV source is found by content;
-`-f wav` makes a WAV the target. Reading a WAV takes `get`'s `--format`,
-`--skip-header`, `--eol` and `--dry-run`; files are named after the file on the tape
-(`LANDER.bas`). The input to `-f wav` is anything `put` could send: a BASIC listing
-(tokenized for `--device`, default `pc1500`), tokenized BASIC or machine code with a
-header, headerless machine code with `--start-address`, a Reserve Area (SDAR), or
-another WAV (re-encoded clean).
+`-f wav` makes a WAV the target. Files taken off a tape are named after the file on the
+tape (`LANDER.bas`). The input to `-f wav` is anything `put` could send: a BASIC listing
+(tokenized for the computer sde decides on), tokenized BASIC or machine code with a
+header, a PC-1403 `.tap`, headerless machine code with `--start-address`, a Reserve Area
+(SDAR), or another WAV (re-encoded clean).
 
 | Option (with `-f wav`) | Description |
 |---|---|
@@ -578,9 +610,9 @@ content:
   or read back with `convert`. `-f img` writes the bare program lines instead, without
   a header (`.img`, as PocketTools' `bas2img` does).
 * Tokenized BASIC in → ASCII BASIC out. The input **must** carry a CE-158 or
-  PC-1600 header or be a PC-1403 tape image; a headerless tokenized payload is
-  rejected, except a bare PC-1403 image (`.img`) with `--device pc1403`: nothing in a
-  bare image says which machine it is for.
+  PC-1600 header or be a PC-1403 tape image or disk file; a headerless tokenized payload
+  is rejected, except bare program lines (`.img`), whose computer sde finds from their
+  structure.
 * Machine code **with** a CE-158 or PC-1600 header in → the bare machine code out,
   header stripped (`prog.bin` → `prog.pure.bin`). The load and run addresses are
   printed, since the output no longer records them. Bytes after the length the
@@ -594,9 +626,8 @@ content:
 Reserve Area and Variables are rejected.
 
 `.bas` is the extension for ASCII listings, `.bbas` for tokenized BASIC, `.bin` for
-machine code (see the [extension table](#content-detection-never-file-names)). The
-input's content decides what happens, never its extension; with `-v`, an extension that
-disagrees with the content is mentioned. Tokenized BASIC named `PROG.bas` (as a PC-1600
+machine code (see [What a file is](#what-a-file-is-extension-first-then-content)). An
+extension that disagrees with the content is ignored, and the decision line says so. Tokenized BASIC named `PROG.bas` (as a PC-1600
 disk names it) whose listing would get its own name is renamed to `PROG.bbas` first,
 and the listing is written to `PROG.bas`; the summary line says so, `-v` says why. If
 `PROG.bbas` exists, that is an error — give an `<outfile>`. A machine-code
@@ -613,8 +644,8 @@ not accepted).
 
 | Option | Description |
 |---|---|
-| `-d`, `--device <device>` | `pc1500` (default), `pc1500a`, `pc1600`, `pc1600emul`, `pc1403`. Selects the keyword table + header flavor when tokenizing, and the header flavor for `--start-address`. Ignored when de-tokenizing or stripping (device comes from the input header), except for a bare PC-1403 image. `pc1403` works with `convert` and `info` only. |
-| `-f`, `--format <fmt>` | `wav`: write a cassette WAV (PC-1500/1600). `img`: tokenize into bare program lines, no header (`.img`). |
+| `-d`, `--device <device>` | `pc1500`, `pc1500a`, `pc1600`, `pc1600emul`, `pc1403`. Selects the keyword table + header flavor when tokenizing, and the header flavor for `--start-address`. Default: the clues (keywords, characters), then the setting `device`. Ignored when de-tokenizing or stripping (the device comes from the input). |
+| `-f`, `--format <fmt>` | `wav`: write a cassette WAV. `img`: tokenize into bare program lines, no header (`.img`). |
 | `--eol <eol>` | Line ending for a de-tokenized listing: `auto` (default; CRLF on Windows, LF elsewhere), `lf`, `crlf`, `cr`. Ignored when tokenizing — CR and CRLF input are always accepted. |
 | `--start-address <hex>` | Add a machine-code header with this load address to a headerless input (e.g. `38C5` or `0x38C5`). PC-1500: 16-bit. PC-1600: 24-bit, bank in the top byte (e.g. `1C000` = bank 1, `C000`). |
 | `--run-address <hex>` | Auto-run address for the added header; requires `--start-address`. Default: no auto-start (`FFFF`; on the PC-1600 in the load address's bank, as `BSAVE` writes it). A PC-1403 tape image has no run address. |
@@ -653,8 +684,8 @@ sde convert game.tap
 sde convert -d pc1403 -f img game.bas
     → game.img  (bare program lines, as the PC-1403 stores them)
 
-sde convert -d pc1403 game.img
-    → game.bas  (a bare image needs the device)
+sde convert game.img
+    → game.bas  (the line structure says PC-1403)
 
 sde convert -d pc1403 code.bin --start-address E030
     → code.tap  (CSAVE M tape image, start E030)
@@ -674,9 +705,10 @@ after `REM`.
 
 Its file header is a tape image, `.tap`: the bytes of a `CSAVE` / `CSAVE M` file with
 all checksums, as PocketTools (`bin2wav --tap`) and SharpManager write them; sde writes
-the same bytes as PocketTools. Read: BASIC (with or without password) and machine code;
-written: BASIC and machine code. PC-1403 cassette WAVs, serial and disk transfer are not
-supported yet. The formats in circulation: [docs/PC-1403-File-Formats.md](docs/PC-1403-File-Formats.md).
+the same bytes as PocketTools. Read: BASIC (with or without password), machine code and
+`PRINT#` data; written: BASIC and machine code. Cassette WAVs (CE-126P) are read and
+written, and played with `put`; floppy images and host drives (CE-140F) hold its `SAVE`
+files. Receiving through the audio input is planned. The formats in circulation: [docs/PC-1403-File-Formats.md](docs/PC-1403-File-Formats.md).
 
 With `-v`:
 
@@ -716,14 +748,15 @@ LH5801 machine code, CE-158 header
 |---|---|
 | `PC-1500 tokenized BASIC program, CE-158 header` / `PC-1600 tokenized BASIC program, PC-1600 header` | header, name (CE-158), payload size, line count, line-number range |
 | `LH5801 machine code, CE-158 header` / `Z80 (SC7852) machine code, PC-1600 header` | header, name (CE-158), load / end / run address (PC-1600 with its bank), payload size |
-| `PC-1403 tokenized BASIC program, PC-1403 tape image` / `SC61860 machine code, PC-1403 tape image (CSAVE M)` | name, tape ID, password, payload size; line count and range (BASIC); load / end address and the four unsettled header bytes (machine code). A checksum that does not match is a warning |
+| `PC-1403 tokenized BASIC program, PC-1403 tape image` / `SC61860 machine code, PC-1403 tape image (CSAVE M)` / `PC-1403 variables saved by PRINT#, PC-1403 tape image` | name, tape ID, password, payload size; line count and range (BASIC); load / end address and the four unsettled header bytes (machine code); the blocks (`PRINT#`). A checksum that does not match is a warning |
+| `PC-1403 tokenized BASIC program, disk file (SAVE)` / `SC61860 machine code, PC-1403 disk file (SAVE M)` | payload size, line count and range; load / end / entry address |
 | `ASCII BASIC listing` | line count, line-number range, line endings, `1A` end mark, which keyword tables (PC-1500, PC-1600, PC-1403) tokenize it |
 | `Reserve Area, CE-158 header` / `Reserve Area, SDAR text` | name, number of assigned keys |
 | `Variables, CE-158 header` / `Variables, SDAV text` | name, number of variables |
 | `Plain text` | line count, line endings, `1A` end mark |
 | `probably LH5801 machine code, no header (heuristic)` / `probably Z80 (SC7852) machine code, no header (heuristic)` / `binary data, no header; CPU not recognized` | size |
-| `PC-1500 (CE-150) cassette WAV: …` / `PC-1600 (CE-1600P, MODE 0) cassette WAV: …` | sample rate, bits, channels, length, level; for one file on the tape its tape speed, save date (PC-1600) and the details of its content as above; for several, one line per file. Damaged or unsupported files appear as `warning:` lines with their position on the tape. |
-| `WAV file, no PC-1500 / PC-1600 tape signal found` | the audio facts |
+| `PC-1500 (CE-150) cassette WAV: …` / `PC-1600 (CE-1600P, MODE 0) cassette WAV: …` / `PC-1403 (CE-126P) cassette WAV: …` | sample rate, bits, channels, length, level; for one file on the tape its tape speed, save date (PC-1600) and the details of its content as above; for several, one line per file. Damaged or unsupported files appear as `warning:` lines with their position on the tape. |
+| `WAV file, no tape signal found` | the audio facts |
 
 Problems appear as `warning:` lines: a payload shorter than the header says, trailing
 bytes after it, `00` noise before the header, a header cut short, a BASIC payload that
@@ -745,14 +778,17 @@ The `kind:` line is the same one-word token the library returns from
 `sde_file_kind` / `sde_file_info` (`ml-lh5801`, `basic-pc1600`, `raw-z80`, …) — see
 [File kind (program loaders)](library.md#file-kind-program-loaders).
 
-### `config` — Read/write a default in `~/.sderc`
+### `config` — Settings in `~/.sderc`
 
 ```
+sde config [list]
 sde config get <key>
 sde config set <key> <value>
+sde config unset <key>
+sde config pick <key>
 ```
 
-See [Config file](#config-file) for the keys and the precedence rules.
+See [Config file](#config-file) and [Manual §4](docs/Manual.md#4-configuration).
 
 ---
 
@@ -1044,8 +1080,9 @@ programs from the internet exceed. Fill the folder with tokenized copies:
 sde put -v *.bas ~/pc1600/s3/
 ```
 
-Each listing is tokenized for the PC-1600 and stored as `NAME.BAS`; `-v` notes that
-the file is binary despite the `.BAS`. To compare an ASCII load with a binary one,
+Each listing is tokenized for its computer (PC-1600, or PC-1403 for Calc-U-1403's host
+drive `X:`) and stored as `NAME.BAS`; `-v` notes that the file is binary despite the
+`.BAS`. `sde get ~/pc1600/s3:'*.BAS' listings/` takes them back as listings. To compare an ASCII load with a binary one,
 store the listing as well, under a second name:
 `cp game.bas gamea.bas && sde put -f ascii gamea.bas ~/pc1600/s3/`. Names must be 8.3.
 On the PC-1600: `LOAD "S3:GAME.BAS"`.
@@ -1060,8 +1097,9 @@ sde put lander.bas -f wav       # prints what to type, waits for Enter
 ```
 
 Type `CLOAD` on the PC-1500, then press Enter on the computer. For machine code,
-`sde put mc.bin -f wav --start-address 7C01` and `CLOAD M`. For a PC-1600 with
-CE-1600P, add `-d pc1600` for a listing.
+`sde put mc.bin -f wav --start-address 7C01` and `CLOAD M`. A PC-1600 listing (one with
+a PC-1600 keyword, or `-d pc1600`) becomes a CE-1600P tape; to make that the PC-1600's
+default, `sde config set pc1600.link audio`. A PC-1403 program plays without `-f wav`.
 
 ### Digitize an old cassette
 
@@ -1069,16 +1107,16 @@ Record the tape with any audio program (mono or stereo, 44.1 or 48 kHz), then:
 
 ```
 sde info tape.wav               # which files survived, and how fast the tape ran
-sde get tape.wav programs/      # every file on it
+sde convert tape.wav programs/  # every file on it
 sde convert tape.wav clean.wav -f wav   # a clean copy for playing back later
 ```
 
 ### Set up `pc1600emul` once, then omit `--port` every time
 
 ```
-sde config set pc1600emul.port /tmp/my-emulator-dir
-sde put myprogram.bas --device pc1600emul     # uses /tmp/my-emulator-dir/calcu1600-rs232c.serial
-sde get --device pc1600emul
+sde config set emulator.dir /tmp/my-emulator-dir
+sde put myprogram.bas -d pc1600emul     # uses /tmp/my-emulator-dir/calcu1600-rs232c.serial
+sde get -d pc1600emul
 ```
 
 Or rely on the built-in `/tmp` default and skip `config set` entirely, if your
@@ -1102,7 +1140,7 @@ sde get myprogram.bas --port /dev/cu.usbserial-A50285BI
 
 **`sde` exits immediately with a port error (`get`/`put`)**
 The serial port wasn't found or auto-detection was ambiguous/unsupported on
-your platform (see [Serial Port Auto-Detection](#serial-port-auto-detection)).
+your platform (see [Serial Ports](#serial-ports)).
 Use `--port` to specify it explicitly.
 
 **`ERROR 67` on the PC-1500 when loading ASCII**
@@ -1125,9 +1163,16 @@ The input has no recognizable header and no `--start-address` was given. Either
 supply `--start-address` (and optionally `--run-address`), or pass `--raw` if
 the bytes are intentionally headerless and should be sent exactly as-is.
 
-**`get` refuses with "machine language cannot be converted to ASCII"**
-The received content is machine language, and `--format` was `ascii` (the serial
-default). Machine language can't be de-tokenized — pass `--format binary`.
+**"several pocket computers fit" / the program went to the wrong computer**
+Nothing in the file tells the computers apart (a listing with only common keywords),
+and the setting `device` couldn't decide among the ones left. The error names what would
+decide: `-d`, or `sde config set device pc1600, pc1403` to prefer a computer. The
+decision line always shows what sde chose and why; `-v` adds what each clue ruled out.
+
+**The PC-1403 does not load the tape (`put` over audio)**
+Check the cable goes into the CE-126P's tape input (the `EAR` plug), and turn the volume
+up; start `CLOAD` before pressing Enter in sde. `sde config pick audio.output` chooses
+the output when the system default is not the one the cable is on.
 
 **Data corruption or incomplete transfer (PC-1500)**
 The PC-1500 requires paced transmission; `sde` applies a 1 ms delay between
@@ -1175,9 +1220,11 @@ buffer.
 Implemented: `convert` (offline tokenize/de-tokenize), `get`/`put` (serial
 transfer) for **BASIC programs, machine-language programs, text, Reserve Area, and
 Variables** (the latter two PC-1500/1500A-only, `get`/`put`-only), `dir`/`get`/`put`/
-`del` on Calc-U-1600 floppy images, `put` to a folder used as a PC-1600 disk,
-cassette WAV files (PC-1500 + CE-150, PC-1600 +
-CE-1600P in MODE 0: read, write, play), and `config` (per-user defaults).
+`del` on Calc-U floppy images, `get`/`put` on host drives (PC-1600 and PC-1403),
+cassette WAV files (PC-1500 + CE-150, PC-1600 + CE-1600P in MODE 0, PC-1403 + CE-126P:
+read, write, play), and settings for every option.
+
+Planned: `get -d pc1403`, receiving from the PC-1403 through the audio input.
 
 Won't implement (permanent decisions, not just currently-undone work):
 
@@ -1196,8 +1243,9 @@ Not implemented (may change):
   recognized but not converted; a PC-1600 in MODE 1 writes no tapes of its own (it reads
   PC-1500 tapes, which sde writes with `-d pc1500`). Big-endian (RIFX), RF64 and
   compressed WAV files are not read. Other Sharp pocket computers' tapes (PC-1261,
-  PC-1401, …) are not recognized.
-- Disk images: only CE-1600F floppies (`.floppy.yaml`) and folders (`put` only).
+  PC-1401, …) are not recognized; a PC-1403 `PRINT#` tape is shown by `info`, not
+  converted.
+- Disk images: only Calc-U floppies (`.floppy.yaml`) and folders.
   PC-1600 RAM-disk card images, raw `.img` dumps, and formatting a side (`INIT`) are
   not supported; real 2.5″ disks can't be read at all.
 - Whether the PC-1600 protocol has header types equivalent to Reserve Area/Variables

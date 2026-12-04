@@ -74,6 +74,10 @@ GitHub release notes, so keep entries user-facing.
   `Waiting on <port> (<computer>, <baud> baud) …`, warns when the file came from another computer than expected,
   and writes machine code as binary without `-f binary`.
 
+- **Documentation**: `docs/Manual.md` is the user manual for 0.4.0 (receiving through the audio input marked
+  planned); the README points to it and describes the PC-1403, settings and host drives;
+  `docs/Autodetection-Design.md` records what was built.
+
 ### Changed
 
 - **`get` only moves files**: the files on a tape WAV are taken off with `convert tape.wav[:NAME]` (`get
