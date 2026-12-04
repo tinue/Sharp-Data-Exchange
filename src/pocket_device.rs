@@ -1,4 +1,4 @@
-//! The four `get`/`put` transport targets.
+//! The five `get`/`put` transport targets.
 //!
 //! This is a strict superset of [`crate::registry::Device`]: the pure tokenizer/header
 //! core only needs to know "CE-158 flavor" vs. "PC-1600 flavor" (`registry::Device`),
@@ -15,20 +15,23 @@ pub enum PocketDevice {
     Pc1500a,
     Pc1600,
     Pc1600Emul,
+    /// A PC-1500 in Calc-U-1600, or a PC-1600 there as a PC-1500: the emulated CE-158's
+    /// pseudo-terminal.
+    Pc1500Emul,
 }
 
 impl PocketDevice {
     pub fn is_pc1500_family(self) -> bool {
-        matches!(self, Self::Pc1500 | Self::Pc1500a)
+        matches!(self, Self::Pc1500 | Self::Pc1500a | Self::Pc1500Emul)
     }
 
     pub fn is_pc1600_family(self) -> bool {
         matches!(self, Self::Pc1600 | Self::Pc1600Emul)
     }
 
-    /// True for the pseudo-terminal emulator link, which has no modem-control lines.
+    /// True for the pseudo-terminal emulator links, which have no modem-control lines.
     pub fn is_emulator(self) -> bool {
-        self == Self::Pc1600Emul
+        matches!(self, Self::Pc1600Emul | Self::Pc1500Emul)
     }
 
     /// Reject `--no-flowcontrol` for every device but a real PC-1600: the others never
@@ -94,6 +97,7 @@ impl PocketDevice {
             Self::Pc1500a => "pc1500a",
             Self::Pc1600 => "pc1600",
             Self::Pc1600Emul => "pc1600emul",
+            Self::Pc1500Emul => "pc1500emul",
         }
     }
 }
@@ -157,10 +161,24 @@ mod tests {
     }
 
     #[test]
+    fn pc1500_emulator_facts() {
+        let d = PocketDevice::Pc1500Emul;
+        assert!(d.is_pc1500_family());
+        assert!(d.is_emulator());
+        assert!(!d.uses_hardware_flow_control(false));
+        assert!(d.is_paced_send(false));
+        assert!(d.check_no_flow_control(true).is_err());
+        assert_eq!(d.idle_timeout_ms(), 5000);
+        assert_eq!(d.to_registry_device(), Device::Pc1500);
+        assert_eq!(d.addr_hex_width(), 4);
+    }
+
+    #[test]
     fn display_matches_cli_spelling() {
         assert_eq!(PocketDevice::Pc1500.to_string(), "pc1500");
         assert_eq!(PocketDevice::Pc1500a.to_string(), "pc1500a");
         assert_eq!(PocketDevice::Pc1600.to_string(), "pc1600");
         assert_eq!(PocketDevice::Pc1600Emul.to_string(), "pc1600emul");
+        assert_eq!(PocketDevice::Pc1500Emul.to_string(), "pc1500emul");
     }
 }

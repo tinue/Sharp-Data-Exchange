@@ -12,16 +12,17 @@
 //! Computer over serial, or to/from a Calc-U-1600 floppy image; `sde dir`/`sde del` list
 //! and delete files on such an image.
 //!
-//! Cassette WAV files (PC-1500 + CE-150, PC-1600 + CE-1600P) are read wherever a file is
+//! Cassette WAV files (PC-1500 + CE-150, PC-1600 + CE-1600P, PC-1403 + CE-126P) are read wherever a file is
 //! (recognized by content), and written only with `-f wav`: `get -f wav` / `convert -f
 //! wav` write a WAV file, `put -f wav` plays the tape through the audio output.
 
 use std::io::{Read, Write};
 
 use anyhow::{bail, Context, Result};
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
 use sharpdx::config::Config;
+use sharpdx::decide::{self, link::{self, Link}};
 use sharpdx::disk_cmd::{self, DiskGetOptions, DiskPutOptions};
 use sharpdx::get_cmd::{self, GetOptions};
 use sharpdx::pocket_device::PocketDevice;
@@ -38,6 +39,10 @@ use sharpdx::LineEnding;
 struct Cli {
     #[command(subcommand)]
     command: Command,
+    /// Use a setting for this command only, e.g. `--set detect.extension=off` or
+    /// `--set pc1600.eol=crlf` (may be given more than once; see `sde config list`).
+    #[arg(long = "set", global = true, value_name = "KEY=VALUE")]
+    set: Vec<String>,
 }
 
 #[derive(Subcommand)]
@@ -52,12 +57,14 @@ enum Command {
         outfile: Option<String>,
         /// Keyword table + header flavor when tokenizing or adding a machine-code header
         /// (ignored when de-tokenizing). `pc1403` writes a PC-1403 tape image (`.tap`).
-        #[arg(short, long, value_enum, default_value_t = DeviceArg::Pc1500)]
-        device: DeviceArg,
+        /// Default: the first computer of the setting `device` (built in: pc1500).
+        #[arg(short, long, value_enum)]
+        device: Option<DeviceArg>,
         /// Line ending for a de-tokenized listing (ignored when tokenizing — CR and
         /// CRLF input are always accepted). `auto` = CRLF on Windows, LF elsewhere.
-        #[arg(long, value_enum, default_value_t = EolArg::Auto)]
-        eol: EolArg,
+        /// Default: the setting `eol`, else auto.
+        #[arg(long, value_enum)]
+        eol: Option<EolArg>,
         /// `wav`: write a cassette WAV file instead (a listing is tokenized first; `-d`
         /// picks the PC-1500 or PC-1600 tape format for input without a header). `img`:
         /// tokenize a listing into bare program lines, no header (`.img`). Otherwise the
@@ -73,9 +80,8 @@ enum Command {
         /// Auto-run address for the added header (hex). Default: no auto-start.
         #[arg(long, value_parser = parse_hex_u32, requires = "start_address")]
         run_address: Option<u32>,
-        /// Explain each step (detected content, header added/stripped, output) on stderr.
-        #[arg(short, long)]
-        verbose: bool,
+        #[command(flatten)]
+        verbosity: VerbosityArgs,
     },
 
     /// Describe a file: content type, header, addresses, size; for a cassette WAV, the
@@ -83,27 +89,36 @@ enum Command {
     Info {
         /// The file to describe.
         file: String,
-        /// Also show how a CPU guess was reached (on stderr).
-        #[arg(short, long)]
-        verbose: bool,
+        /// `-v` also shows how a CPU guess was reached (on stderr).
+        #[command(flatten)]
+        verbosity: VerbosityArgs,
     },
 
-    /// Receive from the Pocket Computer over serial, copy a file off a disk image
-    /// (`sde get <image>.floppy.yaml:<A|B>:<NAME.EXT|pattern> [output]`) or a cassette
-    /// WAV (`sde get <tape.wav>[:NAME] [output]`), and write it to a file.
+    /// Receive from the Pocket Computer over serial or, for the PC-1403 (`-d pc1403`),
+    /// through the audio input (the tape is decoded while it plays), or copy files off a disk image
+    /// (`sde get <image>.floppy.yaml:<A|B>:<NAME.EXT|pattern> [output]`) or a host drive
+    /// (`sde get <folder>:<NAME.EXT|pattern> [output]`), and write them to files. To take
+    /// the files off a cassette WAV, use `convert`.
     Get {
-        /// Serial: `[output_file]` (derived from the header, or `unnamed`, if omitted).
+        /// Serial or audio: `[output_file]` (derived from the header or tape name, or
+        /// `unnamed`, if omitted).
         /// Disk image: `<image>:<side>:<name> [output file or directory]`.
-        /// Cassette WAV: `<tape.wav>[:NAME] [output file or directory]`.
+        /// Host drive: `<folder>:<name> [output file or directory]`.
         #[arg(num_args = 0..=2)]
         args: Vec<String>,
-        /// Target device: determines baud rate (default pc1500). Disk images are PC-1600.
+        /// Serial: the computer when the port is not assigned to one (sets the baud rate;
+        /// default: the first of the setting `device` with a serial port). A computer whose
+        /// link is audio (`pc1403`): record from the audio input. Disk image or host drive:
+        /// `pc1403` reads text files in the PC-1403's characters.
         #[arg(short, long, value_enum)]
         device: Option<DeviceArg>,
-        /// Serial port name (auto-detected if omitted).
+        /// Serial port or audio input: a name or an unambiguous part of one. Default: the
+        /// port assigned to a computer (setting `pc1600.port`, …), else the only one
+        /// plugged in; for audio the setting `audio.input`, else the system default.
         #[arg(short, long)]
         port: Option<String>,
-        /// Output format (serial default: ascii; disk and WAV default: per content).
+        /// Output format (default: per content: listings and text as ascii, machine code
+        /// binary).
         /// `ascii` on machine-language content is an error; `wav` writes a cassette WAV.
         #[arg(short = 'f', long, value_enum)]
         format: Option<FormatArg>,
@@ -113,9 +128,9 @@ enum Command {
         #[arg(long)]
         skip_header: bool,
         /// Line ending for a de-tokenized listing or text file. `auto` = CRLF on
-        /// Windows, LF elsewhere.
-        #[arg(long, value_enum, default_value_t = EolArg::Auto)]
-        eol: EolArg,
+        /// Windows, LF elsewhere. Default: the setting `eol`, else auto.
+        #[arg(long, value_enum)]
+        eol: Option<EolArg>,
         /// Dump the received bytes verbatim, with no header/content detection at all
         /// (serial: requires an output file; disk: the file exactly as stored).
         #[arg(long)]
@@ -133,25 +148,29 @@ enum Command {
         verbosity: VerbosityArgs,
     },
 
-    /// Read a file and send it to the Pocket Computer over serial, store files on a disk
-    /// image (`sde put <file>... <image>.floppy.yaml:<A|B>:[NAME.EXT]`) or in a folder
-    /// used as a PC-1600 disk, such as Calc-U-1600's host drive (`sde put <file>... <dir>`),
-    /// or play it as a cassette tape through the audio output (`-f wav`). A cassette WAV
-    /// input (`<tape.wav>[:NAME]`) is decoded first.
+    /// Send a file to the Pocket Computer (over serial, to the emulator, or as a tape
+    /// through the audio output: whichever link the computer has), or store files on a disk
+    /// image (`sde put <file>... <image>.floppy.yaml:<A|B>:[NAME.EXT]`) or a host drive
+    /// (`sde put <file>... <dir>`), each for its own computer (PC-1600 or PC-1403). sde
+    /// decides the computer from the file and prints its decision. A cassette WAV input
+    /// (`<tape.wav>[:NAME]`) is decoded first.
     Put {
         /// Serial: the input file. Disk image: input file(s), then the target
         /// `<image>:<side>:` (optionally with a file name for a single input). Folder:
         /// input file(s), then an existing directory.
         #[arg(required = true)]
         inputs: Vec<String>,
-        /// Target device. Optional if the file already carries a recognized header.
+        /// The computer. Default: from the file (header, keywords, characters …), else the
+        /// setting `device`.
         #[arg(short, long, value_enum)]
         device: Option<DeviceArg>,
-        /// Serial port name (auto-detected if omitted).
+        /// Serial port or audio output: a name or an unambiguous part of one. Default: the
+        /// setting (`pc1600.port`, `audio.output`), else the only USB serial port free, or
+        /// the system's default output.
         #[arg(short, long)]
         port: Option<String>,
         /// `binary` (default) tokenizes a BASIC listing, `ascii` sends or stores it as text;
-        /// `wav` plays the file as a cassette tape through the default audio output.
+        /// `wav` plays the file as a cassette tape (any computer).
         #[arg(short = 'f', long, value_enum)]
         format: Option<FormatArg>,
         #[command(flatten)]
@@ -210,19 +229,43 @@ enum Command {
         verbosity: VerbosityArgs,
     },
 
-    /// Read or write a default in the per-user config file (`~/.sderc`).
+    /// Show and change settings (`~/.sderc`): every option is a setting with the same
+    /// name, for all computers (`eol`) or for one (`pc1600.eol`). `sde config` alone walks
+    /// through the settings most setups need, showing each current value.
     Config {
         #[command(subcommand)]
-        action: ConfigAction,
+        action: Option<ConfigAction>,
     },
 }
 
 #[derive(Subcommand)]
 enum ConfigAction {
-    /// Print the value of `key`, or "not set".
-    Get { key: String },
-    /// Set `key` to `value` and save immediately.
-    Set { key: String, value: String },
+    /// Every setting: its value, and where the value comes from.
+    List,
+    /// Print the value of `key` (for one computer: `pc1600.eol`).
+    Get {
+        /// The setting, e.g. `eol` or `pc1600.port` (`sde config list` shows them all).
+        key: String,
+    },
+    /// Store `key = value`. Unknown keys and invalid values are refused.
+    Set {
+        /// The setting, e.g. `eol` or `pc1600.port` (`sde config list` shows them all).
+        key: String,
+        /// The value; a list may be given as several words (`device pc1600 pc1403`).
+        #[arg(required = true, num_args = 1..)]
+        value: Vec<String>,
+    },
+    /// Remove `key` (the built-in default applies again).
+    Unset {
+        /// The setting, e.g. `eol` or `pc1600.port`.
+        key: String,
+    },
+    /// Choose a value from a numbered list: the words a setting takes, the serial ports
+    /// plugged in, the audio outputs.
+    Pick {
+        /// The setting, e.g. `device`, `pc1600.port` or `audio.output`.
+        key: String,
+    },
 }
 
 #[derive(Copy, Clone, ValueEnum)]
@@ -230,9 +273,37 @@ enum DeviceArg {
     Pc1500,
     Pc1500a,
     Pc1600,
+    /// The PC-1600 in Calc-U-1600: its RS-232C socket (`-d pc1600` plus the emulator link).
     Pc1600emul,
-    /// PC-1403 / PC-1403H: `convert` and `info` only (tape images, `.tap`).
+    /// The PC-1500 in Calc-U-1600: the emulated CE-158's socket (`-d pc1500` plus the
+    /// emulator link). Also a PC-1600 there with its CE-158, as a PC-1500.
+    Pc1500emul,
+    /// PC-1403 / PC-1403H: tapes through the audio output and input (CE-126P), floppy images and host
+    /// drives (CE-140F); tape images `.tap`.
     Pc1403,
+}
+
+impl DeviceArg {
+    /// The name settings are scoped with (`pc1600.eol`).
+    fn scope(self) -> &'static str {
+        match self {
+            DeviceArg::Pc1500 | DeviceArg::Pc1500emul => "pc1500",
+            DeviceArg::Pc1500a => "pc1500a",
+            DeviceArg::Pc1600 | DeviceArg::Pc1600emul => "pc1600",
+            DeviceArg::Pc1403 => "pc1403",
+        }
+    }
+
+    /// The computer a settings name stands for.
+    fn from_scope(name: &str) -> Option<DeviceArg> {
+        Some(match name {
+            "pc1500" => DeviceArg::Pc1500,
+            "pc1500a" => DeviceArg::Pc1500a,
+            "pc1600" => DeviceArg::Pc1600,
+            "pc1403" => DeviceArg::Pc1403,
+            _ => return None,
+        })
+    }
 }
 
 impl From<DeviceArg> for Device {
@@ -244,13 +315,8 @@ impl From<DeviceArg> for Device {
     }
 }
 
-/// The options `get`/`put` don't take. They move files over serial, to disk images and as
-/// PC-1500/1600 tapes; none of that exists for the PC-1403 yet, and `-f img` is a
-/// convert output.
-fn reject_convert_only(device: Option<DeviceArg>, format: Option<FormatArg>) -> Result<()> {
-    if matches!(device, Some(DeviceArg::Pc1403)) {
-        bail!("--device pc1403 only works with convert and info (no serial, disk or WAV transfer for the PC-1403 yet)");
-    }
+/// `-f img` is a convert output, not one of `get` / `put`.
+fn reject_convert_only(format: Option<FormatArg>) -> Result<()> {
     if format == Some(FormatArg::Img) {
         bail!("-f img only applies to convert");
     }
@@ -264,6 +330,7 @@ impl From<DeviceArg> for PocketDevice {
             DeviceArg::Pc1500a => PocketDevice::Pc1500a,
             DeviceArg::Pc1600 => PocketDevice::Pc1600,
             DeviceArg::Pc1600emul => PocketDevice::Pc1600Emul,
+            DeviceArg::Pc1500emul => PocketDevice::Pc1500Emul,
             DeviceArg::Pc1403 => unreachable!("reject_convert_only runs first"),
         }
     }
@@ -273,7 +340,7 @@ impl From<DeviceArg> for PocketDevice {
 enum FormatArg {
     Ascii,
     Binary,
-    /// A cassette tape (PC-1500: CE-150, PC-1600: CE-1600P).
+    /// A cassette tape (PC-1500: CE-150, PC-1600: CE-1600P, PC-1403: CE-126P).
     Wav,
     /// `convert` only: the bare tokenized program lines, no header (`.img`, as
     /// PocketTools' bas2img writes them).
@@ -313,6 +380,44 @@ impl VerbosityArgs {
     }
 }
 
+/// The settings as seen by one command for one computer (Manual §4.1): an option typed
+/// on the command line comes first, then `--set`, the computer's key, the key, the
+/// built-in default.
+struct Settings<'a> {
+    config: &'a Config,
+    scope: Option<&'static str>,
+}
+
+impl Settings<'_> {
+    fn get(&self, key: &str) -> Option<&str> {
+        self.config.get_for(key, self.scope)
+    }
+
+    /// A true/false option: on if typed, else the setting.
+    fn flag(&self, typed: bool, key: &str) -> bool {
+        typed || self.config.flag(key, self.scope)
+    }
+
+    fn eol(&self, typed: Option<EolArg>) -> LineEnding {
+        let set = match self.get("eol") {
+            Some("lf") => Some(EolArg::Lf),
+            Some("crlf") => Some(EolArg::Crlf),
+            Some("cr") => Some(EolArg::Cr),
+            _ => None,
+        };
+        typed.or(set).unwrap_or(EolArg::Auto).into()
+    }
+
+    /// `-f`, else the setting `format` (`ascii` / `binary`).
+    fn format(&self, typed: Option<FormatArg>) -> Option<FormatArg> {
+        typed.or(match self.get("format") {
+            Some("ascii") => Some(FormatArg::Ascii),
+            Some("binary") => Some(FormatArg::Binary),
+            _ => None,
+        })
+    }
+}
+
 /// `--name`, `--sample-rate`, `--leader`: how `-f wav` writes a tape.
 #[derive(Args, Clone)]
 struct TapeArgs {
@@ -331,18 +436,21 @@ struct TapeArgs {
 }
 
 impl TapeArgs {
-    fn options(&self) -> TapeOptions {
+    /// The options, the settings `sample-rate` and `leader` filling in what isn't given.
+    fn options(&self, s: &Settings) -> TapeOptions {
+        let rate = s.get("sample-rate").and_then(|v| v.parse().ok());
+        let leader = s.get("leader").and_then(|v| wav_cmd::parse_leader(v).ok());
         TapeOptions {
             name: self.name.clone(),
-            sample_rate: self.sample_rate.unwrap_or(wav_cmd::DEFAULT_SAMPLE_RATE),
-            leader: self.leader.unwrap_or(Leader::Default),
+            sample_rate: self.sample_rate.or(rate).unwrap_or(wav_cmd::DEFAULT_SAMPLE_RATE),
+            leader: self.leader.or(leader).unwrap_or(Leader::Default),
         }
     }
 
     /// The options for `-f wav`; an error if they're given without it.
-    fn for_format(&self, format: Option<FormatArg>) -> Result<Option<TapeOptions>> {
+    fn for_format(&self, format: Option<FormatArg>, s: &Settings) -> Result<Option<TapeOptions>> {
         if format == Some(FormatArg::Wav) {
-            return Ok(Some(self.options()));
+            return Ok(Some(self.options(s)));
         }
         if self.name.is_some() || self.sample_rate.is_some() || self.leader.is_some() {
             bail!("--name, --sample-rate and --leader only apply with -f wav");
@@ -388,10 +496,119 @@ fn main() {
     }
 }
 
+/// The parser: clap's own `--help` / `help` are off, because help is a word anywhere in
+/// the command (`sde help`, `sde config help`, `sde config pick help`; see [`help_path`]).
+fn cli_command() -> clap::Command {
+    fn no_help(c: clap::Command) -> clap::Command {
+        c.disable_help_flag(true).disable_help_subcommand(true).mut_subcommands(no_help)
+    }
+    let mut cmd = no_help(Cli::command())
+        .arg_required_else_help(true)
+        .after_help("`sde <command> help` explains a command (e.g. `sde get help`), `sde config <action> help` one of config's actions.")
+        .mut_subcommand("config", |c| c.after_help("`sde config <action> help` explains an action (e.g. `sde config pick help`)."));
+    cmd.build();
+    cmd
+}
+
+/// The command a help request is about: `args` (without the program name) are the word
+/// `help` and, before and/or after it, a chain of command names (`config pick help`,
+/// `help config pick`). `None` when it is not a help request, e.g. `put help.bas` or
+/// `put foo help` (a file named `help`).
+fn help_path(args: &[String], root: &clap::Command) -> Option<Vec<String>> {
+    let at = args.iter().position(|a| a == "help")?;
+    let mut cmd = root;
+    let mut path = Vec::new();
+    for a in args[..at].iter().chain(&args[at + 1..]) {
+        cmd = cmd.find_subcommand(a)?;
+        path.push(a.clone());
+    }
+    Some(path)
+}
+
+/// Print the help for the command at `path` (as found by [`help_path`]).
+fn print_help(root: &mut clap::Command, path: &[String]) -> Result<()> {
+    let mut cmd = root;
+    for p in path {
+        cmd = cmd.find_subcommand_mut(p).expect("help_path checked the path");
+    }
+    cmd.print_long_help()?;
+    Ok(())
+}
+
+/// A usage error: clap's message, its hint pointing to `help` instead of `--help`.
+fn usage_error(e: clap::Error, args: &[String], root: &clap::Command) -> ! {
+    use clap::error::ErrorKind;
+    if matches!(e.kind(), ErrorKind::DisplayVersion | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand) {
+        e.exit();
+    }
+    // The commands typed so far, for the hint.
+    let mut cmd = root;
+    let mut words = vec!["sde".to_string()];
+    for a in args {
+        match cmd.find_subcommand(a) {
+            Some(c) => {
+                cmd = c;
+                words.push(a.clone());
+            }
+            None if a.starts_with('-') => continue,
+            None => break,
+        }
+    }
+    let hint = format!("'{} help'", words.join(" "));
+    // `--help` / `-h` are gone: help is a word.
+    let before_dashes = args.iter().take_while(|a| *a != "--");
+    if let Some(flag) = before_dashes.into_iter().find(|a| *a == "--help" || *a == "-h") {
+        eprintln!("error: there is no {flag}: help is a word. Try {hint}.");
+        std::process::exit(2);
+    }
+    // With clap's help switched off, its message has no hint of its own.
+    eprint!("{}", e.render());
+    eprintln!("\nFor more information, try {hint}.");
+    std::process::exit(2);
+}
+
 fn run() -> Result<()> {
-    let cli = Cli::parse();
+    let args: Vec<String> = std::env::args().collect();
+    let mut root = cli_command();
+    if let Some(path) = help_path(&args[1..], &root) {
+        return print_help(&mut root, &path);
+    }
+    let matches = match root.clone().try_get_matches_from(&args) {
+        Ok(m) => m,
+        Err(e) => usage_error(e, &args[1..], &root),
+    };
+    let cli = <Cli as clap::FromArgMatches>::from_arg_matches(&matches).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let config = Config::load_with(&cli.set)?;
+    for p in config.problems() {
+        eprintln!("WARNING: ~/.sderc: {p}");
+    }
     match cli.command {
-        Command::Convert { infile, outfile, device, eol, format, tape, start_address, run_address, verbose } => {
+        Command::Convert { infile, outfile, device, eol, format, tape, start_address, run_address, verbosity } => {
+            let verbose = verbosity.resolve(&config);
+            let typed: Option<Device> = device.map(Into::into);
+            // Steps ① and ② for an input file (a cassette WAV carries its own computer).
+            let mut kind = None;
+            let mut decided = None;
+            if let Some(p) = &infile {
+                let path = sharpdx::paths::append_bas_if_missing(p);
+                // A WAV is not read here: it can be long, and it names its own computer.
+                let data = if wav_cmd::is_wav_file(&path) { None } else { std::fs::read(&path).ok() };
+                if let Some(data) = data {
+                    if !data.is_empty() {
+                        let k = decide::kind_of(Some(&path), &data, &config);
+                        let d = decide::decide_device(&k, &data, typed, None, &decide::COMPUTERS, &[], &config)?;
+                        verbosity::narrate(verbose, format!("{}: {} → {}", path.display(), k.describe(), d.describe()));
+                        for line in &d.detail {
+                            verbosity::narrate(verbose, format!("  {line}"));
+                        }
+                        kind = Some(k);
+                        decided = Some(d.device);
+                    }
+                }
+            }
+            let device: Device = decided.or(typed).unwrap_or_else(|| first_computer(&config));
+            let s = Settings { config: &config, scope: Some(decide::computer_key(device)) };
+            let eol = s.eol(eol);
             if matches!(format, Some(FormatArg::Ascii | FormatArg::Binary)) {
                 bail!("convert takes only -f wav or -f img (otherwise the direction is detected from file content)");
             }
@@ -399,13 +616,10 @@ fn run() -> Result<()> {
             if bare && (infile.is_none() || start_address.is_some()) {
                 bail!("-f img tokenizes a listing file into bare program lines (no --start-address, no stdin)");
             }
-            let tape = tape.for_format(format.filter(|&f| f != FormatArg::Img))?;
-            if tape.is_some() && matches!(device, DeviceArg::Pc1403) {
-                bail!("-f wav: PC-1403 cassette WAVs are not supported yet");
-            }
-            // A whole cassette WAV (no `:NAME`) converts to the files on it.
+            let tape = tape.for_format(format.filter(|&f| f != FormatArg::Img), &s)?;
+            // A cassette WAV converts to the files on it (`tape.wav:NAME`: that one).
             let wav_src = match (&infile, &tape) {
-                (Some(path), None) => wav_cmd::wav_source(path).filter(|s| s.name.is_none()),
+                (Some(path), None) => wav_cmd::wav_source(path),
                 _ => None,
             };
             match (infile, tape, wav_src) {
@@ -413,7 +627,7 @@ fn run() -> Result<()> {
                     let msg = wav_cmd::run_convert_to_wav(
                         &path,
                         outfile.as_deref(),
-                        device.into(),
+                        device,
                         start_address,
                         run_address,
                         &t,
@@ -433,7 +647,7 @@ fn run() -> Result<()> {
                     let o = WavGetOptions {
                         format: None,
                         skip_header: false,
-                        eol: eol.into(),
+                        eol,
                         dry_run: false,
                         verbose,
                     };
@@ -444,12 +658,13 @@ fn run() -> Result<()> {
                 }
                 (Some(path), None, None) => {
                     let opts = sharpdx::paths::ConvertOptions {
-                        device: device.into(),
-                        eol: eol.into(),
+                        device,
+                        eol,
                         start_address,
                         run_address,
                         bare,
                         verbose,
+                        kind,
                     };
                     let msg = sharpdx::paths::run_convert(&path, outfile.as_deref(), &opts)?;
                     println!("{msg}");
@@ -458,17 +673,18 @@ fn run() -> Result<()> {
                 (None, None, _) if start_address.is_some() => {
                     bail!("--start-address needs an input file (stdin mode only tokenizes BASIC)")
                 }
-                (None, None, _) => run_stdio(device.into(), eol.into())?,
+                (None, None, _) => run_stdio(typed, eol, &config)?,
             }
             Ok(())
         }
 
-        Command::Info { file, verbose } => {
+        Command::Info { file, verbosity } => {
+            let verbose = verbosity.resolve(&config);
             let data = std::fs::read(&file).with_context(|| format!("cannot read {file}"))?;
             if data.is_empty() {
                 bail!("{file} is empty");
             }
-            let info = sharpdx::info::describe(&data);
+            let info = sharpdx::info::describe_file(std::path::Path::new(&file), &data, &config);
             println!("{}", info.summary);
             let width = info.details.iter().map(|(k, _)| k.len()).max().unwrap_or(0) + 1;
             for (key, value) in &info.details {
@@ -484,66 +700,134 @@ fn run() -> Result<()> {
         }
 
         Command::Get { args, device, port, format, tape, skip_header, eol, raw, dry_run, no_flowcontrol, verbosity } => {
-            reject_convert_only(device, format)?;
-            let config = Config::load()?;
+            reject_convert_only(format)?;
+            // Without -d, the first computer of the setting `device` that has a serial port.
+            let serial_device = device.unwrap_or_else(|| {
+                config
+                    .device_order()
+                    .iter()
+                    .filter_map(|d| DeviceArg::from_scope(d))
+                    .find(|d| !matches!(d, DeviceArg::Pc1403))
+                    .unwrap_or(DeviceArg::Pc1500)
+            });
+            let s = Settings { config: &config, scope: Some(serial_device.scope()) };
             let verbosity = verbosity.resolve(&config);
-            let tape = tape.for_format(format)?;
+            let format = s.format(format);
+            let cli_eol = eol;
+            let eol = s.eol(eol);
+            let dry_run = s.flag(dry_run, "dry-run");
+            let tape = tape.for_format(format, &s)?;
             if tape.is_some() && (skip_header || raw) {
                 bail!("--skip-header and --raw do not apply with -f wav");
             }
+            // The setting only counts where --skip-header would apply.
+            let skip_header = skip_header || (s.flag(false, "skip-header") && format == Some(FormatArg::Binary));
             if let Some(first) = args.first() {
-                if let Some(addr) = disk_cmd::parse_image_addr(first)? {
+                let image = disk_cmd::parse_image_addr(first)?;
+                let dir = if image.is_none() { disk_cmd::parse_dir_addr(first) } else { None };
+                if image.is_some() || dir.is_some() {
                     check_disk_options(device, port.as_deref(), no_flowcontrol)?;
                     let opts = DiskGetOptions {
+                        device: device.map(Device::from),
                         format: host_format(format),
                         tape,
                         skip_header,
                         raw,
-                        eol: eol.into(),
-                        dry_run,
-                        verbose: verbosity,
-                    };
-                    println!("{}", disk_cmd::run_get_disk(first, &addr, args.get(1).map(String::as_str), &opts)?);
-                    return Ok(());
-                }
-                // A cassette WAV as the source (by content). With -f wav the first
-                // argument is the output file, never a source.
-                if let Some(src) = wav_cmd::wav_source(first).filter(|_| tape.is_none()) {
-                    if device.is_some() || port.is_some() || no_flowcontrol || raw {
-                        bail!("--device, --port, --no-flowcontrol and --raw do not apply to a cassette WAV source");
-                    }
-                    let o = WavGetOptions {
-                        format: host_format(format),
-                        skip_header,
-                        eol: eol.into(),
+                        eol,
                         dry_run,
                         verbose: verbosity,
                     };
                     let out = args.get(1).map(String::as_str);
-                    println!(
-                        "{}",
-                        wav_cmd::run_get_wav(&src, out, std::path::Path::new("."), &o)?
-                    );
+                    let msg = match (image, dir) {
+                        (Some(addr), _) => disk_cmd::run_get_disk(first, &addr, out, &opts)?,
+                        (_, Some((dir, name))) => disk_cmd::run_get_dir(&dir, &name, out, &opts)?,
+                        _ => unreachable!(),
+                    };
+                    println!("{msg}");
                     return Ok(());
                 }
+            }
+            if let Some(first) = args.first() {
+                // A cassette WAV is converted, not got (Manual §3.3). With -f wav the
+                // first argument is the output file, never a source.
+                if wav_cmd::wav_source(first).is_some() && tape.is_none() {
+                    let out = args.get(1).map(|o| format!(" {o}")).unwrap_or_default();
+                    bail!("{first} is a tape recording: `get` moves files from the pocket computer. To take the files off the tape: sde convert {first}{out}");
+                }
+            }
+            // -d for a computer whose first link is audio (the PC-1403; the PC-1600 with
+            // `pc1600.link = audio`): record the tape from the audio input. Never without -d.
+            let audio = device
+                .filter(|d| !matches!(d, DeviceArg::Pc1600emul | DeviceArg::Pc1500emul))
+                .map(Device::from)
+                .filter(|d| link::links_for(*d, &config).first() == Some(&Link::Audio));
+            if let Some(d) = audio {
+                if raw || no_flowcontrol {
+                    bail!("--raw and --no-flowcontrol do not apply to the audio input");
+                }
+                if args.len() > 1 {
+                    bail!("get from the audio input takes at most one output file");
+                }
+                let link::Route::Audio { output, .. } =
+                    link::audio_route(d, port.as_deref(), &config, &link::RealProbe::default(), true)?
+                else {
+                    unreachable!("audio_route returns an audio route")
+                };
+                let o = wav_cmd::AudioGetOptions {
+                    format: sharpdx::wav::TapeFormat::for_device(d),
+                    input: output,
+                    output: args.into_iter().next(),
+                    get: WavGetOptions { format: host_format(format), skip_header, eol, dry_run, verbose: verbosity },
+                    tape,
+                };
+                println!("{}", wav_cmd::run_get_audio(&o)?);
+                return Ok(());
             }
             if args.len() > 1 {
                 bail!("serial get takes at most one output file (for a disk image use <image>.floppy.yaml:<side>:<name>)");
             }
+            // Over serial: the port first, then the computer (Manual §3.3).
+            let emul = device.filter(|d| matches!(d, DeviceArg::Pc1600emul | DeviceArg::Pc1500emul));
+            let (pocket, port) = if let Some(d) = emul {
+                let pocket = PocketDevice::from(d);
+                let dev = pocket.to_registry_device();
+                let socket = match port {
+                    Some(p) => p,
+                    None => link::emulator_socket(dev, &config).expect("PC-1500 and PC-1600 have a socket"),
+                };
+                eprintln!("Waiting on {socket} ({} in Calc-U-1600) …", decide::computer_name(dev));
+                (pocket, socket)
+            } else {
+                let typed: Option<Device> = device.map(Into::into);
+                let (port, dev, how) = link::get_route(port.as_deref(), typed, &config, &link::RealProbe::default())?;
+                let pocket = match dev {
+                    Device::Pc1600 => PocketDevice::Pc1600,
+                    _ if matches!(device, Some(DeviceArg::Pc1500a)) => PocketDevice::Pc1500a,
+                    _ => PocketDevice::Pc1500,
+                };
+                eprintln!(
+                    "Waiting on {} ({} ({how}), {} baud) …",
+                    link::port_basename(&port),
+                    decide::computer_name(dev),
+                    pocket.baud_rate()
+                );
+                (pocket, port)
+            };
+            let s = Settings { config: &config, scope: Some(decide::computer_key(pocket.to_registry_device())) };
             let opts = GetOptions {
-                device: device.unwrap_or(DeviceArg::Pc1500).into(),
+                device: pocket,
                 port,
-                format: host_format(format).unwrap_or(Format::Ascii),
+                format: host_format(format),
                 tape,
                 skip_header,
-                eol: eol.into(),
+                eol: s.eol(cli_eol),
                 raw,
                 dry_run,
                 verbose: verbosity,
-                no_flow_control: no_flowcontrol,
+                no_flow_control: no_flowcontrol || (pocket == PocketDevice::Pc1600 && s.flag(false, "no-flowcontrol")),
                 output_file: args.into_iter().next(),
             };
-            let msg = get_cmd::run_get(&opts, &config)?;
+            let msg = get_cmd::run_get(&opts)?;
             println!("{msg}");
             Ok(())
         }
@@ -564,79 +848,146 @@ fn run() -> Result<()> {
             no_flowcontrol,
             verbosity,
         } => {
-            reject_convert_only(device, format)?;
-            let config = Config::load()?;
+            reject_convert_only(format)?;
+            let s = Settings { config: &config, scope: device.map(DeviceArg::scope) };
             let verbosity = verbosity.resolve(&config);
+            let format = s.format(format);
+            let dry_run = s.flag(dry_run, "dry-run");
             let last = inputs.last().expect("clap requires at least one input");
-            if let Some(t) = tape.for_format(format)? {
-                if inputs.len() > 1 || disk_cmd::parse_image_addr(last)?.is_some() {
-                    bail!(
-                        "put -f wav plays one file through the audio output (no disk image target)"
-                    );
-                }
-                if port.is_some() || no_flowcontrol || raw || force {
-                    bail!("--port, --no-flowcontrol, --raw and --force do not apply with -f wav");
-                }
-                let o = wav_cmd::PlayOptions {
-                    device: device.map(Into::into),
-                    start_address,
-                    run_address,
-                    tape: t,
-                    clean,
-                    yes,
-                    dry_run,
-                    verbose: verbosity,
-                };
-                println!("{}", wav_cmd::run_play(last, &o)?);
-                return Ok(());
-            }
-            if clean || yes {
-                bail!("--clean and --yes only apply with -f wav");
-            }
+            let wav_format = format == Some(FormatArg::Wav);
+            // For a disk image or folder target.
+            let opts = DiskPutOptions {
+                device: device.map(Device::from),
+                format: host_format(format),
+                start_address,
+                run_address,
+                raw,
+                force,
+                dry_run,
+                verbose: verbosity,
+            };
             if let Some(addr) = disk_cmd::parse_image_addr(last)? {
+                if wav_format {
+                    bail!("put -f wav plays one file through the audio output (no disk image target)");
+                }
                 if inputs.len() < 2 {
                     bail!("put needs the file(s) to store before the disk image target");
                 }
                 check_disk_options(device, port.as_deref(), no_flowcontrol)?;
-                let opts = DiskPutOptions {
-                    format: host_format(format),
-                    start_address,
-                    run_address,
-                    raw,
-                    force,
-                    dry_run,
-                    verbose: verbosity,
-                };
                 let files = &inputs[..inputs.len() - 1];
-                println!("{}", disk_cmd::run_put_disk(files, last, &addr, &opts)?);
+                println!("{}", disk_cmd::run_put_disk(files, last, &addr, &opts, &config)?);
                 return Ok(());
             }
-            if inputs.len() > 1 && std::path::Path::new(last).is_dir() {
+            if inputs.len() > 1 && std::path::Path::new(last).is_dir() && !wav_format {
                 check_disk_options(device, port.as_deref(), no_flowcontrol)?;
-                let opts = DiskPutOptions {
-                    format: host_format(format),
-                    start_address,
-                    run_address,
-                    raw,
-                    force,
-                    dry_run,
-                    verbose: verbosity,
-                };
                 let files = &inputs[..inputs.len() - 1];
-                println!("{}", disk_cmd::run_put_dir(files, std::path::Path::new(last), &opts)?);
+                println!("{}", disk_cmd::run_put_dir(files, std::path::Path::new(last), &opts, &config)?);
                 return Ok(());
             }
             if inputs.len() > 1 {
                 bail!(
-                    "serial put sends one file (to store several, end with a disk image target \
+                    "put sends one file to the pocket computer (to store several, end with a disk image target \
                      <image>.floppy.yaml:<side>: or a directory)"
                 );
+            }
+            let input = inputs.into_iter().next().expect("one input");
+
+            // ① and ②: the file, and its computer.
+            let (kind, data, certain) = put_input(&input, &config)?;
+            let typed: Option<Device> = device.map(Into::into);
+            let forced = if wav_format {
+                Some(Link::Audio)
+            } else if matches!(device, Some(DeviceArg::Pc1600emul | DeviceArg::Pc1500emul)) {
+                Some(Link::Emulator)
+            } else {
+                None
+            };
+            let probe = link::RealProbe::default();
+            let clues: Vec<decide::Clue> = match (forced, typed, certain) {
+                (None, None, None) => link::ports_clue(port.as_deref(), &config, &probe).into_iter().collect(),
+                _ => Vec::new(),
+            };
+            let d = decide::decide_device(&kind, &data, typed, certain, &decide::COMPUTERS, &clues, &config)?;
+            // ③ and ④: the link, and its port or output.
+            // A dry run still answers "what would you do?" when the computer can't be
+            // reached now: it says what is missing.
+            let (route, unreachable) = match link::route(d.device, forced, port.as_deref(), &config, &probe) {
+                Ok(r) => (r, None),
+                Err(e) if dry_run => {
+                    let first = forced.or_else(|| link::links_for(d.device, &config).first().copied());
+                    let r = match first {
+                        Some(Link::Audio) => link::Route::Audio { output: None, name: "(not connected)".into() },
+                        Some(Link::Emulator) => link::Route::Emulator {
+                            socket: link::emulator_socket(d.device, &config).unwrap_or_else(|| "(no socket)".into()),
+                        },
+                        _ => link::Route::Serial { port: "(no port)".into(), how: String::new() },
+                    };
+                    (r, Some(e))
+                }
+                Err(e) => return Err(e),
+            };
+            let s = Settings { config: &config, scope: Some(decide::computer_key(d.device)) };
+            let pocket = match (d.device, &route) {
+                (Device::Pc1600, link::Route::Emulator { .. }) => PocketDevice::Pc1600Emul,
+                (_, link::Route::Emulator { .. }) => PocketDevice::Pc1500Emul,
+                (Device::Pc1600, _) => PocketDevice::Pc1600,
+                (_, _) if matches!(device, Some(DeviceArg::Pc1500a)) => PocketDevice::Pc1500a,
+                _ => PocketDevice::Pc1500,
+            };
+            // A setting applies where the option would; typed, it must fit.
+            let no_flow_control = no_flowcontrol || (pocket == PocketDevice::Pc1600 && s.flag(false, "no-flowcontrol"));
+            let audio = route.link() == Link::Audio;
+            let mut line = format!("{input}: {}", kind.describe());
+            if let Some((ext, _)) = &kind.ext_ignored {
+                line.push_str(&format!(" (extension .{ext} ignored)"));
+            }
+            line.push_str(&format!(" → {} → {}", d.describe(), route.describe()));
+            if pocket.uses_hardware_flow_control(no_flow_control) && route.link() == Link::Serial {
+                line.push_str(" (RTS/CTS)");
+            }
+            eprintln!("{line}");
+            if let Some(e) = &unreachable {
+                eprintln!("WARNING: {e:#}");
+            }
+            for l in &d.detail {
+                verbosity::narrate(verbosity, format!("  {l}"));
+            }
+
+            if audio {
+                if no_flowcontrol || raw || force {
+                    bail!("--no-flowcontrol, --raw and --force do not apply to a tape");
+                }
+                let o = wav_cmd::PlayOptions {
+                    device: Some(d.device),
+                    output: match &route {
+                        link::Route::Audio { output, .. } => output.clone(),
+                        _ => None,
+                    },
+                    start_address,
+                    run_address,
+                    tape: tape.options(&s),
+                    clean: s.flag(clean, "clean"),
+                    yes: s.flag(yes, "yes"),
+                    dry_run,
+                    verbose: verbosity,
+                };
+                println!("{}", wav_cmd::run_play(&input, &o)?);
+                return Ok(());
+            }
+            tape.for_format(None, &s)?;
+            if clean || yes {
+                bail!("--clean and --yes only apply to a tape (-f wav, or a computer whose link is audio)");
             }
             if force {
                 bail!("--force only applies to disk images and directories");
             }
+            let port = match route {
+                link::Route::Serial { port, .. } => port,
+                link::Route::Emulator { socket } => socket,
+                link::Route::Audio { .. } => unreachable!("handled above"),
+            };
             let opts = PutOptions {
-                device: device.map(Into::into),
+                device: Some(pocket),
                 port,
                 format: host_format(format),
                 start_address,
@@ -644,10 +995,11 @@ fn run() -> Result<()> {
                 raw,
                 dry_run,
                 verbose: verbosity,
-                no_flow_control: no_flowcontrol,
-                input_file: inputs.into_iter().next().expect("one input"),
+                no_flow_control,
+                input_file: input,
+                content: (!kind.wav).then_some(kind.content),
             };
-            let msg = put_cmd::run_put(&opts, &config)?;
+            let msg = put_cmd::run_put(&opts)?;
             println!("{msg}");
             Ok(())
         }
@@ -658,34 +1010,129 @@ fn run() -> Result<()> {
         }
 
         Command::Del { targets, force, dry_run, verbosity } => {
-            let verbosity = verbosity.resolve(&Config::load()?);
+            let verbosity = verbosity.resolve(&config);
             println!("{}", disk_cmd::run_del(&targets, force, dry_run, verbosity)?);
             Ok(())
         }
 
-        Command::Config { action } => match action {
-            ConfigAction::Get { key } => {
-                let config = Config::load()?;
-                match config.get(&key) {
-                    Some(v) => println!("{v}"),
-                    None => println!("{key} is not set"),
-                }
-                Ok(())
-            }
-            ConfigAction::Set { key, value } => {
-                let mut config = Config::load()?;
-                config.set(&key, &value)?;
-                println!("Set {key} = {value}");
-                Ok(())
-            }
-        },
+        Command::Config { action: Some(action) } => run_config(action, config),
+        Command::Config { action: None } => run_setup(config),
     }
+}
+
+/// `sde config …` (Manual §4.2).
+fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
+    use sharpdx::config::{known_spec, ValueType};
+    match action {
+        ConfigAction::List => {
+            let rows = config.list();
+            let kw = rows.iter().map(|r| r.0.len()).max().unwrap_or(0);
+            let vw = rows.iter().map(|r| r.1.chars().count().max(7)).max().unwrap_or(0).min(40);
+            for (k, v, src) in rows {
+                let v = if v.is_empty() { "(empty)".to_string() } else { v };
+                println!("{k:<kw$}  {v:<vw$}  {src}");
+            }
+        }
+        ConfigAction::Get { key } => {
+            let key = key.to_ascii_lowercase();
+            let (spec, _) = known_spec(&key)?;
+            match config.current(&key) {
+                Some((v, src)) => println!("{v}    ({src})"),
+                None if spec.default.is_empty() => println!("(not set)"),
+                None => println!("{}    (built-in)", spec.default),
+            }
+        }
+        ConfigAction::Set { key, value } => {
+            let v = config.set(&key, &value.join(" "))?;
+            println!("{} = {v}", key.to_ascii_lowercase());
+        }
+        ConfigAction::Unset { key } => {
+            let key = key.to_ascii_lowercase();
+            if config.unset(&key)? {
+                println!("{key} removed");
+            } else {
+                println!("{key} was not set");
+            }
+        }
+        ConfigAction::Pick { key } => {
+            let key = key.to_ascii_lowercase();
+            let (spec, _) = known_spec(&key)?;
+            // The choices, each with a note.
+            let (choices, many): (Vec<(String, String)>, bool) = match (spec.ty, spec.key) {
+                (ValueType::Bool, _) => (vec![("true".into(), String::new()), ("false".into(), String::new())], false),
+                (ValueType::Choice(w), _) => (w.iter().map(|w| (w.to_string(), String::new())).collect(), false),
+                // One entry for the PC-1500 and PC-1500A, which are never told apart.
+                (ValueType::List { of, .. }, "device") => (
+                    of.iter()
+                        .filter(|w| **w != "pc1500a")
+                        .map(|w| (w.to_string(), if *w == "pc1500" { "PC-1500 / PC-1500A".into() } else { String::new() }))
+                        .collect(),
+                    true,
+                ),
+                (ValueType::List { of, .. }, _) => (of.iter().map(|w| (w.to_string(), String::new())).collect(), true),
+                // The USB serial ports, as `put` and `get` see them (another port: `config set`).
+                (ValueType::Name, "port") => {
+                    let ports = sharpdx::serial::usb_serial_ports()?;
+                    (ports.into_iter().map(|p| (p, String::new())).collect(), false)
+                }
+                (ValueType::Name, k) => {
+                    let names = sharpdx::audio_out::device_names(k == "audio.input")?;
+                    let note = |d: bool| if d { "(system default)".to_string() } else { String::new() };
+                    (names.into_iter().map(|(n, d)| (n, note(d))).collect(), false)
+                }
+                _ => bail!("{key} has no fixed choice; use `sde config set {key} <value>`"),
+            };
+            if choices.is_empty() {
+                bail!("nothing to choose from for {key}: none connected (`sde config set {key} <name>` takes any name)");
+            }
+            let current = config.current(&key).map(|(v, _)| v.to_string());
+            let (stdin, mut stdout) = (std::io::stdin(), std::io::stdout());
+            let question = if many { "Choose" } else { "Choose one" };
+            let Some(picked) =
+                sharpdx::setup::choose(&mut stdin.lock(), &mut stdout, question, &choices, many, current.as_deref())?
+            else {
+                println!("{key} unchanged");
+                return Ok(());
+            };
+            // A serial port is stored by its last name part, which is how it is shown elsewhere
+            // (`cu.usbserial-…`, `usb-FTDI_…-if00-port0`, `COM3`).
+            let value = picked.join(", ");
+            let value = if spec.key == "port" { link::port_basename(&value).to_string() } else { value };
+            let v = config.set(&key, &value)?;
+            println!("{key} = {v}");
+        }
+    }
+    Ok(())
+}
+
+/// `sde config` alone: the setup (Manual §4.2), then its changes written.
+fn run_setup(mut config: Config) -> Result<()> {
+    use std::io::IsTerminal;
+    if !std::io::stdin().is_terminal() {
+        bail!("`sde config` asks questions and needs a terminal; `sde config list` shows the settings, `sde config set` changes one");
+    }
+    let probe = link::RealProbe::default();
+    let changes = sharpdx::setup::run(&config, &probe, &mut std::io::stdin().lock(), &mut std::io::stdout())?;
+    for c in &changes {
+        match &c.value {
+            Some(v) => {
+                config.set(&c.key, v)?;
+            }
+            None => {
+                config.unset(&c.key)?;
+            }
+        }
+    }
+    if !changes.is_empty() {
+        println!("Written. `sde config list` shows every setting, `sde config set` changes the rest.");
+    }
+    Ok(())
 }
 
 /// Disk images are PC-1600 media and involve no serial port.
 fn check_disk_options(device: Option<DeviceArg>, port: Option<&str>, no_flowcontrol: bool) -> Result<()> {
-    if matches!(device, Some(DeviceArg::Pc1500 | DeviceArg::Pc1500a)) {
-        bail!("disk images are PC-1600 media; --device pc1500/pc1500a does not apply");
+    if matches!(device, Some(DeviceArg::Pc1500 | DeviceArg::Pc1500a | DeviceArg::Pc1500emul)) {
+        bail!("the PC-1500 has no disk drive: floppy images and host drives are for the PC-1600 and the PC-1403");
     }
     if port.is_some() || no_flowcontrol {
         bail!("--port and --no-flowcontrol do not apply to disk images");
@@ -694,13 +1141,110 @@ fn check_disk_options(device: Option<DeviceArg>, port: Option<&str>, no_flowcont
 }
 
 
-fn run_stdio(device: Device, eol: LineEnding) -> Result<()> {
+/// Read a `put` input for steps ① and ②: the file, what it is, and the computer a tape
+/// WAV is for (`tape.wav[:NAME]`).
+fn put_input(arg: &str, config: &Config) -> Result<(decide::Kind, Vec<u8>, Option<Device>)> {
+    let src = wav_cmd::wav_source(arg);
+    let path = src.as_ref().map_or_else(|| std::path::PathBuf::from(arg), |s| s.path.clone());
+    let data = std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
+    if data.is_empty() {
+        bail!("{} is empty", path.display());
+    }
+    let kind = decide::kind_of(Some(&path), &data, config);
+    let certain = if kind.wav {
+        let want = src.and_then(|s| s.name);
+        sharpdx::wav::decode_files(&data).ok().and_then(|files| {
+            files
+                .iter()
+                .find(|f| want.as_ref().is_none_or(|n| f.name.eq_ignore_ascii_case(n)))
+                .map(|f| f.format.device())
+        })
+    } else {
+        None
+    };
+    Ok((kind, data, certain))
+}
+
+/// The first computer of the setting `device`.
+fn first_computer(config: &Config) -> Device {
+    config.device_order().first().and_then(|k| decide::computer_from_key(k)).unwrap_or(Device::Pc1500)
+}
+
+fn run_stdio(typed: Option<Device>, eol: LineEnding, config: &Config) -> Result<()> {
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input)?;
     if input.is_empty() {
         bail!("no input on stdin");
     }
+    let kind = decide::kind_of(None, &input, config);
+    let device = decide::decide_device(&kind, &input, typed, None, &decide::COMPUTERS, &[], config)?.device;
     let outcome = sharpdx::convert_with(&input, device, None, true, eol, sharpdx::SegmentMarker::Wire)?;
     std::io::stdout().write_all(&outcome.bytes)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(s: &str) -> Vec<String> {
+        s.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn help_is_a_word() {
+        let root = cli_command();
+        let path = |s: &str| help_path(&words(s), &root);
+        assert_eq!(path("help"), Some(vec![]));
+        assert_eq!(path("config help"), Some(words("config")));
+        assert_eq!(path("config pick help"), Some(words("config pick")));
+        assert_eq!(path("help config pick"), Some(words("config pick")));
+        assert_eq!(path("config help pick"), Some(words("config pick")));
+        assert_eq!(path("put help.bas"), None);
+        assert_eq!(path("put foo help"), None);
+        assert_eq!(path("config frob help"), None);
+        assert_eq!(path("get"), None);
+    }
+
+    #[test]
+    fn there_is_no_help_option() {
+        fn check(c: &clap::Command) {
+            assert!(c.get_arguments().all(|a| a.get_long() != Some("help") && a.get_short() != Some('h')), "{}", c.get_name());
+            assert!(c.find_subcommand("help").is_none(), "{} has a help subcommand", c.get_name());
+            c.get_subcommands().for_each(check);
+        }
+        check(&cli_command());
+    }
+
+    /// Every option is a setting with the same name (Manual §4.1), except the ones that
+    /// belong to one file, `-q` (the opposite of `verbose`) and `--set` itself.
+    #[test]
+    fn every_option_is_a_setting() {
+        let cli = cli_command();
+        for cmd in cli.get_subcommands() {
+            for arg in cmd.get_arguments() {
+                let Some(long) = arg.get_long() else { continue };
+                if ["version", "set", "quiet"].contains(&long)
+                    || sharpdx::config::NOT_SETTINGS.contains(&long)
+                {
+                    continue;
+                }
+                assert!(
+                    sharpdx::config::spec_for(long).is_some(),
+                    "sde {} --{long} has no setting",
+                    cmd.get_name()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn device_scopes_are_setting_scopes() {
+        for d in DeviceArg::value_variants() {
+            assert!(sharpdx::config::DEVICES.contains(&d.scope()));
+            if !matches!(d, DeviceArg::Pc1600emul | DeviceArg::Pc1500emul) {
+                assert!(DeviceArg::from_scope(d.scope()).is_some());
+            }
+        }
+    }
 }

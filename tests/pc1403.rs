@@ -101,3 +101,73 @@ fn real_tap_files() {
     }
     assert_eq!(parse(&fixture("tap/CHRONO.tap")).unwrap().name, "CHRONO");
 }
+
+/// The files of a `.tap` that holds several, one after the other.
+fn split_taps(mut img: &[u8]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    while !img.is_empty() {
+        let f = sharpdx::pc1403::tape::parse(img).expect("a tape image");
+        let used = img.len() - f.trailing;
+        out.push(img[..used].to_vec());
+        img = &img[used..];
+    }
+    out
+}
+
+/// Every recording the ROM made in the emulator decodes to exactly the bytes the ROM
+/// sent (`.tap`, read at its byte writer), and nothing else is on it.
+#[test]
+fn rom_recordings_decode_to_the_rom_bytes() {
+    use sharpdx::wav::{decode, to_image, TapeFormat};
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pc1403/wav");
+    let mut seen = 0;
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().and_then(|x| x.to_str()) != Some("wav") {
+            continue;
+        }
+        let r = decode(&std::fs::read(&p).unwrap()).unwrap();
+        assert!(r.issues.is_empty(), "{p:?}: {:?}", r.issues);
+        assert!(r.files.iter().all(|f| f.format == TapeFormat::Pc1403Ce126p), "{p:?}");
+        let got: Vec<Vec<u8>> = r.files.iter().map(|f| to_image(f).unwrap()).collect();
+        assert_eq!(got, split_taps(&std::fs::read(p.with_extension("tap")).unwrap()), "{p:?}");
+        seen += 1;
+    }
+    assert!(seen >= 12);
+}
+
+/// A real PC-1403H + CE-126P recording (about −26 dBFS) decodes with every checksum right.
+#[test]
+fn real_recording_decodes() {
+    let r = sharpdx::wav::decode(&fixture("wav/real/cal-csave.wav")).unwrap();
+    assert!(r.issues.is_empty(), "{:?}", r.issues);
+    assert_eq!(r.files.len(), 1);
+    let f = &r.files[0];
+    assert_eq!((f.name.as_str(), f.kind), ("CAL", sharpdx::wav::TapeKind::Basic));
+    let text = detokenize_to_text(&f.payload, LineEnding::Lf).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 20);
+    assert_eq!(lines[0], "10 REMCE-126P CHARACTER TABLE, PC-1403");
+    assert_eq!(lines[19], "550 DATA 82,55,120,74,123,55,120,74,19,55");
+}
+
+/// Writes every fixture tape as sde encodes it into `$SDE_PC1403_ENCODED`, for
+/// `make_wav_fixtures.py --check` to load on the ROM in Calc-U-1403.
+#[test]
+#[ignore]
+fn write_encoded_fixture_tapes() {
+    use sharpdx::wav::{encode, from_image, EncodeOptions};
+    let out = std::path::PathBuf::from(std::env::var("SDE_PC1403_ENCODED").expect("SDE_PC1403_ENCODED"));
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pc1403/wav");
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().and_then(|x| x.to_str()) != Some("tap") {
+            continue;
+        }
+        let files: Vec<_> =
+            split_taps(&std::fs::read(&p).unwrap()).iter().map(|t| from_image(t, None).unwrap()).collect();
+        let wav = encode(&files, &EncodeOptions::default()).unwrap();
+        std::fs::write(out.join(p.with_extension("wav").file_name().unwrap()), wav).unwrap();
+    }
+}

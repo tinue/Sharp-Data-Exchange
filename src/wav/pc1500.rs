@@ -17,7 +17,7 @@ use super::{find_steady, Leader, TapeError, TapeFile, TapeFormat, TapeIssue, Tap
 
 const F1: f64 = 2500.0;
 const F0: f64 = 1250.0;
-const BIT_SECS: f64 = 8.0 / F1;
+pub(super) const BIT_SECS: f64 = 8.0 / F1;
 const BLOCK: usize = 80;
 const HEADER_LEN: usize = 40;
 /// Stop bits the ROM writes after every nibble.
@@ -30,69 +30,148 @@ const BASIC_START: u32 = 0x40C5;
 const DEFAULT_LEADER_SECS: f64 = 2.0;
 const ROM_LEADER_BITS: usize = 2540;
 
+/// The shortest "1" half period accepted as a PC-1500 leader: its 2500 Hz (the ROM's
+/// 2667 Hz) up to 25 % fast. The PC-1403, which shares the bit scheme at 4000 Hz, has
+/// its own window ([`super::pc1403`]); where the two meet (3000–3400 Hz) both decoders
+/// try, and the checksums let only the right one return a file.
+pub(super) const MIN_LEADER_HALF: f64 = 1.0 / (2.0 * 3400.0);
+
 /// A demodulated bit with the time it starts.
 #[derive(Clone, Copy)]
-struct Bit {
-    v: u8,
-    t: f64,
+pub(super) struct Bit {
+    pub v: u8,
+    pub t: f64,
 }
 
+/// The files read from a stream of bits, and what went wrong.
+pub(super) type Parsed = (Vec<TapeFile>, Vec<TapeIssue>);
+
+/// What tells the run-length formats (PC-1500 and PC-1403) apart: they share the bit
+/// scheme at different speeds, so one leader search and demodulator serve both.
+pub(super) struct RunFormat {
+    pub bit_secs: f64,
+    /// A steady tone of half period `short` can be this format's leader.
+    pub leader_ok: fn(f64) -> bool,
+    /// Nominal "1" half period over the measured one.
+    pub nominal_speed: fn(f64) -> f64,
+    /// The files in one stream of bits that began on a leader of half period `short`.
+    pub parse_bits: fn(&[Bit], f64) -> Parsed,
+}
+
+pub(super) const RUNS: RunFormat = RunFormat { bit_secs: BIT_SECS, leader_ok, nominal_speed, parse_bits };
+
 pub(super) fn decode(edges: &[f64]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
+    decode_runs(edges, &RUNS)
+}
+
+/// Decode a run-length format: each pass finds a leader, demodulates up to the next
+/// silence and parses what's there.
+pub(super) fn decode_runs(edges: &[f64], fmt: &RunFormat) -> (Vec<TapeFile>, Vec<TapeIssue>) {
     let d: Vec<f64> = edges.windows(2).map(|w| w[1] - w[0]).collect();
     let (mut files, mut issues) = (Vec::new(), Vec::new());
     let mut pos = 0;
-    // Each pass: find a leader, demodulate up to the next silence, parse what's there.
     while let Some((start, short)) = find_steady(&d, pos, 256) {
-        let (bits, end) = demodulate(&d, edges, start, short);
-        parse_stream(&bits, nominal_speed(short), &mut files, &mut issues);
+        if !(fmt.leader_ok)(short) {
+            pos = skip_tone(&d, start, short);
+            continue;
+        }
+        let (bits, end) = demodulate(&d, edges, start, short, fmt.bit_secs);
+        let (f, i) = (fmt.parse_bits)(&bits, short);
+        files.extend(f);
+        issues.extend(i);
         pos = end.max(start + 1);
     }
     (files, issues)
 }
 
+/// A steady tone of half period `short` can be this format's leader.
+pub(super) fn leader_ok(short: f64) -> bool {
+    short >= MIN_LEADER_HALF
+}
+
 /// Nominal "1" half-period over the measured one.
-fn nominal_speed(short: f64) -> f64 {
+pub(super) fn nominal_speed(short: f64) -> f64 {
     (0.5 / F1) / short
+}
+
+/// The files in one stream of bits that began on a leader of half period `short`.
+pub(super) fn parse_bits(bits: &[Bit], short: f64) -> (Vec<TapeFile>, Vec<TapeIssue>) {
+    let (mut files, mut issues) = (Vec::new(), Vec::new());
+    parse_stream(bits, nominal_speed(short), &mut files, &mut issues);
+    (files, issues)
+}
+
+/// The index after the steady tone of half period `short` that starts at `start`: where
+/// a decoder resumes after a leader that isn't its own.
+pub(super) fn skip_tone(d: &[f64], start: usize, short: f64) -> usize {
+    let end = d[start..].iter().position(|&x| (x - short).abs() > short * 0.5).map_or(d.len(), |p| start + p);
+    end.max(start + 1)
 }
 
 /// Half-periods → bits, by run length: a run of n long halves is n/8 "0" bits, a run of
 /// n short halves n/16 "1" bits — independent of speed, and a glitch inside a run
-/// rounds away. Stops at a gap (silence or dropout).
-fn demodulate(d: &[f64], edges: &[f64], start: usize, short: f64) -> (Vec<Bit>, usize) {
-    let mut tr = Tracker::new(short, 2.0);
+/// rounds away. Stops at a gap (silence or dropout). `bit_secs` (the nominal length of
+/// a bit) only times the bits. The PC-1403 uses the same scheme at 4000 / 2000 Hz.
+pub(super) fn demodulate(d: &[f64], edges: &[f64], start: usize, short: f64, bit_secs: f64) -> (Vec<Bit>, usize) {
+    let mut demod = RunDemod::new(short, bit_secs);
     let mut bits = Vec::new();
     let mut i = start;
-    let mut run_long = false;
-    let mut run_len = 0usize;
-    let mut run_t = edges[start];
-    let flush = |bits: &mut Vec<Bit>, long: bool, n: usize, t: f64| {
-        let (per, v) = if long { (8.0, 0) } else { (16.0, 1) };
-        let count = (n as f64 / per).round() as usize;
-        let dur = BIT_SECS; // only used for error positions
-        for k in 0..count {
-            bits.push(Bit { v, t: t + k as f64 * dur });
-        }
-    };
-    while i < d.len() {
-        if d[i] > tr.long * 4.0 {
-            break; // silence / dropout ends the stream
-        }
-        let long = tr.classify(d[i]);
-        if run_len > 0 && long != run_long {
-            flush(&mut bits, run_long, run_len, run_t);
-            run_len = 0;
-        }
-        if run_len == 0 {
-            run_long = long;
-            run_t = edges[i];
-        }
-        run_len += 1;
+    while i < d.len() && demod.push(d[i], edges[i], &mut bits) {
         i += 1;
     }
-    if run_len > 0 {
-        flush(&mut bits, run_long, run_len, run_t);
-    }
+    demod.finish(&mut bits);
     (bits, i + 1)
+}
+
+/// [`demodulate`] one half period at a time (shared with the live decoder).
+#[derive(Clone, Debug)]
+pub(super) struct RunDemod {
+    tr: Tracker,
+    run_long: bool,
+    run_len: usize,
+    run_t: f64,
+    bit_secs: f64,
+}
+
+impl RunDemod {
+    pub(super) fn new(short: f64, bit_secs: f64) -> Self {
+        RunDemod { tr: Tracker::new(short, 2.0), run_long: false, run_len: 0, run_t: 0.0, bit_secs }
+    }
+
+    /// Feed the half period `d` that starts at `t`, completed runs going to `bits`.
+    /// `false`: `d` is a gap (silence or dropout), which ends the stream; it is not used.
+    pub(super) fn push(&mut self, d: f64, t: f64, bits: &mut Vec<Bit>) -> bool {
+        if d > self.tr.long * 4.0 {
+            return false;
+        }
+        let long = self.tr.classify(d);
+        if self.run_len > 0 && long != self.run_long {
+            self.flush(bits);
+        }
+        if self.run_len == 0 {
+            self.run_long = long;
+            self.run_t = t;
+        }
+        self.run_len += 1;
+        true
+    }
+
+    /// The run in progress, as bits.
+    pub(super) fn finish(&mut self, bits: &mut Vec<Bit>) {
+        if self.run_len > 0 {
+            self.flush(bits);
+        }
+    }
+
+    fn flush(&mut self, bits: &mut Vec<Bit>) {
+        let (per, v) = if self.run_long { (8.0, 0) } else { (16.0, 1) };
+        let count = (self.run_len as f64 / per).round() as usize;
+        // `bit_secs` only times the bits (error positions).
+        for k in 0..count {
+            bits.push(Bit { v, t: self.run_t + k as f64 * self.bit_secs });
+        }
+        self.run_len = 0;
+    }
 }
 
 struct Reader<'a> {
@@ -173,6 +252,7 @@ fn parse_stream(bits: &[Bit], speed: f64, files: &mut Vec<TapeFile>, issues: &mu
             _ => None,
         };
         let name = trim_name(&hdr[9..25]);
+        // Out of bits (not a frame without its stop bit): the rest may still come.
         let mut issue = |r: &Reader, msg: String| {
             issues.push(TapeIssue {
                 format: TapeFormat::Pc1500Ce150,
@@ -180,6 +260,7 @@ fn parse_stream(bits: &[Bit], speed: f64, files: &mut Vec<TapeFile>, issues: &mu
                 name: (!name.is_empty()).then(|| name.clone()),
                 kind,
                 message: msg,
+                truncated: r.k + 5 > r.bits.len(),
             })
         };
         match r.checksum() {
@@ -287,11 +368,7 @@ pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), 
     hdr[36..38].copy_from_slice(&((body.len() - 1) as u16).to_be_bytes());
     hdr[38..40].copy_from_slice(&(entry as u16).to_be_bytes());
 
-    let leader_bits = match leader {
-        Leader::Default => (DEFAULT_LEADER_SECS / BIT_SECS).round() as usize,
-        Leader::Rom => ROM_LEADER_BITS,
-        Leader::Seconds(secs) => ((secs as f64 / BIT_SECS).round() as usize).max(1),
-    };
+    let leader_bits = leader.bits(DEFAULT_LEADER_SECS, ROM_LEADER_BITS, BIT_SECS);
     let mut w = Writer { s };
     w.s.silence(0.5);
     for _ in 0..leader_bits {

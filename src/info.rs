@@ -51,16 +51,20 @@ pub enum FileKind {
     WavPc1500,
     /// `wav-pc1600`: a cassette WAV with PC-1600 (CE-1600P) files.
     WavPc1600,
-    /// `wav`: a WAV file with no decodable PC-1500 / PC-1600 tape on it.
+    /// `wav-pc1403`: a cassette WAV with PC-1403 (CE-126P) files.
+    WavPc1403,
+    /// `wav`: a WAV file with no decodable PC-1500 / PC-1600 / PC-1403 tape on it.
     Wav,
     /// `basic-pc1403`: tokenized PC-1403 BASIC in a tape image (`.tap`, tape ID 70/71).
     BasicPc1403,
     /// `ml-sc61860`: SC61860 machine code in a PC-1403 tape image (`CSAVE M`, ID 76).
     MlSc61860,
+    /// `data-pc1403`: variables saved by `PRINT#` in a PC-1403 tape image (ID 74).
+    DataPc1403,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 19] = [
+    pub const ALL: [FileKind; 21] = [
         FileKind::BasicAscii,
         FileKind::BasicPc1500,
         FileKind::BasicPc1600,
@@ -77,9 +81,11 @@ impl FileKind {
         FileKind::Empty,
         FileKind::WavPc1500,
         FileKind::WavPc1600,
+        FileKind::WavPc1403,
         FileKind::Wav,
         FileKind::BasicPc1403,
         FileKind::MlSc61860,
+        FileKind::DataPc1403,
     ];
 
     /// The token. Part of the stable API: never renamed.
@@ -106,9 +112,11 @@ impl FileKind {
             FileKind::Empty => c"empty",
             FileKind::WavPc1500 => c"wav-pc1500",
             FileKind::WavPc1600 => c"wav-pc1600",
+            FileKind::WavPc1403 => c"wav-pc1403",
             FileKind::Wav => c"wav",
             FileKind::BasicPc1403 => c"basic-pc1403",
             FileKind::MlSc61860 => c"ml-sc61860",
+            FileKind::DataPc1403 => c"data-pc1403",
         }
     }
 }
@@ -212,6 +220,12 @@ enum Decoded {
 }
 
 fn analyze(data: &[u8]) -> Analysis<'_> {
+    analyze_as(data, None)
+}
+
+/// [`analyze`], with the content read as `content` when the caller knows better (a `.txt`
+/// listing is text, a loose listing named `.bas` is a listing).
+fn analyze_as(data: &[u8], content: Option<Content>) -> Analysis<'_> {
     let mut a = Analysis {
         summary: FileSummary {
             kind: FileKind::Empty,
@@ -232,11 +246,11 @@ fn analyze(data: &[u8]) -> Analysis<'_> {
     if data.is_empty() {
         return a;
     }
-    if let Some(f) = pc1403::tape::parse(data) {
+    if let Some(f) = pc1403::tape::parse(&pc1403::disk::tape_form(data)) {
         analyze_tape(&mut a, f);
         return a;
     }
-    let content = detect::detect_from_header(a.header.as_ref(), data);
+    let content = content.unwrap_or_else(|| detect::detect_from_header(a.header.as_ref(), data));
     if let Some(h) = a.header.clone() {
         analyze_headered(&mut a, data, &h);
         return a;
@@ -364,6 +378,7 @@ fn analyze_tape(a: &mut Analysis, f: Pc1403Tape) {
         s.problems |= problem::TRAILING;
     }
     match f.machine {
+        _ if f.kind == pc1403::tape::TapeType::Data => s.kind = FileKind::DataPc1403,
         Some(h) => {
             s.kind = FileKind::MlSc61860;
             s.load_addr = h.start as u32;
@@ -420,12 +435,56 @@ fn finish(a: &mut Analysis) {
     }
 }
 
+/// [`describe`] a file read from `path`, with the steps of the decision chain the file
+/// alone settles (Manual §2.2, §2.3): what its extension said, and for a listing or bare
+/// program lines the computer it is for and why.
+pub fn describe_file(path: &std::path::Path, data: &[u8], config: &crate::config::Config) -> FileInfo {
+    use crate::decide;
+    if data.is_empty() || wav::is_wav(data) {
+        return describe(data);
+    }
+    let kind = decide::kind_of(Some(path), data, config);
+    let plain = detect::detect(data);
+    let mut info = describe_as(data, Some(kind.content));
+    let content_word = |k: &decide::Kind| k.describe();
+    if let Some((ext, says)) = &kind.ext_ignored {
+        info.detail(
+            "extension",
+            format!(".{ext} suggests {}; content is {}, so it was ignored", says.describe(), content_word(&kind)),
+        );
+    } else if let Some((ext, _)) = &kind.ext_used {
+        if kind.content != plain {
+            let how = match kind.content {
+                Content::AsciiBasic => "read as a listing (its lines start with line numbers)",
+                Content::Text => "stays text, though it looks like a listing",
+                _ => "decides how the content is read",
+            };
+            info.detail("extension", format!(".{ext}: {how}"));
+        }
+    }
+    if kind.content == Content::AsciiBasic || kind.bare_basic {
+        info.details.retain(|(k, v)| !(k == "note" && v.starts_with("bare tokenized program lines")));
+        match decide::decide_device(&kind, data, None, None, &decide::COMPUTERS, &[], config) {
+            Ok(d) => {
+                info.detail("computer", d.describe());
+                info.evidence.extend(d.detail);
+            }
+            Err(e) => info.detail("computer", format!("{e:#}")),
+        }
+    }
+    info
+}
+
 /// Describe `data`, the whole content of a file.
 pub fn describe(data: &[u8]) -> FileInfo {
     if wav::is_wav(data) {
         return describe_wav(data);
     }
-    let a = analyze(data);
+    describe_as(data, None)
+}
+
+fn describe_as(data: &[u8], content: Option<Content>) -> FileInfo {
+    let a = analyze_as(data, content);
     let s = &a.summary;
     let mut info = FileInfo::default();
     info.detail("kind", s.kind.as_str());
@@ -454,11 +513,28 @@ pub fn describe(data: &[u8]) -> FileInfo {
         FileKind::Text => "Plain text".into(),
         FileKind::BasicPc1403 => "PC-1403 tokenized BASIC program, PC-1403 tape image".into(),
         FileKind::MlSc61860 => "SC61860 machine code, PC-1403 tape image (CSAVE M)".into(),
-        FileKind::WavPc1500 | FileKind::WavPc1600 | FileKind::Wav => {
+        FileKind::DataPc1403 => "PC-1403 variables saved by PRINT#, PC-1403 tape image".into(),
+        FileKind::WavPc1500 | FileKind::WavPc1600 | FileKind::WavPc1403 | FileKind::Wav => {
             unreachable!("handled by describe_wav")
         }
     };
-    if let Some(f) = &a.tape {
+    if let Ok(file) = pc1403::disk::parse(data) {
+        info.summary = match file {
+            pc1403::disk::DiskFile::Basic(_) => "PC-1403 tokenized BASIC program, disk file (SAVE)".into(),
+            pc1403::disk::DiskFile::Machine { .. } => "SC61860 machine code, PC-1403 disk file (SAVE M)".into(),
+        };
+        info.detail("header", "PC-1403 disk header, 16 bytes");
+        match file {
+            pc1403::disk::DiskFile::Basic(lines) => info.detail("payload", format!("{} bytes", lines.len())),
+            pc1403::disk::DiskFile::Machine { code, start, entry } => {
+                info.detail("load address", format!("0x{start:04X}"));
+                info.detail("end address", format!("0x{:04X}", start as usize + code.len() - 1));
+                info.detail("payload", format!("{} bytes", code.len()));
+                let entry = entry.map_or("none".to_string(), |e| format!("0x{e:04X} (LOAD M starts it)"));
+                info.detail("entry address", entry);
+            }
+        }
+    } else if let Some(f) = &a.tape {
         tape_details(&mut info, f);
     }
 
@@ -557,7 +633,28 @@ fn tape_details(info: &mut FileInfo, f: &Pc1403Tape) {
             info.detail("payload", format!("{} bytes", h.length));
             info.detail("header bytes 1-4", format!("{:02X?} (meaning not settled)", h.reserved));
         }
+        None if f.kind == pc1403::tape::TapeType::Data => {
+            info.detail("blocks", f.blocks.len().to_string());
+            for (i, b) in f.blocks.iter().enumerate() {
+                info.detail(&format!("block {}", i + 1), data_block_text(b));
+            }
+        }
         None => info.detail("payload", format!("{} bytes", f.payload.len())),
+    }
+}
+
+/// One `PRINT#` block in words: what kind of variable, how many bytes.
+fn data_block_text(b: &pc1403::tape::DataBlock) -> String {
+    let [_, _, d1, d2, item] = b.label;
+    if b.is_fixed() {
+        let n = b.data.len() / 8;
+        format!("{n} fixed variable{} (A–Z, A(n))", if n == 1 { "" } else { "s" })
+    } else if d1 == 0 && d2 == 0 {
+        format!("simple variable, {item} bytes")
+    } else if d2 == 0 {
+        format!("array ({d1}), {item}-byte elements, {} bytes", b.data.len())
+    } else {
+        format!("array ({d1},{d2}), {item}-byte elements, {} bytes", b.data.len())
     }
 }
 
@@ -702,6 +799,7 @@ fn wav_summary(data: &[u8], r: &Result<DecodeReport, TapeError>) -> FileSummary 
     match r.format() {
         Some(TapeFormat::Pc1500Ce150) => s.kind = FileKind::WavPc1500,
         Some(TapeFormat::Pc1600Ce1600p) => s.kind = FileKind::WavPc1600,
+        Some(TapeFormat::Pc1403Ce126p) => s.kind = FileKind::WavPc1403,
         None => {}
     }
     match r.files.first() {

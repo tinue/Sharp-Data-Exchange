@@ -103,44 +103,6 @@ impl RealSerial {
             .with_context(|| format!("could not open serial port {port_name}"))?;
         Ok(RealSerial { port })
     }
-
-    /// Enumerate candidate ports for auto-detection: `cu.usb*` on macOS, `ttyACM*` /
-    /// `ttyUSB*` on Linux. Succeeds only when exactly one candidate matches;
-    /// `pc1600emul` never calls this (its pseudo-terminal is never
-    /// enumerated) and must be resolved via `--port` or the config-file default instead.
-    ///
-    /// Matches against the final path component (`serialport::available_ports()`
-    /// returns a full device path on macOS/Linux, e.g. `/dev/cu.usbserial-XXXX`, not
-    /// the bare device name).
-    pub fn autodetect() -> Result<String> {
-        let ports = serialport::available_ports()
-            .context("could not list serial ports")?;
-        let candidates: Vec<String> = ports
-            .into_iter()
-            .map(|p| p.port_name)
-            .filter(|name| {
-                let basename = std::path::Path::new(name)
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(name);
-                if cfg!(target_os = "macos") {
-                    basename.starts_with("cu.usb")
-                } else if cfg!(target_os = "linux") {
-                    basename.starts_with("ttyACM") || basename.starts_with("ttyUSB")
-                } else {
-                    false
-                }
-            })
-            .collect();
-        match candidates.len() {
-            1 => Ok(candidates[0].clone()),
-            0 => bail!("no serial port found; specify --port explicitly"),
-            n => bail!(
-                "{n} candidate serial ports found ({}); specify --port explicitly",
-                candidates.join(", ")
-            ),
-        }
-    }
 }
 
 impl Transport for RealSerial {
@@ -305,30 +267,59 @@ pub fn open_transport(port_name: &str, device: PocketDevice, no_flow_control: bo
     Ok(Box::new(RealSerial::open(port_name, device, no_flow_control)?))
 }
 
-/// Resolve the port to use: explicit `--port` wins; for `pc1600emul`, the port is
-/// `<configured-or-default directory>/calcu1600-rs232c.serial` (the socket filename is
-/// always fixed — the config key only sets which directory it lives
-/// in); otherwise auto-detect.
-pub fn resolve_port(
-    device: PocketDevice,
-    explicit: Option<&str>,
-    config: &crate::config::Config,
-) -> Result<String> {
-    if let Some(p) = explicit {
-        return Ok(p.to_string());
+/// The USB serial ports plugged in, by full name (`/dev/cu.usbserial-…`, `COM3`): the
+/// ports the system reports as USB, and on macOS and Linux also those whose name says so
+/// (in case the type is unknown, e.g. Linux without udev). On Linux a port goes by its
+/// stable name in `/dev/serial/by-id` (`usb-FTDI_TTL232R_FTD4RJIR-if00-port0`, with the
+/// cable's serial number), not `ttyUSB0`, whose number depends on the order of plugging in.
+pub fn usb_serial_ports() -> Result<Vec<String>> {
+    let ports = serialport::available_ports().context("could not list serial ports")?;
+    let ports: Vec<String> = ports
+        .into_iter()
+        .filter(|p| is_usb_serial(&p.port_name, matches!(p.port_type, serialport::SerialPortType::UsbPort(_)), OS))
+        .map(|p| p.port_name)
+        .collect();
+    Ok(if OS == "linux" { by_id_names(ports, &by_id_links(BY_ID_DIR)) } else { ports })
+}
+
+/// Where Linux (udev) keeps a stable name for each serial device.
+const BY_ID_DIR: &str = "/dev/serial/by-id";
+
+/// The links in `dir`: each link's path and the device it points to.
+fn by_id_links(dir: &str) -> Vec<(String, std::path::PathBuf)> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut links: Vec<(String, std::path::PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| Some((e.path().to_str()?.to_string(), std::fs::canonicalize(e.path()).ok()?)))
+        .collect();
+    links.sort();
+    links
+}
+
+/// `ports` with each one that a link points to replaced by the link (the first, if
+/// several do); a port without one keeps its name.
+fn by_id_names(ports: Vec<String>, links: &[(String, std::path::PathBuf)]) -> Vec<String> {
+    ports
+        .into_iter()
+        .map(|p| {
+            let dev = std::fs::canonicalize(&p).unwrap_or_else(|_| std::path::PathBuf::from(&p));
+            links.iter().find(|(_, target)| *target == dev).map_or(p, |(link, _)| link.clone())
+        })
+        .collect()
+}
+
+const OS: &str = std::env::consts::OS;
+
+/// Whether a port is one of [`usb_serial_ports`]: `usb` is what the system says about
+/// it. On macOS every device is there twice, as `tty.*` (for incoming calls) and `cu.*`:
+/// only the `cu.` one counts.
+fn is_usb_serial(name: &str, usb: bool, os: &str) -> bool {
+    let base = crate::decide::link::port_basename(name);
+    match os {
+        "macos" => base.starts_with("cu.") && (usb || base.starts_with("cu.usb")),
+        "linux" => usb || base.starts_with("ttyACM") || base.starts_with("ttyUSB"),
+        _ => usb,
     }
-    if device.is_emulator() {
-        let dir = config
-            .get(crate::config::KEY_PC1600EMUL_PORT)
-            .unwrap_or(crate::config::DEFAULT_PC1600EMUL_DIR);
-        // Always joined with `/`, never `std::path::Path` (whose `.join()` uses `\`
-        // on Windows): this is a Unix pty path string, consumed only by the
-        // `#[cfg(unix)]` PtySerial -- never a path interpreted by the build host's
-        // own filesystem conventions.
-        let dir = dir.trim_end_matches('/');
-        return Ok(format!("{dir}/{}", crate::config::PC1600EMUL_SOCKET_FILENAME));
-    }
-    RealSerial::autodetect()
 }
 
 /// In-memory test double. Records every write and every requested sleep (in order) so
@@ -409,25 +400,57 @@ mod tests {
     }
 
     #[test]
-    fn resolve_port_prefers_explicit() {
-        let config = crate::config::Config::from_entries_for_test(Default::default());
-        let port = resolve_port(PocketDevice::Pc1600Emul, Some("/dev/ttys006"), &config).unwrap();
-        assert_eq!(port, "/dev/ttys006");
+    fn usb_serial_ports_on_each_system() {
+        // Windows: whatever the system reports as USB (a CE-158X, an FTDI cable).
+        assert!(is_usb_serial("COM3", true, "windows"));
+        assert!(!is_usb_serial("COM1", false, "windows"));
+        // macOS: the cu. device, never its tty. twin; by type or by name.
+        assert!(is_usb_serial("/dev/cu.usbserial-D30IUOSH", true, "macos"));
+        assert!(is_usb_serial("/dev/cu.usbserial-D30IUOSH", false, "macos"));
+        assert!(is_usb_serial("/dev/cu.SLAB_USBtoUART", true, "macos"));
+        assert!(!is_usb_serial("/dev/tty.usbserial-D30IUOSH", true, "macos"));
+        assert!(!is_usb_serial("/dev/cu.Bluetooth-Incoming-Port", false, "macos"));
+        // Linux: by type, or ttyUSB / ttyACM when udev can't tell.
+        assert!(is_usb_serial("/dev/ttyUSB0", false, "linux"));
+        assert!(is_usb_serial("/dev/ttyACM0", false, "linux"));
+        assert!(!is_usb_serial("/dev/ttyS0", false, "linux"));
     }
 
     #[test]
-    fn resolve_port_emulator_joins_configured_directory_with_fixed_filename() {
+    fn linux_ports_by_id() {
+        let links = vec![
+            ("/dev/serial/by-id/usb-FTDI_TTL232R_FTD4RJIR-if00-port0".to_string(), "/dev/ttyUSB0".into()),
+            ("/dev/serial/by-id/usb-FTDI_FT232R_D30IUOSH-if00-port0".to_string(), "/dev/ttyUSB1".into()),
+        ];
+        let ports = vec!["/dev/ttyUSB1".to_string(), "/dev/ttyUSB0".to_string(), "/dev/ttyACM0".to_string()];
+        assert_eq!(
+            by_id_names(ports, &links),
+            [
+                "/dev/serial/by-id/usb-FTDI_FT232R_D30IUOSH-if00-port0",
+                "/dev/serial/by-id/usb-FTDI_TTL232R_FTD4RJIR-if00-port0",
+                "/dev/ttyACM0",
+            ]
+        );
+        // No such folder (macOS, Windows, Linux without udev): nothing to rename.
+        assert!(by_id_links("/nonexistent/by-id").is_empty());
+    }
+
+    #[test]
+    fn emulator_socket_per_interface_in_the_configured_folder() {
+        use crate::decide::link::emulator_socket;
+        use crate::registry::Device;
         let mut entries = std::collections::BTreeMap::new();
-        entries.insert(crate::config::KEY_PC1600EMUL_PORT.to_string(), "/tmp/emul".to_string());
+        entries.insert(crate::config::KEY_EMULATOR_DIR.to_string(), "/tmp/emul".to_string());
         let config = crate::config::Config::from_entries_for_test(entries);
-        let port = resolve_port(PocketDevice::Pc1600Emul, None, &config).unwrap();
-        assert_eq!(port, "/tmp/emul/calcu1600-rs232c.serial");
+        assert_eq!(emulator_socket(Device::Pc1600, &config).unwrap(), "/tmp/emul/calcu1600-rs232c.serial");
+        assert_eq!(emulator_socket(Device::Pc1500, &config).unwrap(), "/tmp/emul/calcu1600-ce158.serial");
+        assert_eq!(emulator_socket(Device::Pc1403, &config), None);
     }
 
     #[test]
-    fn resolve_port_emulator_defaults_to_tmp_without_config() {
+    fn emulator_socket_defaults_to_the_calc_u_folder() {
         let config = crate::config::Config::from_entries_for_test(Default::default());
-        let port = resolve_port(PocketDevice::Pc1600Emul, None, &config).unwrap();
-        assert_eq!(port, "/tmp/calcu1600-rs232c.serial");
+        let port = crate::decide::link::emulator_socket(crate::registry::Device::Pc1600, &config).unwrap();
+        assert!(port.ends_with("/Calc-U-1600/calcu1600-rs232c.serial"), "{port}");
     }
 }

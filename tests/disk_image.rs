@@ -26,7 +26,7 @@ fn scratch(test: &str) -> PathBuf {
 }
 
 fn sde(dir: &Path, args: &[&str]) -> (bool, String, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_sde")).args(args).current_dir(dir).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_sde")).args(args).current_dir(dir).env("HOME", dir).env("USERPROFILE", dir).output().unwrap();
     (
         out.status.success(),
         String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -199,5 +199,113 @@ fn rejects_a_newer_format_version() {
     let text = std::fs::read_to_string(dir.join("blank.floppy.yaml")).unwrap();
     std::fs::write(dir.join("v4.floppy.yaml"), text.replace("format-version: 3", "format-version: 4")).unwrap();
     assert!(fails(&dir, &["dir", "v4.floppy.yaml"]).contains("unsupported floppy format-version 4"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ── PC-1403 (CE-140F) ──
+
+fn pc1403_fixture(name: &str) -> Vec<u8> {
+    std::fs::read(fixture_dir().join("pc1403").join(name)).unwrap()
+}
+
+/// stdout and stderr of a successful `sde`.
+fn ok2(dir: &Path, args: &[&str]) -> (String, String) {
+    let (success, stdout, stderr) = sde(dir, args);
+    assert!(success, "sde {args:?} failed: {stderr}");
+    (stdout, stderr)
+}
+
+/// Each file goes onto the disk for its own computer: the PC-1600's header for globe.bas,
+/// the PC-1403's (`SAVE`) for charset.bas. The PC-1500 has no drive.
+#[test]
+fn pc1403_and_pc1600_files_on_one_floppy() {
+    let dir = scratch("mixed");
+    std::fs::write(dir.join("globe.bas"), "10 PSET (1,2)\n").unwrap();
+    std::fs::write(dir.join("charset.bas"), "10 A=DECI 255\n20 PRINT \"√\";A\n").unwrap();
+    let (_, err) = ok2(&dir, &["put", "globe.bas", "charset.bas", "formatted.floppy.yaml:A:"]);
+    assert!(err.contains("globe.bas: BASIC listing → PC-1600 (keywords: PSET) → floppy formatted.floppy.yaml:A:"), "{err}");
+    assert!(err.contains("charset.bas: BASIC listing → PC-1403 (keywords: DECI) → floppy"), "{err}");
+    let img = floppy_image::read_path(&dir.join("formatted.floppy.yaml")).unwrap();
+    let vol = Volume::open_floppy_side(img.side(Side::A)).unwrap();
+    let read = |n: &str| vol.read(&vol.find(&FileName::parse(n).unwrap()).unwrap()).unwrap();
+    assert_eq!(&read("GLOBE.BAS")[..2], [0xFF, 0x10]);
+    let charset = read("CHARSET.BAS");
+    assert_eq!(&charset[..5], [0xFF, 0x20, 0, 0, 0x21]);
+    assert!(charset.windows(3).any(|w| w == b"\"\xfc\""), "√ is FC on the PC-1403");
+    let listing = ok(&dir, &["dir", "formatted.floppy.yaml:A"]);
+    assert!(listing.contains("CHARSET.BAS") && listing.contains("GLOBE.BAS"), "{listing}");
+    // The CE-140F has no clock: no time stamp, as the drive writes it.
+    let charset_row = listing.lines().find(|l| l.contains("CHARSET.BAS")).unwrap();
+    assert!(charset_row.contains("00-00 00:00:00"), "{charset_row}");
+
+    // Back as listings, each in its own computer's characters.
+    std::fs::create_dir(dir.join("out")).unwrap();
+    ok(&dir, &["get", "formatted.floppy.yaml:A:*.BAS", "out", "--eol", "lf"]);
+    assert_eq!(std::fs::read_to_string(dir.join("out/CHARSET.bas")).unwrap(), "10 A=DECI 255\n20 PRINT \"√\";A\n");
+
+    // The PC-1500 has no disk drive: neither -d nor a CE-158 file.
+    assert!(fails(&dir, &["put", "-d", "pc1500", "globe.bas", "formatted.floppy.yaml:A:"]).contains("no disk drive"));
+    std::fs::copy(fixture_dir().join("depreciation-tokenized-ce158header.bin"), dir.join("dep.bin")).unwrap();
+    assert!(fails(&dir, &["put", "dep.bin", "formatted.floppy.yaml:A:"]).contains("the PC-1500 has no disk drive"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Files the PC-1403 ROM saved on Calc-U-1403's host drive (fixtures/pc1403/disk), taken
+/// off the folder with `get <folder>:<pattern>`.
+#[test]
+fn pc1403_rom_files_off_a_host_drive() {
+    let dir = scratch("hd1403");
+    let hd = dir.join("hd");
+    std::fs::create_dir(&hd).unwrap();
+    for f in ["CAL.BAS", "CALA.BAS", "AE.BIN", "D.TXT"] {
+        std::fs::copy(fixture_dir().join("pc1403/disk").join(f), hd.join(f)).unwrap();
+    }
+    std::fs::create_dir(dir.join("out")).unwrap();
+    let out = ok(&dir, &["get", "hd:*.BAS", "out", "--eol", "lf"]);
+    let sep = std::path::MAIN_SEPARATOR;
+    assert!(out.contains(&format!("CAL.BAS -> out{sep}CAL.bas")) && out.contains(&format!("CALA.BAS -> out{sep}CALA.bas")), "{out}");
+    // The program was typed as `10 REM CAL`; the ROM's own listing (SAVE ,A) puts a space
+    // after REM.
+    let want = "10 REM CAL\n20 INPUT \"A=\";A\n30 PRINT A*A\n40 GOTO 20\n";
+    assert_eq!(std::fs::read_to_string(dir.join("out/CAL.bas")).unwrap(), want);
+    assert_eq!(std::fs::read_to_string(dir.join("out/CALA.bas")).unwrap(), want.replace("REM ", "REM  "));
+    // -f binary keeps the SAVE file; machine code keeps its header (SAVE M) by default.
+    ok(&dir, &["get", "-f", "binary", "hd:cal.bas", "out"]);
+    assert_eq!(std::fs::read(dir.join("out/CAL.bbas")).unwrap(), pc1403_fixture("disk/CAL.BAS"));
+    ok(&dir, &["get", "hd:AE.BIN", "out"]);
+    assert_eq!(std::fs::read(dir.join("out/AE.BIN")).unwrap(), pc1403_fixture("disk/AE.BIN"));
+    // Text in the PC-1403's characters with -d pc1403.
+    ok(&dir, &["get", "-d", "pc1403", "--eol", "lf", "hd:D.TXT", "d.txt"]);
+    assert_eq!(std::fs::read_to_string(dir.join("d.txt")).unwrap(), "AB√\n 12. \n");
+    // info and convert know the disk files.
+    let info = ok(&dir, &["info", "hd/AE.BIN"]);
+    assert!(info.contains("PC-1403 disk file (SAVE M)") && info.contains("0x8102"), "{info}");
+    ok(&dir, &["convert", "--eol", "lf", "hd/CAL.BAS", "cal.txt"]);
+    assert_eq!(std::fs::read_to_string(dir.join("cal.txt")).unwrap(), want);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// sde stores what the ROM stores: a listing, its tape image and the ROM's own file give
+/// the same `SAVE` bytes; `-f ascii` gives `SAVE …,A`; machine code `SAVE M`.
+#[test]
+fn pc1403_puts_match_the_rom() {
+    let dir = scratch("put1403");
+    let hd = dir.join("hd");
+    std::fs::create_dir(&hd).unwrap();
+    std::fs::write(dir.join("cal.bas"), "10 REM CAL\n20 INPUT \"A=\";A\n30 PRINT A*A\n40 GOTO 20\n").unwrap();
+    // As the ROM lists it.
+    std::fs::write(dir.join("cala.bas"), "10 REM  CAL\n20 INPUT \"A=\";A\n30 PRINT A*A\n40 GOTO 20\n").unwrap();
+    std::fs::write(dir.join("ae.bin"), [1, 2, 3, 4]).unwrap();
+    std::fs::copy(fixture_dir().join("pc1403/wav/csave.tap"), dir.join("csave.tap")).unwrap();
+    ok(&dir, &["put", "-d", "pc1403", "cal.bas", "csave.tap", "hd"]);
+    assert_eq!(std::fs::read(hd.join("CAL.BAS")).unwrap(), pc1403_fixture("disk/CAL.BAS"));
+    assert_eq!(std::fs::read(hd.join("CSAVE.BAS")).unwrap(), pc1403_fixture("disk/CAL.BAS"));
+    ok(&dir, &["put", "-d", "pc1403", "-f", "ascii", "cala.bas", "hd"]);
+    assert_eq!(std::fs::read(hd.join("CALA.BAS")).unwrap(), pc1403_fixture("disk/CALA.BAS"));
+    ok(&dir, &["put", "-d", "pc1403", "--start-address", "0x8100", "--run-address", "0x8102", "ae.bin", "hd"]);
+    assert_eq!(std::fs::read(hd.join("AE.BIN")).unwrap(), pc1403_fixture("disk/AE.BIN"));
+    // A tape image is certain evidence: no -d needed.
+    let (_, err) = ok2(&dir, &["put", "--force", "csave.tap", "hd"]);
+    assert!(err.contains("csave.tap: PC-1403 BASIC → PC-1403 → host drive hd"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }

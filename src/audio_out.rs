@@ -8,6 +8,37 @@ use anyhow::{anyhow, bail, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 
+/// The names of the audio outputs (`inputs`: inputs) connected now, the system default
+/// marked `true`.
+pub fn device_names(inputs: bool) -> Result<Vec<(String, bool)>> {
+    let host = cpal::default_host();
+    let default = if inputs { host.default_input_device() } else { host.default_output_device() };
+    let default = default.as_ref().and_then(device_name);
+    let names = devices(&host, inputs)?.filter_map(|d| device_name(&d));
+    Ok(names.map(|n| (n.clone(), Some(&n) == default.as_ref())).collect())
+}
+
+/// A device's name, as [`device_names`] lists it.
+pub(crate) fn device_name(d: &cpal::Device) -> Option<String> {
+    d.description().map(|d| d.name().to_string()).ok()
+}
+
+/// The output (`inputs`: input) named `name`, as [`device_names`] lists it.
+pub(crate) fn find_device(inputs: bool, name: &str) -> Result<cpal::Device> {
+    let what = if inputs { "input" } else { "output" };
+    devices(&cpal::default_host(), inputs)?
+        .find(|d| device_name(d).as_deref() == Some(name))
+        .ok_or_else(|| anyhow!("the audio {what} {name:?} is not connected"))
+}
+
+fn devices(host: &cpal::Host, inputs: bool) -> Result<Box<dyn Iterator<Item = cpal::Device>>> {
+    Ok(if inputs {
+        Box::new(host.input_devices().context("cannot list the audio inputs")?)
+    } else {
+        Box::new(host.output_devices().context("cannot list the audio outputs")?)
+    })
+}
+
 /// The default output device: its name and native sample rate.
 pub struct Output {
     device: cpal::Device,
@@ -15,6 +46,14 @@ pub struct Output {
 }
 
 impl Output {
+    /// The output named `name` (as [`device_names`] lists it), or the default output.
+    pub fn open(name: Option<&str>) -> Result<Self> {
+        let Some(name) = name else { return Self::open_default() };
+        let device = find_device(false, name)?;
+        let config = device.default_output_config().context("cannot query the audio output")?;
+        Ok(Output { device, config })
+    }
+
     pub fn open_default() -> Result<Self> {
         let host = cpal::default_host();
         let device = host.default_output_device().ok_or_else(|| {
@@ -25,7 +64,7 @@ impl Output {
     }
 
     pub fn name(&self) -> String {
-        self.device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "default output".into())
+        device_name(&self.device).unwrap_or_else(|| "default output".into())
     }
 
     pub fn sample_rate(&self) -> u32 {

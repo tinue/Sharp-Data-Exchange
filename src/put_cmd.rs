@@ -4,7 +4,6 @@
 
 use anyhow::{bail, Result};
 
-use crate::config::Config;
 use crate::detect::{self, Content};
 use crate::header::{self, ParsedHeader};
 use crate::pocket_device::PocketDevice;
@@ -16,7 +15,8 @@ pub use crate::transfer::Format;
 
 pub struct PutOptions {
     pub device: Option<PocketDevice>,
-    pub port: Option<String>,
+    /// The serial port or the emulator's socket.
+    pub port: String,
     pub format: Option<Format>,
     pub start_address: Option<u32>,
     pub run_address: Option<u32>,
@@ -26,6 +26,8 @@ pub struct PutOptions {
     /// `--no-flowcontrol`: no RTS/CTS handshaking on a real PC-1600; pace instead.
     pub no_flow_control: bool,
     pub input_file: String,
+    /// What step ① found the input to be; `None`: from its content alone.
+    pub content: Option<Content>,
 }
 
 /// Resolve the effective device (header vs. `--device`):
@@ -86,7 +88,7 @@ pub fn build_put_bytes(
     Ok((out.bytes, out.header_len))
 }
 
-pub fn run_put(opts: &PutOptions, config: &Config) -> Result<String> {
+pub fn run_put(opts: &PutOptions) -> Result<String> {
     // A cassette WAV becomes the serial image of the file on it.
     let (raw, _) = crate::wav_cmd::read_put_input(&opts.input_file, opts.verbose)?;
     if raw.is_empty() {
@@ -94,7 +96,7 @@ pub fn run_put(opts: &PutOptions, config: &Config) -> Result<String> {
     }
 
     let header = header::find(&raw);
-    let content = detect::detect_from_header(header.as_ref(), &raw);
+    let content = opts.content.unwrap_or_else(|| detect::detect_from_header(header.as_ref(), &raw));
 
     if let Some(h) = &header {
         crate::verbosity::narrate(opts.verbose, format!("Header already present ({:?}, offset {})", h.file_type, h.offset));
@@ -115,7 +117,7 @@ pub fn run_put(opts: &PutOptions, config: &Config) -> Result<String> {
     // (the device has no matching load command for either), so they always go through
     // `build_put_bytes`'s tokenizing path below regardless of `--format`.
     if header.is_none() && content == Content::AsciiBasic && opts.format == Some(Format::Ascii) {
-        return run_put_ascii_lines(&raw, opts, config, device);
+        return run_put_ascii_lines(&raw, opts, device);
     }
 
     let PutBytes { bytes, header_len, kind } =
@@ -147,7 +149,7 @@ pub fn run_put(opts: &PutOptions, config: &Config) -> Result<String> {
         ));
     }
 
-    let port_name = serial::resolve_port(device, opts.port.as_deref(), config)?;
+    let port_name = opts.port.clone();
     crate::verbosity::narrate(opts.verbose, format!("Using port {port_name}"));
     let mut transport = serial::open_transport(&port_name, device, opts.no_flow_control)?;
     sender::send_data(&mut transport, device, header_len, &bytes, opts.no_flow_control)?;
@@ -160,7 +162,6 @@ pub fn run_put(opts: &PutOptions, config: &Config) -> Result<String> {
 fn run_put_ascii_lines(
     raw: &[u8],
     opts: &PutOptions,
-    config: &Config,
     device: PocketDevice,
 ) -> Result<String> {
     let text = crate::text::decode_bas_listing(raw);
@@ -176,7 +177,7 @@ fn run_put_ascii_lines(
         ));
     }
 
-    let port_name = serial::resolve_port(device, opts.port.as_deref(), config)?;
+    let port_name = opts.port.clone();
     crate::verbosity::narrate(opts.verbose, format!("Using port {port_name}"));
     let mut transport = serial::open_transport(&port_name, device, opts.no_flow_control)?;
     sender::send_ascii_lines(&mut transport, device, &lines, opts.no_flow_control)?;
@@ -193,7 +194,7 @@ mod tests {
     fn opts(input_file: &str) -> PutOptions {
         PutOptions {
             device: None,
-            port: None,
+            port: String::new(),
             format: None,
             start_address: None,
             run_address: None,
@@ -202,6 +203,7 @@ mod tests {
             no_flow_control: false,
             verbose: false,
             input_file: input_file.to_string(),
+            content: None,
         }
     }
 
@@ -387,8 +389,7 @@ mod tests {
         let mut o = opts("prog.bas");
         o.format = Some(Format::Ascii);
         o.dry_run = true;
-        let config = Config::from_entries_for_test(Default::default());
-        let msg = run_put_ascii_lines(b"10 PRINT \"HI\"\n20 END\n", &o, &config, PocketDevice::Pc1500)
+        let msg = run_put_ascii_lines(b"10 PRINT \"HI\"\n20 END\n", &o, PocketDevice::Pc1500)
             .unwrap();
         assert!(msg.contains("2 ASCII lines"));
     }
@@ -400,8 +401,7 @@ mod tests {
         let mut o = opts(dir.to_str().unwrap());
         o.format = Some(Format::Ascii);
         o.dry_run = true;
-        let config = Config::from_entries_for_test(Default::default());
-        let msg = run_put(&o, &config).unwrap();
+        let msg = run_put(&o).unwrap();
         std::fs::remove_file(&dir).ok();
         assert!(msg.contains("ASCII lines"), "expected ascii-lines dry-run message, got: {msg}");
     }

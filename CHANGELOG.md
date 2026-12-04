@@ -11,6 +11,123 @@ GitHub release notes, so keep entries user-facing.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
+### Added
+
+- **PC-1403 cassette WAVs** (library and C ABI): tapes of the PC-1403 / PC-1403H with a CE-126P are read and
+  written next to the PC-1500 and PC-1600. Reading finds every file on a tape and returns only files whose every
+  checksum matches; a real PC-1403H recording at −26 dBFS reads. Writing frames each byte with the stop bits the
+  PC-1403 ROM uses, and every tape written was loaded by the ROM's `CLOAD`, `CLOAD M` and `INPUT#` in Calc-U-1403.
+  `SdeTapeFormat` gains `SDE_TAPE_FORMAT_PC1403_CE126P`; `sde_wav_decode` returns a PC-1403 file as its `.tap` tape
+  image, and `sde_wav_encode` takes one.
+- **PC-1403 `PRINT#` files** (tape ID 74): tape images with fixed variables, simple variables and arrays are read and
+  written; `info` lists their blocks. New `sde_file_kind` tokens: `data-pc1403` and `wav-pc1403`.
+- **PC-1403 tapes on the command line**: `sde convert prog.bas -d pc1403 -f wav` writes a tape; a `.tap` tape image
+  (BASIC, `CSAVE M`, `PRINT#`) needs no `-d`. `sde convert tape.wav` takes the files off a PC-1403 tape: BASIC as a
+  listing, machine code and `PRINT#` data as `.tap`. `sde put … -d pc1403 -f wav` plays the tape for the CE-126P.
+  `sde info tape.wav` describes it.
+- **`get` through the audio input**: `sde get -d pc1403` records from the audio input (`--port`, the setting
+  `audio.input`, else the system default) and decodes the tape while it plays, for any computer whose first link is
+  audio (`pc1600.link = audio` makes the PC-1600 one). The file is written as soon as it is complete, like `convert`
+  writes one off a WAV (`-f binary`: the image; `-f wav`: a re-encoded tape); a failing checksum or a signal that
+  stops inside the file ends it at once. No gain or level setting: the tape's leader starts the decoding and gives
+  the level; sde warns when the signal clips, is very quiet or is close to the noise (`-v` prints the level). Library:
+  `wav::live::LiveDecoder`, the same parsers as the batch decoder.
+- **Settings** (Manual §4): every option is a setting with the same name (`eol`, `no-flowcontrol`, `leader`, …),
+  except `--start-address`, `--run-address`, `--raw`, `--force` and `--name`. A setting applies to all computers
+  (`eol = crlf`) or to one (`pc1600.eol = crlf`); an option on the command line wins, then `--set key=value` (new,
+  for every command), then the computer's key, then the key, then the built-in default. New settings: `device` (the
+  computers in order of preference; `convert` without `-d` tokenizes for the first), `emulator.dir`, `link`,
+  `audio.output`, `audio.input`, `detect.extension`, `detect.device`, `ext.<extension>` (the last six are used from
+  the next steps on).
+- `sde config` lists every setting with its value and where it comes from; `config set` checks keys and values;
+  `config unset` removes one; `config pick` chooses from a numbered list (the words a setting takes, the serial
+  ports plugged in, the audio outputs). Editing keeps the file's comments.
+- `convert` and `info` take `-q`, and read the setting `verbose`.
+- **How sde decides, steps ① and ②** (Manual §2.2, §2.3), for `convert` and `info`:
+  - The file extension is trusted first and checked against the content; when it doesn't fit, it is ignored
+    (`info` says so). Under `.bas` a looser listing check applies (lines start with line numbers); a `.txt` file
+    stays text. The table can be changed (`ext.<extension>`) or switched off (`detect.extension = off`).
+  - The computer of a listing without a header comes from clues: keywords (`PSET` → PC-1600, `DECI` → PC-1403,
+    `CLS` → not the PC-1403), characters (`√`, `π`, `♠` → PC-1403), and for bare program lines (`.img`) their token
+    format. When several computers are left, the setting `device` picks one. `info` shows the computer and why; with
+    `-v` what each clue ruled out. `-d` that contradicts a header is an error.
+  - Bare program lines (`.img`) convert without `-d`: their dialect comes from the line structure.
+- **Steps ③ and ④: links and ports** (Manual §2.4). Each computer has a list of links (setting `link`): PC-1500
+  serial; PC-1600 serial, then the emulator (used when its socket exists); PC-1403 audio. `put` takes the first one
+  that is available:
+  - Serial ports: `--port`, else the setting `port` for the computer (`pc1600.port`), else the only USB serial
+    port no other computer is assigned. Names may be shortened (`--port D30IUOSH`). Several ports and none
+    assigned: sde stops and says how to choose.
+  - Audio: `--port` or the setting `audio.output` (shortened names allowed), else the system default output. A
+    configured output that isn't connected stops sde with the list of outputs.
+  - The connected ports are a clue for step ②: a computer none of whose links is there is ruled out.
+- **`put` without options** (Manual §1.3): `sde put globe.bas` finds the PC-1600 by its keywords and sends over its
+  serial port; `sde put charset.bas` finds the PC-1403 and plays the tape (no `-f wav` needed for a computer whose
+  link is audio). Every `put` prints the **decision line** on stderr (`globe.bas: BASIC listing → PC-1600
+  (keywords: PSET, LLINE) → serial cu.usbserial-FTD4RJIR (RTS/CTS)`); `-v` adds what each clue ruled out.
+  `--dry-run` stops after deciding, and reports what is missing when the computer can't be reached now.
+- **PC-1403 on floppy images and host drives** (CE-140F; Manual §1.6, §2.4): `put` stores each file for its own
+  computer (step ②, the PC-1500 ruled out: it has no disk drive), so one floppy can hold PC-1600 and PC-1403
+  programs. PC-1403 files are written as its ROM writes them (checked byte for byte against `SAVE`, `SAVE …,A` and
+  `SAVE M` in Calc-U-1403): `SAVE` (16-byte header, tokenized), `-f ascii` → `SAVE …,A`, `--start-address` /
+  `--run-address` → `SAVE M` with its entry address, text in the PC-1403's characters; a `.tap` becomes the
+  matching disk file. No time stamp on a floppy: the CE-140F has no clock. `get`, `convert` and `info` read the
+  PC-1403's disk files; `get -d pc1403` reads text files in its characters (√, π, ♠ …).
+- **`get <folder>:<NAME|pattern>`** takes files off a host drive, wildcards included.
+- **`get` over serial finds the port first** (Manual §3.3): `--port`, else a port assigned to a computer, else the
+  only one plugged in; then the computer from the port's assignment, `-d`, or the setting `device`. It prints
+  `Waiting on <port> (<computer>, <baud> baud) …`, warns when the file came from another computer than expected,
+  and writes machine code as binary without `-f binary`.
+
+- **Documentation**: `docs/Manual.md` is the user manual for 0.4.0 (receiving through the audio input marked
+  planned); the README points to it and describes the PC-1403, settings and host drives;
+  `docs/Autodetection-Design.md` records what was built.
+
+### Changed
+
+- **The PC-1500 in Calc-U-1600**: the emulator link reaches the PC-1500 through the emulated CE-158's socket
+  (`calcu1600-ce158.serial`), the PC-1600 through its RS-232C (`calcu1600-rs232c.serial`); the socket belongs to
+  the interface, so a PC-1600 there with its CE-158 is reached as a PC-1500. New `-d pc1500emul`; the PC-1500's
+  links are now `serial, emulator`. When only one socket exists, it tells sde the computer. The setup offers the
+  emulator for the PC-1500 too.
+- **`emulator.dir` defaults to `~/Calc-U-1600`** (was `/tmp`), where Calc-U-1600 creates its sockets; a leading
+  `~` in the setting is the home folder.
+- **`sde config` is a setup**: alone, it first asks you to connect your cables and turn on the CE-158, then asks
+  which pocket computers you use (most used first), then only about
+  those: link, serial port, RTS/CTS of the PC-1600 cable, playing tapes at once, the audio output and input, the
+  format of listings and `verbose`. Each question shows the current value, Enter keeps it, and nothing is written
+  before the summary. `sde config list` lists the settings; `config pick` also shows the current value.
+- **Help is a word**: `sde help`, `sde get help`, `sde config pick help` (or `sde help config pick`). `-h` /
+  `--help` are gone; typing one says what to type instead. Bare `sde` prints the overview.
+- **`get` only moves files**: the files on a tape WAV are taken off with `convert tape.wav[:NAME]` (`get
+  tape.wav` stops and names the `convert` command). `convert` takes `tape.wav:NAME` for one file.
+- Help texts describe the decision chain, ports by part of their name, host drives and the PC-1403.
+- Floppy images and host drives no longer refuse non-PC-1600 files outright: a PC-1500 file or `-d pc1500` is
+  refused because the PC-1500 has no disk drive.
+- `-d` that contradicts a file's header is an error (it was a warning for a PC-1600 header).
+- A `.txt` file is sent as text, even when it looks like a listing (`-f binary` tokenizes it).
+- `put` to the PC-1403 needs no `-f wav`; `put -f wav` plays through the output the settings name.
+- `~/.sderc`: the key `pc1600emul.port` is now `emulator.dir` (the old key is still read, and replaced when
+  `emulator.dir` is set). Unknown keys and bad values in the file are reported and ignored.
+
+### Fixed
+
+- **Linux: tapes play and record through the sound server** (PulseAudio, or PipeWire via `pipewire-pulse`), when
+  one runs, else through ALSA as before. Through ALSA alone the output was "busy" whenever another program played
+  through PipeWire (on Raspberry Pi OS, the FluidSynth service always does), and the device list had a dozen
+  entries with the same names. Pure Rust: no extra library to install.
+- **Linux: serial ports by their stable name**: a USB serial port is listed as its `/dev/serial/by-id` name
+  (`usb-FTDI_TTL232R_FTD4RJIR-if00-port0`), not `ttyUSB0`, whose number depends on the order of plugging in. The
+  name holds the cable's serial number, so `pc1600.port = FTD4RJIR` works on Linux as on macOS.
+- **Windows: USB serial ports are found**: they were never listed, so `pc1500.port = COM3` counted as not plugged
+  in, `put` without `-d` ruled out the PC-1500 and PC-1600, and `get` needed `--port`. Ports are now recognized
+  as USB by the system on every platform (by name too on macOS and Linux). `config pick port` lists the same USB
+  ports (no more Bluetooth or debug consoles on macOS).
+
+## [0.3.9] - WIP
+
 ## [0.3.8] - 2026-12-01
 
 ### Added
@@ -461,7 +578,9 @@ GitHub release notes, so keep entries user-facing.
   it lower-case); `testsuite.md` marks those bytes "don't care". Payloads match
   the Java output exactly.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.8...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.9...v0.4.0
+[0.3.9]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.5...v0.3.6

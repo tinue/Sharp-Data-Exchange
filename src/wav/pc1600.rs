@@ -27,9 +27,10 @@ const MIN_DATA_LEADER: usize = 6_000;
 /// Date written into the header: 1 January, 00:00 (what an unset clock gives).
 const DATE: [u8; 4] = [1, 1, 0, 0];
 
-struct Block {
+#[derive(Clone, Debug)]
+pub(super) struct Block {
     t: f64,
-    bytes: Vec<u8>,
+    pub(super) bytes: Vec<u8>,
     speed: f64,
     end: f64,
 }
@@ -57,18 +58,49 @@ fn decode_cycles(t: &[f64]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
     let mut blocks = Vec::new();
     let mut pos = 0;
     while let Some((start, short)) = find_steady(&c, pos, 256) {
-        let mut tr = Tracker::new(short, 2.5);
+        let mut demod = CycleDemod::new(short);
         let mut bits = Vec::new();
         let mut i = start;
-        while i < c.len() && c[i] < tr.long * 3.0 {
-            bits.push((tr.classify(c[i]) as u8, t[i]));
+        while let Some(b) = c.get(i).and_then(|&c| demod.push(c)) {
+            bits.push((b, t[i]));
             i += 1;
         }
-        let speed = (1.0 / F0) / short;
-        read_blocks(&bits, speed, &mut blocks);
+        read_blocks(&bits, nominal_speed(short), &mut blocks);
         pos = i + 1;
     }
     interpret(&blocks)
+}
+
+/// Nominal "0" cycle over the measured one.
+pub(super) fn nominal_speed(short: f64) -> f64 {
+    (1.0 / F0) / short
+}
+
+/// The byte blocks in one stream of bits (`(bit, time)`), appended to `out`.
+pub(super) fn blocks_of(bits: &[(u8, f64)], short: f64, out: &mut Vec<Block>) {
+    read_blocks(bits, nominal_speed(short), out);
+}
+
+/// The files in a run of blocks (from one or more streams).
+pub(super) fn files_of(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
+    interpret(blocks)
+}
+
+/// Whole cycles → bits, one cycle at a time (shared with the live decoder).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct CycleDemod {
+    tr: Tracker,
+}
+
+impl CycleDemod {
+    pub(super) fn new(short: f64) -> Self {
+        CycleDemod { tr: Tracker::new(short, 2.5) }
+    }
+
+    /// The bit a cycle of `c` seconds stands for; `None` for a gap, which ends the stream.
+    pub(super) fn push(&mut self, c: f64) -> Option<u8> {
+        (c < self.tr.long * 3.0).then(|| self.tr.classify(c) as u8)
+    }
 }
 
 /// Every sync-introduced byte run in one stream of bits.
@@ -129,40 +161,43 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
             (0x08, _) => Some(TapeKind::Data),
             _ => None,
         };
-        let mut issue = |time: f64, msg: String| {
+        // `truncated`: the last block so far breaks off, where more may still come.
+        let mut issue = |time: f64, msg: String, truncated: bool| {
             issues.push(TapeIssue {
                 format: TapeFormat::Pc1600Ce1600p,
                 time,
                 name: (!name.is_empty()).then(|| name.clone()),
                 kind,
                 message: msg,
+                truncated,
             })
         };
         if popcount16(&h[..HEADER_LEN]) != u16::from_be_bytes([h[48], h[49]]) {
-            issue(hb.t, "header checksum error".into());
+            issue(hb.t, "header checksum error".into(), false);
             continue;
         }
         let kind = match kind {
             Some(k @ (TapeKind::Basic | TapeKind::Machine | TapeKind::Reserve)) => k,
             Some(k) => {
-                issue(hb.t, format!("{} files are not supported", k.describe()));
+                issue(hb.t, format!("{} files are not supported", k.describe()), false);
                 continue;
             }
             None => unreachable!(),
         };
         let len = u32::from_le_bytes([h[0x12], h[0x13], h[0x1D], 0]) as usize;
         let Some(db) = blocks.get(i) else {
-            issue(hb.end, "tape ends before the data".into());
+            issue(hb.end, "tape ends before the data".into(), true);
             break;
         };
         i += 1;
         let d = &db.bytes;
         if d.len() < len + 2 {
-            issue(db.t, format!("data breaks off after {} of {len} bytes", d.len().saturating_sub(2).min(len)));
+            let last = i == blocks.len();
+            issue(db.t, format!("data breaks off after {} of {len} bytes", d.len().saturating_sub(2).min(len)), last);
             continue;
         }
         if popcount16(&d[..len]) != u16::from_be_bytes([d[len], d[len + 1]]) {
-            issue(db.t, "data checksum error".into());
+            issue(db.t, "data checksum error".into(), false);
             continue;
         }
         files.push(TapeFile {

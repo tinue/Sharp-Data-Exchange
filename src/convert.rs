@@ -59,7 +59,7 @@ pub fn tokenize_listing(
     if device == Device::Pc1403 {
         let payload = pc1403::basic::tokenize(&listing)?;
         return if with_header {
-            pc1403::tape::build(pc1403::tape::TapeType::Basic, &pc1403::tape_name(name), None, None, &payload)
+            pc1403::basic_tape(&payload, name)
         } else {
             Ok(payload)
         };
@@ -112,16 +112,15 @@ pub fn convert_with(
             Ok(ConvertOutcome { bytes: listing.into_bytes(), content, device: h.device })
         }
         Content::Pc1403Basic => {
-            let f = pc1403::tape::parse(input).expect("detect() guarantees a tape image here");
-            if let Some(p) = f.problems.first() {
-                bail!("damaged PC-1403 tape image: {p}");
-            }
+            let tap = pc1403::disk::tape_form(input);
+            let f = pc1403::tape::read(&tap)?;
             let listing = detokenize_payload(&f.payload, Device::Pc1403, eol)?;
             Ok(ConvertOutcome { bytes: listing.into_bytes(), content, device: Device::Pc1403 })
         }
         Content::Ce158Machine
         | Content::Pc1600Machine
         | Content::Pc1403Machine
+        | Content::Pc1403Data
         | Content::Ce158Reserve
         | Content::Ce158Variables
         | Content::Text

@@ -1,6 +1,7 @@
 //! Sharp PC-1403 / PC-1403H (SC61860): BASIC lines and the program files they come in.
 
 pub mod basic;
+pub mod disk;
 pub mod tape;
 
 use anyhow::{bail, Result};
@@ -9,6 +10,11 @@ use anyhow::{bail, Result};
 /// most 7 characters; `""` for none.
 pub fn tape_name(name: Option<&str>) -> String {
     name.unwrap_or("").chars().take(7).collect::<String>().to_uppercase()
+}
+
+/// Tokenized BASIC lines as a `CSAVE` tape image.
+pub fn basic_tape(lines: &[u8], name: Option<&str>) -> Result<Vec<u8>> {
+    tape::build(tape::TapeType::Basic, &tape_name(name), None, None, lines)
 }
 
 /// Headerless machine code as a `CSAVE M` tape image loading at `start`. The header's

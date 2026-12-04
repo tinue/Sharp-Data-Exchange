@@ -4,3 +4,4 @@
 /sharpdx-*.tar.gz
 /sharpdx-*.zip
 /SharpDataExchange-*.pkg
+__pycache__/

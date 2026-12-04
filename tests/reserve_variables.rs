@@ -14,7 +14,7 @@ use sharpdx::{detect, reserve, variables};
 fn put_opts(input_file: &str) -> PutOptions {
     PutOptions {
         device: None,
-        port: None,
+        port: String::new(),
         format: None,
         start_address: None,
         run_address: None,
@@ -23,6 +23,7 @@ fn put_opts(input_file: &str) -> PutOptions {
         no_flow_control: false,
         verbose: false,
         input_file: input_file.to_string(),
+        content: None,
     }
 }
 

@@ -56,13 +56,15 @@ pub struct SdeFileInfo {
 }
 
 /// Classify `in` as a one-word token: `basic-ascii`, `basic-pc1500`, `basic-pc1600`,
-/// `basic-pc1403`, `ml-lh5801`, `ml-z80`, `ml-sc61860`, `raw-lh5801`, `raw-z80`, `raw`, `reserve`, `reserve-text`,
-/// `variables`, `variables-text`, `text`, `empty`, `wav-pc1500`, `wav-pc1600`, `wav` —
+/// `basic-pc1403`, `ml-lh5801`, `ml-z80`, `ml-sc61860`, `data-pc1403`, `raw-lh5801`, `raw-z80`, `raw`, `reserve`, `reserve-text`,
+/// `variables`, `variables-text`, `text`, `empty`, `wav-pc1500`, `wav-pc1600`, `wav-pc1403`, `wav` —
 /// or `damaged` if the file has a fatal problem (`SDE_PROBLEM_FATAL`). `raw-*` are
 /// heuristic CPU guesses. For a cassette WAV (`wav-*`) the other `SdeFileInfo` fields
-/// describe the first file on the tape; `sde_wav_decode` gets its serial image. For a
+/// describe the first file on the tape; `sde_wav_decode` gets its serial image (PC-1403:
+/// its tape image). For a
 /// PC-1403 tape image (`basic-pc1403`, `ml-sc61860`) `payload_offset` is 0 and
-/// `payload_len` the payload without the tape checksums; `sde_payload` gives it.
+/// `payload_len` the payload without the tape checksums; `sde_payload` gives it. A
+/// `PRINT#` file (`data-pc1403`) has no payload: `payload_len` is 0.
 /// `*out_kind` receives a static NUL-terminated string: do not free it.
 ///
 /// # Safety
