@@ -362,13 +362,22 @@ To settle when the spec is finalized (the manual states only the intent):
    1. **Calc-U-1403 cassette deck** at signal level: Xout recorded to a WAV, a WAV played into
       Xin, timed by CPU cycles. It needs no sde code. With it, the real ROM makes the reference
       WAVs (`CSAVE` with and without password, `CSAVE M`, `PRINT#`, a 120-byte body) and
-      settles the open label of a simple variable in `PRINT#` files.
-   2. **One session with the real PC-1403H and CE-126P**: record the same saves from MIC
-      (real-noise fixtures; the dumper's recordings were not kept), `CLOAD` them in the
-      emulator (checks its tape input), and `CLOAD` an emulator-recorded WAV on the machine
-      through EAR (checks level and polarity).
-   3. **WAV codec here**, on top of the existing `.tap` bytes (`src/pc1403/tape.rs`): written
-      WAVs checked by `CLOAD` in the emulator, the reader by the real and emulator recordings.
+      settles the open label of a simple variable in `PRINT#` files. Done 2026-12-04: every
+      one of these saves loads back by `CLOAD`, `CLOAD M` or `INPUT#` in the emulator, and the
+      program bytes of a `CSAVE` equal sde's `.img` of the same listing. The simple
+      variable's label is still to be read from the `PRINT#` tapes.
+   2. **The emulator is the source for every file type.** It runs the same ROM, so its tapes
+      carry the bytes the real machine writes; no real recording per file type is needed.
+   3. **The real PC-1403H and CE-126P check the raw audio only**, because the physics of the
+      CE-126P's filters is not known: wave shape, edges, level, how the tones come out. A
+      real recording may be amplified for this. One `CSAVE` (ID 70) is recorded from MIC
+      (2026-12-04, line input, about −26 dBFS; loads in the emulator only when amplified, as
+      such a recording would on the machine); `CLOAD` of an emulator-recorded WAV through EAR
+      (level and polarity) is still to do.
+   4. **WAV codec here**, on top of the existing `.tap` bytes (`src/pc1403/tape.rs`): written
+      WAVs checked by `CLOAD` in the emulator, the reader by the emulator recordings and, for
+      tolerance to real audio, the real one. Once `sde get` and `sde put` play and record
+      PC-1403 tapes, the real machine validates them.
 
    What it rests on: PC-1403-Ref `Shared/Tape-Format.md` (physical layer, stop bits, file
    layouts and the ROM reader's timing, all ROM-verified) and `PC-1403-ROM/dumper/sharpdec.py`
