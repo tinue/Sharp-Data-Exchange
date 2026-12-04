@@ -163,8 +163,8 @@ impl Setup<'_> {
     fn computers(&mut self) -> Result<Vec<Device>> {
         self.heading("Pocket computers")?;
         let options: Vec<(String, String)> = [
-            ("pc1500", "PC-1500"),
-            ("pc1500a", "PC-1500A"),
+            // The two are never told apart (`pc1500a` takes the `pc1500.` keys).
+            ("pc1500", "PC-1500 / PC-1500A"),
             ("pc1600", "PC-1600 (also Calc-U-1600)"),
             ("pc1403", "PC-1403 / PC-1403H"),
         ]
@@ -434,7 +434,7 @@ mod tests {
     fn only_the_chosen_computers_are_asked() {
         // pc1403, pc1500: PC-1403 yes; PC-1500 link = audio, yes; output, input; format,
         // verbose; write.
-        let (r, out) = setup("", &["4,1", "y", "2", "", "2", "", "", "y", ""]);
+        let (r, out) = setup("", &["3,1", "y", "2", "", "2", "", "", "y", ""]);
         assert!(!out.contains("── PC-1600"), "{out}");
         assert_eq!(
             r.unwrap(),
@@ -452,7 +452,7 @@ mod tests {
     fn serial_and_audio_per_computer() {
         // pc1600, pc1500: PC-1600 serial, port BBB, RTS no; PC-1500 audio, yes; output
         // TS4, input TS4; format ascii; verbose; write.
-        let (r, out) = setup("", &["3,1", "1", "2", "n", "2", "y", "2", "2", "2", "", ""]);
+        let (r, out) = setup("", &["2,1", "1", "2", "n", "2", "y", "2", "2", "2", "", ""]);
         assert_eq!(
             r.unwrap(),
             vec![
@@ -476,7 +476,7 @@ mod tests {
         // device back to the built-in order; PC-1500 link, port; PC-1600 link, port, RTS,
         // emulator folder; PC-1403 yes off; output system default; input; format; verbose;
         // write.
-        let (r, out) = setup(rc, &["1,3,4", "", "", "", "", "", "", "n", "3", "", "", "", ""]);
+        let (r, out) = setup(rc, &["1,2,3", "", "", "", "", "", "", "n", "3", "", "", "", ""]);
         assert!(out.contains("[pc1403]"), "the current value is shown: {out}");
         assert!(out.contains("[TS4 Out]"), "{out}");
         assert_eq!(
@@ -487,21 +487,21 @@ mod tests {
 
     #[test]
     fn wrong_answers_are_asked_again() {
-        let (r, out) = setup("", &["9", "1,1", "4", "", "", "", "", "", "", ""]);
-        assert!(out.contains("not a number from 1 to 4"), "{out}");
+        let (r, out) = setup("", &["9", "1,1", "3", "", "", "", "", "", "", ""]);
+        assert!(out.contains("not a number from 1 to 3"), "{out}");
         assert!(out.contains("given twice"), "{out}");
         assert_eq!(r.unwrap(), vec![change("device", Some("pc1403"))]);
     }
 
     #[test]
     fn end_of_input_writes_nothing() {
-        let (r, _) = setup("", &["4"]);
+        let (r, _) = setup("", &["3"]);
         assert!(r.unwrap_err().to_string().contains("cancelled"));
     }
 
     #[test]
     fn saying_no_writes_nothing() {
-        let (r, out) = setup("", &["4", "", "", "", "", "", "n"]);
+        let (r, out) = setup("", &["3", "", "", "", "", "", "n"]);
         assert_eq!(r.unwrap(), vec![]);
         assert!(out.contains("Nothing written."), "{out}");
     }

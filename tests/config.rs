@@ -93,9 +93,9 @@ fn pick_from_a_list() {
     let (success, stdout, stderr) = sde_in(&d, &["config", "pick", "eol"], "3\n");
     assert!(success, "{stderr}");
     assert!(stdout.contains("  3  crlf") && stdout.ends_with("eol = crlf\n"), "{stdout}");
-    let (success, ..) = sde_in(&d, &["config", "pick", "device"], "3, 2\n");
+    let (success, ..) = sde_in(&d, &["config", "pick", "device"], "2, 1\n");
     assert!(success);
-    assert!(rc(&d).contains("device = pc1600, pc1500a\n"), "{}", rc(&d));
+    assert!(rc(&d).contains("device = pc1600, pc1500\n"), "{}", rc(&d));
     // A wrong answer is asked again; Enter keeps the value.
     let (success, stdout, _) = sde_in(&d, &["config", "pick", "eol"], "9\n\n");
     assert!(success && stdout.contains("from 1 to 4") && stdout.contains("[crlf]"), "{stdout}");

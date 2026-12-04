@@ -1065,6 +1065,14 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
             let (choices, many): (Vec<(String, String)>, bool) = match (spec.ty, spec.key) {
                 (ValueType::Bool, _) => (vec![("true".into(), String::new()), ("false".into(), String::new())], false),
                 (ValueType::Choice(w), _) => (w.iter().map(|w| (w.to_string(), String::new())).collect(), false),
+                // One entry for the PC-1500 and PC-1500A, which are never told apart.
+                (ValueType::List { of, .. }, "device") => (
+                    of.iter()
+                        .filter(|w| **w != "pc1500a")
+                        .map(|w| (w.to_string(), if *w == "pc1500" { "PC-1500 / PC-1500A".into() } else { String::new() }))
+                        .collect(),
+                    true,
+                ),
                 (ValueType::List { of, .. }, _) => (of.iter().map(|w| (w.to_string(), String::new())).collect(), true),
                 (ValueType::Name, "port") => {
                     let ports = serialport::available_ports().context("could not list serial ports")?;

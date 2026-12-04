@@ -622,11 +622,10 @@ storing it.
 ```
 $ sde config
 ── Pocket computers ──
-  1  pc1500   PC-1500
-  2  pc1500a  PC-1500A
-  3  pc1600   PC-1600 (also Calc-U-1600)
-  4  pc1403   PC-1403 / PC-1403H
-Which do you use? Most used first (one or more, in order, e.g. 2,1) [pc1500, pc1600, pc1403]: 4,1
+  1  pc1500  PC-1500 / PC-1500A
+  2  pc1600  PC-1600 (also Calc-U-1600)
+  3  pc1403  PC-1403 / PC-1403H
+Which do you use? Most used first (one or more, in order, e.g. 2,1) [pc1500, pc1600, pc1403]: 3,1
 
 ── PC-1403 ──
 Tapes, through the audio output and input (CE-126P).
