@@ -26,7 +26,14 @@ GitHub release notes, so keep entries user-facing.
 - **PC-1403 tapes on the command line**: `sde convert prog.bas -d pc1403 -f wav` writes a tape; a `.tap` tape image
   (BASIC, `CSAVE M`, `PRINT#`) needs no `-d`. `sde convert tape.wav` takes the files off a PC-1403 tape: BASIC as a
   listing, machine code and `PRINT#` data as `.tap`. `sde put … -d pc1403 -f wav` plays the tape for the CE-126P.
-  `sde info tape.wav` describes it. Receiving from a PC-1403 (`get`) is not supported yet.
+  `sde info tape.wav` describes it.
+- **`get` through the audio input**: `sde get -d pc1403` records from the audio input (`--port`, the setting
+  `audio.input`, else the system default) and decodes the tape while it plays, for any computer whose first link is
+  audio (`pc1600.link = audio` makes the PC-1600 one). The file is written as soon as it is complete, like `convert`
+  writes one off a WAV (`-f binary`: the image; `-f wav`: a re-encoded tape); a failing checksum or a signal that
+  stops inside the file ends it at once. No gain or level setting: the tape's leader starts the decoding and gives
+  the level; sde warns when the signal clips, is very quiet or is close to the noise (`-v` prints the level). Library:
+  `wav::live::LiveDecoder`, the same parsers as the batch decoder.
 - **Settings** (Manual §4): every option is a setting with the same name (`eol`, `no-flowcontrol`, `leader`, …),
   except `--start-address`, `--run-address`, `--raw`, `--force` and `--name`. A setting applies to all computers
   (`eol = crlf`) or to one (`pc1600.eol = crlf`); an option on the command line wins, then `--set key=value` (new,

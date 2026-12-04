@@ -94,23 +94,27 @@ enum Command {
         verbosity: VerbosityArgs,
     },
 
-    /// Receive from the Pocket Computer over serial, or copy files off a disk image
+    /// Receive from the Pocket Computer over serial or, for the PC-1403 (`-d pc1403`),
+    /// through the audio input (the tape is decoded while it plays), or copy files off a disk image
     /// (`sde get <image>.floppy.yaml:<A|B>:<NAME.EXT|pattern> [output]`) or a host drive
     /// (`sde get <folder>:<NAME.EXT|pattern> [output]`), and write them to files. To take
     /// the files off a cassette WAV, use `convert`.
     Get {
-        /// Serial: `[output_file]` (derived from the header, or `unnamed`, if omitted).
+        /// Serial or audio: `[output_file]` (derived from the header or tape name, or
+        /// `unnamed`, if omitted).
         /// Disk image: `<image>:<side>:<name> [output file or directory]`.
         /// Host drive: `<folder>:<name> [output file or directory]`.
         #[arg(num_args = 0..=2)]
         args: Vec<String>,
         /// Serial: the computer when the port is not assigned to one (sets the baud rate;
-        /// default: the first of the setting `device` with a serial port). Disk image or
-        /// host drive: `pc1403` reads text files in the PC-1403's characters.
+        /// default: the first of the setting `device` with a serial port). A computer whose
+        /// link is audio (`pc1403`): record from the audio input. Disk image or host drive:
+        /// `pc1403` reads text files in the PC-1403's characters.
         #[arg(short, long, value_enum)]
         device: Option<DeviceArg>,
-        /// Serial port: a name or an unambiguous part of one. Default: the port assigned
-        /// to a computer (setting `pc1600.port`, …), else the only one plugged in.
+        /// Serial port or audio input: a name or an unambiguous part of one. Default: the
+        /// port assigned to a computer (setting `pc1600.port`, …), else the only one
+        /// plugged in; for audio the setting `audio.input`, else the system default.
         #[arg(short, long)]
         port: Option<String>,
         /// Output format (default: per content: listings and text as ascii, machine code
@@ -259,7 +263,7 @@ enum DeviceArg {
     Pc1500a,
     Pc1600,
     Pc1600emul,
-    /// PC-1403 / PC-1403H: tapes through the audio output (CE-126P), floppy images and host
+    /// PC-1403 / PC-1403H: tapes through the audio output and input (CE-126P), floppy images and host
     /// drives (CE-140F); tape images `.tap`.
     Pc1403,
 }

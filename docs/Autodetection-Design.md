@@ -1,6 +1,6 @@
 # Design: `sde put file.bas` with no options
 
-Status: implemented in sde 0.4.0 (2026-12-04), except `get` through the audio input (§7).
+Status: implemented in sde 0.4.0 (2026-12-04), `get` through the audio input included (§7).
 [Manual.md](Manual.md) is the specification and wins where the two differ; this document keeps
 the reasoning. Code: `src/config.rs` (settings), `src/decide/` (steps ①–④, the decision line),
 `src/pc1403/disk.rs` (CE-140F files).
@@ -360,11 +360,15 @@ Choices made while building: a `ports` clue that would rule out every computer l
 used (the link step then says what is missing); a dry run that can't reach the computer still
 prints the decision line, with a warning.
 
-Planned, a separate piece of work:
-
-- **`get` through the audio input**: record until the audio level drops, then decode what was
-  recorded. Thresholds, timeout before any signal, several files in one recording.
-- **`get -f wav` from audio**: decode, then write a cleanly re-encoded tape, not the recording.
+`get` through the audio input (done 2026-12-04, `src/wav/live.rs`, `src/audio_in.rs`): the tape
+is decoded *while it plays*, not recorded first. No gain or calibration setting (user decision):
+the decoder is level independent, the leader lock (≥ 256 steady half periods in the format's
+band) starts it, and the ROMs' long leaders give the level that the end (0.5 s of silence) is
+measured against. Shorter dropouts don't end the signal, so a `PRINT#` file (no end mark) can't
+be cut short. Each format's batch parser runs again on the bits so far; `TapeIssue.truncated`
+tells "not yet complete" from "wrong". One file per `get`; `-f wav` writes a re-encoded tape.
+Open: whether the CE-126P, CE-150 and CE-1600P outputs differ in level (`-v` shows it; only
+for the warnings, decoding doesn't care).
 
 1. **Order** (done in this order, 2026-12-04): (a) settings infrastructure (`list`/`unset`/`pick`,
    generated keys, device scope), (b) device profiles plus the link axis, (c) audio-output

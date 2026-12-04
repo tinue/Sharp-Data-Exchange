@@ -1,8 +1,7 @@
 # sde User Manual
 
-> This manual describes sde 0.4.0. One part is **planned** and marked so: receiving from
-> the PC-1403 through the audio input (`get -d pc1403`). [Appendix B](#appendix-b-changes-from-03x)
-> lists what changed from 0.3.x.
+> This manual describes sde 0.4.0. [Appendix B](#appendix-b-changes-from-03x) lists what
+> changed from 0.3.x.
 
 sde moves programs between your computer and a Sharp pocket computer: PC-1500, PC-1500A,
 PC-1600 and PC-1403. Most of the time you only name a file:
@@ -53,7 +52,7 @@ flowchart LR
 | Command | What it does |
 |---|---|
 | `sde put <file>` | send a file to the pocket computer, or store it on a floppy image or a host drive |
-| `sde get [<file>]` | receive a file from the pocket computer (over serial, or from the PC-1403 through the audio input: *planned*), or take one off a floppy image or a host drive |
+| `sde get [<file>]` | receive a file from the pocket computer (over serial, or from the PC-1403 through the audio input), or take one off a floppy image or a host drive |
 | `sde convert <file>` | convert a file on your computer: tokenize or de-tokenize BASIC, add or strip a machine-code header, write a tape WAV or take the files off one |
 | `sde info <file>` | say what a file holds |
 | `sde dir`, `sde del` | list or delete files on a floppy image |
@@ -74,7 +73,7 @@ and wildcards in one go, and name the files as the pocket computer expects.
 | PC-1500, PC-1500A | CE-158X, USB port U1 | USB serial, 19200 baud |
 | PC-1600 | FTDI USB/UART cable (inverted) on the 15-pin port | USB serial, 9600 baud, RTS/CTS |
 | PC-1600 in Calc-U-1600 | the emulator's serial socket | `/tmp/calcu1600-rs232c.serial` |
-| PC-1403, PC-1403H | cassette interface (for example CE-126P), connected to your computer's audio output and input | audio output (`put`), audio input (`get`, *planned*) |
+| PC-1403, PC-1403H | cassette interface (for example CE-126P), connected to your computer's audio output and input | audio output (`put`), audio input (`get`) |
 
 Wiring and adapter notes: [HardwareNotes.md](HardwareNotes.md). The commands to type on the
 pocket computer are in [Appendix A](#appendix-a-the-pocket-computer-side).
@@ -119,9 +118,15 @@ does. Then sde waits for the data, and the **received file** is detected like an
 header says what it is and which computer sent it.
 
 The audio input is used only when you ask for a computer whose link is audio, such as the
-PC-1403: `sde get -d pc1403` records from the audio input until the file on the tape has
-ended. Start it, then type `CSAVE` on the PC-1403. (*Planned*: sde 0.4.0 stops with "not
-supported yet". Meanwhile, record the tape with any audio program and `sde convert` the WAV.)
+PC-1403: `sde get -d pc1403` listens on the audio input and decodes the tape while it
+plays. Start it, then type `CSAVE` on the PC-1403. sde writes the file as soon as it has been
+received completely, and stops at once if a checksum fails.
+
+```
+$ sde get -d pc1403
+Waiting for the tape on "CalDigit Thunderbolt 3 Audio". Type CSAVE on the PC-1403 …
+"CAL" (BASIC program, 563 bytes) -> CAL.bas (tokenized BASIC (PC-1403), 684 bytes)
+```
 
 ```
 $ sde get
@@ -455,11 +460,25 @@ When receiving from the pocket computer, sde has no file to look at, so the orde
    and which computer sent it. If that is not the computer sde expected, the file is still
    written correctly, and sde warns that the baud rate may have been wrong.
 
-*Planned:* with `-d` for a computer whose first link is audio (the PC-1403, or for example the PC-1600
-with `pc1600.link = audio`), `get` records from the audio input instead (setting
-`audio.input`, else the system's default input). It stops when the file on the tape has ended,
-then writes it like any received file: a listing for BASIC, `-f binary` for the tape image
-(`.tap`), `-f wav` for a cleanly re-encoded tape.
+With `-d` for a computer whose first link is audio (the PC-1403, or for example the PC-1600
+with `pc1600.link = audio`), `get` records from the audio input instead: `--port`, else the
+setting `audio.input`, else the system's default input. The tape is decoded while it plays:
+
+- **Start**: sde waits for the tape's leader, the long tone before the file. Noise, speech or
+  another computer's tape don't start it. After 15 s of a signal without the right leader, sde
+  stops and says so (wrong `-d`?).
+- **Level**: there is nothing to set. The cassette interface gives a microphone-level signal,
+  much quieter than what a line input expects. sde reads it at any level and measures it on
+  the leader. It warns when the signal clips, is very quiet, or is close to the noise; `-v`
+  prints the level.
+- **End**: the file is written as soon as its last byte has arrived. A data file (`PRINT#`),
+  which has no end mark, is complete when the tone has stopped for half a second.
+- **Errors**: a checksum that fails, or a signal that stops inside the file, stops sde at
+  once with the position. Nothing is written.
+
+The file is written like any received file: a listing for BASIC, `-f binary` for the tape
+image (`.tap`), `-f wav` for a cleanly re-encoded tape. To keep the recording itself, record it
+with any audio program and `sde convert` the WAV.
 
 | Option | Meaning |
 |---|---|
@@ -634,7 +653,7 @@ Put the computer's name in front of the key. These are the most useful ones:
 | `port` | serial port name (may be shortened) | automatic | yes (assigns the port) |
 | `emulator.dir` | folder holding `calcu1600-rs232c.serial` | `/tmp` | — |
 | `audio.output` | output name (may be shortened) | the system default | yes |
-| `audio.input` | input name for `get` (may be shortened; *planned*) | the system default | yes |
+| `audio.input` | input name for `get` (may be shortened) | the system default | yes |
 | `format` | `ascii`, `binary` | `put`: `binary`; `get`: `ascii` | yes |
 | `eol` | `auto`, `lf`, `crlf`, `cr` | `auto` | yes |
 | `no-flowcontrol` | `true`, `false` | `false` | yes |
@@ -754,8 +773,10 @@ Load: `LOAD "COM1:"` (detects text or tokenized). Save:
 **Tape (all computers)**: connect the audio output to the cassette interface's tape input
 (the plug that normally goes into the recorder's `EAR` socket). Start with the volume high.
 Type `CLOAD` (`CLOAD M` for machine code) on the pocket computer, then press Enter in sde.
-To receive from the PC-1403 (*planned*), connect the cassette interface's tape output (the `MIC` plug) to
-the audio input, start `sde get -d pc1403`, then type `CSAVE` (`CSAVE M` for machine code).
+To receive from the PC-1403, connect the cassette interface's tape output (the `MIC` plug) to
+the audio input, start `sde get -d pc1403`, then type `CSAVE` (`CSAVE M` for machine code,
+`PRINT#` for data). Set the input's volume to its maximum (on macOS in Audio MIDI Setup); a
+stereo input may take the plug on either side.
 
 Troubleshooting for these connections: [README](../README.md#troubleshooting).
 
@@ -777,7 +798,7 @@ Everything not listed here works as it did in 0.3.x.
 | `get` from a host drive | not possible (`convert` per file) | `get <folder>:<NAME\|pattern>`, with wildcards |
 | `get` from a tape WAV | `get tape.wav` | `convert tape.wav`; `get` only moves files |
 | `get` over serial | `-d`, else PC-1500; port found automatically | port first (none or several: stop, no fallback to the audio input), then the computer from the port or `device`, then the file from its header |
-| `get` through audio | not possible | *planned*: `get -d pc1403` (or any computer whose link is audio) records from the audio input |
+| `get` through audio | not possible | `get -d pc1403` (or any computer whose link is audio) decodes the tape from the audio input while it plays |
 | Links | `-f wav` per command; `pc1600emul` as a device | a list of links per computer; `pc1600emul` is short for the PC-1600 plus the emulator link |
 | Emulator | always assumed present for `pc1600emul` | used when its socket file exists |
 | Audio output | the system default only | `audio.output`, `--port`, `config pick` |

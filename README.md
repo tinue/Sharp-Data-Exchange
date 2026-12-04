@@ -125,8 +125,9 @@ The PC-1403 has no serial interface sde can use; it loads programs from tape. Co
 computer's headphone output to the CE-126P's tape input (the plug that normally goes into
 the recorder's `EAR` socket) and turn the volume up. `sde put program.bas` plays the tape
 when the program is for the PC-1403; type `CLOAD` (`CLOAD M` for machine code) first. Pick
-the output once with `sde config pick audio.output`. Receiving from the PC-1403 through the
-audio input is planned.
+the output once with `sde config pick audio.output`. To receive, connect the CE-126P's `MIC`
+plug to the audio input, start `sde get -d pc1403` and type `CSAVE`: sde decodes the tape
+while it plays (input chosen with `sde config pick audio.input`; no level to set).
 
 ### Serial Ports
 
@@ -434,7 +435,7 @@ for tokenized BASIC, `.bin` for machine language).
 
 | Option | Description |
 |---|---|
-| `-d`, `--device <device>` | `pc1500`, `pc1500a`, `pc1600`, `pc1600emul`. The computer when the port isn't assigned to one; default: the first of the setting `device` that has a serial port. Configures baud rate and flow control before data arrives; decoding uses the device recorded in the received header, so a wrong guess doesn't corrupt the output, and sde warns about it. (`-d pc1403`, receiving through the audio input, is planned.) |
+| `-d`, `--device <device>` | `pc1500`, `pc1500a`, `pc1600`, `pc1600emul`, `pc1403`. The computer when the port isn't assigned to one; default: the first of the setting `device` that has a serial port. Configures baud rate and flow control before data arrives; decoding uses the device recorded in the received header, so a wrong guess doesn't corrupt the output, and sde warns about it. `pc1403` (or a computer whose link is audio): record the tape from the audio input (`--port` or the setting `audio.input` names the input) and decode it while it plays. |
 | `-p`, `--port <port>` | Serial port: a name or a part of one. Default: the port assigned to a computer, else the only one plugged in (see [Serial Ports](#serial-ports)). sde prints `Waiting on <port> (<computer>, <baud> baud) …`. |
 | `--no-flowcontrol` | `pc1600` only: open the port without RTS/CTS hardware flow control. Receiving needs no handshake (the host is fast enough), so this rarely matters for `get`. See [Sharp PC-1600](#sharp-pc-1600). |
 | `-f`, `--format <format>` | Output format: `ascii` (default for BASIC and text), `binary` (default for machine code), `wav`. |
@@ -708,7 +709,7 @@ all checksums, as PocketTools (`bin2wav --tap`) and SharpManager write them; sde
 the same bytes as PocketTools. Read: BASIC (with or without password), machine code and
 `PRINT#` data; written: BASIC and machine code. Cassette WAVs (CE-126P) are read and
 written, and played with `put`; floppy images and host drives (CE-140F) hold its `SAVE`
-files. Receiving through the audio input is planned. The formats in circulation: [docs/PC-1403-File-Formats.md](docs/PC-1403-File-Formats.md).
+files. `get -d pc1403` receives a `CSAVE` through the audio input, decoded live. The formats in circulation: [docs/PC-1403-File-Formats.md](docs/PC-1403-File-Formats.md).
 
 With `-v`:
 
@@ -1174,6 +1175,14 @@ Check the cable goes into the CE-126P's tape input (the `EAR` plug), and turn th
 up; start `CLOAD` before pressing Enter in sde. `sde config pick audio.output` chooses
 the output when the system default is not the one the cable is on.
 
+**`get -d pc1403` waits, warns about the level, or stops with a checksum error**
+The CE-126P's `MIC` plug goes into the audio input (`sde config pick audio.input` if it isn't
+the system default). Set that input's volume to its maximum (macOS: Audio MIDI Setup); the
+CE-126P gives a microphone-level signal, and sde needs no gain of its own, but a hardware
+volume near zero leaves only noise. `-v` prints the level sde measured on the leader. "clips":
+turn the input volume down. A checksum error means the signal was disturbed: check the
+plug, keep the cable away from power supplies, and try again.
+
 **Data corruption or incomplete transfer (PC-1500)**
 The PC-1500 requires paced transmission; `sde` applies a 1 ms delay between
 bytes and a 300 ms pause after the header automatically. If problems persist,
@@ -1222,9 +1231,8 @@ transfer) for **BASIC programs, machine-language programs, text, Reserve Area, a
 Variables** (the latter two PC-1500/1500A-only, `get`/`put`-only), `dir`/`get`/`put`/
 `del` on Calc-U floppy images, `get`/`put` on host drives (PC-1600 and PC-1403),
 cassette WAV files (PC-1500 + CE-150, PC-1600 + CE-1600P in MODE 0, PC-1403 + CE-126P:
-read, write, play), and settings for every option.
-
-Planned: `get -d pc1403`, receiving from the PC-1403 through the audio input.
+read, write, play), receiving a tape through the audio input (`get -d pc1403`, or any
+computer whose link is audio; decoded live), and settings for every option.
 
 Won't implement (permanent decisions, not just currently-undone work):
 
