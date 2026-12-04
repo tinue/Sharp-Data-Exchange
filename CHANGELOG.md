@@ -11,6 +11,20 @@ GitHub release notes, so keep entries user-facing.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-04
+
+### Fixed
+
+- `put` through the audio output cut off the end of the tape on outputs with a long
+  buffer (about 2 s on Linux with PulseAudio / PipeWire): the pocket computer loaded but
+  never saw the end of the file and kept waiting. `put` now waits until the last sample
+  has actually been played; `-v` shows the measured output latency.
+
+### Changed
+
+- `install.sh` installs `sde` to `~/.local/bin`, where `release` puts the signed
+  binary, instead of `~/Applications`: one place, so no stale copy shadows the other.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added
@@ -578,7 +592,8 @@ GitHub release notes, so keep entries user-facing.
   it lower-case); `testsuite.md` marks those bytes "don't care". Payloads match
   the Java output exactly.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.9...v0.4.0
 [0.3.9]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.7...v0.3.8

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# macOS-only: builds the release binary and installs it to ~/Applications
-# (roughly the equivalent of `mvn install`).
+# macOS-only: builds the release binary and installs it to ~/.local/bin, where
+# `release` installs the signed one (roughly the equivalent of `mvn install`).
 set -euo pipefail
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -13,7 +13,7 @@ cd "$script_dir"
 
 cargo build --release
 
-install_dir="$HOME/Applications"
+install_dir="$HOME/.local/bin"
 mkdir -p "$install_dir"
 cp "target/release/sde" "$install_dir/sde"
 

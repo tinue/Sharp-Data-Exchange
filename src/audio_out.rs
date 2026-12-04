@@ -1,6 +1,6 @@
 //! CLI-only: play samples through the default audio output (`put -f wav`).
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -72,8 +72,9 @@ impl Output {
     }
 
     /// Play mono `samples` (at [`Self::sample_rate`]) to the end, calling `progress`
-    /// with the fraction played about ten times a second.
-    pub fn play(&self, samples: Vec<f32>, progress: impl FnMut(f64)) -> Result<()> {
+    /// with the fraction played about ten times a second. Returns the output latency
+    /// (how long a sample sits in the device's buffers before it is heard).
+    pub fn play(&self, samples: Vec<f32>, progress: impl FnMut(f64)) -> Result<Duration> {
         let config: StreamConfig = self.config.into();
         match self.config.sample_format() {
             SampleFormat::I8 => self.run::<i8>(config, samples, progress),
@@ -88,18 +89,25 @@ impl Output {
         }
     }
 
-    fn run<T>(&self, config: StreamConfig, samples: Vec<f32>, mut progress: impl FnMut(f64)) -> Result<()>
+    fn run<T>(&self, config: StreamConfig, samples: Vec<f32>, mut progress: impl FnMut(f64)) -> Result<Duration>
     where
         T: SizedSample + FromSample<f32>,
     {
         let channels = config.channels as usize;
+        let rate = self.sample_rate() as f64;
         let total = samples.len();
         let pos = Arc::new(AtomicUsize::new(0));
+        // The largest output latency seen, µs: a sample handed over in a callback is
+        // heard this much later. With a server such as PulseAudio this can be seconds.
+        let latency = Arc::new(AtomicU64::new(0));
         let failed = Arc::new(AtomicBool::new(false));
-        let (p, f) = (pos.clone(), failed.clone());
+        let (p, l, f) = (pos.clone(), latency.clone(), failed.clone());
         let stream = self.device.build_output_stream(
             config,
-            move |out: &mut [T], _| {
+            move |out: &mut [T], info: &cpal::OutputCallbackInfo| {
+                let ts = info.timestamp();
+                let d = ts.playback.duration_since(ts.callback);
+                l.fetch_max(d.as_micros() as u64, Ordering::Relaxed);
                 let mut i = p.load(Ordering::Relaxed);
                 for frame in out.chunks_mut(channels) {
                     let v = T::from_sample(samples.get(i).copied().unwrap_or(0.0));
@@ -115,17 +123,27 @@ impl Output {
             None,
         )?;
         stream.play()?;
-        // Run on past the end for a moment so the device's buffer drains.
-        let tail = (self.sample_rate() as usize) / 2;
+        // `pos` counts samples handed to the device, which runs ahead of what is heard by
+        // the output latency. Stopping the stream when `pos` reaches the end would cut off
+        // the tail of the tape (the last bytes and the end mark), so wait until the last
+        // sample has been played, plus a margin for the device's own buffer.
+        let margin = Duration::from_millis(500);
+        let mut handed_over: Option<std::time::Instant> = None;
         loop {
-            std::thread::sleep(Duration::from_millis(100));
-            let i = pos.load(Ordering::Relaxed);
-            progress((i as f64 / total.max(1) as f64).min(1.0));
+            std::thread::sleep(Duration::from_millis(50));
             if failed.load(Ordering::Relaxed) {
                 bail!("audio output failed during playback");
             }
-            if i >= total + tail {
-                return Ok(());
+            let i = pos.load(Ordering::Relaxed);
+            let lat = Duration::from_micros(latency.load(Ordering::Relaxed));
+            let heard = (i as f64 - lat.as_secs_f64() * rate).max(0.0);
+            progress((heard / total.max(1) as f64).min(1.0));
+            if i >= total {
+                let t = *handed_over.get_or_insert_with(std::time::Instant::now);
+                if t.elapsed() >= lat + margin {
+                    progress(1.0);
+                    return Ok(lat);
+                }
             }
         }
     }
