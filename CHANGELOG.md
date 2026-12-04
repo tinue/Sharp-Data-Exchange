@@ -13,6 +13,13 @@ GitHub release notes, so keep entries user-facing.
 
 ## [0.4.1] - WIP
 
+### Fixed
+
+- `put` through the audio output cut off the end of the tape on outputs with a long
+  buffer (about 2 s on Linux with PulseAudio / PipeWire): the pocket computer loaded but
+  never saw the end of the file and kept waiting. `put` now waits until the last sample
+  has actually been played; `-v` shows the measured output latency.
+
 ### Changed
 
 - `install.sh` installs `sde` to `~/.local/bin`, where `release` puts the signed

@@ -463,11 +463,14 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
         let mut line = String::new();
         std::io::stdin().read_line(&mut line).ok();
     }
-    out.play(samples, |p| {
+    let latency = out.play(samples, |p| {
         eprint!("\r  {:3.0} %  {:5.1} / {secs:.1} s", p * 100.0, p * secs);
         std::io::stderr().flush().ok();
     })?;
     eprintln!();
+    if o.verbose {
+        eprintln!("Output latency: {:.0} ms", latency.as_secs_f64() * 1000.0);
+    }
     Ok(format!("Played {what}"))
 }
 
