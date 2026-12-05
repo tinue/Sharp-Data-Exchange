@@ -165,6 +165,8 @@ pub struct TapeIssue {
     /// The signal (so far) ends inside the file: more of it could still complete the file.
     /// A live recording waits on these; any other issue is final.
     pub truncated: bool,
+    /// Payload bytes read so far (for a progress display).
+    pub bytes: usize,
 }
 
 /// Everything found on a tape.

@@ -106,6 +106,7 @@ fn parse_stream(bytes: &[TapeByte], speed: f64, files: &mut Vec<TapeFile>, issue
                 kind: Some(kind),
                 message: p.to_string(),
                 truncated: *p == image::TapeProblem::Truncated,
+                bytes: f.payload.len() + f.blocks.iter().map(|b| b.data.len()).sum::<usize>(),
             });
             continue;
         }

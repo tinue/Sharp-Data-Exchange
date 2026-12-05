@@ -73,6 +73,8 @@ pub struct Progress {
     pub lock: Option<Lock>,
     pub name: Option<String>,
     pub kind: Option<TapeKind>,
+    /// Payload bytes read so far (`None` before the header has been read).
+    pub bytes: Option<usize>,
     /// Seconds of tape signal since the lock.
     pub seconds: f64,
     /// RMS level of the last 20 ms, dBFS.
@@ -139,6 +141,7 @@ pub struct LiveDecoder {
     lock: Option<Lock>,
     progress_name: Option<String>,
     progress_kind: Option<TapeKind>,
+    progress_bytes: Option<usize>,
     /// PC-1600: blocks of earlier segments, per polarity.
     carried: [Vec<Block>; 2],
     resume_until: Option<f64>,
@@ -172,6 +175,7 @@ impl LiveDecoder {
             lock: None,
             progress_name: None,
             progress_kind: None,
+            progress_bytes: None,
             carried: [Vec::new(), Vec::new()],
             resume_until: None,
             outcome: None,
@@ -223,6 +227,7 @@ impl LiveDecoder {
             lock: self.lock.clone(),
             name: self.progress_name.clone(),
             kind: self.progress_kind,
+            bytes: self.progress_bytes,
             seconds: self.seg.as_ref().map_or(0.0, |s| self.now() - s.start),
             level_dbfs: dbfs(self.level),
         }
@@ -418,9 +423,10 @@ impl LiveDecoder {
                 self.seg.as_mut().unwrap().last_parse = now;
                 match self.verdict() {
                     Verdict::File(f) if !self.waits_for_end(&f) => self.outcome = Some(Outcome::Done(f)),
-                    Verdict::File(f) => self.note(Some(f.name.clone()), Some(f.kind)),
+                    // A PC-1403 data file: `header` is its whole tape image so far.
+                    Verdict::File(f) => self.note(Some(f.name.clone()), Some(f.kind), f.header.len()),
                     Verdict::Final(i) => self.outcome = Some(Outcome::Failed(issue_text(&i))),
-                    Verdict::Pending(i) => self.note(i.name, i.kind),
+                    Verdict::Pending(i) => self.note(i.name, i.kind, i.bytes),
                     Verdict::Nothing => {}
                 }
             }
@@ -449,7 +455,10 @@ impl LiveDecoder {
         }
     }
 
-    fn note(&mut self, name: Option<String>, kind: Option<TapeKind>) {
+    fn note(&mut self, name: Option<String>, kind: Option<TapeKind>, bytes: usize) {
+        if name.is_some() || kind.is_some() {
+            self.progress_bytes = Some(bytes);
+        }
         if name.is_some() {
             self.progress_name = name;
         }
@@ -484,7 +493,7 @@ impl LiveDecoder {
                 Verdict::File(f) => self.outcome = Some(Outcome::Done(f)),
                 Verdict::Final(i) => self.outcome = Some(Outcome::Failed(issue_text(&i))),
                 Verdict::Pending(i) => {
-                    self.note(i.name, i.kind);
+                    self.note(i.name, i.kind, i.bytes);
                     self.resume_until = Some(self.now() + RESUME_SECS);
                 }
                 // Blocks, but none of them a header: a file was there and is lost.
