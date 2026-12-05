@@ -586,7 +586,8 @@ fn status_line(p: &wav::live::Progress) -> String {
         (None, Some(k)) => k.describe().to_string(),
         (None, None) => "tape".into(),
     };
-    format!("Receiving {what} … {:.1} s (level {level})", p.seconds)
+    let bytes = p.bytes.map(|n| format!("{} bytes, ", crate::numfmt::thousands(n as u64))).unwrap_or_default();
+    format!("Receiving {what} … {bytes}{:.1} s (level {level})", p.seconds)
 }
 
 /// A tape name as a file name: characters a file system can't take become `_`.

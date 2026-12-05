@@ -68,6 +68,9 @@ pub mod audio_out;
 
 #[cfg(feature = "audio")]
 pub mod audio_in;
+/// Numbers with the platform's thousands separator (the audio receive status line).
+#[cfg(feature = "audio")]
+pub mod numfmt;
 /// CLI-only: `dir`/`del` and the disk-image forms of `get`/`put`.
 #[cfg(feature = "cli")]
 pub mod disk_cmd;

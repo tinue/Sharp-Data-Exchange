@@ -13,6 +13,12 @@ GitHub release notes, so keep entries user-facing.
 
 ## [0.4.3] - WIP
 
+### Added
+
+- `get` through the audio input shows the bytes received so far on its status line
+  (`Receiving BASIC program "NAME" … 17'000 bytes, 42.3 s`), grouped with the thousands
+  separator of the system's region settings.
+
 ## [0.4.2] - 2026-12-05
 
 ### Added
