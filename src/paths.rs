@@ -375,7 +375,7 @@ fn header_tag(device: Device) -> &'static str {
     match device {
         Device::Pc1500 => CE158_TAG,
         Device::Pc1600 => PC1600_TAG,
-        Device::Pc1403 => unreachable!("a PC-1403 file is a tape image, named by add_header"),
+        Device::Pc1403 | Device::Pc1401 => unreachable!("a PC-1403 file is a tape image, named by add_header"),
     }
 }
 

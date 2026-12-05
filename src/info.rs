@@ -325,7 +325,7 @@ fn analyze_headered<'a>(a: &mut Analysis<'a>, data: &'a [u8], h: &ParsedHeader) 
             s.kind = match h.device {
                 Device::Pc1500 => FileKind::BasicPc1500,
                 Device::Pc1600 => FileKind::BasicPc1600,
-                Device::Pc1403 => unreachable!("PC-1403 tape images are analysed by analyze_tape"),
+                Device::Pc1403 | Device::Pc1401 => unreachable!("PC-1403 tape images are analysed by analyze_tape"),
             };
             a.decoded = match detokenize::detokenize(a.payload, reg) {
                 Ok(lines) => Decoded::Lines(lines),
@@ -338,7 +338,7 @@ fn analyze_headered<'a>(a: &mut Analysis<'a>, data: &'a [u8], h: &ParsedHeader) 
             s.kind = match h.device {
                 Device::Pc1500 => FileKind::MlLh5801,
                 Device::Pc1600 => FileKind::MlZ80,
-                Device::Pc1403 => unreachable!("PC-1403 tape images are analysed by analyze_tape"),
+                Device::Pc1403 | Device::Pc1401 => unreachable!("PC-1403 tape images are analysed by analyze_tape"),
             };
             s.load_addr = h.start_addr;
             s.run_addr = h.run_addr;

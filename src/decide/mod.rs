@@ -24,12 +24,13 @@ use crate::registry::{Device, Registry};
 /// built-in setting `device` lists them.
 pub const COMPUTERS: [Device; 3] = [Device::Pc1500, Device::Pc1600, Device::Pc1403];
 
-/// `PC-1500`, `PC-1600`, `PC-1403`.
+/// `PC-1500`, `PC-1600`, `PC-1403`, `PC-1401`.
 pub fn computer_name(d: Device) -> &'static str {
     match d {
         Device::Pc1500 => "PC-1500",
         Device::Pc1600 => "PC-1600",
         Device::Pc1403 => "PC-1403",
+        Device::Pc1401 => "PC-1401",
     }
 }
 
@@ -49,6 +50,7 @@ pub fn computer_key(d: Device) -> &'static str {
         Device::Pc1500 => "pc1500",
         Device::Pc1600 => "pc1600",
         Device::Pc1403 => "pc1403",
+        Device::Pc1401 => "pc1401",
     }
 }
 
@@ -402,15 +404,17 @@ pub fn decide_device(
 /// The keyword names each computer knows.
 fn keyword_names(d: Device) -> &'static HashSet<&'static str> {
     use std::sync::OnceLock;
-    static SETS: OnceLock<[HashSet<&'static str>; 3]> = OnceLock::new();
+    static SETS: OnceLock<[HashSet<&'static str>; 4]> = OnceLock::new();
     let sets = SETS.get_or_init(|| {
         let names = |set: &'static [crate::keywords::Keyword]| set.iter().map(|k| k.name).collect();
-        [names(crate::keywords::PC1500_SET), names(crate::keywords::PC1600_SET), names(crate::keywords::PC1403_SET)]
+        [names(crate::keywords::PC1500_SET), names(crate::keywords::PC1600_SET), names(crate::keywords::PC1403_SET),
+         names(crate::keywords::PC1401_SET)]
     });
     &sets[match d {
         Device::Pc1500 => 0,
         Device::Pc1600 => 1,
         Device::Pc1403 => 2,
+        Device::Pc1401 => 3,
     }]
 }
 
@@ -498,6 +502,7 @@ fn character_clue(text: &str) -> Option<Clue> {
                 Device::Pc1500 => false,
                 Device::Pc1600 => !PC1403_ONLY_CHARS.contains(&c) && crate::cp437::to_byte(c).is_some(),
                 Device::Pc1403 => crate::pc1403::basic::char_to_byte(c).is_some(),
+                Device::Pc1401 => crate::pc1403::basic::Dialect::Pc1401.char_to_byte(c).is_some(),
             })
         })
         .collect();

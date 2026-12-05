@@ -26,13 +26,82 @@
 //!   (`"` to `"` or the end of the line) or after `REM`.
 //! * Characters: ASCII 20–7E, and the PC-1403's `♠ ♥ ♦ ♣ ■ □ π √` (F5–FC). `π` and `√`
 //!   are what the SHIFT+EXP and √ keys store; the keywords `PI` and `SQR` are tokens.
+//!
+//! The PC-1401 and PC-1402 ([`Dialect::Pc1401`]) store their lines the same way and their
+//! tokenizer follows the same rules (checked against their ROM in Calc-U-1403,
+//! `tests/fixtures/pc1401/README.md`); they differ in what there is:
+//!
+//! * Keywords: the PC-1403's main table without `MDF`, `MERGE`, `OPEN`, `CLOSE`, `SAVE`,
+//!   `LOAD` and `CHAIN`, and no `EF` table (`PC1401_SET`).
+//! * Characters: 20–5F, `5C` shown as `¥` (`\` is read as `¥` as well), and `π` and `√`
+//!   (FB, FC); no lower case, so lower case in a string or after `REM` is refused.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use anyhow::{bail, Result};
 
-use crate::keywords::{Keyword, Kind, PC1403_SET};
+use crate::keywords::{Keyword, Kind, PC1401_SET, PC1403_SET};
+use crate::registry::Device;
+
+/// Which machine's BASIC: the keywords and characters it has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dialect {
+    /// PC-1403 / PC-1403H.
+    Pc1403,
+    /// PC-1401 / PC-1402.
+    Pc1401,
+}
+
+impl Dialect {
+    /// The dialect of a device whose programs are in this format, or `None`.
+    pub fn of(device: Device) -> Option<Dialect> {
+        match device {
+            Device::Pc1403 => Some(Dialect::Pc1403),
+            Device::Pc1401 => Some(Dialect::Pc1401),
+            Device::Pc1500 | Device::Pc1600 => None,
+        }
+    }
+
+    /// The machine's name in messages: `PC-1403` or `PC-1401`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Dialect::Pc1403 => "PC-1403",
+            Dialect::Pc1401 => "PC-1401",
+        }
+    }
+
+    fn keywords(self) -> &'static [Keyword] {
+        match self {
+            Dialect::Pc1403 => PC1403_SET,
+            Dialect::Pc1401 => PC1401_SET,
+        }
+    }
+
+    /// The byte this machine stores for `c`, or `None` if it has no such character.
+    pub fn char_to_byte(self, c: char) -> Option<u8> {
+        match self {
+            Dialect::Pc1403 => char_to_byte(c),
+            Dialect::Pc1401 => match c {
+                '¥' | '\\' => Some(YEN),
+                ' '..='_' => Some(c as u8),
+                _ => PC1401_HIGH_CHARS.iter().find(|&&(_, ch)| ch == c).map(|&(b, _)| b),
+            },
+        }
+    }
+
+    /// The character this machine shows for byte `b` outside the tokens, or `None`.
+    pub fn byte_to_char(self, b: u8) -> Option<char> {
+        match self {
+            Dialect::Pc1403 => byte_to_char(b),
+            Dialect::Pc1401 => match b {
+                YEN => Some('¥'),
+                0x20..=0x5F => Some(b as char),
+                _ => PC1401_HIGH_CHARS.iter().find(|&&(x, _)| x == b).map(|&(_, c)| c),
+            },
+        }
+    }
+}
 
 /// Highest line number the PC-1403 accepts (FEFF; a first byte FF would read as the end
 /// marker).
@@ -50,6 +119,11 @@ const MAX_BODY: usize = 254;
 /// The PC-1403 characters above 7E (F5–FC).
 const HIGH_CHARS: [(u8, char); 8] =
     [(0xF5, '♠'), (0xF6, '♥'), (0xF7, '♦'), (0xF8, '♣'), (0xF9, '■'), (0xFA, '□'), (0xFB, 'π'), (0xFC, '√')];
+
+/// The PC-1401's characters above 5F: π and √.
+const PC1401_HIGH_CHARS: [(u8, char); 2] = [(0xFB, 'π'), (0xFC, '√')];
+/// The PC-1401 shows `5C` as the yen sign.
+const YEN: u8 = 0x5C;
 
 /// The byte the PC-1403 stores for `c`, or `None` if it has no such character.
 pub fn char_to_byte(c: char) -> Option<u8> {
@@ -77,21 +151,27 @@ struct Tables {
     ef: [Option<&'static Keyword>; 256],
 }
 
-fn tables() -> &'static Tables {
+fn tables(dialect: Dialect) -> &'static Tables {
     use std::sync::OnceLock;
-    static T: OnceLock<Tables> = OnceLock::new();
-    T.get_or_init(|| {
+    static PC1403: OnceLock<Tables> = OnceLock::new();
+    static PC1401: OnceLock<Tables> = OnceLock::new();
+    let cell = match dialect {
+        Dialect::Pc1403 => &PC1403,
+        Dialect::Pc1401 => &PC1401,
+    };
+    cell.get_or_init(|| {
         let mut t = Tables { by_letter: Default::default(), main: [None; 256], ef: [None; 256] };
-        // PC1403_SET lists the main table first, then the EF table, each in ROM order.
-        for kw in PC1403_SET {
+        // The set lists the main table first, then the EF table (PC-1403 only), each in
+        // ROM order.
+        for kw in dialect.keywords() {
             let first = kw.name.as_bytes()[0];
-            assert!(first.is_ascii_uppercase(), "PC-1403 keyword {} must start with a letter", kw.name);
+            assert!(first.is_ascii_uppercase(), "{} keyword {} must start with a letter", dialect.name(), kw.name);
             t.by_letter[(first - b'A') as usize].push(kw);
             let [hi, lo] = kw.code.to_be_bytes();
             match (kw.len, hi) {
                 (1, _) => t.main[lo as usize] = Some(kw),
                 (2, EF_PREFIX) => t.ef[lo as usize] = Some(kw),
-                _ => panic!("PC-1403 keyword {} has code {:04X}, not 80–FF or EF xx", kw.name, kw.code),
+                _ => panic!("{} keyword {} has code {:04X}, not 80–FF or EF xx", dialect.name(), kw.name, kw.code),
             }
         }
         t
@@ -100,12 +180,12 @@ fn tables() -> &'static Tables {
 
 /// The keyword the ROM takes at the start of `text` (which starts with a letter), and
 /// how many characters it consumed (the dot of an abbreviation included).
-fn match_keyword(text: &[char]) -> Option<(&'static Keyword, usize)> {
+fn match_keyword(dialect: Dialect, text: &[char]) -> Option<(&'static Keyword, usize)> {
     let first = text.first()?.to_ascii_uppercase();
     if !first.is_ascii_uppercase() {
         return None;
     }
-    'entries: for &kw in &tables().by_letter[(first as u8 - b'A') as usize] {
+    'entries: for &kw in &tables(dialect).by_letter[(first as u8 - b'A') as usize] {
         let name = kw.name.as_bytes();
         let (mut j, mut k) = (0usize, 0usize);
         loop {
@@ -138,6 +218,11 @@ fn is_blank(c: char) -> bool {
 /// Lines that don't start with a line number are skipped, as are `#` and `//` comment
 /// lines, like for the other devices.
 pub fn tokenize(listing: &str) -> Result<Vec<u8>> {
+    tokenize_as(Dialect::Pc1403, listing)
+}
+
+/// [`tokenize`] for the given machine's BASIC.
+pub fn tokenize_as(dialect: Dialect, listing: &str) -> Result<Vec<u8>> {
     let mut lines: BTreeMap<u16, Vec<u8>> = BTreeMap::new();
     let text = crate::text::normalize_newlines(listing);
     for (idx, raw) in text.split('\n').enumerate() {
@@ -153,11 +238,11 @@ pub fn tokenize(listing: &str) -> Result<Vec<u8>> {
         let (number, body_start) = line_number(&chars);
         if !(1..=MAX_LINE_NUMBER).contains(&number) {
             let digits: String = chars[..body_start].iter().filter(|c| c.is_ascii_digit()).collect();
-            bail!("line {src_line}: line number {digits} is outside 1–{MAX_LINE_NUMBER} (the PC-1403 gives ERROR 4)");
+            bail!("line {src_line}: line number {digits} is outside 1–{MAX_LINE_NUMBER} (the {} gives ERROR 4)", dialect.name());
         }
         let number = number as u16;
-        let body = scan_body(&chars[body_start..])
-            .map_err(|(col, c)| bad_char(src_line, body_start + col + 1 + (raw.len() - line.len()), c))?;
+        let body = scan_body(dialect, &chars[body_start..])
+            .map_err(|(col, c)| bad_char(dialect, src_line, body_start + col + 1 + (raw.len() - line.len()), c))?;
         if body.len() > MAX_BODY {
             bail!("line {number} is too long: {} tokenized bytes (max {MAX_BODY})", body.len());
         }
@@ -178,8 +263,8 @@ pub fn tokenize(listing: &str) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn bad_char(line: usize, col: usize, c: char) -> anyhow::Error {
-    anyhow::anyhow!("line {line}, column {col}: U+{:04X} '{c}' is not in the PC-1403 character set", c as u32)
+fn bad_char(dialect: Dialect, line: usize, col: usize, c: char) -> anyhow::Error {
+    anyhow::anyhow!("line {line}, column {col}: U+{:04X} '{c}' is not in the {} character set", c as u32, dialect.name())
 }
 
 /// The line number (digits, spaces between them skipped) and where the body starts (after
@@ -208,9 +293,9 @@ enum State {
     Rem,
 }
 
-/// The stored bytes of one line's body. `Err((index, char))` for a character the PC-1403
+/// The stored bytes of one line's body. `Err((index, char))` for a character the machine
 /// does not have.
-fn scan_body(chars: &[char]) -> Result<Vec<u8>, (usize, char)> {
+fn scan_body(dialect: Dialect, chars: &[char]) -> Result<Vec<u8>, (usize, char)> {
     let mut out = Vec::with_capacity(chars.len());
     let mut state = State::Normal;
     let mut i = 0;
@@ -221,7 +306,7 @@ fn scan_body(chars: &[char]) -> Result<Vec<u8>, (usize, char)> {
                 if c == '"' && state == State::String {
                     state = State::Normal;
                 }
-                out.push(char_to_byte(c).ok_or((i, c))?);
+                out.push(dialect.char_to_byte(c).ok_or((i, c))?);
                 i += 1;
             }
             State::Normal if is_blank(c) => i += 1,
@@ -230,7 +315,7 @@ fn scan_body(chars: &[char]) -> Result<Vec<u8>, (usize, char)> {
                 state = State::String;
                 i += 1;
             }
-            State::Normal if c.is_ascii_alphabetic() => match match_keyword(&chars[i..]) {
+            State::Normal if c.is_ascii_alphabetic() => match match_keyword(dialect, &chars[i..]) {
                 Some((kw, used)) => {
                     kw.write_to(&mut out);
                     if kw.len == 1 && kw.code as u8 == REM {
@@ -244,7 +329,7 @@ fn scan_body(chars: &[char]) -> Result<Vec<u8>, (usize, char)> {
                 }
             },
             State::Normal => {
-                out.push(char_to_byte(c).ok_or((i, c))?);
+                out.push(dialect.char_to_byte(c).ok_or((i, c))?);
                 i += 1;
             }
         }
@@ -309,12 +394,18 @@ fn split_lines(data: &[u8], mut pos: usize) -> Result<(Vec<RawLine<'_>>, usize)>
 /// line it could not have stored (an empty body, a space or lower case outside a string,
 /// a token followed by letters that would join it, such as `AS` + `N`) does not.
 pub fn detokenize(payload: &[u8]) -> Result<Vec<Line>> {
+    detokenize_as(Dialect::Pc1403, payload)
+}
+
+/// [`detokenize`] for the given machine's BASIC: a token or character it does not have
+/// is an error.
+pub fn detokenize_as(dialect: Dialect, payload: &[u8]) -> Result<Vec<Line>> {
     let start = usize::from(payload.len() > 1 && payload[0] == END_MARKER && payload[1] != END_MARKER);
     let (lines, _) = split_lines(payload, start)?;
     lines
         .into_iter()
         .map(|(number, body)| {
-            let text = detokenize_body(body).map_err(|e| anyhow::anyhow!("line {number}: {e}"))?;
+            let text = detokenize_body(dialect, body).map_err(|e| anyhow::anyhow!("line {number}: {e}"))?;
             Ok(Line { number, text })
         })
         .collect()
@@ -333,15 +424,24 @@ pub fn is_bare_program(data: &[u8]) -> bool {
 
 /// [`detokenize`] as a listing, each line followed by `eol`.
 pub fn detokenize_to_text(payload: &[u8], eol: crate::LineEnding) -> Result<String> {
+    detokenize_to_text_as(Dialect::Pc1403, payload, eol)
+}
+
+/// [`detokenize_to_text`] for the given machine's BASIC.
+pub fn detokenize_to_text_as(dialect: Dialect, payload: &[u8], eol: crate::LineEnding) -> Result<String> {
     let mut s = String::new();
-    for line in detokenize(payload)? {
+    for line in detokenize_as(dialect, payload)? {
         write!(s, "{line}{}", eol.as_str()).expect("writing to a String");
     }
     Ok(s)
 }
 
-fn detokenize_body(body: &[u8]) -> Result<String> {
-    let t = tables();
+fn detokenize_body(dialect: Dialect, body: &[u8]) -> Result<String> {
+    let t = tables(dialect);
+    let byte_to_char = |b| dialect.byte_to_char(b);
+    let no_char = |b: u8, at: usize| {
+        anyhow::anyhow!("byte {b:02X} at offset {at} is neither a {} token nor a character", dialect.name())
+    };
     let mut s = String::new();
     // A body starting with a digit or `:` would be read as part of the line number or
     // lose its colon; the ROM drops one `:` after the number, so write one more.
@@ -359,7 +459,7 @@ fn detokenize_body(body: &[u8]) -> Result<String> {
             continue;
         }
         let (kw, used) = match b {
-            EF_PREFIX => match body.get(i + 1).and_then(|&lo| t.ef[lo as usize]) {
+            EF_PREFIX if dialect == Dialect::Pc1403 => match body.get(i + 1).and_then(|&lo| t.ef[lo as usize]) {
                 Some(kw) => (kw, 2),
                 None => bail!("byte EF at offset {i} is not followed by a known second-table token"),
             },
@@ -390,10 +490,6 @@ fn detokenize_body(body: &[u8]) -> Result<String> {
         }
     }
     Ok(s)
-}
-
-fn no_char(b: u8, at: usize) -> anyhow::Error {
-    anyhow::anyhow!("byte {b:02X} at offset {at} is neither a PC-1403 token nor a character")
 }
 
 #[cfg(test)]

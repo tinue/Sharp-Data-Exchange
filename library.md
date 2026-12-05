@@ -2,7 +2,7 @@
 
 `libsharpdx` is the pure core of [Sharp-Data-Exchange](README.md) with no file I/O,
 packaged for embedding in another application — for example **Calc-U-1600** and
-**Calc-U-1403**. It tokenizes and de-tokenizes Sharp PC-1500 / PC-1600 / PC-1403 BASIC,
+**Calc-U-1403**. It tokenizes and de-tokenizes Sharp PC-1500 / PC-1600 / PC-1403 / PC-1401 BASIC,
 reads and writes PC-1403 tape images (`.tap`), lists, reads, writes
 and deletes files on a CE-1600F floppy side, and decodes and encodes cassette-tape
 WAV files, entirely in memory.
@@ -123,15 +123,16 @@ int32_t sde_convert(SdeDevice device, const char *name,
 
 * **`sde_tokenize`** — ASCII BASIC → tokenized payload. `with_header != 0`
   prepends the serial header (CE-158 for `SDE_DEVICE_PC1500`, PC-1600 header for
-  `SDE_DEVICE_PC1600`); for `SDE_DEVICE_PC1403` it writes a PC-1403 tape image
-  (see [PC-1403](#pc-1403)). Fails if the input is not ASCII BASIC. `segment_marker`
+  `SDE_DEVICE_PC1600`); for `SDE_DEVICE_PC1403` and `SDE_DEVICE_PC1401` it writes a
+  PC-1403 tape image (see [PC-1403](#pc-1403)). Fails if the input is not ASCII BASIC. `segment_marker`
   picks how a `#SEGMENT` line is stored: `SDE_SEGMENT_MARKER_WIRE` (`FF 00 00`, what
   `SAVE "COM1:"` sends) or `SDE_SEGMENT_MARKER_MEMORY` (the bare `FF` the ROM keeps in
   its program area — for poking a program straight into RAM).
 * **`sde_detokenize`** — tokenized bytes → ASCII BASIC (UTF-8). A CE-158 /
   PC-1600 header or a PC-1403 tape image is detected automatically and the device is
-  then taken *from the header*; a bare headerless payload is decoded with the `device`
-  argument.
+  then taken *from the header* (a tape image does not say whether a PC-1403 or a PC-1401
+  wrote it: `SDE_DEVICE_PC1401` reads it with the PC-1401's keywords, any other device
+  with the PC-1403's); a bare headerless payload is decoded with the `device` argument.
 * **`sde_convert`** — content-driven, mirrors the CLI: it inspects the input and
   picks the direction. `out_kind` (may be `NULL`) receives the detected input
   kind. This is the entry point most embedders want.
@@ -147,8 +148,8 @@ int32_t sde_convert(SdeDevice device, const char *name,
 * **`sde_tape_image_info`** — the header of a PC-1403 tape image: tape ID, name,
   password, start address. See [PC-1403](#pc-1403).
 
-`SdeDevice` is `SDE_DEVICE_PC1500` (0), `SDE_DEVICE_PC1600` (1) or `SDE_DEVICE_PC1403`
-(2). `SdeContent` is `UNKNOWN` / `ASCII_BASIC` / `CE158_BASIC` / `PC1600_BASIC` / `TEXT`
+`SdeDevice` is `SDE_DEVICE_PC1500` (0), `SDE_DEVICE_PC1600` (1), `SDE_DEVICE_PC1403`
+(2) or `SDE_DEVICE_PC1401` (3, also the PC-1402). `SdeContent` is `UNKNOWN` / `ASCII_BASIC` / `CE158_BASIC` / `PC1600_BASIC` / `TEXT`
 (plain text that is not a BASIC listing) / `PC1403_BASIC` (5, a PC-1403 tape image).
 
 ### File kind (program loaders)
@@ -488,9 +489,19 @@ to `sde_detokenize`. Raw machine code (`.bin`) has no address either; the caller
 where it goes. Cassette WAVs of the PC-1403 are not supported yet. The formats in
 circulation and why these were chosen: [docs/PC-1403-File-Formats.md](docs/PC-1403-File-Formats.md).
 
+### PC-1401 and PC-1402
+
+`SDE_DEVICE_PC1401` is the PC-1401 and PC-1402: everything above holds for them (lines,
+bare output, tape images), with their own vocabulary. Their keyword table is the
+PC-1403's main table without `MDF`, `MERGE`, `OPEN`, `CLOSE`, `SAVE`, `LOAD` and
+`CHAIN`, and they have no `EF` table; these words are stored as letters. Their
+characters are 20–5F (`5C` is `¥`; `\` is read as `¥` too), √ and π: lower case and
+the PC-1403's card suits are refused. The tests compare it with program areas their
+ROM stored (`tests/fixtures/pc1401/`).
+
 In Rust: `sharpdx::pc1403::basic` (`tokenize`, `detokenize`, `detokenize_to_text`,
-`is_bare_program`) and `sharpdx::pc1403::tape` (`parse`, `build`, `looks_like_tape`), or
-`convert` / `convert_with` / `add_machine_header` with `Device::Pc1403`.
+`is_bare_program`; `tokenize_as` and the other `_as` forms take a `Dialect`) and `sharpdx::pc1403::tape` (`parse`, `build`, `looks_like_tape`), or
+`convert` / `convert_with` / `add_machine_header` with `Device::Pc1403` or `Device::Pc1401`.
 
 ## Threading
 
@@ -504,7 +515,7 @@ the failing call.
 This project may contain breaking changes in every release, major or minor, until
 version 1.0.0 is reached — that includes the C ABI (`sde_*` symbol set, `Sde*`
 enum values) and the Rust API. Additions keep what exists: new functions, new enum
-values at the end (`SDE_DEVICE_PC1403 = 2`, `SDE_CONTENT_PC1403_BASIC = 5`), new
+values at the end (`SDE_DEVICE_PC1403 = 2`, `SDE_DEVICE_PC1401 = 3`, `SDE_CONTENT_PC1403_BASIC = 5`), new
 `sde_file_kind` tokens (whose list says new ones may be added) and new structs leave
 every existing symbol, value and struct layout as it was. A caller compiled against an
 older header keeps working; one that `switch`es over `SdeContent` should expect values

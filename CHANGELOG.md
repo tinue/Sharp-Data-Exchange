@@ -13,6 +13,12 @@ GitHub release notes, so keep entries user-facing.
 
 ## [0.4.2] - WIP
 
+### Added
+
+- Library and C ABI: the PC-1401 and PC-1402 (`SDE_DEVICE_PC1401`, `Device::Pc1401`),
+  with their own keywords and characters, checked against their ROM; they read and write
+  PC-1403 tape images. The `sde` command line does not offer them yet.
+
 ## [0.4.1] - 2026-12-04
 
 ### Fixed
