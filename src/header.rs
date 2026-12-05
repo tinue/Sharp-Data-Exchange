@@ -219,7 +219,7 @@ pub fn build_header(spec: BuildHeader) -> Vec<u8> {
     match spec.device {
         Device::Pc1500 => build_ce158(spec),
         Device::Pc1600 => build_pc1600(spec),
-        Device::Pc1403 => panic!("the PC-1403 has no serial header; build a tape image with pc1403::tape::build"),
+        Device::Pc1403 | Device::Pc1401 => panic!("the PC-1403 has no serial header; build a tape image with pc1403::tape::build"),
     }
 }
 

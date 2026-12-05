@@ -176,6 +176,11 @@ typedef enum {
      (`.tap`).
      */
     SDE_DEVICE_PC1403 = 2,
+    /*
+     PC-1401 / PC-1402: the PC-1403's line rules and tape images, its own keywords
+     and characters.
+     */
+    SDE_DEVICE_PC1401 = 3,
 } SdeDevice;
 
 /*
@@ -521,7 +526,8 @@ int32_t sde_tokenize(SdeDevice device,
 
 /*
  Tokenized bytes -> ASCII BASIC (UTF-8). Accepts a CE-158 / PC-1600 header or a
- PC-1403 tape image (device then taken from it) or a bare payload (uses `device`; a
+ PC-1403 tape image (device then taken from it; a tape image is read with the
+ PC-1401's keywords when `device` is `SDE_DEVICE_PC1401`) or a bare payload (uses `device`; a
  bare PC-1403 payload may start with the `FF` start marker and end at an `FF`). `line_ending` sets the
  listing's line terminator (`SDE_LINE_ENDING_PLATFORM` = the host default).
 

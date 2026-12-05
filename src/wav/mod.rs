@@ -58,7 +58,8 @@ impl TapeFormat {
         match d {
             Device::Pc1500 => TapeFormat::Pc1500Ce150,
             Device::Pc1600 => TapeFormat::Pc1600Ce1600p,
-            Device::Pc1403 => TapeFormat::Pc1403Ce126p,
+            // The PC-1401 writes the PC-1403's tapes.
+            Device::Pc1403 | Device::Pc1401 => TapeFormat::Pc1403Ce126p,
         }
     }
 

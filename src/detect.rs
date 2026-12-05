@@ -82,7 +82,7 @@ pub fn detect_from_header(header: Option<&header::ParsedHeader>, data: &[u8]) ->
                     unreachable!("PC-1600 headers never decode to Reserve/Variables")
                 }
             },
-            Device::Pc1403 => unreachable!("header::find never returns a PC-1403 header"),
+            Device::Pc1403 | Device::Pc1401 => unreachable!("header::find never returns a PC-1403 header"),
         };
     }
     if crate::pc1403::disk::is_disk_file(data) {

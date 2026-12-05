@@ -1,7 +1,8 @@
 //! Device-scoped keyword registry.
 //!
-//! Three vocabularies: PC-1500 family, PC-1600 family and PC-1403. Each is built from a
-//! static pool (`keywords::PC1500_SET` / `PC1600_SET` / `PC1403_SET`) already in the
+//! Four vocabularies: PC-1500 family, PC-1600 family, PC-1403 and PC-1401. Each is built
+//! from a static pool (`keywords::PC1500_SET` / `PC1600_SET` / `PC1403_SET` / `PC1401_SET`)
+//! already in the
 //! intended lookup order,
 //! so inserting in slice order with "later wins" reproduces the correct name/code
 //! lookup semantics on collisions.
@@ -18,15 +19,19 @@ pub enum Device {
     /// PC-1403 / PC-1403H (SC61860): one-byte tokens, the `EF` table, its own line
     /// format rules ([`crate::pc1403`]). No serial transfer; files are tape images.
     Pc1403,
+    /// PC-1401 / PC-1402 (SC61860): the PC-1403's line and tape formats, with its own
+    /// keywords (no `EF` table) and characters ([`crate::pc1403::basic::Dialect`]).
+    Pc1401,
 }
 
 impl Device {
-    /// Name of this family's file header: `CE-158`, `PC-1600` or `PC-1403 tape`.
+    /// Name of this family's file header: `CE-158`, `PC-1600` or `PC-1403 tape` (the
+    /// PC-1401 writes the same tape files).
     pub fn header_name(self) -> &'static str {
         match self {
             Device::Pc1500 => "CE-158",
             Device::Pc1600 => "PC-1600",
-            Device::Pc1403 => "PC-1403 tape",
+            Device::Pc1403 | Device::Pc1401 => "PC-1403 tape",
         }
     }
 
@@ -34,7 +39,7 @@ impl Device {
     /// (24-bit, bank in the top byte).
     pub fn addr_hex_width(self) -> usize {
         match self {
-            Device::Pc1500 | Device::Pc1403 => 4,
+            Device::Pc1500 | Device::Pc1403 | Device::Pc1401 => 4,
             Device::Pc1600 => 6,
         }
     }
@@ -64,6 +69,7 @@ impl Registry {
             Device::Pc1500 => pc1500(),
             Device::Pc1600 => pc1600(),
             Device::Pc1403 => pc1403(),
+            Device::Pc1401 => pc1401(),
         }
     }
 
@@ -167,6 +173,7 @@ macro_rules! lazy_registry {
 lazy_registry!(pc1500, Device::Pc1500, keywords::PC1500_SET);
 lazy_registry!(pc1600, Device::Pc1600, keywords::PC1600_SET);
 lazy_registry!(pc1403, Device::Pc1403, keywords::PC1403_SET);
+lazy_registry!(pc1401, Device::Pc1401, keywords::PC1401_SET);
 
 #[cfg(test)]
 mod tests {

@@ -56,7 +56,7 @@ pub fn links_for(d: Device, config: &Config) -> Vec<Link> {
     }
     match d {
         Device::Pc1500 | Device::Pc1600 => vec![Link::Serial, Link::Emulator],
-        Device::Pc1403 => vec![Link::Audio],
+        Device::Pc1403 | Device::Pc1401 => vec![Link::Audio],
     }
 }
 
@@ -67,7 +67,7 @@ pub fn emulator_socket(d: Device, config: &Config) -> Option<String> {
     let name = match d {
         Device::Pc1500 => CE158EMUL_SOCKET_FILENAME,
         Device::Pc1600 => PC1600EMUL_SOCKET_FILENAME,
-        Device::Pc1403 => return None,
+        Device::Pc1403 | Device::Pc1401 => return None,
     };
     Some(format!("{}/{name}", config.emulator_dir().trim_end_matches('/')))
 }

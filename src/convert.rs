@@ -56,8 +56,8 @@ pub fn tokenize_listing(
     segment_marker: SegmentMarker,
 ) -> Result<Vec<u8>> {
     let listing = text::decode_bas_listing(input);
-    if device == Device::Pc1403 {
-        let payload = pc1403::basic::tokenize(&listing)?;
+    if let Some(dialect) = pc1403::basic::Dialect::of(device) {
+        let payload = pc1403::basic::tokenize_as(dialect, &listing)?;
         return if with_header {
             pc1403::basic_tape(&payload, name)
         } else {
@@ -78,12 +78,12 @@ pub fn tokenize_listing(
 }
 
 /// De-tokenize headerless program lines with `device`'s rules into a listing, each line
-/// followed by `eol`. A PC-1403 payload may start with the `FF` start marker and end at
-/// an `FF`.
+/// followed by `eol`. A PC-1403 or PC-1401 payload may start with the `FF` start marker
+/// and end at an `FF`.
 pub fn detokenize_payload(payload: &[u8], device: Device, eol: LineEnding) -> Result<String> {
-    match device {
-        Device::Pc1403 => pc1403::basic::detokenize_to_text(payload, eol),
-        Device::Pc1500 | Device::Pc1600 => detokenize::detokenize_to_text(payload, Registry::for_device(device), eol),
+    match pc1403::basic::Dialect::of(device) {
+        Some(dialect) => pc1403::basic::detokenize_to_text_as(dialect, payload, eol),
+        None => detokenize::detokenize_to_text(payload, Registry::for_device(device), eol),
     }
 }
 
@@ -112,10 +112,13 @@ pub fn convert_with(
             Ok(ConvertOutcome { bytes: listing.into_bytes(), content, device: h.device })
         }
         Content::Pc1403Basic => {
+            // The tape image does not say whether a PC-1403 or a PC-1401 wrote it: the
+            // caller's device does.
+            let device = if device == Device::Pc1401 { Device::Pc1401 } else { Device::Pc1403 };
             let tap = pc1403::disk::tape_form(input);
             let f = pc1403::tape::read(&tap)?;
-            let listing = detokenize_payload(&f.payload, Device::Pc1403, eol)?;
-            Ok(ConvertOutcome { bytes: listing.into_bytes(), content, device: Device::Pc1403 })
+            let listing = detokenize_payload(&f.payload, device, eol)?;
+            Ok(ConvertOutcome { bytes: listing.into_bytes(), content, device })
         }
         Content::Ce158Machine
         | Content::Pc1600Machine
@@ -149,7 +152,7 @@ pub fn add_machine_header(
     }
     // (address limit, its description, run address for "no auto-start", length limit)
     let (max, what, no_autorun, max_len) = match device {
-        Device::Pc1403 => return pc1403::machine_tape(payload, name, start_addr, run_addr),
+        Device::Pc1403 | Device::Pc1401 => return pc1403::machine_tape(payload, name, start_addr, run_addr),
         Device::Pc1500 => (0xFFFF, "16 bits (PC-1500 address)", 0xFFFF, 0x1_0000),
         Device::Pc1600 => (
             0xFF_FFFF,

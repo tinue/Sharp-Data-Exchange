@@ -38,6 +38,9 @@ pub enum SdeDevice {
     /// PC-1403 / PC-1403H: its own tokens and line rules; the header is a tape image
     /// (`.tap`).
     Pc1403 = 2,
+    /// PC-1401 / PC-1402: the PC-1403's line rules and tape images, its own keywords
+    /// and characters.
+    Pc1401 = 3,
 }
 
 /// Detected input content kind.
@@ -109,6 +112,7 @@ impl From<SdeDevice> for Device {
             SdeDevice::Pc1500 => Device::Pc1500,
             SdeDevice::Pc1600 => Device::Pc1600,
             SdeDevice::Pc1403 => Device::Pc1403,
+            SdeDevice::Pc1401 => Device::Pc1401,
         }
     }
 }
@@ -289,7 +293,8 @@ pub unsafe extern "C" fn sde_tokenize(
 }
 
 /// Tokenized bytes -> ASCII BASIC (UTF-8). Accepts a CE-158 / PC-1600 header or a
-/// PC-1403 tape image (device then taken from it) or a bare payload (uses `device`; a
+/// PC-1403 tape image (device then taken from it; a tape image is read with the
+/// PC-1401's keywords when `device` is `SDE_DEVICE_PC1401`) or a bare payload (uses `device`; a
 /// bare PC-1403 payload may start with the `FF` start marker and end at an `FF`). `line_ending` sets the
 /// listing's line terminator (`SDE_LINE_ENDING_PLATFORM` = the host default).
 ///
