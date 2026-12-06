@@ -19,6 +19,11 @@ GitHub release notes, so keep entries user-facing.
   (`Receiving BASIC program "NAME" … 17'000 bytes, 42.3 s`), grouped with the thousands
   separator of the system's region settings.
 
+### Changed
+
+- License: sde and the library are now under the GNU General Public License, version 3
+  (previously Polyform Noncommercial 1.0.0), so commercial use is allowed as well.
+
 ## [0.4.2] - 2026-12-05
 
 ### Added

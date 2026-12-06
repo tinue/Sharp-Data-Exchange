@@ -5,7 +5,7 @@ edition = "2021"
 description = "ROM-style Sharp PC-1500 / PC-1600 BASIC tokenizer / de-tokenizer (convert-verb parity)"
 authors = ["Martin Erzberger <martin@erzberger.ch>"]
 readme = "README.md"
-license-file = "LICENSE"
+license = "GPL-3.0-only"
 publish = false
 
 [lib]
