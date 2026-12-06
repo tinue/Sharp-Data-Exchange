@@ -525,6 +525,6 @@ an exact release. Once the project reaches `1.0.0` it follows semver and the
 
 ## License
 
-[Polyform Noncommercial License 1.0.0](LICENSE). Embedding in a noncommercial
-application (Calc-U-1600 included) is a permitted purpose. Ship a copy of the
-`LICENSE` file with anything you distribute that includes this library.
+[GNU General Public License, version 3](LICENSE). An application that embeds this
+library and is distributed must be under a GPLv3-compatible license, offer its
+source code, and ship a copy of the `LICENSE` file.

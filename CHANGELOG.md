@@ -11,6 +11,11 @@ GitHub release notes, so keep entries user-facing.
 
 ## [Unreleased]
 
+### Changed
+
+- License: sde and the library are now under the GNU General Public License, version 3
+  (previously Polyform Noncommercial 1.0.0), so commercial use is allowed as well.
+
 ## [0.4.2] - 2026-12-05
 
 ### Added
