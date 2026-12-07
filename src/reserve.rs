@@ -82,9 +82,9 @@ pub fn decode_payload(payload: &[u8], reg: &Registry) -> Result<ReserveLayout> {
     }
 
     let mut layout = ReserveLayout::default();
-    for layer in 0..NUM_LAYERS {
+    for (layer, label) in layout.labels.iter_mut().enumerate() {
         let start = layer * LABEL_SIZE;
-        layout.labels[layer] = cp437::decode(&payload[start..start + LABEL_SIZE])
+        *label = cp437::decode(&payload[start..start + LABEL_SIZE])
             .trim_end_matches('\0')
             .to_string();
     }
@@ -143,8 +143,8 @@ fn detokenize_content(bytes: &[u8], reg: &Registry) -> String {
 pub fn encode_payload(layout: &ReserveLayout, reg: &Registry) -> Result<[u8; PAYLOAD_SIZE]> {
     let mut out = [0u8; PAYLOAD_SIZE];
 
-    for layer in 0..NUM_LAYERS {
-        let mut label = cp437::encode_lossy(&layout.labels[layer]);
+    for (layer, text) in layout.labels.iter().enumerate() {
+        let mut label = cp437::encode_lossy(text);
         label.truncate(LABEL_SIZE);
         let start = layer * LABEL_SIZE;
         out[start..start + label.len()].copy_from_slice(&label);
@@ -213,12 +213,12 @@ pub fn to_ascii(layout: &ReserveLayout) -> String {
             s.push('\n');
         }
     }
-    for layer in 0..NUM_LAYERS {
+    for (layer, (label, keys)) in layout.labels.iter().zip(layout.keys.iter()).enumerate() {
         s.push('\n');
         s.push_str(&format!("[layer {}]\n", layer + 1));
-        s.push_str(&format!("label: {}\n", layout.labels[layer]));
-        for key in 0..NUM_KEYS {
-            s.push_str(&format!("key {}: {}\n", key + 1, layout.keys[layer][key]));
+        s.push_str(&format!("label: {}\n", label));
+        for (key, content) in keys.iter().enumerate() {
+            s.push_str(&format!("key {}: {}\n", key + 1, content));
         }
     }
     s
@@ -321,8 +321,8 @@ mod tests {
     #[test]
     fn pool_overflow_errors() {
         let mut layout = ReserveLayout::default();
-        for key in 0..NUM_KEYS {
-            layout.keys[0][key] = "ABCDEFGHIJKLMNOPQRST".to_string(); // 20 literal chars
+        for content in layout.keys[0].iter_mut() {
+            *content = "ABCDEFGHIJKLMNOPQRST".to_string(); // 20 literal chars
         }
         assert!(encode_payload(&layout, reg()).is_err());
     }
