@@ -253,7 +253,7 @@ fn parse_stream(bits: &[Bit], speed: f64, files: &mut Vec<TapeFile>, issues: &mu
         };
         let name = trim_name(&hdr[9..25]);
         // Out of bits (not a frame without its stop bit): the rest may still come.
-        let mut issue = |r: &Reader, msg: String| {
+        let mut issue = |r: &Reader, msg: String, bytes: usize| {
             issues.push(TapeIssue {
                 format: TapeFormat::Pc1500Ce150,
                 time: r.time(),
@@ -261,21 +261,22 @@ fn parse_stream(bits: &[Bit], speed: f64, files: &mut Vec<TapeFile>, issues: &mu
                 kind,
                 message: msg,
                 truncated: r.k + 5 > r.bits.len(),
+                bytes,
             })
         };
         match r.checksum() {
             Some(c) if c == sum16(&hdr) => {}
             Some(_) => {
-                issue(&r, "header checksum error".into());
+                issue(&r, "header checksum error".into(), 0);
                 continue;
             }
             None => {
-                issue(&r, "tape ends inside the header".into());
+                issue(&r, "tape ends inside the header".into(), 0);
                 return;
             }
         }
         let Some(kind) = kind else {
-            issue(&r, format!("unknown file type {:02X}", hdr[8]));
+            issue(&r, format!("unknown file type {:02X}", hdr[8]), 0);
             continue;
         };
         let len = u16::from_be_bytes([hdr[36], hdr[37]]) as usize + 1;
@@ -283,34 +284,36 @@ fn parse_stream(bits: &[Bit], speed: f64, files: &mut Vec<TapeFile>, issues: &mu
         let mut bad = None;
         while body.len() < len {
             let n = BLOCK.min(len - body.len());
-            let Some(block) = r.bytes(n) else {
-                bad = Some(format!("tape ends after {} of {len} bytes", body.len()));
+            let block: Vec<u8> = std::iter::from_fn(|| r.byte()).take(n).collect();
+            if block.len() < n {
+                // Count the bytes of the broken-off block too: they show how far the tape got.
+                bad = Some((format!("tape ends after {} of {len} bytes", body.len()), body.len() + block.len()));
                 break;
-            };
+            }
             match r.checksum() {
                 Some(c) if c == sum16(&block) => body.extend_from_slice(&block),
                 Some(_) => {
-                    bad = Some(format!("checksum error in bytes {}..{}", body.len(), body.len() + n));
+                    bad = Some((format!("checksum error in bytes {}..{}", body.len(), body.len() + n), body.len()));
                     break;
                 }
                 None => {
-                    bad = Some(format!("tape ends after {} of {len} bytes", body.len() + n));
+                    bad = Some((format!("tape ends after {} of {len} bytes", body.len() + n), body.len() + n));
                     break;
                 }
             }
         }
-        if let Some(msg) = bad {
+        if let Some((msg, got)) = bad {
             let msg = if matches!(kind, TapeKind::Data | TapeKind::DefKeys) {
                 format!("{msg} (this file type is not supported)")
             } else {
                 msg
             };
-            issue(&r, msg);
+            issue(&r, msg, got);
             continue;
         }
         if kind == TapeKind::Basic {
             if body.last() != Some(&0xFF) {
-                issue(&r, "BASIC program without its FF end mark".into());
+                issue(&r, "BASIC program without its FF end mark".into(), body.len());
                 continue;
             }
             body.pop();

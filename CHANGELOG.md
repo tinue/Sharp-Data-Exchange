@@ -11,6 +11,19 @@ GitHub release notes, so keep entries user-facing.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-07
+
+### Added
+
+- `get` through the audio input shows the bytes received so far on its status line
+  (`Receiving BASIC program "NAME" … 17'000 bytes, 42.3 s`), grouped with the thousands
+  separator of the system's region settings.
+
+### Changed
+
+- License: sde and the library are now under the GNU General Public License, version 3
+  (previously Polyform Noncommercial 1.0.0), so commercial use is allowed as well.
+
 ## [0.4.2] - 2026-12-05
 
 ### Added
@@ -600,7 +613,8 @@ GitHub release notes, so keep entries user-facing.
   it lower-case); `testsuite.md` marks those bytes "don't care". Payloads match
   the Java output exactly.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.3.9...v0.4.0

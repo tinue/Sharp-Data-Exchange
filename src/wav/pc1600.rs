@@ -162,7 +162,7 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
             _ => None,
         };
         // `truncated`: the last block so far breaks off, where more may still come.
-        let mut issue = |time: f64, msg: String, truncated: bool| {
+        let mut issue = |time: f64, msg: String, truncated: bool, bytes: usize| {
             issues.push(TapeIssue {
                 format: TapeFormat::Pc1600Ce1600p,
                 time,
@@ -170,34 +170,36 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
                 kind,
                 message: msg,
                 truncated,
+                bytes,
             })
         };
         if popcount16(&h[..HEADER_LEN]) != u16::from_be_bytes([h[48], h[49]]) {
-            issue(hb.t, "header checksum error".into(), false);
+            issue(hb.t, "header checksum error".into(), false, 0);
             continue;
         }
         let kind = match kind {
             Some(k @ (TapeKind::Basic | TapeKind::Machine | TapeKind::Reserve)) => k,
             Some(k) => {
-                issue(hb.t, format!("{} files are not supported", k.describe()), false);
+                issue(hb.t, format!("{} files are not supported", k.describe()), false, 0);
                 continue;
             }
             None => unreachable!(),
         };
         let len = u32::from_le_bytes([h[0x12], h[0x13], h[0x1D], 0]) as usize;
         let Some(db) = blocks.get(i) else {
-            issue(hb.end, "tape ends before the data".into(), true);
+            issue(hb.end, "tape ends before the data".into(), true, 0);
             break;
         };
         i += 1;
         let d = &db.bytes;
         if d.len() < len + 2 {
             let last = i == blocks.len();
-            issue(db.t, format!("data breaks off after {} of {len} bytes", d.len().saturating_sub(2).min(len)), last);
+            let got = d.len().min(len);
+            issue(db.t, format!("data breaks off after {} of {len} bytes", d.len().saturating_sub(2).min(len)), last, got);
             continue;
         }
         if popcount16(&d[..len]) != u16::from_be_bytes([d[len], d[len + 1]]) {
-            issue(db.t, "data checksum error".into(), false);
+            issue(db.t, "data checksum error".into(), false, len);
             continue;
         }
         files.push(TapeFile {

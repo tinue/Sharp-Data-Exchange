@@ -1,11 +1,11 @@
 [package]
 name = "sharpdx"
-version = "0.4.2"
+version = "0.4.3"
 edition = "2021"
 description = "ROM-style Sharp PC-1500 / PC-1600 BASIC tokenizer / de-tokenizer (convert-verb parity)"
 authors = ["Martin Erzberger <martin@erzberger.ch>"]
 readme = "README.md"
-license-file = "LICENSE"
+license = "GPL-3.0-only"
 publish = false
 
 [lib]
@@ -43,7 +43,8 @@ cli = ["serial", "audio", "dep:clap", "dep:chrono"]
 serial = ["dep:serialport", "dep:libc"]
 # Tapes through the audio output and input (cpal; on Linux it needs the ALSA
 # development package, e.g. `libasound2-dev`, for the fallback without a sound server).
-audio = ["dep:cpal"]
+# `libc`: the locale's thousands separator on Linux.
+audio = ["dep:cpal", "dep:libc"]
 
 [build-dependencies]
 cbindgen = "0.27"

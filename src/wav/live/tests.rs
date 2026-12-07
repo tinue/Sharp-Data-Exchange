@@ -269,3 +269,31 @@ fn dropout_never_gives_a_wrong_file() {
         assert!(done > 0 || failed > 0, "{p:?}");
     }
 }
+
+/// The status line's byte count: it climbs while a file comes in, never past the file.
+#[test]
+fn progress_counts_bytes() {
+    for p in fixtures() {
+        let wav = std::fs::read(&p).unwrap();
+        let want = decode(&wav).unwrap().files.remove(0);
+        let total = if want.format == TapeFormat::Pc1403Ce126p && want.kind == TapeKind::Data {
+            want.header.len()
+        } else {
+            want.payload.len()
+        };
+        let (s, rate) = samples(&wav);
+        let mut d = LiveDecoder::new(want.format, rate);
+        let mut seen = Vec::new();
+        for chunk in s.chunks(rate as usize / 10) {
+            if d.push(chunk).is_some() {
+                break;
+            }
+            seen.extend(d.progress().bytes);
+        }
+        assert!(seen.iter().all(|&n| n <= total), "{p:?}: {seen:?} of {total}");
+        if total >= 200 {
+            let (first, last) = (seen.iter().position(|&n| n > 0), seen.last().copied().unwrap_or(0));
+            assert!(first.is_some() && last > total / 2, "{p:?}: {seen:?} of {total}");
+        }
+    }
+}

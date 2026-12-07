@@ -1339,8 +1339,8 @@ Releases are cut with the `release` command from
 
 ## License
 
-[Polyform Noncommercial License 1.0.0](LICENSE) — free for any noncommercial
-purpose. Copyright 2026 Martin Erzberger.
+Copyright 2026 Martin Erzberger. Free software under the
+[GNU General Public License, version 3](LICENSE).
 
 The keyword table (`external/Sharp-BASIC-Ref`) is part of Sharp-BASIC-Ref and is under
 that project's MIT License.
