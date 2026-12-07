@@ -60,7 +60,7 @@ jobs:
             targets: aarch64-pc-windows-msvc
             archive: sharpdx-windows-aarch64.zip
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
           submodules: true
@@ -99,7 +99,7 @@ jobs:
           ARCHIVE: ${{ matrix.archive }}
         run: bash .github/scripts/package.sh
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.archive }}
           path: ${{ matrix.archive }}
@@ -109,7 +109,7 @@ jobs:
     name: build macos-arm64 (signed + .pkg)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
           submodules: true
@@ -242,13 +242,13 @@ jobs:
           xcrun stapler validate "$PKG"
           spctl -a -vvv -t install "$PKG"
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: sharpdx-macos-arm64.tar.gz
           path: sharpdx-macos-arm64.tar.gz
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: sharpdx-macos-pkg
           path: SharpDataExchange-*.pkg
@@ -272,12 +272,12 @@ jobs:
       # it the download step 403s ("Failed to ListArtifacts").
       actions: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
           submodules: true
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

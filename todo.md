@@ -4,8 +4,6 @@
 
 - Native arm64 runners (`ubuntu-22.04-arm` / `ubuntu-24.04-arm` / `windows-11-arm`)
   are used; fall back to cross-compilation if those labels are ever unavailable.
-- `Swatinem/rust-cache@v2` still triggers a Node 20 deprecation warning; revisit
-  when a Node 24 major ships.
 
 ## 2. Abbreviations via keyword ordering (not an explicit abbreviation list)
 
