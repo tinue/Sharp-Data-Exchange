@@ -525,6 +525,7 @@ an exact release. Once the project reaches `1.0.0` it follows semver and the
 
 ## License
 
-[GNU General Public License, version 3](LICENSE). An application that embeds this
+[GNU General Public License](LICENSE), version 3 or (at your option) any later
+version. An application that embeds this
 library and is distributed must be under a GPLv3-compatible license, offer its
 source code, and ship a copy of the `LICENSE` file.

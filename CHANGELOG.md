@@ -13,6 +13,11 @@ GitHub release notes, so keep entries user-facing.
 
 ## [0.4.4] - WIP
 
+### Changed
+
+- License: sde and the library are now under the GNU General Public License, version 3
+  or (at your option) any later version (previously version 3 only).
+
 ## [0.4.3] - 2026-12-07
 
 ### Added

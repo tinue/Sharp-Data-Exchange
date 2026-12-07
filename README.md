@@ -1340,7 +1340,7 @@ Releases are cut with the `release` command from
 ## License
 
 Copyright 2026 Martin Erzberger. Free software under the
-[GNU General Public License, version 3](LICENSE).
+[GNU General Public License](LICENSE), version 3 or (at your option) any later version.
 
 The keyword table (`external/Sharp-BASIC-Ref`) is part of Sharp-BASIC-Ref and is under
 that project's MIT License.
