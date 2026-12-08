@@ -330,8 +330,12 @@ The disk modules are plain Rust too: `sharpdx::floppy_image` reads and writes
 `sharpdx::transfer` holds the conversions (`build_put` with `Endpoint::Disk`,
 `extract`, `classify_disk_file`).
 
-`sharpdx::VERSION` is the crate version string. `sharpdx::ffi::*` is the same C
-ABI if you need it from Rust (the test suite exercises it that way).
+`sharpdx::loadable` makes the file a machine loads from an assembled program's plain
+bytes (cuasm's outputs, `.machine`, `.cpu`, `.entry`): the PC-1403 `.tap`, the CE-158
+file, the PC-1600 file.
+
+`sharpdx::VERSION` is the crate version string. The C ABI is the crate `sharpdx-ffi`
+(`crates/sharpdx-ffi`), which is built on `sharpdx`.
 
 ## Disk sides (the Sharp pocket floppy: CE-1600F, CE-140F)
 
@@ -516,7 +520,7 @@ same bytes. `include/sharpdx.h` always declares its functions: with a library bu
 without the feature, a program that calls them fails to link (`cuasm_decode` undefined).
 
 ```c
-const char *cuasm_version(void);   /* the cuasm crate's version, "0.7.0"; static */
+const char *cuasm_version(void);   /* the cuasm crate's version, "0.9.0"; static */
 
 typedef const char *(*cuasm_name_fn)(void *ctx, uint16_t addr);
 
@@ -579,8 +583,9 @@ A runnable example is [`examples/disasm_c.c`](examples/disasm_c.c).
 
 The same feature carries cuasm's assembler, as the `cuasm` program runs it, through one
 JSON-in, JSON-out function (cuasm's `request` module, the same as its WebAssembly
-binding's). Nothing is written to disk: the answer holds the files the program would
-write, and the caller writes the ones it wants.
+binding's). cuasm writes the plain bytes only; the library adds the loadable files
+(`sharpdx::loadable`, as `sde convert X.asm` makes them). Nothing is written to disk: the
+answer holds the files, and the caller writes the ones it wants.
 
 ```c
 typedef const uint8_t *(*cuasm_read_fn)(void *ctx, const char *path, size_t *len);
@@ -591,9 +596,11 @@ void  cuasm_free(char *answer);
 
 - **The request** mirrors the command line: `{"source": "/abs/main.asm"}` is enough;
   further keys are `cwd`, `cpu`, `defines` (`["NAME=1"]`), `include_dirs`,
-  `max_errors`, `warn_size`, `warn_cross_bank`, `out`, `bank_outs`, `formats`
-  (`"bin"`, `"load"`, `"bin,load"`), `name`, `list`, `sym`, `debug`, and `files`
-  (`false`: only assemble, for diagnostics). An unknown key is a bad request.
+  `max_errors`, `warn_size`, `warn_cross_bank`, `out`, `bank_outs`, `list`, `sym`,
+  `debug`, and `files` (`false`: only assemble, for diagnostics); the library's own are
+  `formats` (`"bin"`, `"load"`, `"bin,load"`; default: the loadable file with a
+  `.machine`, else the plain file) and `name` (the name in the header; default: the
+  source's stem). An unknown key is a bad request.
 - **`read`** gets an absolute path (`/` separators, UTF-8) and returns the file's bytes
   with their number in `*len`, or `NULL` when there is no such file (an empty file is a
   non-`NULL` pointer with `*len` 0). The buffer stays the caller's; it must stay valid
@@ -605,14 +612,19 @@ void  cuasm_free(char *answer);
   program's exit code: 0, 1 errors, 2 a bad request)`, "error"` (a bad request's
   message)`, "diagnostics": [{"severity", "file", "line", "col", "len", "message",
   "notes"}], "rendered"` (the text the program prints to stderr)`, "sources"` (every
-  file read)`, "files": [{"path", "base64"}], "symbols", "references", "includes"}`.
+  file read)`, "files": [{"path", "base64"}], "program"` (`.machine`, `.cpu`, `.entry`
+  and its bank, the `.usage` lines, the outputs; `null` when no file is returned)`, "symbols",
+  "references", "includes"}`.
   A `NULL` request, one that is not UTF-8, or a panic caught at the boundary answer
   `"exit": 2` with `"error"` set (`request: NULL`, `request: not UTF-8`).
-- With `.machine pc1403` the files hold the `CSAVE M` tape image (`.tap`), with `pc1500`
-  the CE-158 file (`.ce158.bin`), with `pc1600` the PC-1600 file (`.pc1600.bin`): the
-  same bytes as `cuasm -f load` and `sde convert X.asm`.
+- With `.machine pc1403` the loadable file is the `CSAVE M` tape image (`.tap`), with
+  `pc1500` (and `pc1600` with `.cpu lh5803`) the CE-158 file (`.ce158.bin`), with `pc1600`
+  and the Z80 the PC-1600 file (`.pc1600.bin`): the same bytes as `sde convert X.asm`. It comes first among an
+  output's files, and the debug info's `outputs[]` name it (`"loadable": {"file",
+  "format", "header_len"}`).
 
-cuasm's `crates/cuasm/src/request.rs` documents every field.
+cuasm's `crates/cuasm/src/request.rs` documents cuasm's fields;
+`crates/sharpdx-ffi/src/asm/loadable.rs` the library's.
 
 ## Threading
 
@@ -630,7 +642,7 @@ values at the end (`SDE_DEVICE_PC1403 = 2`, `SDE_DEVICE_PC1401 = 3`, `SDE_CONTEN
 `sde_file_kind` tokens (whose list says new ones may be added) and new structs leave
 every existing symbol, value and struct layout as it was. A caller compiled against an
 older header keeps working; one that `switch`es over `SdeContent` should expect values
-it does not know. (0.3.6 added the PC-1403 this way; it changed nothing existing.) `sde_version()` reports the build you linked; pin
+it does not know. `sde_version()` reports the build you linked; pin
 an exact release. Once the project reaches `1.0.0` it follows semver and the
 `sde_*` ABI becomes stable.
 

@@ -53,7 +53,6 @@ fn summary(i: &cuasm_insn) -> Summary {
 fn version_is_the_crates() {
     let v = unsafe { CStr::from_ptr(cuasm_version()) }.to_str().unwrap();
     assert_eq!(v, cuasm::VERSION);
-    assert!(v.starts_with("0.7."), "{v}");
 }
 
 #[test]
@@ -312,15 +311,104 @@ fn assemble_reports_an_error_diagnostic() {
     assert_eq!(a["files"], serde_json::json!([]));
 }
 
+/// The paths of an answer's files.
+fn paths(a: &serde_json::Value) -> Vec<String> {
+    a["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap().to_string()).collect()
+}
+
+/// A file of an answer, decoded.
+fn file(a: &serde_json::Value, path: &str) -> Vec<u8> {
+    let f = a["files"].as_array().unwrap().iter().find(|f| f["path"] == path).unwrap();
+    let s = f["base64"].as_str().unwrap();
+    // The decoder of the tests: the standard alphabet, padding ignored.
+    const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let (mut out, mut acc, mut bits) = (Vec::new(), 0u32, 0);
+    for ch in s.bytes().filter(|&b| b != b'=') {
+        acc = (acc << 6) | B64.iter().position(|&b| b == ch).unwrap() as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    out
+}
+
+/// cuasm writes the plain bytes; libsharpdx adds the tape, as `cuasm -f load` did up to
+/// cuasm 0.9.0.
 #[test]
 fn assemble_writes_the_loadable_tape() {
     let src = ".cpu sc61860\n.machine pc1403\n.include \"x.inc\"\n.org 0x8030\nlia X\nrtn\n";
-    let (c, rust) = assemble(r#"{"source": "/w/main.asm", "name": "demo"}"#, &[("/w/main.asm", src), INC]);
-    assert_eq!(c, rust);
+    let (c, _) = assemble(r#"{"source": "/w/main.asm", "name": "demo"}"#, &[("/w/main.asm", src), INC]);
     let a = json(&c);
     assert_eq!(a["exit"], 0, "{a}");
-    let paths: Vec<&str> = a["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect();
-    assert_eq!(paths, ["/w/main.tap"]);
+    assert_eq!(paths(&a), ["/w/main.tap"]);
+    let tape = sharpdx::pc1403::machine_tape(&[0x02, 0x41, 0x37], Some("DEMO"), 0x8030, None).unwrap();
+    assert_eq!(file(&a, "/w/main.tap"), tape);
+
+    // The default name is the source's; `bin,load` gives both, `bin` the plain file only.
+    let (c, _) = assemble(r#"{"source": "/w/main.asm", "formats": "bin,load"}"#, &[("/w/main.asm", src), INC]);
+    let a = json(&c);
+    assert_eq!(paths(&a), ["/w/main.tap", "/w/main.bin"]);
+    assert_eq!(file(&a, "/w/main.tap"), sharpdx::pc1403::machine_tape(&[0x02, 0x41, 0x37], Some("MAIN"), 0x8030, None).unwrap());
+    let (c, rust) = assemble(r#"{"source": "/w/main.asm", "formats": "bin"}"#, &[("/w/main.asm", src), INC]);
+    assert_eq!(paths(&json(&c)), ["/w/main.bin"]);
+    assert_eq!(json(&c)["files"], json(&rust)["files"]);
+
+    // A shortened name is a warning.
+    let (c, _) = assemble(r#"{"source": "/w/main.asm", "name": "toolongname"}"#, &[("/w/main.asm", src), INC]);
+    let a = json(&c);
+    assert_eq!((a["exit"].as_i64(), a["diagnostics"][0]["severity"].as_str()), (Some(0), Some("warning")), "{a}");
+    assert!(a["rendered"].as_str().unwrap().contains("at most 7 characters"), "{a}");
+}
+
+/// What Calc-U's loaders ask: `load` with the debug info, whose outputs name the loadable
+/// file beside the plain one.
+#[test]
+fn assemble_load_with_debug_names_the_loadable_file() {
+    let src = ".cpu lh5801\n.machine pc1500\n.entry GO\n.org 0x40C5\nGO: rtn\n";
+    let (c, _) = assemble(r#"{"source": "/w/p.asm", "formats": "load", "debug": true}"#, &[("/w/p.asm", src)]);
+    let a = json(&c);
+    assert_eq!(paths(&a), ["/w/p.ce158.bin", "/w/p.bin", "/w/p.dbg.json"], "{a}");
+    let h = sharpdx::header::find(&file(&a, "/w/p.ce158.bin")).unwrap();
+    assert_eq!((h.start_addr, h.run_addr), (0x40C5, 0x40C5));
+    let dbg: serde_json::Value = serde_json::from_slice(&file(&a, "/w/p.dbg.json")).unwrap();
+    assert_eq!(dbg["outputs"][0]["file"], "p.bin");
+    assert_eq!(dbg["outputs"][0]["loadable"], serde_json::json!({"file": "p.ce158.bin", "format": "ce158", "header_len": 27}));
+}
+
+/// One file per output; a ROM image (`size=`) stays plain by default; the PC-1600 file
+/// carries the bank.
+#[test]
+fn assemble_outputs_and_banks() {
+    let src = ".cpu z80\n.machine pc1600\n.org 0x8000\nnop\n.bank B, base=0xC000, number=2\nGO: ret\n.entry GO\n\
+               .bank R, base=0x4000, size=2\n.db 1\n";
+    let (c, _) = assemble(r#"{"source": "/w/p.asm"}"#, &[("/w/p.asm", src)]);
+    let a = json(&c);
+    assert_eq!(paths(&a), ["/w/p.pc1600.bin", "/w/p-B.pc1600.bin", "/w/p-R.bin"], "{a}");
+    let h = sharpdx::header::find(&file(&a, "/w/p-B.pc1600.bin")).unwrap();
+    assert_eq!((h.start_addr, h.run_addr), (0x2_C000, 0x2_C000));
+}
+
+#[test]
+fn assemble_load_refusals() {
+    // No `.machine`: the default is the plain file; asking for `load` is a bad request.
+    let src = ".cpu sc61860\n.org 0x8030\nrtn\n";
+    let (c, rust) = assemble(r#"{"source": "/w/main.asm"}"#, &[("/w/main.asm", src)]);
+    assert_eq!(c, rust);
+    let (c, _) = assemble(r#"{"source": "/w/main.asm", "formats": "load"}"#, &[("/w/main.asm", src)]);
+    let a = json(&c);
+    assert_eq!(a["exit"], 2);
+    assert!(a["error"].as_str().unwrap().contains("no `.machine`"), "{a}");
+    let (c, _) = assemble(r#"{"source": "/w/main.asm", "formats": "elf"}"#, &[("/w/main.asm", src)]);
+    assert_eq!(json(&c)["error"], "-f elf: unknown format `elf`; known: bin, load");
+    // A header that cannot be written: an error, no file.
+    let src = ".cpu lh5801\n.machine pc1500\n.org 0x40C5\nrtn\n";
+    let (c, _) = assemble(r#"{"source": "/w/main.asm", "name": "é"}"#, &[("/w/main.asm", src)]);
+    let a = json(&c);
+    assert_eq!((a["exit"].as_i64(), a["files"].as_array().unwrap().len()), (Some(1), 0), "{a}");
+    assert!(a["rendered"].as_str().unwrap().ends_with("1 error; nothing written\n"), "{a}");
 }
 
 #[test]

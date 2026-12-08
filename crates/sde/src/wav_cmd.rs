@@ -72,7 +72,8 @@ pub fn describe(f: &TapeFile) -> String {
         let blocks = sharpdx::pc1403::tape::parse(&f.header).map_or(0, |t| t.blocks.len());
         return format!("{name} (PRINT# data, {blocks} block{})", if blocks == 1 { "" } else { "s" });
     }
-    format!("{name} ({}, {} bytes)", f.kind.describe(), f.payload.len())
+    let at = if f.kind == wav::TapeKind::Machine { format!(", at {}", crate::put_cmd::address(f.load)) } else { String::new() };
+    format!("{name} ({}, {} bytes{at})", f.kind.describe(), f.payload.len())
 }
 
 /// Decode a WAV source: every safely decoded file, or the one `:NAME` picks. Files that
@@ -378,6 +379,17 @@ pub fn run_convert_to_wav(
 
 // ── put -f wav: play through the audio output ─────────────────────────────
 
+/// `put` to a tape: the run address for the tape, and the entry for the hint after
+/// playing. A PC-1403 tape has no run address (CSAVE M saves only start and length), so
+/// there `--run-address`, else the source's `.entry`, only names where the program starts
+/// ("To start it, type CALL &XXXX"); other computers keep it in their header.
+pub fn run_and_entry(device: Device, run_address: Option<u32>, asm_entry: Option<u32>) -> (Option<u32>, Option<u32>) {
+    match device {
+        Device::Pc1403 => (None, run_address.or(asm_entry)),
+        _ => (run_address, None),
+    }
+}
+
 #[cfg(feature = "audio")]
 pub struct PlayOptions {
     /// The computer the tape is for (inputs without a header are tokenized for it).
@@ -389,8 +401,13 @@ pub struct PlayOptions {
     pub tape: TapeOptions,
     /// Decode a WAV input and play a freshly encoded tape instead of the recording.
     pub clean: bool,
-    /// Don't wait for Enter before playing.
-    pub yes: bool,
+    /// Say what to do on the pocket computer and wait for Enter before playing
+    /// (`hints`).
+    pub hints: bool,
+    /// Where machine code starts, when known: the hint after playing (PC-1403).
+    pub entry: Option<u32>,
+    /// The source's `.usage` lines: how to start it, shown after playing.
+    pub usage: Vec<String>,
     pub dry_run: bool,
     pub verbose: bool,
 }
@@ -422,13 +439,21 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
             tape_files_from(&raw, input, device, o.start_address, o.run_address, &o.tape)?
         }
     };
-    let what =
+    let names =
         if files.is_empty() { input.to_string() } else { files.iter().map(describe).collect::<Vec<_>>().join(", ") };
     let fmt = files.first().map(|f| f.format.describe()).unwrap_or("unknown");
-    let load = match files.first().map(|f| f.kind) {
-        Some(wav::TapeKind::Machine) => "CLOAD M",
-        Some(wav::TapeKind::Data) => "INPUT# with the variables",
-        _ => "CLOAD",
+    let what = match files.first().map(|f| f.kind) {
+        Some(wav::TapeKind::Machine) => crate::hints::What::Machine,
+        Some(wav::TapeKind::Data) => crate::hints::What::Data,
+        Some(_) => crate::hints::What::Basic,
+        None => crate::hints::What::Other,
+    };
+    let device = files.first().map(|f| f.format.device()).or(o.device).unwrap_or(Device::Pc1500);
+    let (hints, after) = if o.hints {
+        let before = crate::hints::put(device, crate::link::Link::Audio, what, false);
+        (before, crate::hints::after_put(device, what, o.entry, &o.usage))
+    } else {
+        (Vec::new(), Vec::new())
     };
     let opts = |rate| EncodeOptions { sample_rate: rate, leader: o.tape.leader };
 
@@ -441,7 +466,9 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
             wav::duration(&s, o.tape.sample_rate)
         };
         let through = o.output.as_ref().map_or("the default audio output".to_string(), |n| format!("\"{n}\""));
-        return Ok(format!("Dry run: would play {what} ({fmt} tape, {secs:.1} s) through {through}; nothing played"));
+        crate::hints::show(&hints);
+        crate::hints::show(&after);
+        return Ok(format!("Dry run: would play {names} ({fmt} tape, {secs:.1} s) through {through}; nothing played"));
     }
 
     let out = crate::audio_out::Output::open(o.output.as_deref())?;
@@ -454,14 +481,10 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
         wav::encode_samples(&files, &opts(rate))?
     };
     let secs = wav::duration(&samples, rate);
-    println!("Playing {what}: {fmt} tape, {secs:.1} s, on {}.", out.name());
-    println!("Connect the audio output to the cassette interface's EAR / input, set the volume high,");
-    println!("then type {load} on the pocket computer and press ENTER.");
-    if !o.yes {
-        print!("Press Enter here to start playing… ");
-        std::io::stdout().flush().ok();
-        let mut line = String::new();
-        std::io::stdin().read_line(&mut line).ok();
+    eprintln!("Playing {names}: {fmt} tape, {secs:.1} s, on {}.", out.name());
+    if o.hints {
+        crate::hints::show(&hints);
+        crate::hints::wait_for_enter();
     }
     let latency = out.play(samples, |p| {
         eprint!("\r  {:3.0} %  {:5.1} / {secs:.1} s", p * 100.0, p * secs);
@@ -471,7 +494,8 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
     if o.verbose {
         eprintln!("Output latency: {:.0} ms", latency.as_secs_f64() * 1000.0);
     }
-    Ok(format!("Played {what}"))
+    crate::hints::show(&after);
+    Ok(format!("Played {names}"))
 }
 
 // ── get through the audio input ───────────────────────────────────────────
@@ -479,6 +503,8 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
 /// `sde get -d <computer>` for a computer whose link is audio.
 #[cfg(feature = "audio")]
 pub struct AudioGetOptions {
+    /// What to do on the pocket computer (empty: `--no-hints`).
+    pub hints: Vec<String>,
     /// The tape format to listen for (the computer's).
     pub format: wav::TapeFormat,
     /// The audio input's name; `None` for the system default.
@@ -500,7 +526,8 @@ pub fn run_get_audio(o: &AudioGetOptions) -> Result<String> {
     let input = crate::audio_in::Input::open(o.input.as_deref())?;
     let rate = input.sample_rate();
     let computer = sharpdx::decide::computer_name(o.format.device());
-    eprintln!("Waiting for the tape on \"{}\". Type CSAVE on the {computer} …", input.name());
+    eprintln!("Waiting for the tape on \"{}\" ({computer}) …", input.name());
+    crate::hints::show(&o.hints);
     narrate(o.get.verbose, format!("Recording at {rate} Hz, listening for a {} tape", o.format.describe()));
     let tty = std::io::stderr().is_terminal();
     let mut dec = LiveDecoder::new(o.format, rate);
@@ -604,6 +631,20 @@ fn file_stem(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PC-1403: `--run-address` (or the source's `.entry`) only names the start for the hint;
+    /// the tape is the one without it. Other computers keep it for their header.
+    #[test]
+    fn pc1403_run_address_is_the_entry_only() {
+        assert_eq!(run_and_entry(Device::Pc1403, Some(0x8032), Some(0x8031)), (None, Some(0x8032)));
+        assert_eq!(run_and_entry(Device::Pc1403, None, Some(0x8031)), (None, Some(0x8031)));
+        assert_eq!(run_and_entry(Device::Pc1500, Some(0x40C5), None), (Some(0x40C5), None));
+        let o = TapeOptions { name: Some("P".into()), sample_rate: DEFAULT_SAMPLE_RATE, leader: Leader::Default };
+        let raw = [0x02, 0x41, 0x37];
+        let tape = |run| tape_files_from(&raw, "p.bin", Device::Pc1403, Some(0x8030), run, &o).map(|f| wav::to_image(&f[0]).unwrap());
+        let (run, _) = run_and_entry(Device::Pc1403, Some(0x8032), None);
+        assert_eq!(tape(run).unwrap(), tape(None).unwrap());
+    }
 
     #[test]
     fn leader_values() {

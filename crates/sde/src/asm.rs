@@ -1,8 +1,9 @@
-//! Assembly sources (`.asm`) for `convert` and `put`: assembled by the cuasm library into
-//! the loadable file of the source's `.machine`, the same bytes as `cuasm -f load` (the
-//! `.tap` of the PC-1403, the CE-158 file of the PC-1500, the PC-1600 file). Only `-I`
-//! and `--name` reach the assembler; listings, debug info and every other option stay
-//! with the `cuasm` program.
+//! Assembly sources (`.asm`) for `convert` and `put`: assembled by the cuasm library, whose
+//! plain bytes sharpdx wraps into the loadable file of the source's `.machine`
+//! ([`sharpdx::loadable`]: the `.tap` of the PC-1403, the CE-158 file of the PC-1500, the
+//! PC-1600 file; the bytes `cuasm -f load` wrote before cuasm 0.9.0). Only `-I` reaches the
+//! assembler, and `--name` the header; listings, debug info and every other option stay with
+//! the `cuasm` program.
 //!
 //! The diagnostics are printed to stderr as cuasm prints them. On an error nothing is
 //! written or sent.
@@ -11,7 +12,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use anyhow::{anyhow, bail, Context, Result};
-use cuasm::{FileOptions, FilesError, Options, Resolver, SourceText};
+use cuasm::{Diagnostic, FileOptions, FilesError, Options, Resolver, SourceText};
 
 /// What the assembler gets from the command line.
 #[derive(Clone, Debug, Default)]
@@ -22,7 +23,8 @@ pub struct AsmOptions {
     pub name: Option<String>,
 }
 
-/// One loadable file: where `cuasm -f load` writes it (beside the source), and its bytes.
+/// One loadable file: where it is written (beside the source, the plain file's name with the
+/// format's extension), and its bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Loadable {
     pub path: String,
@@ -67,40 +69,81 @@ fn errors(n: usize) -> String {
     format!("{n} error{}", if n == 1 { "" } else { "s" })
 }
 
-/// Assemble `source` into its loadable files, one per output, as `cuasm -f load` does.
-/// Diagnostics go to stderr in cuasm's form. `nothing` ends the error message
-/// (`nothing written`, `nothing sent`).
-pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<Vec<Loadable>> {
+/// What a source says about starting its program, for the hint after a `put`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StartInfo {
+    /// `.entry` (on a PC-1403 only the start for the hint: its tape has no run address).
+    pub entry: Option<u32>,
+    /// `.usage`: how to start it, one line each, values filled in.
+    pub usage: Vec<String>,
+}
+
+/// Assemble `source` into its loadable files, one per output, and what it says about
+/// starting the program. Diagnostics go to stderr in cuasm's form, those about a header
+/// pointing at the output's `.org`. `nothing` ends the error message (`nothing written`,
+/// `nothing sent`).
+pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Loadable>, StartInfo)> {
     let mut resolver = FsResolver { include_dirs: o.include_dirs.clone() };
     let asm = cuasm::assemble(source, &mut resolver, &Options::default());
     eprint!("{}", asm.render_diagnostics());
     if !asm.ok() {
         bail!("{source}: {}; {nothing}", errors(asm.error_count()));
     }
+    let (Some(machine), Some(cpu)) = (asm.machine.as_deref(), asm.cpu.as_deref()) else {
+        bail!("{source}: the source has no `.machine`, so there is no loadable file to write; {nothing}");
+    };
     let cwd = std::env::current_dir().context("cannot read the working directory")?;
     let cwd = cwd.to_string_lossy().replace('\\', "/");
-    let opts = FileOptions { formats: Some((false, true)), name: o.name.clone(), ..FileOptions::default() };
-    let files = match asm.files(source, &cwd, &opts) {
-        Ok(f) => f,
-        // sde has no -f: "-f load: the source has no `.machine`, …" without its option.
-        Err(FilesError::Usage(e)) => {
-            return Err(anyhow!("{source}: {}; {nothing}", e.strip_prefix("-f load: ").unwrap_or(&e)))
-        }
-        Err(FilesError::Diagnostic(d)) => {
-            eprint!("{}", d.render(&asm.sources));
-            bail!("{source}: {}; {nothing}", errors(1));
-        }
+    let plain = match asm.files(source, &cwd, &FileOptions::default()) {
+        Ok(f) => f.files,
+        Err(FilesError::Usage(e)) => return Err(anyhow!("{source}: {e}; {nothing}")),
     };
-    for w in &files.warnings {
-        eprint!("{}", w.render(&asm.sources));
+    let program = sharpdx::loadable::Program {
+        machine,
+        cpu,
+        entry: asm.entry.map(|(a, _)| a),
+        entry_bank: asm.entry_bank,
+        outputs: asm
+            .outputs
+            .iter()
+            .map(|o| sharpdx::loadable::Output { start: o.start, number: o.number, bytes: &o.bytes })
+            .collect(),
+    };
+    let name = o.name.clone().unwrap_or_else(|| asm.stem());
+    let mut files = Vec::new();
+    // The plain files come first, one per output (cuasm's Assembly::files).
+    for (i, (out, file)) in asm.outputs.iter().zip(&plain).enumerate() {
+        let l = match program.loadable(i, &name) {
+            Ok(l) => l,
+            Err(e) => {
+                eprint!("{}", Diagnostic::error(out.origin, e).render(&asm.sources));
+                bail!("{source}: {}; {nothing}", errors(1));
+            }
+        };
+        if let Some(w) = &l.name_warning {
+            eprint!("{}", Diagnostic::warning(out.origin, w.clone()).render(&asm.sources));
+        }
+        files.push(Loadable { path: with_extension(&file.path, l.extension), bytes: l.bytes });
     }
-    Ok(files.files.into_iter().map(|f| Loadable { path: f.path, bytes: f.bytes }).collect())
+    let start = StartInfo { entry: asm.entry.map(|(a, _)| a), usage: asm.usage.into_iter().map(|(l, _)| l).collect() };
+    Ok((files, start))
+}
+
+/// `p` with its extension (after the file name's last dot, unless the name starts with it)
+/// replaced by `ext`.
+fn with_extension(p: &str, ext: &str) -> String {
+    let name_at = p.rfind('/').map_or(0, |i| i + 1);
+    let stem = match p[name_at..].rfind('.') {
+        Some(i) if i > 0 => &p[..name_at + i],
+        _ => p,
+    };
+    format!("{stem}.{ext}")
 }
 
 /// `sde convert X.asm [OUT]`: write the loadable files beside the source, or the only one
 /// to `OUT`. Returns the line to report.
 pub fn run_convert(source: &str, outfile: Option<&str>, o: &AsmOptions) -> Result<String> {
-    let files = assemble(source, o, "nothing written")?;
+    let (files, _) = assemble(source, o, "nothing written")?;
     let targets: Vec<(String, &[u8])> = match outfile {
         Some(out) if files.len() == 1 => vec![(out.to_string(), &files[0].bytes)],
         Some(_) => bail!(
@@ -128,9 +171,10 @@ static STAND_INS: Mutex<Vec<(String, Vec<u8>)>> = Mutex::new(Vec::new());
 
 /// For `put`: assemble `source` into its one loadable file, which `put` then reads (see
 /// [`read`]) under its path beside the source, as `cuasm -f load` would write it. Returns
-/// that path. A source with several outputs is refused: `put` sends one file.
-pub fn stand_in(source: &str, o: &AsmOptions) -> Result<String> {
-    let mut files = assemble(source, o, "nothing sent")?;
+/// that path and what the source says about starting it (`.usage`, `.entry`). A source
+/// with several outputs is refused: `put` sends one file.
+pub fn stand_in(source: &str, o: &AsmOptions) -> Result<(String, StartInfo)> {
+    let (mut files, start) = assemble(source, o, "nothing sent")?;
     if files.len() != 1 {
         let names: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
         bail!(
@@ -144,7 +188,7 @@ pub fn stand_in(source: &str, o: &AsmOptions) -> Result<String> {
     let mut s = STAND_INS.lock().unwrap_or_else(|e| e.into_inner());
     s.retain(|(p, _)| *p != f.path);
     s.push((f.path.clone(), f.bytes));
-    Ok(f.path)
+    Ok((f.path, start))
 }
 
 /// Read a `put` input: an assembled source's loadable file (see [`stand_in`]), else the file.
@@ -195,10 +239,8 @@ mod tests {
         let msg = run_convert(&src, None, &o).unwrap();
         assert!(msg.contains("prog.tap"), "{msg}");
         let tap = std::fs::read(d.join("prog.tap")).unwrap();
-        // The same bytes as the library's loadable file.
-        let mut r = FsResolver { include_dirs: o.include_dirs.clone() };
-        let asm = cuasm::assemble(&src, &mut r, &Options::default());
-        assert_eq!(tap, asm.loadable(0, Some("demo")).unwrap().bytes);
+        // The PC-1403 tape of cuasm's plain bytes, named by --name.
+        assert_eq!(tap, sharpdx::pc1403::machine_tape(&[0x02, 0x41, 0x37], Some("DEMO"), 0x8030, None).unwrap());
         let t = sharpdx::pc1403::tape::parse(&tap).unwrap();
         assert_eq!(t.payload, [0x02, 0x41, 0x37]);
 
@@ -224,11 +266,18 @@ mod tests {
         let d = dir("put");
         std::fs::write(d.join("x.inc"), "X = 0x41\n").unwrap();
         std::fs::write(d.join("p.asm"), PC1403).unwrap();
-        let path = stand_in(&s(&d.join("p.asm")), &AsmOptions::default()).unwrap();
+        let (path, start) = stand_in(&s(&d.join("p.asm")), &AsmOptions::default()).unwrap();
         assert!(path.ends_with("/p.tap"), "{path}");
+        assert_eq!(start, StartInfo::default());
         assert!(!Path::new(&path).exists(), "nothing written");
         let bytes = read(Path::new(&path)).unwrap();
         assert_eq!(sharpdx::pc1403::tape::parse(&bytes).unwrap().payload, [0x02, 0x41, 0x37]);
+
+        // `.entry` and `.usage` come back with the path (here a CE-158 file's run address).
+        let src = ".cpu lh5801\n.machine pc1500\n.entry GO\n.usage \"CALL &{GO}\"\n.org 0x40C5\nrtn\nGO: rtn\n";
+        std::fs::write(d.join("e.asm"), src).unwrap();
+        let start = stand_in(&s(&d.join("e.asm")), &AsmOptions::default()).unwrap().1;
+        assert_eq!(start, StartInfo { entry: Some(0x40C6), usage: vec!["CALL &40C6".into()] });
 
         std::fs::write(d.join("bad.asm"), ".cpu sc61860\n.machine pc1403\n.org 0x8030\nlia Y\n").unwrap();
         let e = stand_in(&s(&d.join("bad.asm")), &AsmOptions::default()).unwrap_err();

@@ -16,10 +16,10 @@ required-features = ["cli"]
 [dependencies]
 sharpdx.workspace = true
 anyhow.workspace = true
-# `sde convert/put X.asm` assemble through the cuasm library (src/asm.rs): its loadable
-# files (`loadable`) are built by sharpdx, which the workspace's `[patch]` makes this
-# workspace's. The SHA-1 mirror of Calc-U-Asm (cargo cannot fetch the SHA-256 main repo).
-cuasm = { git = "https://github.com/tinue/Calc-U-Asm-sha1", tag = "v0.7.0", default-features = false, features = ["loadable"] }
+# `sde convert/put X.asm` assemble through the cuasm library (src/asm.rs), which writes the
+# plain bytes; sharpdx adds the header (`sharpdx::loadable`). The SHA-1 mirror of
+# Calc-U-Asm (cargo cannot fetch the SHA-256 main repo).
+cuasm = { git = "https://github.com/tinue/Calc-U-Asm-sha1", tag = "v0.9.0", default-features = false }
 clap = { version = "4", features = ["derive"], optional = true }
 serialport = { version = "4", optional = true }
 libc = { version = "0.2", optional = true }

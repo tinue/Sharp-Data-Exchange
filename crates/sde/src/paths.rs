@@ -1,6 +1,5 @@
 //! CLI-only filesystem glue for the `convert` verb: extension rules, output-path
-//! derivation, file read/write. Ported from `SharpDataExchange.runConvert` /
-//! `deriveConvertOutput` / `appendBasIfMissing`, plus the machine-code header add/strip.
+//! derivation, file read/write, the machine-code header add/strip.
 //! Not reachable from the library.
 
 use std::path::{Path, PathBuf};

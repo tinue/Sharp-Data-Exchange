@@ -246,11 +246,6 @@ impl Setup<'_> {
                 self.record("emulator.dir", current.as_deref(), Some(dir), Some(DEFAULT_PC1600EMUL_DIR))?;
             }
         }
-        if links.contains(&Link::Audio) {
-            let now = self.yes_no("Play tapes at once, without waiting for Enter?", self.config.flag("yes", Some(key)))?;
-            let current = self.current("yes", Some(key));
-            self.record(&format!("{key}.yes"), current.as_deref(), Some(now.to_string()), Some("false"))?;
-        }
         Ok(links)
     }
 
@@ -433,24 +428,22 @@ mod tests {
 
     #[test]
     fn enter_everywhere_changes_nothing() {
-        // device; PC-1500: link, port, emulator folder; PC-1600: link, port, RTS; PC-1403:
-        // yes; output, input; format, verbose.
-        let (r, out) = setup("", &[""; 12]);
+        // device; PC-1500: link, port, emulator folder; PC-1600: link, port, RTS; output,
+        // input; format, verbose.
+        let (r, out) = setup("", &[""; 11]);
         assert_eq!(r.unwrap(), vec![], "{out}");
         assert!(out.contains("No changes."));
     }
 
     #[test]
     fn only_the_chosen_computers_are_asked() {
-        // pc1403, pc1500: PC-1403 yes; PC-1500 link = audio, yes; output, input; format,
-        // verbose; write.
-        let (r, out) = setup("", &["3,1", "y", "3", "", "2", "", "", "y", ""]);
+        // pc1403, pc1500: PC-1500 link = audio; output, input; format, verbose; write.
+        let (r, out) = setup("", &["3,1", "3", "2", "", "", "y", ""]);
         assert!(!out.contains("── PC-1600"), "{out}");
         assert_eq!(
             r.unwrap(),
             vec![
                 change("device", Some("pc1403, pc1500")),
-                change("pc1403.yes", Some("true")),
                 change("pc1500.link", Some("audio")),
                 change("audio.output", Some("TS4 Out")),
                 change("verbose", Some("true")),
@@ -460,9 +453,9 @@ mod tests {
 
     #[test]
     fn serial_and_audio_per_computer() {
-        // pc1600, pc1500: PC-1600 serial, port BBB, RTS no; PC-1500 audio, yes; output
-        // TS4, input TS4; format ascii; verbose; write.
-        let (r, out) = setup("", &["2,1", "1", "2", "n", "3", "y", "2", "2", "2", "", ""]);
+        // pc1600, pc1500: PC-1600 serial, port BBB, RTS no; PC-1500 audio; output TS4,
+        // input TS4; format ascii; verbose; write.
+        let (r, out) = setup("", &["2,1", "1", "2", "n", "3", "2", "2", "2", "", ""]);
         assert_eq!(
             r.unwrap(),
             vec![
@@ -471,7 +464,6 @@ mod tests {
                 change("pc1600.port", Some("cu.usbserial-BBB")),
                 change("pc1600.no-flowcontrol", Some("true")),
                 change("pc1500.link", Some("audio")),
-                change("pc1500.yes", Some("true")),
                 change("audio.output", Some("TS4 Out")),
                 change("audio.input", Some("TS4 In")),
                 change("format", Some("ascii")),
@@ -482,16 +474,15 @@ mod tests {
 
     #[test]
     fn the_built_in_value_removes_the_key() {
-        let rc = "device = pc1403\npc1403.yes = true\naudio.output = TS4 Out\n";
+        let rc = "device = pc1403\naudio.output = TS4 Out\n";
         // device back to the built-in order; PC-1500 link, port, emulator folder; PC-1600
-        // link, port, RTS; PC-1403 yes off; output system default; input; format; verbose;
-        // write.
-        let (r, out) = setup(rc, &["1,2,3", "", "", "", "", "", "", "n", "3", "", "", "", ""]);
+        // link, port, RTS; output system default; input; format; verbose; write.
+        let (r, out) = setup(rc, &["1,2,3", "", "", "", "", "", "", "3", "", "", "", ""]);
         assert!(out.contains("[pc1403]"), "the current value is shown: {out}");
         assert!(out.contains("[TS4 Out]"), "{out}");
         assert_eq!(
             r.unwrap(),
-            vec![change("device", None), change("pc1403.yes", None), change("audio.output", None)]
+            vec![change("device", None), change("audio.output", None)]
         );
     }
 
@@ -529,7 +520,7 @@ mod tests {
 
     #[test]
     fn saying_no_writes_nothing() {
-        let (r, out) = setup("", &["3", "", "", "", "", "", "n"]);
+        let (r, out) = setup("", &["3", "", "", "", "", "n"]);
         assert_eq!(r.unwrap(), vec![]);
         assert!(out.contains("Nothing written."), "{out}");
     }

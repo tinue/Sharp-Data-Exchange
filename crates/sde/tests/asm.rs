@@ -1,5 +1,6 @@
-//! `sde convert X.asm` and `sde put X.asm`: assembled by the cuasm library, the same bytes
-//! as `cuasm -f load`. Drives the real binary in a scratch directory (also its `HOME`).
+//! `sde convert X.asm` and `sde put X.asm`: assembled by the cuasm library, the plain bytes
+//! wrapped in the header the `.machine` loads. Drives the real binary in a scratch directory
+//! (also its `HOME`).
 #![cfg(feature = "cli")]
 
 use std::path::{Path, PathBuf};
@@ -28,8 +29,10 @@ fn sde(dir: &Path, args: &[&str]) -> (bool, String, String) {
     (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
-/// What cuasm's library builds for `prog.asm`: the loadable file of its one output.
-fn cuasm_loadable(dir: &Path, name: Option<&str>) -> Vec<u8> {
+/// The CE-158 file of `prog.asm`: cuasm's plain bytes of its one output behind the header
+/// with this name, its `.org` as the start and its `.entry` (`GO`, the `.org`) as the run
+/// address (cuasm 0.9.0's `-f load` wrote the same bytes).
+fn ce158_of_prog(dir: &Path, name: &str) -> Vec<u8> {
     struct Disk(PathBuf);
     impl cuasm::Resolver for Disk {
         fn load(&mut self, _: Option<&str>, path: &str) -> Result<cuasm::SourceText, String> {
@@ -43,7 +46,17 @@ fn cuasm_loadable(dir: &Path, name: Option<&str>) -> Vec<u8> {
     }
     let asm = cuasm::assemble("prog.asm", &mut Disk(dir.to_path_buf()), &cuasm::Options::default());
     assert!(asm.ok(), "{}", asm.render_diagnostics());
-    asm.loadable(0, name).unwrap().bytes
+    let code = &asm.outputs[0].bytes;
+    let mut bytes = sharpdx::header::build_header(sharpdx::header::BuildHeader {
+        device: sharpdx::registry::Device::Pc1500,
+        file_type: sharpdx::header::FileType::Machine,
+        name: Some(name),
+        payload_len: code.len(),
+        start_addr: 0x40C5,
+        run_addr: 0x40C5,
+    });
+    bytes.extend_from_slice(code);
+    bytes
 }
 
 #[test]
@@ -53,14 +66,14 @@ fn convert_writes_cuasms_loadable_file() {
     assert!(ok, "{err}");
     assert!(out.contains("prog.ce158.bin"), "{out}");
     let bytes = std::fs::read(dir.join("prog.ce158.bin")).unwrap();
-    assert_eq!(bytes, cuasm_loadable(&dir, Some("demo")));
+    assert_eq!(bytes, ce158_of_prog(&dir, "DEMO"));
     let h = sharpdx::header::find(&bytes).unwrap();
     assert_eq!((h.start_addr, h.run_addr), (0x40C5, 0x40C5));
 
     // An output file of its own.
     let (ok, _, err) = sde(&dir, &["convert", "-I", "inc", "prog.asm", "out.bin"]);
     assert!(ok, "{err}");
-    assert_eq!(std::fs::read(dir.join("out.bin")).unwrap(), cuasm_loadable(&dir, None));
+    assert_eq!(std::fs::read(dir.join("out.bin")).unwrap(), ce158_of_prog(&dir, "PROG"));
 }
 
 #[test]
@@ -91,11 +104,51 @@ fn put_sends_the_loadable_file_from_memory() {
     assert!(ok, "{err}");
     assert!(err.contains("prog.asm: assembled by cuasm"), "{err}");
     assert!(err.contains("prog.ce158.bin: machine code, CE-158 header → PC-1500"), "{err}");
-    let n = cuasm_loadable(&dir, None).len();
+    let n = ce158_of_prog(&dir, "PROG").len();
     assert!(out.contains(&format!("would send {n} bytes")), "{out}");
     assert!(!dir.join("prog.ce158.bin").exists(), "put writes no file");
 
     let (ok, out, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1500emul", "bad.asm"]);
     assert!(!ok && out.is_empty(), "{out}");
     assert!(err.contains("bad.asm:4:5: error:") && err.ends_with("1 error; nothing sent\n"), "{err}");
+}
+
+/// `sde put X.asm` for a PC-1403: the source's `.entry` names the start in the hint; the
+/// tape has no run address.
+#[test]
+fn put_pc1403_source_with_entry_gives_the_call_hint() {
+    let dir = scratch("put1403");
+    let body = ".org 0x8030\nlia 0x41\nGO: rtn\n";
+    std::fs::write(dir.join("a.asm"), format!(".cpu sc61860\n.machine pc1403\n{body}")).unwrap();
+    std::fs::write(dir.join("b.asm"), format!(".cpu sc61860\n.machine pc1403\n.entry GO\n{body}")).unwrap();
+    let (ok, without, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1403", "-f", "wav", "--name", "p", "a.asm"]);
+    assert!(ok && !err.contains("CALL"), "{err}");
+    let (ok, with, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1403", "-f", "wav", "--name", "p", "b.asm"]);
+    assert!(ok, "{err}");
+    assert!(err.contains("To start it, type CALL &8032"), "{err}");
+    assert_eq!(with.replace("b.tap", "a.tap"), without, "the same tape");
+}
+
+/// `.usage` lines are shown after the put, values filled in, on any computer; on a PC-1403
+/// in place of the CALL line. `--no-hints` drops them. The put names the load address.
+#[test]
+fn put_shows_the_usage_and_the_load_address() {
+    let dir = scratch("usage");
+    let src = "ENTRY = 0x40C5\n.cpu lh5801\n.machine pc1500\n.usage \"X=[number of passes]: CALL &{ENTRY},X\"\n\
+               .org ENTRY\nrtn\n";
+    std::fs::write(dir.join("u.asm"), src).unwrap();
+    let (ok, out, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1500emul", "u.asm"]);
+    assert!(ok, "{err}");
+    assert!(out.contains(", loaded at &40C5;"), "{out}");
+    assert!(err.ends_with("To start it:\n  X=[number of passes]: CALL &40C5,X\n"), "{err}");
+    let (ok, _, err) = sde(&dir, &["put", "--dry-run", "--no-hints", "-d", "pc1500emul", "u.asm"]);
+    assert!(ok && !err.contains("To start it"), "{err}");
+
+    let src = ".cpu sc61860\n.machine pc1403\n.entry GO\n.usage \"CALL &{GO}, then press DEF A\"\n\
+               .org 0x8030\nlia 0x41\nGO: rtn\n";
+    std::fs::write(dir.join("t.asm"), src).unwrap();
+    let (ok, out, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1403", "-f", "wav", "--name", "p", "t.asm"]);
+    assert!(ok, "{err}");
+    assert!(out.contains("machine code, 3 bytes, at &8030"), "{out}");
+    assert!(err.contains("To start it:\n  CALL &8032, then press DEF A") && !err.contains("type CALL"), "{err}");
 }

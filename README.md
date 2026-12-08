@@ -7,7 +7,7 @@ floppy images and host drives of the [Calc-U](https://github.com/tinue/Calc-U-16
 emulators (CE-1600F, CE-140F), read and write cassette-tape WAV files, and tokenize /
 de-tokenize BASIC listings offline. No Java runtime, a single self-contained binary.
 
-**No options needed** (0.4.0): `sde put globe.bas` works out which computer the program is
+**No options needed**: `sde put globe.bas` works out which computer the program is
 for (from a header, its keywords and characters, the ports plugged in), how to reach it and
 on which port, and prints its decision on one line. Every option can be made a setting, per
 computer. The [**User Manual**](docs/Manual.md) describes how sde decides, every option and
@@ -91,7 +91,7 @@ The repository is a Cargo workspace of three crates:
 
 A plain `cargo build --release` builds all three. The C library's feature `asm`
 (`cargo build --release -p sharpdx-ffi --features asm`, as in the release archives) adds
-the disassembler of [cuasm](https://github.com/tinue/Calc-U-Asm): see
+the disassembler and the assembler of [cuasm](https://github.com/tinue/Calc-U-Asm): see
 [library.md](library.md#disassembler-feature-asm).
 
 ---
@@ -631,16 +631,16 @@ header, a PC-1403 `.tap`, headerless machine code with `--start-address`, a Rese
 | `--leader <SECONDS\|rom>` | Lead-in tone before each file. Default about 2 s (PC-1500) / 3 s (PC-1600); `rom`: the ROMs' own length (about 8 s / 3.3 s). |
 | `--sample-rate <HZ>` | Sample rate of a written WAV file, 16000–192000 (default 48000; below 16 kHz the PC-1600's `CLOAD` fails). Playback (`put`) uses the audio device's rate. |
 | `--clean` | `put -f wav` of a WAV: decode it and play a freshly encoded tape instead of the recording. |
-| `-y`, `--yes` | `put -f wav`: start at once instead of waiting for Enter. |
 
 **Playing to the pocket computer (`put -f wav`).** Connect the computer's headphone
 output to the cassette interface's tape input: the plug the CE-150 or CE-1600P
 normally puts into the recorder's `EAR` socket. Turn the volume up (start high and
 lower it if loading fails). `sde` prints the format, length and what to type,
 then waits for Enter: type `CLOAD` (`CLOAD M` for machine code) on the pocket computer
-first, then press Enter. A WAV input is played as recorded (resampled to the device);
-`--clean` plays a re-encoded copy instead, which helps with a noisy recording.
-`--dry-run` reports the length without touching the audio device.
+first, then press Enter (`--no-hints` plays at once). A WAV input is played as
+recorded (resampled to the device); `--clean` plays a re-encoded copy instead, which
+helps with a noisy recording. `--dry-run` reports the length without touching the audio
+device.
 
 ### `convert` — Tokenize / de-tokenize BASIC, add / strip a machine-code header, offline
 
@@ -692,8 +692,8 @@ not accepted).
 
 An input named `.asm` is an assembly source for
 [cuasm](https://github.com/tinue/Calc-U-Asm), the assembler of the Calc-U-SDK. sde
-assembles it with the cuasm library into the loadable file of its `.machine`, the same
-bytes as `cuasm -f load`:
+assembles it with the cuasm library, which writes the plain bytes, and makes the loadable
+file of its `.machine` from them (the `cuasm` program writes no loadable files):
 
 | `.machine` | File |
 |---|---|
@@ -712,14 +712,20 @@ sde put -I ~/Calc-U-SDK/machines/pc1500/include game.asm       # assembled, then
   several outputs is refused (write them with `convert` and put each). On a floppy image
   or a host drive, an `.asm` file is stored as it is: as text.
 - **Options:** only `-I <dir>` (look for includes there too, after the including file's
-  directory; repeatable) and `--name <NAME>` (the name in the header; default: the
-  source's name, upper case, cut to the format's length) reach the assembler. The
+  directory; repeatable) reaches the assembler, and `--name <NAME>` names the file (the
+  name in the header; default: the source's name, upper case, cut to the format's
+  length). The
   addresses come from the source's `.org` and `.entry`, so `-d`, `-f` and
   `--start-address` do not apply. Listings, symbols, debug info and the other options
   are the `cuasm` program's.
+- **Starting it:** `put` names where the code is loaded (`loaded at &40C5`), and after
+  the put shows the source's `.usage` lines, how to start the program, with values
+  filled in (`.usage "X=[number of passes]: CALL &{ENTRY},X"` → `X=[number of passes]:
+  CALL &40C5,X`). On a PC-1403 without `.usage`, `.entry` gives "CALL &XXXX".
 - **Diagnostics** are printed as cuasm prints them (`game.asm:12:5: error: …`). On an
   error nothing is written or sent, and sde exits with 1. A source without `.machine`
-  has no loadable file: assemble it with `cuasm`.
+  has no loadable file: assemble it with `cuasm` into plain bytes, and add a header
+  with `convert --start-address`.
 
 | Option | Description |
 |---|---|

@@ -29,6 +29,10 @@ pub const KEY_EMULATOR_DIR: &str = "emulator.dir";
 pub const LEGACY_KEY_PC1600EMUL_PORT: &str = "pc1600emul.port";
 /// The setting `verbose`.
 pub const KEY_VERBOSE: &str = "verbose";
+/// The setting `hints`: say what to do on the pocket computer, and wait for Enter.
+pub const KEY_HINTS: &str = "hints";
+/// The key up to 0.8 for "don't wait for Enter" (the reverse of `hints`); still read.
+pub const LEGACY_KEY_YES: &str = "yes";
 
 /// The computers a key can be scoped to (`pc1600.eol`).
 pub const DEVICES: &[&str] = &["pc1500", "pc1500a", "pc1600", "pc1403"];
@@ -92,7 +96,7 @@ pub const SPECS: &[Spec] = &[
     spec("skip-header", BOOL, "false", true),
     spec("leader", ValueType::Leader, "default", true),
     spec("sample-rate", ValueType::SampleRate, "48000", true),
-    spec("yes", BOOL, "false", true),
+    spec(KEY_HINTS, BOOL, "true", true),
     spec("clean", BOOL, "false", true),
     spec("dry-run", BOOL, "false", true),
     spec(KEY_VERBOSE, BOOL, "false", false),
@@ -251,12 +255,27 @@ impl Config {
         let has_new = lines.iter().any(|(k, _)| k == KEY_EMULATOR_DIR);
         let mut entries = BTreeMap::new();
         let mut problems = Vec::new();
+        let keys: Vec<String> = lines.iter().map(|(k, _)| k.clone()).collect();
         for (k, v) in lines {
             let k = match k.as_str() {
                 LEGACY_KEY_PC1600EMUL_PORT if has_new => continue,
                 LEGACY_KEY_PC1600EMUL_PORT => KEY_EMULATOR_DIR.to_string(),
                 _ => k,
             };
+            // `yes` (0.8 and before) is the reverse of `hints`; `hints` wins where both are.
+            if let Some(scope) = legacy_yes_scope(&k) {
+                let new = scope.map_or(KEY_HINTS.to_string(), |d| format!("{d}.{KEY_HINTS}"));
+                let Ok(yes) = normalize(&new, &v) else {
+                    problems.push(format!("{k} = {v}: not true or false; ignored (`sde config unset {k}` removes it)"));
+                    continue;
+                };
+                let hints = if yes == "true" { "false" } else { "true" };
+                problems.push(format!("{k} is now {new} (the reverse): read as {new} = {hints}; `sde config set {new} {hints}` and `sde config unset {k}` update the file"));
+                if !keys.contains(&new) {
+                    entries.insert(new, hints.to_string());
+                }
+                continue;
+            }
             match normalize(&k, &v) {
                 Ok(v) => {
                     entries.insert(k, v);
@@ -323,9 +342,9 @@ impl Config {
         self.lookup(key, device).map(|(v, _)| v)
     }
 
-    /// A true/false setting for `device`; `false` when unset.
+    /// A true/false setting for `device`; its built-in default when unset.
     pub fn flag(&self, key: &str, device: Option<&str>) -> bool {
-        self.get_for(key, device) == Some("true")
+        self.get_for(key, device).unwrap_or(spec_default(key)) == "true"
     }
 
     /// Whether `verbose` is set, and to what.
@@ -414,6 +433,18 @@ impl Config {
     }
 }
 
+/// For the legacy key `yes` or `<computer>.yes`: `Some(the computer)`.
+fn legacy_yes_scope(key: &str) -> Option<Option<&'static str>> {
+    if key == LEGACY_KEY_YES {
+        return Some(None);
+    }
+    let (dev, rest) = key.split_once('.')?;
+    if rest != LEGACY_KEY_YES {
+        return None;
+    }
+    DEVICES.iter().find(|d| **d == dev).map(|d| Some(*d))
+}
+
 /// The built-in default of a [`SPECS`] key.
 pub fn spec_default(key: &str) -> &'static str {
     SPECS.iter().find(|s| s.key == key).map_or("", |s| s.default)
@@ -477,7 +508,7 @@ mod tests {
     fn values_are_checked_and_normalized() {
         assert_eq!(normalize("eol", "CRLF").unwrap(), "crlf");
         assert!(normalize("eol", "dos").is_err());
-        assert_eq!(normalize("yes", "on").unwrap(), "true");
+        assert_eq!(normalize("hints", "on").unwrap(), "true");
         assert_eq!(normalize("device", "PC1600,pc1403 pc1500").unwrap(), "pc1600, pc1403, pc1500");
         assert!(normalize("device", "pc1600, pc1600").is_err());
         assert!(normalize("device", "").is_err());
@@ -494,13 +525,13 @@ mod tests {
 
     #[test]
     fn the_more_specific_wins() {
-        let mut c = Config::from_text("eol = crlf\npc1600.eol = cr\npc1500.yes = true\n");
+        let mut c = Config::from_text("eol = crlf\npc1600.eol = cr\npc1500.hints = false\n");
         assert_eq!(c.lookup("eol", Some("pc1600")), Some(("cr", Source::File("pc1600.eol".into()))));
         assert_eq!(c.lookup("eol", Some("pc1500")), Some(("crlf", Source::File("eol".into()))));
         assert_eq!(c.lookup("eol", None), Some(("crlf", Source::File("eol".into()))));
         // A PC-1500A takes the PC-1500's keys.
-        assert!(c.flag("yes", Some("pc1500a")));
-        assert!(!c.flag("yes", Some("pc1600")));
+        assert!(!c.flag("hints", Some("pc1500a")));
+        assert!(c.flag("hints", Some("pc1600")));
         // --set beats the file, even the file's key for the computer.
         c.overrides.insert("eol".into(), "lf".into());
         assert_eq!(c.lookup("eol", Some("pc1600")), Some(("lf", Source::Set("eol".into()))));
@@ -512,10 +543,10 @@ mod tests {
 
     #[test]
     fn bad_lines_are_reported_and_ignored() {
-        let c = Config::from_text("# comment\n\neol = dos\ncolour = red\nyes = true\nnot a line\n");
+        let c = Config::from_text("# comment\n\neol = dos\ncolour = red\nhints = false\nnot a line\n");
         assert_eq!(c.problems().len(), 2, "{:?}", c.problems());
         assert_eq!(c.get("eol"), None);
-        assert!(c.flag("yes", None));
+        assert!(!c.flag("hints", None));
     }
 
     #[test]
@@ -530,6 +561,25 @@ mod tests {
         assert_eq!(Config::from_text("").emulator_dir(), format!("{}/Calc-U-1600", home.trim_end_matches('/')));
         assert_eq!(Config::from_text("emulator.dir = ~/x\n").emulator_dir(), format!("{}/x", home.trim_end_matches('/')));
         assert_eq!(Config::from_text("emulator.dir = ~x\n").emulator_dir(), "~x");
+    }
+
+    #[test]
+    fn legacy_yes_is_the_reverse_of_hints() {
+        let c = Config::from_text("pc1403.yes = true\n");
+        assert!(!c.flag("hints", Some("pc1403")));
+        assert!(c.flag("hints", Some("pc1600")));
+        assert_eq!(c.problems().len(), 1);
+        assert!(c.problems()[0].contains("pc1403.hints = false"), "{:?}", c.problems());
+        let c = Config::from_text("yes = false\n");
+        assert!(c.flag("hints", None));
+        // The new key wins, wherever each line is.
+        let c = Config::from_text("pc1403.hints = true\npc1403.yes = true\n");
+        assert!(c.flag("hints", Some("pc1403")));
+        assert_eq!(c.problems().len(), 1);
+        let c = Config::from_text("yes = maybe\n");
+        assert!(c.flag("hints", None));
+        assert!(c.problems()[0].contains("ignored"));
+        assert!(spec_for("yes").is_none());
     }
 
     #[test]
@@ -558,7 +608,7 @@ mod tests {
         let c = Config::from_text("eol = cr\npc1600.port = cu.usbserial-X\next.b16 = basic\n");
         let l = c.list();
         assert!(l.contains(&("eol".into(), "cr".into(), Source::File("eol".into()))));
-        assert!(l.contains(&("yes".into(), "false".into(), Source::Default)));
+        assert!(l.contains(&("hints".into(), "true".into(), Source::Default)));
         assert!(l.contains(&("pc1600.port".into(), "cu.usbserial-X".into(), Source::File("pc1600.port".into()))));
         assert!(l.contains(&("ext.b16".into(), "basic".into(), Source::File("ext.b16".into()))));
     }

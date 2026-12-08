@@ -1,8 +1,5 @@
 # sde User Manual
 
-> This manual describes sde 0.4.0. [Appendix B](#appendix-b-changes-from-03x) lists what
-> changed from 0.3.x.
-
 sde moves programs between your computer and a Sharp pocket computer: PC-1500, PC-1500A,
 PC-1600 and PC-1403. Most of the time you only name a file:
 
@@ -81,18 +78,31 @@ pocket computer are in [Appendix A](#appendix-a-the-pocket-computer-side).
 
 ### 1.3 Send a program
 
-Get the pocket computer ready to load (`CLOAD`, or `LOAD "COM1:"` on the PC-1600), then:
+sde says what to do on the pocket computer, then waits until it is ready to load:
 
 ```
 $ sde put globe.bas
 globe.bas: BASIC listing → PC-1600 (keywords: PSET, LLINE) → serial cu.usbserial-FTD4RJIR (RTS/CTS)
-Sent 4711 bytes.
+On the PC-1600:
+  Connect: the USB/UART cable to the PC-1600's 15-pin serial port
+  Set up (after each power-on):
+    SETCOM "COM1:",9600,8,N,1,N,N
+    INIT "COM1:",1024
+    OUTSTAT "COM1:"
+    RCVSTAT "COM1:",28,0
+  Type: LOAD "COM1:"
+Press Enter here when it is waiting (--no-hints skips this)…
+Sent 4711 bytes to /dev/cu.usbserial-FTD4RJIR (pc1600)
 ```
 
 ```
 $ sde put charset.bas
 charset.bas: BASIC listing → PC-1403 (keywords: DECI) → tape via "CalDigit TS4 Audio"
-Tape: 23 s. Type CLOAD on the PC-1403, then press Enter.
+Playing "CHARSET" (BASIC program, 563 bytes): PC-1403 (CE-126P) tape, 23.0 s, on CalDigit TS4 Audio.
+On the PC-1403:
+  Connect: the audio output to the CE-126P's tape input (the plug for the recorder's EAR socket); volume high
+  Type: CLOAD
+Press Enter here when it is waiting (--no-hints skips this)…
 ```
 
 The first line is the **decision line**. sde always prints it. It shows what sde found, and
@@ -125,7 +135,10 @@ received completely, and stops at once if a checksum fails.
 
 ```
 $ sde get -d pc1403
-Waiting for the tape on "CalDigit Thunderbolt 3 Audio". Type CSAVE on the PC-1403 …
+Waiting for the tape on "CalDigit Thunderbolt 3 Audio" (PC-1403) …
+On the PC-1403:
+  Connect: the CE-126P's tape output (the plug for the recorder's MIC socket) to the audio input; input volume at maximum
+  Then type: CSAVE (CSAVE M <start>,<end> for machine code, PRINT# for data)
 "CAL" (BASIC program, 563 bytes) -> CAL.bas (tokenized BASIC (PC-1403), 684 bytes)
 ```
 
@@ -381,7 +394,7 @@ flowchart LR
 | a cassette WAV | the file on the tape | the files on the tape |
 
 Over the **audio** link, `put` turns this into a tape and plays it. Before playing, sde
-says what to type (`CLOAD`, `CLOAD M`) and waits for Enter (`-y` skips the wait).
+says what to type (`CLOAD`, `CLOAD M`) and waits for Enter (`--no-hints` skips both).
 
 On a floppy image or host drive, files are stored as the pocket computer itself saves them,
 and the PC-1600 and PC-1403 behave the same: BASIC is `NAME.BAS`, tokenized for the computer
@@ -406,6 +419,7 @@ sense for one file.
 | `-v`, `--verbose` | explain every decision on stderr: which clues ruled out what, which setting decided |
 | `-q`, `--quiet` | no explanations, even if the setting `verbose` is on |
 | `--dry-run` | decide everything and print the decision line, but send, play or write nothing |
+| `--hints`, `--no-hints` | `put` and `get` to the pocket computer: say what to set up, connect and type on it (`put`: then wait for Enter), or not. See [Appendix A](#appendix-a-the-pocket-computer-side). Default: the setting `hints`, on. |
 | `--set <key>=<value>` | use a setting for this command only, for example `--set detect.extension=off` |
 
 Help is a word, not an option: `sde help` lists the commands, `sde put help` explains `put`,
@@ -434,12 +448,11 @@ sde put [options] <file>... <host drive folder>[:]
 | `-f binary` | tokenize a file even though it was found to be text |
 | `-f wav` | play the file as a tape through the audio output, whatever the link |
 | `--start-address <hex>` | *not a setting.* Load address for machine code without a header (PC-1600: 24 bits, bank in the top byte, for example `1C000`) |
-| `--run-address <hex>` | *not a setting.* Start address after loading. Default: no auto-start. |
+| `--run-address <hex>` | *not a setting.* Start address after loading. Default: no auto-start. A PC-1403 tape has no run address: there it only names the start for the hint after a `put` ("To start it, type CALL &XXXX") and is not on the tape. |
 | `-I <dir>` | *not a setting.* An `.asm` source: look for its includes in `<dir>` as well (repeatable). See [3.8](#38-assembly-sources-asm). |
 | `--raw` | *not a setting.* Send or store the file exactly as it is: no header, no conversion (an `.asm` source is sent as text) |
 | `--force` | *not a setting.* Floppy image or host drive: replace a file of the same name, even a write-protected one |
 | `--no-flowcontrol` | PC-1600 over serial: no RTS/CTS, pace the bytes instead (for a cable without handshake lines) |
-| `-y`, `--yes` | tape: start playing at once, don't wait for Enter |
 | `--clean` | tape from a WAV file: play a freshly encoded copy instead of the recording |
 | `--name`, `--leader`, `--sample-rate` | tape options, see [3.6](#36-tape-options) |
 
@@ -518,7 +531,7 @@ overwritten.
 | machine code with a header | the bare machine code (`prog.pure.bin`); the addresses are printed |
 | machine code without a header, with `--start-address` | machine code with a header (`prog.ce158.bin`, `prog.pc1600.bin`, `prog.tap`) |
 | a cassette WAV | the files on the tape |
-| an assembly source (`.asm`) | its loadable file, as `cuasm -f load` writes it; see [3.8](#38-assembly-sources-asm) |
+| an assembly source (`.asm`) | its loadable file: cuasm's plain bytes with the header or tape image of its `.machine`; see [3.8](#38-assembly-sources-asm) |
 
 | Option | Meaning |
 |---|---|
@@ -567,18 +580,44 @@ sde put     [-I <dir>]... [--name <NAME>] <source>.asm
 ```
 
 A file named `.asm` is an assembly source for cuasm, the assembler of the Calc-U-SDK. sde
-assembles it with the cuasm library into the loadable file of its `.machine`, the same bytes
-as `cuasm -f load`: `X.tap` (`pc1403`), `X.ce158.bin` (`pc1500`, and `pc1600` with
+assembles it with the cuasm library, which writes the plain bytes, and makes the loadable
+file of its `.machine` from them (the `cuasm` program writes no loadable files): `X.tap` (`pc1403`), `X.ce158.bin` (`pc1500`, and `pc1600` with
 `.cpu lh5803`), `X.pc1600.bin` (`pc1600` with `.cpu z80`). `convert` writes it beside the
 source (one file per output) or to `<output>`; `put` sends it without writing it (one output
 only). On a floppy image or a host drive an `.asm` file is stored as text, and `put --raw`
 sends it as text.
 
-Only `-I` (includes are looked for there too, after the including file's directory) and
-`--name` (the name in the header) reach the assembler; the addresses come from `.org` and
-`.entry`, so `-d`, `-f` and `--start-address` do not apply. Listings, debug info and the
-other options are the `cuasm` program's. Diagnostics are printed as cuasm prints them; on an
-error nothing is written or sent.
+Only `-I` (includes are looked for there too, after the including file's directory) reaches
+the assembler, and `--name` names the file (the name in the header); the addresses come from `.org` and
+`.entry`, so `-d`, `-f` and `--start-address` do not apply. On a PC-1403 `.entry` is not on
+the tape (it has no run address); `put` names it in its hint, as for `--run-address`.
+
+A program that needs more than a jump to start (an argument in a variable, a key to press)
+says so with `.usage` (cuasm 0.9.0), one line each, with values filled in: `{expr}` in hex,
+`{expr:d}` in decimal. After the `put` (with hints on), sde shows these lines on every
+computer, in place of the PC-1403's `CALL` line:
+
+```asm
+ENTRY   =       0x40C5          ; PC-1500 stock, no module
+        .cpu    lh5801
+        .machine pc1500
+        .usage  "X=[number of passes]: CALL &{ENTRY},X"
+        .org    ENTRY
+```
+
+```
+$ sde put passes.asm
+…
+Sent 211 bytes to /dev/cu.usbserial-D30IUOSH (pc1500), loaded at &40C5
+To start it:
+  X=[number of passes]: CALL &40C5,X
+```
+
+Every `put` of machine code (an `.asm`, a file with a header, a tape file) names where it is
+loaded: `loaded at &40C5` (on the PC-1600 with the bank when it is not 0). Listings, debug
+info and the other options are the `cuasm` program's. Diagnostics are printed as cuasm prints
+them; on an error nothing is written or sent. A source without `.machine` has no loadable
+file: `cuasm` assembles it into plain bytes, and `convert --start-address` adds a header.
 
 ---
 
@@ -676,7 +715,6 @@ Serial port of the PC-1500 (1–2) [automatic]: 1
 …
 ── Summary ──
   device       = pc1403, pc1500
-  pc1403.yes   = true
   pc1500.port  = cu.usbserial-D30IUOSH
   audio.output = CalDigit TS4 Audio - Rear
 Write to /Users/you/.sderc? [Y/n]:
@@ -741,7 +779,7 @@ Put the computer's name in front of the key. These are the most useful ones:
 | `skip-header` | `true`, `false` | `false` | yes |
 | `leader` | seconds, `default`, `rom` | `default` | yes |
 | `sample-rate` | 16000–192000 | 48000 | yes |
-| `yes` | `true`, `false` | `false` | yes |
+| `hints` | `true`, `false` | `true` | yes |
 | `clean` | `true`, `false` | `false` | yes |
 | `dry-run` | `true`, `false` | `false` | yes |
 | `verbose` | `true`, `false` | `false` | — |
@@ -821,15 +859,25 @@ the right computer, even when the program itself doesn't show which one it is fo
 
 ```
 audio.output = CalDigit
-pc1403.yes   = true
+pc1403.hints = false
 ```
 
 `sde put charset.bas` tokenizes for the PC-1403 (if the keywords show it) and plays the tape
-at once.
+at once, without saying what to type or waiting for Enter.
 
 ---
 
 ## Appendix A: the pocket computer side
+
+`put` and `get` say all of this themselves, for the computer, link and file at hand: what to
+set up (only the side the transfer uses: a `put` never asks for `SNDSTAT`, a `get` never for
+`RCVSTAT`), what to connect, and what to type. A `put` then waits for Enter, so the pocket
+computer can be made ready first. For PC-1403 machine code, which a tape can't start by itself,
+`put` also says how to start it ("To start it, type CALL &XXXX"), but only when the start address
+is known: `--run-address`, or the `.entry` of an `.asm` source. Neither goes on the tape. An
+`.asm` source's `.usage` lines ([3.8](#38-assembly-sources-asm)) say how to start it on any
+computer, and take the place of the `CALL` line.
+`--no-hints` (or `hints = false`) turns all of this off, and then nothing waits.
 
 **PC-1500 / PC-1500A** (CE-158X): `SETDEV U1,CI,CO` after each power-on.
 
@@ -861,31 +909,3 @@ stereo input may take the plug on either side.
 
 Troubleshooting for these connections: [README](../README.md#troubleshooting).
 
----
-
-## Appendix B: changes from 0.3.x
-
-Everything not listed here works as it did in 0.3.x.
-
-| Area | 0.3.x | 0.4.0 |
-|---|---|---|
-| File extension | ignored | assumed first; the file is checked again without it if the content doesn't fit ([2.2](#22-what-is-the-file)) |
-| `.bas` listing check | always strict | relaxed under `.bas` (lines start with line numbers) |
-| `.txt` that looks like a listing | tokenized by `put` | stays text |
-| Bare `.img` | only with `-d pc1403` | dialect found from the line structure |
-| Device without a header | `-d`, else `pc1500` | clues, then the setting `device` (built-in `pc1500, pc1600, pc1403`, so with no settings the result only changes where a clue rules the PC-1500 out) |
-| PC-1403 | `convert` and `info` only | `put` over audio. Tapes read and written (`.wav`). Floppy images and host drives. |
-| Floppy images, host drives | PC-1600 only; CE-158 files refused | for the PC-1600 and the PC-1403; each file stored for the computer found in step ②; the PC-1500 is ruled out |
-| `get` from a host drive | not possible (`convert` per file) | `get <folder>:<NAME\|pattern>`, with wildcards |
-| `get` from a tape WAV | `get tape.wav` | `convert tape.wav`; `get` only moves files |
-| `get` over serial | `-d`, else PC-1500; port found automatically | port first (none or several: stop, no fallback to the audio input), then the computer from the port or `device`, then the file from its header |
-| `get` through audio | not possible | `get -d pc1403` (or any computer whose link is audio) decodes the tape from the audio input while it plays |
-| Links | `-f wav` per command; `pc1600emul` as a device | a list of links per computer; `pc1600emul` is short for the PC-1600 plus the emulator link |
-| Emulator | always assumed present for `pc1600emul`; `/tmp` | used when its socket file exists; one socket per interface (RS-232C: PC-1600, CE-158: PC-1500, `pc1500emul`) in `~/Calc-U-1600` |
-| Audio output | the system default only | `audio.output`, `--port`, `config pick` |
-| Ports | automatic, or `--port` | also assigned per computer, which identifies the computer too |
-| Decision line | only with `-v` | always printed |
-| Ambiguity | default `pc1500`, or error for ports | error that names the deciding option and setting |
-| `get` of machine code over serial | error unless `-f binary` | written as binary automatically |
-| Settings | `verbose`, `pc1600emul.port` | every option except five; per computer; `list`, `unset`, `pick`; keys checked |
-| One-off settings | — | `--set key=value` |

@@ -153,6 +153,8 @@ enum Command {
         #[arg(long)]
         no_flowcontrol: bool,
         #[command(flatten)]
+        hints: HintArgs,
+        #[command(flatten)]
         verbosity: VerbosityArgs,
     },
 
@@ -188,8 +190,8 @@ enum Command {
         /// the recording.
         #[arg(long)]
         clean: bool,
-        /// `-f wav`: start playing at once instead of waiting for Enter.
-        #[arg(short, long)]
+        /// Gone: `--no-hints` sends at once.
+        #[arg(short = 'y', long, hide = true)]
         yes: bool,
         /// Load address for a headerless machine-language input (hex, e.g. 38C5).
         #[arg(long, value_parser = parse_hex_u32)]
@@ -217,6 +219,8 @@ enum Command {
         /// cable has no working RTS/CTS.
         #[arg(long)]
         no_flowcontrol: bool,
+        #[command(flatten)]
+        hints: HintArgs,
         #[command(flatten)]
         verbosity: VerbosityArgs,
     },
@@ -366,6 +370,25 @@ fn host_format(f: Option<FormatArg>) -> Option<Format> {
         FormatArg::Ascii => Some(Format::Ascii),
         FormatArg::Binary => Some(Format::Binary),
         FormatArg::Wav | FormatArg::Img => None,
+    }
+}
+
+/// `--hints`/`--no-hints`, resolved against the setting `hints`.
+#[derive(Args, Clone, Copy)]
+struct HintArgs {
+    /// Say what to do on the pocket computer (set up, connect, type) and, for `put`,
+    /// wait for Enter before sending; even if the setting `hints` is off.
+    #[arg(long, conflicts_with = "no_hints")]
+    hints: bool,
+    /// No such hints, and no waiting for Enter (for scripts).
+    #[arg(long)]
+    no_hints: bool,
+}
+
+impl HintArgs {
+    /// On or off for the computer whose settings `s` reads.
+    fn resolve(self, s: &Settings) -> bool {
+        !self.no_hints && (self.hints || s.config.flag("hints", s.scope))
     }
 }
 
@@ -599,7 +622,7 @@ fn run() -> Result<()> {
     match cli.command {
         Command::Convert { infile, outfile, device, eol, format, tape, start_address, run_address, include, verbosity } => {
             let verbose = verbosity.resolve(&config);
-            // An assembly source: cuasm writes its loadable file (`cuasm -f load`).
+            // An assembly source: cuasm assembles it, sharpdx makes its loadable file.
             if let Some(source) = infile.as_deref().filter(|p| sde::asm::is_source(p)) {
                 if device.is_some() || format.is_some() || start_address.is_some() {
                     bail!("{source}: -d, -f and --start-address do not apply to an assembly source (its .machine, .org and .entry decide)");
@@ -728,7 +751,7 @@ fn run() -> Result<()> {
             Ok(())
         }
 
-        Command::Get { args, device, port, format, tape, skip_header, eol, raw, dry_run, no_flowcontrol, verbosity } => {
+        Command::Get { args, device, port, format, tape, skip_header, eol, raw, dry_run, no_flowcontrol, hints, verbosity } => {
             reject_convert_only(format)?;
             // Without -d, the first computer of the setting `device` that has a serial port.
             let serial_device = device.unwrap_or_else(|| {
@@ -802,7 +825,9 @@ fn run() -> Result<()> {
                 else {
                     unreachable!("audio_route returns an audio route")
                 };
+                let ds = Settings { config: &config, scope: Some(decide::computer_key(d)) };
                 let o = wav_cmd::AudioGetOptions {
+                    hints: if hints.resolve(&ds) { sde::hints::get(d, Link::Audio, false) } else { Vec::new() },
                     format: sharpdx::wav::TapeFormat::for_device(d),
                     input: output,
                     output: args.into_iter().next(),
@@ -843,6 +868,11 @@ fn run() -> Result<()> {
                 (pocket, port)
             };
             let s = Settings { config: &config, scope: Some(decide::computer_key(pocket.to_registry_device())) };
+            let no_flow_control = no_flowcontrol || (pocket == PocketDevice::Pc1600 && s.flag(false, "no-flowcontrol"));
+            if hints.resolve(&s) {
+                let (via, flow) = serial_link(pocket, no_flow_control);
+                sde::hints::show(&sde::hints::get(pocket.to_registry_device(), via, flow));
+            }
             let opts = GetOptions {
                 device: pocket,
                 port,
@@ -853,7 +883,7 @@ fn run() -> Result<()> {
                 raw,
                 dry_run,
                 verbose: verbosity,
-                no_flow_control: no_flowcontrol || (pocket == PocketDevice::Pc1600 && s.flag(false, "no-flowcontrol")),
+                no_flow_control,
                 output_file: args.into_iter().next(),
             };
             let msg = get_cmd::run_get(&opts)?;
@@ -876,9 +906,13 @@ fn run() -> Result<()> {
             force,
             dry_run,
             no_flowcontrol,
+            hints,
             verbosity,
         } => {
             reject_convert_only(format)?;
+            if yes {
+                bail!("-y/--yes is gone: --no-hints sends at once, without hints or waiting for Enter (for good: sde config set hints false)");
+            }
             let s = Settings { config: &config, scope: device.map(DeviceArg::scope) };
             let verbosity = verbosity.resolve(&config);
             let format = s.format(format);
@@ -924,6 +958,7 @@ fn run() -> Result<()> {
                 );
             }
             let mut input = inputs.into_iter().next().expect("one input");
+            let mut start = sde::asm::StartInfo::default();
             // An assembly source is sent as its loadable file, assembled in memory (on an
             // error nothing is sent); `--raw` sends the text. On a disk it stays a text file.
             if sde::asm::is_source(&input) && std::path::Path::new(&input).is_file() && !raw {
@@ -931,7 +966,7 @@ fn run() -> Result<()> {
                     bail!("--start-address does not apply to an assembly source (its .org and .entry decide)");
                 }
                 let o = sde::asm::AsmOptions { include_dirs: include, name: tape.name.take() };
-                input = sde::asm::stand_in(&input, &o)?;
+                (input, start) = sde::asm::stand_in(&input, &o)?;
             }
 
             // ① and ②: the file, and its computer.
@@ -999,6 +1034,7 @@ fn run() -> Result<()> {
                 if no_flowcontrol || raw || force {
                     bail!("--no-flowcontrol, --raw and --force do not apply to a tape");
                 }
+                let (run_address, entry) = wav_cmd::run_and_entry(d.device, run_address, start.entry);
                 let o = wav_cmd::PlayOptions {
                     device: Some(d.device),
                     output: match &route {
@@ -1009,7 +1045,9 @@ fn run() -> Result<()> {
                     run_address,
                     tape: tape.options(&s),
                     clean: s.flag(clean, "clean"),
-                    yes: s.flag(yes, "yes"),
+                    hints: hints.resolve(&s),
+                    entry,
+                    usage: start.usage,
                     dry_run,
                     verbose: verbosity,
                 };
@@ -1017,8 +1055,8 @@ fn run() -> Result<()> {
                 return Ok(());
             }
             tape.for_format(None, &s)?;
-            if clean || yes {
-                bail!("--clean and --yes only apply to a tape (-f wav, or a computer whose link is audio)");
+            if clean {
+                bail!("--clean only applies to a tape (-f wav, or a computer whose link is audio)");
             }
             if force {
                 bail!("--force only applies to disk images and directories");
@@ -1028,6 +1066,14 @@ fn run() -> Result<()> {
                 link::Route::Emulator { socket } => socket,
                 link::Route::Audio { .. } => unreachable!("handled above"),
             };
+            let what = put_what(&kind, format, raw, start_address);
+            if hints.resolve(&s) {
+                let (via, flow) = serial_link(pocket, no_flow_control);
+                sde::hints::show(&sde::hints::put(d.device, via, what, flow));
+                if !dry_run {
+                    sde::hints::wait_for_enter();
+                }
+            }
             let opts = PutOptions {
                 device: Some(pocket),
                 port,
@@ -1043,6 +1089,9 @@ fn run() -> Result<()> {
             };
             let msg = put_cmd::run_put(&opts)?;
             println!("{msg}");
+            if hints.resolve(&s) {
+                sde::hints::show(&sde::hints::after_put(d.device, what, start.entry, &start.usage));
+            }
             Ok(())
         }
 
@@ -1207,6 +1256,35 @@ fn put_input(arg: &str, config: &Config) -> Result<(decide::Kind, Vec<u8>, Optio
     Ok((kind, data, certain))
 }
 
+/// The link of a serial `get` or `put` for its hints, and whether it uses RTS/CTS.
+fn serial_link(pocket: PocketDevice, no_flow_control: bool) -> (Link, bool) {
+    let via = if pocket.is_emulator() { Link::Emulator } else { Link::Serial };
+    (via, pocket.uses_hardware_flow_control(no_flow_control))
+}
+
+/// What a serial `put` sends, for the command that loads it.
+fn put_what(kind: &decide::Kind, format: Option<FormatArg>, raw: bool, start_address: Option<u32>) -> sde::hints::What {
+    use sde::hints::What;
+    use sharpdx::detect::Content;
+    if raw || kind.wav {
+        return What::Other;
+    }
+    if start_address.is_some() {
+        return What::Machine;
+    }
+    if kind.bare_basic {
+        return What::Basic;
+    }
+    match kind.content {
+        Content::AsciiBasic if format == Some(FormatArg::Ascii) => What::AsciiListing,
+        Content::AsciiBasic | Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic => What::Basic,
+        Content::Ce158Machine | Content::Pc1600Machine | Content::Pc1403Machine => What::Machine,
+        Content::Ce158Reserve => What::Reserve,
+        Content::Ce158Variables | Content::Pc1403Data => What::Data,
+        _ => What::Other,
+    }
+}
+
 /// The first computer of the setting `device`.
 fn first_computer(config: &Config) -> Device {
     config.device_order().first().and_then(|k| decide::computer_from_key(k)).unwrap_or(Device::Pc1500)
@@ -1259,14 +1337,16 @@ mod tests {
     }
 
     /// Every option is a setting with the same name (Manual §4.1), except the ones that
-    /// belong to one file, `-q` (the opposite of `verbose`) and `--set` itself.
+    /// belong to one file, `-q` and `--no-hints` (the opposites of `verbose` and `hints`),
+    /// `--set` itself, and hidden ones that only say they are gone.
     #[test]
     fn every_option_is_a_setting() {
         let cli = cli_command();
         for cmd in cli.get_subcommands() {
             for arg in cmd.get_arguments() {
                 let Some(long) = arg.get_long() else { continue };
-                if ["version", "set", "quiet"].contains(&long)
+                if ["version", "set", "quiet", "no-hints"].contains(&long)
+                    || arg.is_hide_set()
                     || sharpdx::config::NOT_SETTINGS.contains(&long)
                 {
                     continue;

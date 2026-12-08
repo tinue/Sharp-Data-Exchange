@@ -132,9 +132,7 @@ impl From<Content> for SdeContent {
             Content::Pc1600Basic => SdeContent::Pc1600Basic,
             Content::Pc1403Basic => SdeContent::Pc1403Basic,
             // Machine language, Reserve Area, and Variables are all outside the C
-            // ABI's scope (tokenize/de-tokenize BASIC only); matches this enum's
-            // pre-existing behavior, which already reported a machine-language header
-            // as Unknown.
+            // ABI's scope (tokenize/de-tokenize BASIC only): reported as Unknown.
             Content::Ce158Machine
             | Content::Pc1600Machine
             | Content::Pc1403Machine

@@ -6,7 +6,7 @@
 //! 1. `'` (0x27) is a `REM` shorthand: it is kept, and everything after it on the line
 //!    is copied through verbatim with no further parsing (same as the `REM` case below).
 //!    A line that is only a line number plus `'` therefore tokenizes to a single-byte
-//!    body — the machine accepts it; the old ANTLR path rejected it.
+//!    body, as the machine accepts it.
 //! 2. `"` toggles verbatim string mode; inside a string every byte (spaces included) is
 //!    copied through.
 //! 3. Spaces outside strings are dropped.

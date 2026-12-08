@@ -24,19 +24,20 @@ doc = false
 sharpdx.workspace = true
 anyhow.workspace = true
 # cuasm's C functions (`cuasm_*`, src/asm.rs): the disassembler, and the assembler by
-# request (`cuasm_assemble`, JSON in and out: cuasm's feature `request`). Its feature
-# `loadable` (the `.tap`, CE-158 and PC-1600 files) links sharpdx from git; the
-# workspace's `[patch]` (Cargo.toml) makes that this workspace's `sharpdx`, so one copy
-# is compiled.
+# request (`cuasm_assemble`, JSON in and out: cuasm's feature `request`). cuasm writes
+# the plain bytes only; the loadable files (`.tap`, CE-158, PC-1600) are sharpdx's
+# (`sharpdx::loadable`), built here from the answer's `program`.
 # Calc-U-Asm is a SHA-256 repository, which cargo cannot fetch: the dependency is its SHA-1
 # mirror (main and the release tags, pushed by Calc-U-Asm's tools/sha1-mirror.sh).
-cuasm = { git = "https://github.com/tinue/Calc-U-Asm-sha1", tag = "v0.7.0", default-features = false, features = ["loadable", "request"], optional = true }
+cuasm = { git = "https://github.com/tinue/Calc-U-Asm-sha1", tag = "v0.9.0", default-features = false, features = ["request"], optional = true }
+# Reads and edits cuasm's answer for the loadable files (only with `asm`).
+serde_json = { version = "1", optional = true }
 
 [features]
 # `cuasm_decode`, `cuasm_assemble`, `cuasm_free` and `cuasm_version` in libsharpdx (off
 # by default; the header always declares them, see library.md "Disassembler" and
 # "Assembler").
-asm = ["dep:cuasm"]
+asm = ["dep:cuasm", "dep:serde_json"]
 
 [dev-dependencies]
 # Reads cuasm_assemble's answers in the tests.

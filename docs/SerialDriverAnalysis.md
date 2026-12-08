@@ -186,7 +186,7 @@ PC-1600 side per README: `SETCOM "COM1:",9600,8,N,1,N,N` and `RCVSTAT`/`SNDSTAT`
    (correction: `RCVSTAT` is only a filter, so host → PC-1600 flow control is the
    PC-1600's RTS under `OUTSTAT "COM1:"`, and `28` is right; `SNDSTAT 24` makes the
    PC-1600 obey the PC's RTS when it sends; `,0` disables the timeout
-   that surfaces as `ERROR 142` on `LOAD`). **Implemented in 0.3.5** (`--no-flowcontrol`).
+   that surfaces as `ERROR 142` on `LOAD`). **Implemented** (`--no-flowcontrol`).
    Keep `pc1600emul` and the PC-1500 family unchanged (no handshake lines).
 2. **Never offer XON/XOFF** for binary transfers (`SETCOM … ,N,` stays). On macOS it
    deletes 0x11/0x13 from received data and `IXON`-only is never programmed; with FTDI's
@@ -202,7 +202,7 @@ PC-1600 side per README: `SETCOM "COM1:",9600,8,N,1,N,N` and `RCVSTAT`/`SNDSTAT`
    (or not connected), CTS stays inactive and writes block. Use bounded write/drain
    timeouts (`DRAIN_TIMEOUT` exists) and a clear error message ("PC-1600 not ready —
    check the RTS/CTS wires"). Optionally read CTS before sending
-   (`serialport::SerialPort::read_clear_to_send`) and warn. **Implemented in 0.3.5**
+   (`serialport::SerialPort::read_clear_to_send`) and warn. **Implemented**
    (`serial::STALL_TIMEOUT`; no CTS pre-check).
 7. **Document for users:** use the built-in macOS driver; do not install FTDI's VCP
    driver. On Linux no setup is needed (`ftdi_sio`, kernel ≥ 4.18).
