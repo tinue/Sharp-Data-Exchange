@@ -30,7 +30,7 @@ anyhow.workspace = true
 # needs `loadable`; the `[patch]` then makes cuasm use this workspace's `sharpdx`.
 # Calc-U-Asm is a SHA-256 repository, which cargo cannot fetch: the dependency is its SHA-1
 # mirror (main and the release tags, pushed by Calc-U-Asm's tools/sha1-mirror.sh).
-cuasm = { git = "https://github.com/tinue/Calc-U-Asm-sha1", tag = "v0.5.0", default-features = false, optional = true }
+cuasm = { git = "https://github.com/tinue/Calc-U-Asm-sha1", tag = "v0.6.0", default-features = false, optional = true }
 
 [features]
 # `cuasm_decode` and `cuasm_version` in libsharpdx (off by default; the header always

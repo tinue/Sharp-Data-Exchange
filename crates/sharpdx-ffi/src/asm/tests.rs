@@ -52,7 +52,7 @@ fn summary(i: &cuasm_insn) -> Summary {
 fn version_is_the_crates() {
     let v = unsafe { CStr::from_ptr(cuasm_version()) }.to_str().unwrap();
     assert_eq!(v, cuasm::VERSION);
-    assert!(v.starts_with("0.5."), "{v}");
+    assert!(v.starts_with("0.6."), "{v}");
 }
 
 #[test]
@@ -65,6 +65,7 @@ fn known_instructions() {
         ("lh5801", 0x4000, &[0xBE, 0x12, 0x34], (3, Call, Some(0x1234), false, false, s("sjp 0x1234"))),
         ("lh5801", 0x4003, &[0xCD, 0xC0], (2, Vector, Some(0xFFC0), false, false, s("vmj 0xC0"))),
         ("lh5801", 0x4005, &[0x9A], (1, Return, Option::None, false, false, s("rtn"))),
+        ("lh5801", 0x4006, &[0xF8], (1, Vector, Some(0xFFF8), true, false, s("vej 0xF8"))),
         ("lh5803", 0x4000, &[0xFD, 0x81], (2, None, Option::None, false, false, s("sie"))),
         ("lh5801", 0x4000, &[0xFD, 0xE9, 0x12, 0x34, 0x56], (5, None, Option::None, false, false, s("ani #(0x1234), 0x56"))),
         ("z80", 0x4000, &[0xCD, 0x34, 0x12], (3, Call, Some(0x1234), false, false, s("call 0x1234"))),

@@ -301,8 +301,8 @@ dependencies = [
 
 [[package]]
 name = "cuasm"
-version = "0.5.0"
-source = "git+https://github.com/tinue/Calc-U-Asm-sha1?tag=v0.5.0#d3d09db82f37a8f9b96d8eb9363bcb914fce32da"
+version = "0.6.0"
+source = "git+https://github.com/tinue/Calc-U-Asm-sha1?tag=v0.6.0#73de9dc02c32f7109e6de6a0f98b3f2951f3bc8c"
 
 [[package]]
 name = "dasp_sample"
