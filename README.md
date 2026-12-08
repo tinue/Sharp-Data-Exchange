@@ -637,9 +637,10 @@ output to the cassette interface's tape input: the plug the CE-150 or CE-1600P
 normally puts into the recorder's `EAR` socket. Turn the volume up (start high and
 lower it if loading fails). `sde` prints the format, length and what to type,
 then waits for Enter: type `CLOAD` (`CLOAD M` for machine code) on the pocket computer
-first, then press Enter (`--no-hints` plays at once). A WAV input is played as recorded (resampled to the device);
-`--clean` plays a re-encoded copy instead, which helps with a noisy recording.
-`--dry-run` reports the length without touching the audio device.
+first, then press Enter (`--no-hints` plays at once). A WAV input is played as
+recorded (resampled to the device); `--clean` plays a re-encoded copy instead, which
+helps with a noisy recording. `--dry-run` reports the length without touching the audio
+device.
 
 ### `convert` — Tokenize / de-tokenize BASIC, add / strip a machine-code header, offline
 

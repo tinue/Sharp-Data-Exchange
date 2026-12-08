@@ -446,10 +446,11 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
         None => crate::hints::What::Other,
     };
     let device = files.first().map(|f| f.format.device()).or(o.device).unwrap_or(Device::Pc1500);
-    let hint = |o: &PlayOptions| {
-        if o.hints {
-            crate::hints::show(&crate::hints::put(device, crate::link::Link::Audio, what, false));
-        }
+    let (hints, after) = if o.hints {
+        let before = crate::hints::put(device, crate::link::Link::Audio, what, false);
+        (before, crate::hints::after_put(device, what, o.entry))
+    } else {
+        (Vec::new(), None)
     };
     let opts = |rate| EncodeOptions { sample_rate: rate, leader: o.tape.leader };
 
@@ -462,8 +463,8 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
             wav::duration(&s, o.tape.sample_rate)
         };
         let through = o.output.as_ref().map_or("the default audio output".to_string(), |n| format!("\"{n}\""));
-        hint(o);
-        if let Some(after) = crate::hints::after_put(device, what, o.entry).filter(|_| o.hints) {
+        crate::hints::show(&hints);
+        if let Some(after) = after {
             eprintln!("{after}");
         }
         return Ok(format!("Dry run: would play {names} ({fmt} tape, {secs:.1} s) through {through}; nothing played"));
@@ -481,7 +482,7 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
     let secs = wav::duration(&samples, rate);
     eprintln!("Playing {names}: {fmt} tape, {secs:.1} s, on {}.", out.name());
     if o.hints {
-        hint(o);
+        crate::hints::show(&hints);
         crate::hints::wait_for_enter();
     }
     let latency = out.play(samples, |p| {
@@ -492,7 +493,7 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
     if o.verbose {
         eprintln!("Output latency: {:.0} ms", latency.as_secs_f64() * 1000.0);
     }
-    if let Some(after) = crate::hints::after_put(device, what, o.entry).filter(|_| o.hints) {
+    if let Some(after) = after {
         eprintln!("{after}");
     }
     Ok(format!("Played {names}"))

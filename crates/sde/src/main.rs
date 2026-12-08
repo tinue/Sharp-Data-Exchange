@@ -388,11 +388,7 @@ struct HintArgs {
 impl HintArgs {
     /// On or off for the computer whose settings `s` reads.
     fn resolve(self, s: &Settings) -> bool {
-        if self.no_hints {
-            false
-        } else {
-            self.hints || s.config.flag("hints", s.scope)
-        }
+        !self.no_hints && (self.hints || s.config.flag("hints", s.scope))
     }
 }
 
@@ -874,8 +870,7 @@ fn run() -> Result<()> {
             let s = Settings { config: &config, scope: Some(decide::computer_key(pocket.to_registry_device())) };
             let no_flow_control = no_flowcontrol || (pocket == PocketDevice::Pc1600 && s.flag(false, "no-flowcontrol"));
             if hints.resolve(&s) {
-                let via = if pocket.is_emulator() { Link::Emulator } else { Link::Serial };
-                let flow = pocket.uses_hardware_flow_control(no_flow_control);
+                let (via, flow) = serial_link(pocket, no_flow_control);
                 sde::hints::show(&sde::hints::get(pocket.to_registry_device(), via, flow));
             }
             let opts = GetOptions {
@@ -1071,8 +1066,7 @@ fn run() -> Result<()> {
                 link::Route::Audio { .. } => unreachable!("handled above"),
             };
             if hints.resolve(&s) {
-                let via = if pocket.is_emulator() { Link::Emulator } else { Link::Serial };
-                let flow = pocket.uses_hardware_flow_control(no_flow_control);
+                let (via, flow) = serial_link(pocket, no_flow_control);
                 let what = put_what(&kind, format, raw, start_address);
                 sde::hints::show(&sde::hints::put(d.device, via, what, flow));
                 if !dry_run {
@@ -1256,6 +1250,12 @@ fn put_input(arg: &str, config: &Config) -> Result<(decide::Kind, Vec<u8>, Optio
         None
     };
     Ok((kind, data, certain))
+}
+
+/// The link of a serial `get` or `put` for its hints, and whether it uses RTS/CTS.
+fn serial_link(pocket: PocketDevice, no_flow_control: bool) -> (Link, bool) {
+    let via = if pocket.is_emulator() { Link::Emulator } else { Link::Serial };
+    (via, pocket.uses_hardware_flow_control(no_flow_control))
 }
 
 /// What a serial `put` sends, for the command that loads it.

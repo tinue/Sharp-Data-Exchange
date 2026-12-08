@@ -439,7 +439,10 @@ fn legacy_yes_scope(key: &str) -> Option<Option<&'static str>> {
         return Some(None);
     }
     let (dev, rest) = key.split_once('.')?;
-    (rest == LEGACY_KEY_YES).then(|| DEVICES.iter().find(|d| **d == dev).copied()).flatten().map(Some)
+    if rest != LEGACY_KEY_YES {
+        return None;
+    }
+    DEVICES.iter().find(|d| **d == dev).map(|d| Some(*d))
 }
 
 /// The built-in default of a [`SPECS`] key.

@@ -590,9 +590,9 @@ sends it as text.
 Only `-I` (includes are looked for there too, after the including file's directory) and
 `--name` (the name in the header) reach the assembler; the addresses come from `.org` and
 `.entry`, so `-d`, `-f` and `--start-address` do not apply. On a PC-1403 `.entry` is not on
-the tape (it has no run address); `put` names it in its hint, as for `--run-address`. Listings, debug info and the
-other options are the `cuasm` program's. Diagnostics are printed as cuasm prints them; on an
-error nothing is written or sent.
+the tape (it has no run address); `put` names it in its hint, as for `--run-address`.
+Listings, debug info and the other options are the `cuasm` program's. Diagnostics are
+printed as cuasm prints them; on an error nothing is written or sent.
 
 ---
 

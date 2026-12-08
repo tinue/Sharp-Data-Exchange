@@ -37,14 +37,7 @@ pub fn put(device: Device, link: Link, what: What, flow_control: bool) -> Vec<St
                 cassette_interface(device)
             ));
         }
-        Link::Serial | Link::Emulator => {
-            out.push(format!("  Connect: {}", serial_connection(device, link)));
-            let setup = serial_setup(device, link, true, flow_control);
-            if !setup.is_empty() {
-                out.push("  Set up (after each power-on):".into());
-                out.extend(setup.into_iter().map(|l| format!("    {l}")));
-            }
-        }
+        Link::Serial | Link::Emulator => serial(&mut out, device, link, true, flow_control),
     }
     if let Some(cmd) = load_command(device, link, what) {
         out.push(format!("  Type: {cmd}"));
@@ -61,14 +54,7 @@ pub fn get(device: Device, link: Link, flow_control: bool) -> Vec<String> {
             "  Connect: the {}'s tape output (the plug for the recorder's MIC socket) to the audio input; input volume at maximum",
             cassette_interface(device)
         )),
-        Link::Serial | Link::Emulator => {
-            out.push(format!("  Connect: {}", serial_connection(device, link)));
-            let setup = serial_setup(device, link, false, flow_control);
-            if !setup.is_empty() {
-                out.push("  Set up (after each power-on):".into());
-                out.extend(setup.into_iter().map(|l| format!("    {l}")));
-            }
-        }
+        Link::Serial | Link::Emulator => serial(&mut out, device, link, false, flow_control),
     }
     out.push(format!("  Then type: {}", save_command(device, link)));
     out
@@ -106,6 +92,14 @@ fn cassette_interface(device: Device) -> &'static str {
         Device::Pc1403 | Device::Pc1401 => "CE-126P",
         Device::Pc1500 => "CE-150",
     }
+}
+
+/// The serial lines: what to connect, and the setup for receiving (`put`) or sending (`get`).
+fn serial(out: &mut Vec<String>, device: Device, link: Link, receive: bool, flow_control: bool) {
+    out.push(format!("  Connect: {}", serial_connection(device, link)));
+    out.push("  Set up (after each power-on):".into());
+    let setup = serial_setup(device, link, receive, flow_control);
+    out.extend(setup.into_iter().map(|l| format!("    {l}")));
 }
 
 fn serial_connection(device: Device, link: Link) -> &'static str {
