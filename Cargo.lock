@@ -301,8 +301,13 @@ dependencies = [
 
 [[package]]
 name = "cuasm"
-version = "0.6.0"
-source = "git+https://github.com/tinue/Calc-U-Asm-sha1?tag=v0.6.0#73de9dc02c32f7109e6de6a0f98b3f2951f3bc8c"
+version = "0.7.0"
+source = "git+https://github.com/tinue/Calc-U-Asm-sha1?tag=v0.7.0-pre#c48d32ad71a344dd79f702b7a67fbad17362cd88"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sharpdx",
+]
 
 [[package]]
 name = "dasp_sample"
