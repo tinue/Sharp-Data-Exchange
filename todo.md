@@ -272,3 +272,15 @@ alone, for the same reasons as §7.
 
 Kept on purpose: `prepare_disk_puts` repeats `check_disk_options`' PC-1500 rejection;
 `run_put_disk` / `run_put_dir` are library functions and keep their own guard.
+
+## 10. PC-1403 start address for the "CALL &XXXX" hint (parked)
+
+After a PC-1403 machine-code tape `put`, `hints::after_put` says "To start it, type
+CALL &XXXX", but only when the start is known, and today it never is: `PlayOptions.entry`
+is always `None` (main.rs). Decided 2026-12-08: do both, once the cuasm cleanup is done
+(don't touch the cuasm repo before):
+- sde: a PC-1403 tape `put` accepts `--run-address` (today refused by
+  `pc1403::machine_tape`); it goes into `PlayOptions.entry` only, never onto the tape.
+- cuasm: `.entry` under `.machine pc1403` allowed as metadata (today the error "a
+  .machine pc1403 file has no run address"); sde's `asm::stand_in` returns
+  `Assembly.entry` alongside the path. Then bump the cuasm tag.
