@@ -1,12 +1,14 @@
-//! The disassembler of cuasm (Calc-U-Asm) through the C ABI: feature `asm`.
+//! cuasm (Calc-U-Asm) through the C ABI: feature `asm`. The disassembler
+//! (`cuasm_decode`) and the assembler by request (`cuasm_assemble`, JSON in and out).
 //!
 //! The header always declares these functions; the library has them only when built
-//! with `--features asm` (library.md, "Disassembler").
+//! with `--features asm` (library.md, "Disassembler" and "Assembler").
 
 // The C names of the types follow cuasm's (`cuasm_insn`, not `SdeInsn`).
 #![allow(non_camel_case_types)]
 
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr, CString};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use cuasm::disasm::{self, Flow, Names};
 
@@ -114,7 +116,7 @@ static VERSION: [u8; cuasm::VERSION.len() + 1] = {
     b
 };
 
-/// The version of the cuasm crate this library was built with ("0.5.0"): static,
+/// The version of the cuasm crate this library was built with ("0.7.0"): static,
 /// NUL-terminated. Only in a library built with the feature `asm`.
 #[no_mangle]
 pub extern "C" fn cuasm_version() -> *const c_char {
@@ -176,6 +178,80 @@ pub unsafe extern "C" fn cuasm_decode(
         };
         0
     })
+}
+
+/// Reads a source for `cuasm_assemble`: `path` is absolute, NUL-terminated UTF-8 with `/`
+/// separators. Returns the file's bytes with their number in `*len`, or NULL when there is
+/// no such file. The buffer belongs to the caller and must stay valid until `read` is
+/// called again or `cuasm_assemble` returns (the library copies it). An empty file is a
+/// non-NULL pointer with `*len` 0. It must not unwind (throw). The pointer itself may be
+/// NULL: no file is found.
+pub type cuasm_read_fn =
+    Option<unsafe extern "C" fn(ctx: *mut c_void, path: *const c_char, len: *mut usize) -> *const u8>;
+
+/// The answer to a request cuasm never saw (NULL, not UTF-8, a panic): the shape of
+/// cuasm's own "bad request" answer, exit 2.
+fn bad_request(msg: &str) -> String {
+    let m = msg.replace('\\', "\\\\").replace('"', "\\\"");
+    format!(
+        "{{\"ok\":false,\"exit\":2,\"error\":\"{m}\",\"diagnostics\":[],\"rendered\":\"cuasm: error: {m}\\n\",\
+         \"sources\":[],\"files\":[],\"symbols\":[],\"references\":[],\"includes\":[]}}"
+    )
+}
+
+/// Assemble as the `cuasm` program would, by request: `request_json` is a JSON request,
+/// the result its JSON answer (cuasm's `request` module, library.md "Assembler"): the
+/// diagnostics, their rendered text, and the files the program would write (loadable
+/// files, `.bin`, listing, symbols, debug info) as base64. Nothing is written. Only in a
+/// library built with the feature `asm`.
+///
+/// Sources and `.incbin` files come through `read` (see `cuasm_read_fn`); `ctx` is passed
+/// to it. A NULL or non-UTF-8 request, or a panic, answers `"exit": 2` with `"error"`.
+///
+/// Returns a NUL-terminated UTF-8 string, never NULL: release it with `cuasm_free`.
+///
+/// # Safety
+/// `request_json` is NULL or a NUL-terminated string; `read` follows `cuasm_read_fn`.
+#[no_mangle]
+pub unsafe extern "C" fn cuasm_assemble(request_json: *const c_char, read: cuasm_read_fn, ctx: *mut c_void) -> *mut c_char {
+    let answer = catch_unwind(AssertUnwindSafe(|| {
+        if request_json.is_null() {
+            return bad_request("request: NULL");
+        }
+        let Ok(request) = CStr::from_ptr(request_json).to_str() else {
+            return bad_request("request: not UTF-8");
+        };
+        let mut from_c = |path: &str| -> Option<Vec<u8>> {
+            let f = read?;
+            let path = CString::new(path).ok()?;
+            let mut len = 0usize;
+            // SAFETY: the caller's contract (cuasm_read_fn).
+            let p = f(ctx, path.as_ptr(), &mut len);
+            if p.is_null() {
+                None
+            } else {
+                slice(p, len).map(<[u8]>::to_vec)
+            }
+        };
+        cuasm::request::run(request, &mut from_c)
+    }))
+    .unwrap_or_else(|_| bad_request("panic in cuasm_assemble"));
+    // JSON escapes a NUL, so the fallback is never taken.
+    CString::new(answer)
+        .unwrap_or_else(|_| CString::new(bad_request("the answer holds a NUL")).expect("no NUL"))
+        .into_raw()
+}
+
+/// Release an answer of `cuasm_assemble`. NULL is ignored. Only in a library built with
+/// the feature `asm`.
+///
+/// # Safety
+/// `answer` is NULL or what `cuasm_assemble` returned, released once.
+#[no_mangle]
+pub unsafe extern "C" fn cuasm_free(answer: *mut c_char) {
+    if !answer.is_null() {
+        drop(CString::from_raw(answer));
+    }
 }
 
 #[cfg(test)]

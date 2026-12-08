@@ -665,6 +665,9 @@ fn header_is_current() {
         "cuasm_version",
         "cuasm_insn",
         "cuasm_name_fn",
+        "cuasm_assemble",
+        "cuasm_free",
+        "cuasm_read_fn",
         "CUASM_FLOW_VECTOR",
     ] {
         assert!(h.contains(sym), "generated header missing {sym}");

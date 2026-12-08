@@ -1,4 +1,5 @@
-//! `cuasm_decode` / `cuasm_version` through their C signatures.
+//! `cuasm_decode`, `cuasm_assemble` / `cuasm_free` and `cuasm_version` through their C
+//! signatures.
 
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::ptr;
@@ -52,7 +53,7 @@ fn summary(i: &cuasm_insn) -> Summary {
 fn version_is_the_crates() {
     let v = unsafe { CStr::from_ptr(cuasm_version()) }.to_str().unwrap();
     assert_eq!(v, cuasm::VERSION);
-    assert!(v.starts_with("0.6."), "{v}");
+    assert!(v.starts_with("0.7."), "{v}");
 }
 
 #[test]
@@ -221,4 +222,134 @@ fn texts_fit_without_names() {
     }
     eprintln!("longest text: {longest:?}");
     assert!(longest.0 <= 50, "{longest:?}");
+}
+
+// ── cuasm_assemble ──────────────────────────────────────────────────────────
+
+/// The files a C caller serves, and the buffer it lends `cuasm_assemble` until the next
+/// call (as `cuasm_read_fn` allows).
+struct Disk {
+    files: Vec<(&'static str, &'static str)>,
+    lent: Vec<u8>,
+    asked: Vec<String>,
+}
+
+unsafe extern "C" fn disk_read(ctx: *mut c_void, path: *const c_char, len: *mut usize) -> *const u8 {
+    let disk = &mut *(ctx as *mut Disk);
+    let path = CStr::from_ptr(path).to_str().unwrap().to_string();
+    disk.asked.push(path.clone());
+    match disk.files.iter().find(|(p, _)| *p == path) {
+        Some((_, text)) => {
+            disk.lent = text.as_bytes().to_vec();
+            *len = disk.lent.len();
+            disk.lent.as_ptr()
+        }
+        None => ptr::null(),
+    }
+}
+
+/// The answer of `cuasm_assemble` for `request`, as text; and what `cuasm::request::run`
+/// answers for the same request and files.
+fn assemble(request: &str, files: &[(&'static str, &'static str)]) -> (String, String) {
+    let mut disk = Disk { files: files.to_vec(), lent: Vec::new(), asked: Vec::new() };
+    let req = CString::new(request).unwrap();
+    let p = unsafe { cuasm_assemble(req.as_ptr(), Some(disk_read), &mut disk as *mut Disk as *mut c_void) };
+    assert!(!p.is_null());
+    let answer = unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_string();
+    unsafe { cuasm_free(p) };
+    let mut read = |path: &str| files.iter().find(|(p, _)| *p == path).map(|(_, t)| t.as_bytes().to_vec());
+    (answer, cuasm::request::run(request, &mut read))
+}
+
+fn json(s: &str) -> serde_json::Value {
+    serde_json::from_str(s).unwrap()
+}
+
+const INC: (&str, &str) = ("/w/x.inc", "X = 0x41\n");
+
+#[test]
+fn assemble_reads_an_include_through_the_callback() {
+    let src = ".cpu sc61860\n.include \"x.inc\"\n.org 0x8030\nlia X\nrtn\n";
+    let (c, rust) = assemble(r#"{"source": "/w/main.asm"}"#, &[("/w/main.asm", src), INC]);
+    assert_eq!(c, rust);
+    let a = json(&c);
+    assert_eq!(a["exit"], 0, "{a}");
+    assert_eq!(a["sources"], serde_json::json!(["/w/main.asm", "/w/x.inc"]));
+    assert_eq!(a["files"][0]["path"], "/w/main.bin");
+    assert_eq!(a["files"][0]["base64"], "AkE3"); // 02 41 37: lia 0x41, rtn
+}
+
+#[test]
+fn assemble_answers_a_missing_file() {
+    let src = ".cpu sc61860\n.include \"gone.inc\"\n";
+    let (c, rust) = assemble(r#"{"source": "/w/main.asm"}"#, &[("/w/main.asm", src)]);
+    assert_eq!(c, rust);
+    let a = json(&c);
+    assert_eq!((a["exit"].as_i64(), a["ok"].as_bool()), (Some(1), Some(false)), "{a}");
+    assert!(a["diagnostics"][0]["message"].as_str().unwrap().contains("not found"), "{a}");
+    // The main source itself missing.
+    let (c, rust) = assemble(r#"{"source": "/w/none.asm"}"#, &[]);
+    assert_eq!(c, rust);
+    assert_eq!(json(&c)["exit"], 1);
+}
+
+#[test]
+fn assemble_reports_an_error_diagnostic() {
+    let src = ".cpu sc61860\n.org 0x8030\nlia Y\n";
+    let (c, rust) = assemble(r#"{"source": "/w/main.asm"}"#, &[("/w/main.asm", src)]);
+    assert_eq!(c, rust);
+    let a = json(&c);
+    assert_eq!(a["exit"], 1);
+    let d = &a["diagnostics"][0];
+    assert_eq!((d["severity"].as_str(), d["file"].as_str(), d["line"].as_i64()), (Some("error"), Some("/w/main.asm"), Some(3)));
+    assert!(a["rendered"].as_str().unwrap().contains("main.asm:3:"), "{a}");
+    assert_eq!(a["files"], serde_json::json!([]));
+}
+
+#[test]
+fn assemble_writes_the_loadable_tape() {
+    let src = ".cpu sc61860\n.machine pc1403\n.include \"x.inc\"\n.org 0x8030\nlia X\nrtn\n";
+    let (c, rust) = assemble(r#"{"source": "/w/main.asm", "name": "demo"}"#, &[("/w/main.asm", src), INC]);
+    assert_eq!(c, rust);
+    let a = json(&c);
+    assert_eq!(a["exit"], 0, "{a}");
+    let paths: Vec<&str> = a["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect();
+    assert_eq!(paths, ["/w/main.tap"]);
+}
+
+#[test]
+fn assemble_bad_requests_have_cuasms_shape() {
+    let keys = |v: &serde_json::Value| {
+        let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+        k.sort();
+        k
+    };
+    // cuasm's own bad request, for the shape.
+    let (c, rust) = assemble(r#"{"source": ""}"#, &[]);
+    assert_eq!(c, rust);
+    let theirs = json(&c);
+    assert_eq!(theirs["exit"], 2);
+
+    let p = unsafe { cuasm_assemble(ptr::null(), Some(disk_read), ptr::null_mut()) };
+    let null = json(unsafe { CStr::from_ptr(p) }.to_str().unwrap());
+    unsafe { cuasm_free(p) };
+    let bad = [0x7B_u8, 0xFF, 0x7D, 0]; // "{\xFF}"
+    let p = unsafe { cuasm_assemble(bad.as_ptr() as *const c_char, None, ptr::null_mut()) };
+    let utf8 = json(unsafe { CStr::from_ptr(p) }.to_str().unwrap());
+    unsafe { cuasm_free(p) };
+    for (a, msg) in [(&null, "request: NULL"), (&utf8, "request: not UTF-8")] {
+        assert_eq!(keys(a), keys(&theirs));
+        assert_eq!((a["ok"].as_bool(), a["exit"].as_i64(), a["error"].as_str()), (Some(false), Some(2), Some(msg)));
+        assert_eq!(a["rendered"].as_str().unwrap(), format!("cuasm: error: {msg}\n"));
+    }
+    unsafe { cuasm_free(ptr::null_mut()) }; // ignored
+}
+
+#[test]
+fn assemble_without_a_callback_finds_no_file() {
+    let req = CString::new(r#"{"source": "/w/main.asm"}"#).unwrap();
+    let p = unsafe { cuasm_assemble(req.as_ptr(), None, ptr::null_mut()) };
+    let a = json(unsafe { CStr::from_ptr(p) }.to_str().unwrap());
+    unsafe { cuasm_free(p) };
+    assert_eq!(a["exit"], 1, "{a}");
 }

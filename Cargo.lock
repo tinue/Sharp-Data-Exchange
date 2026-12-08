@@ -1075,6 +1075,7 @@ dependencies = [
  "anyhow",
  "cbindgen",
  "cuasm",
+ "serde_json",
  "sharpdx",
 ]
 
