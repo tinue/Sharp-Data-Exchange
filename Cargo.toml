@@ -11,7 +11,7 @@ resolver = "2"
 members = ["crates/sharpdx", "crates/sharpdx-ffi", "crates/sde"]
 
 [workspace.package]
-version = "0.4.5"
+version = "0.4.6"
 edition = "2021"
 authors = ["Martin Erzberger <martin@erzberger.ch>"]
 license = "GPL-3.0-or-later"
