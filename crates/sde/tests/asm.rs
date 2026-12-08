@@ -1,0 +1,101 @@
+//! `sde convert X.asm` and `sde put X.asm`: assembled by the cuasm library, the same bytes
+//! as `cuasm -f load`. Drives the real binary in a scratch directory (also its `HOME`).
+#![cfg(feature = "cli")]
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn scratch(test: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("sde_asm_{test}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("inc")).unwrap();
+    std::fs::write(dir.join("inc/rom.inc"), "VAL = 0x41\n").unwrap();
+    std::fs::write(dir.join("prog.asm"), PC1500).unwrap();
+    std::fs::write(dir.join("bad.asm"), ".cpu sc61860\n.machine pc1403\n.org 0x8030\nlia UNDEFINED\n").unwrap();
+    dir
+}
+
+const PC1500: &str = ".cpu lh5801\n.machine pc1500\n.include \"rom.inc\"\n.entry GO\n.org 0x40C5\nGO: lda (x)\nlda (VAL)\nrtn\n";
+
+fn sde(dir: &Path, args: &[&str]) -> (bool, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_sde"))
+        .args(args)
+        .current_dir(dir)
+        .env("HOME", dir)
+        .env("USERPROFILE", dir)
+        .output()
+        .unwrap();
+    (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+/// What cuasm's library builds for `prog.asm`: the loadable file of its one output.
+fn cuasm_loadable(dir: &Path, name: Option<&str>) -> Vec<u8> {
+    struct Disk(PathBuf);
+    impl cuasm::Resolver for Disk {
+        fn load(&mut self, _: Option<&str>, path: &str) -> Result<cuasm::SourceText, String> {
+            let p = if path.ends_with(".inc") { self.0.join("inc").join(path) } else { self.0.join(path) };
+            let text = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
+            Ok(cuasm::SourceText { path: path.to_string(), text })
+        }
+        fn load_binary(&mut self, _: Option<&str>, path: &str) -> Result<(String, Vec<u8>), String> {
+            Err(format!("{path}: no binaries here"))
+        }
+    }
+    let asm = cuasm::assemble("prog.asm", &mut Disk(dir.to_path_buf()), &cuasm::Options::default());
+    assert!(asm.ok(), "{}", asm.render_diagnostics());
+    asm.loadable(0, name).unwrap().bytes
+}
+
+#[test]
+fn convert_writes_cuasms_loadable_file() {
+    let dir = scratch("convert");
+    let (ok, out, err) = sde(&dir, &["convert", "-I", "inc", "--name", "demo", "prog.asm"]);
+    assert!(ok, "{err}");
+    assert!(out.contains("prog.ce158.bin"), "{out}");
+    let bytes = std::fs::read(dir.join("prog.ce158.bin")).unwrap();
+    assert_eq!(bytes, cuasm_loadable(&dir, Some("demo")));
+    let h = sharpdx::header::find(&bytes).unwrap();
+    assert_eq!((h.start_addr, h.run_addr), (0x40C5, 0x40C5));
+
+    // An output file of its own.
+    let (ok, _, err) = sde(&dir, &["convert", "-I", "inc", "prog.asm", "out.bin"]);
+    assert!(ok, "{err}");
+    assert_eq!(std::fs::read(dir.join("out.bin")).unwrap(), cuasm_loadable(&dir, None));
+}
+
+#[test]
+fn convert_errors_print_cuasms_diagnostics_and_write_nothing() {
+    let dir = scratch("errors");
+    let (ok, _, err) = sde(&dir, &["convert", "bad.asm"]);
+    assert!(!ok);
+    assert!(err.starts_with("bad.asm:4:5: error: undefined symbol `UNDEFINED`"), "{err}");
+    assert!(err.ends_with("error: bad.asm: 1 error; nothing written\n"), "{err}");
+    assert!(!dir.join("bad.tap").exists());
+
+    // The include not found without -I.
+    let (ok, _, err) = sde(&dir, &["convert", "prog.asm"]);
+    assert!(!ok && err.contains("cannot include rom.inc"), "{err}");
+    assert!(!dir.join("prog.ce158.bin").exists());
+
+    // Options that do not apply.
+    let (ok, _, err) = sde(&dir, &["convert", "-d", "pc1600", "-I", "inc", "prog.asm"]);
+    assert!(!ok && err.contains("do not apply to an assembly source"), "{err}");
+    let (ok, _, err) = sde(&dir, &["convert", "-I", "inc", "x.bas"]);
+    assert!(!ok && err.contains("-I only applies"), "{err}");
+}
+
+#[test]
+fn put_sends_the_loadable_file_from_memory() {
+    let dir = scratch("put");
+    let (ok, out, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1500emul", "-I", "inc", "prog.asm"]);
+    assert!(ok, "{err}");
+    assert!(err.contains("prog.asm: assembled by cuasm"), "{err}");
+    assert!(err.contains("prog.ce158.bin: machine code, CE-158 header → PC-1500"), "{err}");
+    let n = cuasm_loadable(&dir, None).len();
+    assert!(out.contains(&format!("would send {n} bytes")), "{out}");
+    assert!(!dir.join("prog.ce158.bin").exists(), "put writes no file");
+
+    let (ok, out, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1500emul", "bad.asm"]);
+    assert!(!ok && out.is_empty(), "{out}");
+    assert!(err.contains("bad.asm:4:5: error:") && err.ends_with("1 error; nothing sent\n"), "{err}");
+}

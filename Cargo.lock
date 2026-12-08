@@ -979,6 +979,7 @@ dependencies = [
  "chrono",
  "clap",
  "cpal",
+ "cuasm",
  "libc",
  "serialport",
  "sharpdx",

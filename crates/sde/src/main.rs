@@ -6,6 +6,9 @@
 //! from file content, not the name. With no `<infile>` and data on
 //! stdin, reads stdin and writes stdout.
 //!
+//! `sde convert X.asm` / `sde put X.asm` assemble a cuasm source into its loadable file
+//! (`asm` module).
+//!
 //! `sde info <file>` describes a file: content type, header, addresses, size.
 //!
 //! `sde get`/`sde put` transfer BASIC or machine-language data to/from a real Pocket
@@ -50,7 +53,7 @@ struct Cli {
 enum Command {
     /// Tokenize / de-tokenize a BASIC file, add / strip a machine-language header, or
     /// unpack a cassette WAV, offline (direction detected from content); `-f wav` writes
-    /// a cassette WAV.
+    /// a cassette WAV. An `.asm` source is assembled (cuasm) into its loadable file.
     Convert {
         /// Input file. Omit to read from stdin (writes tokenized/de-tokenized bytes to stdout).
         infile: Option<String>,
@@ -81,6 +84,10 @@ enum Command {
         /// Auto-run address for the added header (hex). Default: no auto-start.
         #[arg(long, value_parser = parse_hex_u32, requires = "start_address")]
         run_address: Option<u32>,
+        /// An `.asm` source: look for includes in DIR as well, after the including
+        /// file's directory (as cuasm's -I; may be given more than once).
+        #[arg(short = 'I', value_name = "DIR")]
+        include: Vec<String>,
         #[command(flatten)]
         verbosity: VerbosityArgs,
     },
@@ -154,7 +161,8 @@ enum Command {
     /// image (`sde put <file>... <image>.floppy.yaml:<A|B>:[NAME.EXT]`) or a host drive
     /// (`sde put <file>... <dir>`), each for its own computer (PC-1600 or PC-1403). sde
     /// decides the computer from the file and prints its decision. A cassette WAV input
-    /// (`<tape.wav>[:NAME]`) is decoded first.
+    /// (`<tape.wav>[:NAME]`) is decoded first; an `.asm` source sent to the computer is
+    /// assembled (cuasm) and its loadable file sent.
     Put {
         /// Serial: the input file. Disk image: input file(s), then the target
         /// `<image>:<side>:` (optionally with a file name for a single input). Folder:
@@ -189,6 +197,10 @@ enum Command {
         /// Auto-run address for a headerless machine-language input (hex).
         #[arg(long, value_parser = parse_hex_u32, requires = "start_address")]
         run_address: Option<u32>,
+        /// An `.asm` source: look for includes in DIR as well, after the including
+        /// file's directory (as cuasm's -I; may be given more than once).
+        #[arg(short = 'I', value_name = "DIR")]
+        include: Vec<String>,
         /// Send (or store) the file exactly as read: no header, no conversion.
         #[arg(long)]
         raw: bool,
@@ -423,7 +435,8 @@ impl Settings<'_> {
 #[derive(Args, Clone)]
 struct TapeArgs {
     /// `-f wav`: file name on the tape (default: the header's name, else the input
-    /// file's name).
+    /// file's name). An `.asm` source: the name in its loadable file's header (default:
+    /// the source's name).
     #[arg(long, value_name = "NAME")]
     name: Option<String>,
     /// `-f wav`: sample rate of a written WAV file, 16000 to 192000 (default 48000;
@@ -584,8 +597,23 @@ fn run() -> Result<()> {
         eprintln!("WARNING: ~/.sderc: {p}");
     }
     match cli.command {
-        Command::Convert { infile, outfile, device, eol, format, tape, start_address, run_address, verbosity } => {
+        Command::Convert { infile, outfile, device, eol, format, tape, start_address, run_address, include, verbosity } => {
             let verbose = verbosity.resolve(&config);
+            // An assembly source: cuasm writes its loadable file (`cuasm -f load`).
+            if let Some(source) = infile.as_deref().filter(|p| sde::asm::is_source(p)) {
+                if device.is_some() || format.is_some() || start_address.is_some() {
+                    bail!("{source}: -d, -f and --start-address do not apply to an assembly source (its .machine, .org and .entry decide)");
+                }
+                if tape.sample_rate.is_some() || tape.leader.is_some() {
+                    bail!("--sample-rate and --leader only apply with -f wav");
+                }
+                let o = sde::asm::AsmOptions { include_dirs: include, name: tape.name };
+                println!("{}", sde::asm::run_convert(source, outfile.as_deref(), &o)?);
+                return Ok(());
+            }
+            if !include.is_empty() {
+                bail!("-I only applies to an assembly source (.asm)");
+            }
             let typed: Option<Device> = device.map(Into::into);
             // Steps ① and ② for an input file (a cassette WAV carries its own computer).
             let mut kind = None;
@@ -838,11 +866,12 @@ fn run() -> Result<()> {
             device,
             port,
             format,
-            tape,
+            mut tape,
             clean,
             yes,
             start_address,
             run_address,
+            include,
             raw,
             force,
             dry_run,
@@ -850,11 +879,15 @@ fn run() -> Result<()> {
             verbosity,
         } => {
             reject_convert_only(format)?;
+
             let s = Settings { config: &config, scope: device.map(DeviceArg::scope) };
             let verbosity = verbosity.resolve(&config);
             let format = s.format(format);
             let dry_run = s.flag(dry_run, "dry-run");
             let last = inputs.last().expect("clap requires at least one input");
+            if !include.is_empty() && !(inputs.len() == 1 && sde::asm::is_source(last) && !raw) {
+                bail!("-I only applies to sending one assembly source (.asm)");
+            }
             let wav_format = format == Some(FormatArg::Wav);
             // For a disk image or folder target.
             let opts = DiskPutOptions {
@@ -891,7 +924,16 @@ fn run() -> Result<()> {
                      <image>.floppy.yaml:<side>: or a directory)"
                 );
             }
-            let input = inputs.into_iter().next().expect("one input");
+            let mut input = inputs.into_iter().next().expect("one input");
+            // An assembly source is sent as its loadable file, assembled in memory (on an
+            // error nothing is sent); `--raw` sends the text. On a disk it stays a text file.
+            if sde::asm::is_source(&input) && std::path::Path::new(&input).is_file() && !raw {
+                if start_address.is_some() {
+                    bail!("--start-address does not apply to an assembly source (its .org and .entry decide)");
+                }
+                let o = sde::asm::AsmOptions { include_dirs: include, name: tape.name.take() };
+                input = sde::asm::stand_in(&input, &o)?;
+            }
 
             // ① and ②: the file, and its computer.
             let (kind, data, certain) = put_input(&input, &config)?;
@@ -1147,7 +1189,7 @@ fn check_disk_options(device: Option<DeviceArg>, port: Option<&str>, no_flowcont
 fn put_input(arg: &str, config: &Config) -> Result<(decide::Kind, Vec<u8>, Option<Device>)> {
     let src = wav_cmd::wav_source(arg);
     let path = src.as_ref().map_or_else(|| std::path::PathBuf::from(arg), |s| s.path.clone());
-    let data = std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
+    let data = sde::asm::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
     if data.is_empty() {
         bail!("{} is empty", path.display());
     }
