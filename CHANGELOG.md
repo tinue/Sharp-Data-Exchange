@@ -34,6 +34,7 @@ GitHub release notes, so keep entries user-facing.
   `hints`, with a warning. `sde config` no longer asks about it.
 - The documentation describes the current version only: the Manual's appendix "changes
   from 0.3.x" is gone (this file keeps them, under 0.4.0).
+- `sde convert/put X.asm` and the C library's `cuasm_*` functions use cuasm 0.9.0.
 
 ## [0.4.6] - 2026-12-08
 

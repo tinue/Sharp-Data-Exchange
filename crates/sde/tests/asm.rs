@@ -104,7 +104,6 @@ fn put_sends_the_loadable_file_from_memory() {
 /// tape has no run address. Needs cuasm 0.9.0 (`.entry` under `.machine pc1403`): remove
 /// the `#[ignore]` when the cuasm pin moves past v0.7.0.
 #[test]
-#[ignore = "needs cuasm >= 0.9.0 (.entry under .machine pc1403); un-ignore at the re-pin"]
 fn put_pc1403_source_with_entry_gives_the_call_hint() {
     let dir = scratch("put1403");
     let body = ".org 0x8030\nlia 0x41\nGO: rtn\n";

@@ -272,10 +272,3 @@ alone, for the same reasons as §7.
 
 Kept on purpose: `prepare_disk_puts` repeats `check_disk_options`' PC-1500 rejection;
 `run_put_disk` / `run_put_dir` are library functions and keep their own guard.
-
-## 10. PC-1403 start address for the "CALL &XXXX" hint: the cuasm re-pin
-
-Done in code: `put --run-address` and an `.asm` source's `.entry` (`asm::stand_in`) give the
-hint, never the tape. What remains: move the cuasm pin (sde, sharpdx-ffi) to the release
-with `.entry` under `.machine pc1403` (cuasm 0.9.0), then remove the `#[ignore]` of
-`put_pc1403_source_with_entry_gives_the_call_hint` (crates/sde/tests/asm.rs).

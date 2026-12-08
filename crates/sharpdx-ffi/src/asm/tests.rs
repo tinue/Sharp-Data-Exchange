@@ -53,7 +53,6 @@ fn summary(i: &cuasm_insn) -> Summary {
 fn version_is_the_crates() {
     let v = unsafe { CStr::from_ptr(cuasm_version()) }.to_str().unwrap();
     assert_eq!(v, cuasm::VERSION);
-    assert!(v.starts_with("0.7."), "{v}");
 }
 
 #[test]
