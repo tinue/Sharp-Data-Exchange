@@ -6,7 +6,7 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 
 ## [Unreleased]
 
-## [0.9.0] - WIP
+## [0.9.0] - 2026-12-08
 - **Hints:** `put` and `get` say what to set up, connect and type on the pocket computer (`--no-hints` / `hints`
   replace `--yes`); `put` names the load address and shows an `.asm` source's `.usage` lines.
 - **Assembly sources:** cuasm 0.9.0 writes plain bytes only; sde adds the header itself (`sharpdx::loadable`).
