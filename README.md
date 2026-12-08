@@ -89,7 +89,10 @@ The repository is a Cargo workspace of three crates:
 | `sharpdx-ffi` | `crates/sharpdx-ffi` | its C ABI: `libsharpdx.a`, `libsharpdx.dylib`/`.so`/`sharpdx.dll`, `include/sharpdx.h` |
 | `sde` | `crates/sde` | the `sde` program (serial, audio, disk-image and setup code) |
 
-A plain `cargo build --release` builds all three.
+A plain `cargo build --release` builds all three. The C library's feature `asm`
+(`cargo build --release -p sharpdx-ffi --features asm`, as in the release archives) adds
+the disassembler of [cuasm](https://github.com/tinue/Calc-U-Asm): see
+[library.md](library.md#disassembler-feature-asm).
 
 ---
 

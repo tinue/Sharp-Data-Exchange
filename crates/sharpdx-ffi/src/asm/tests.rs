@@ -1,0 +1,223 @@
+//! `cuasm_decode` / `cuasm_version` through their C signatures.
+
+use std::ffi::{c_char, c_void, CStr, CString};
+use std::ptr;
+
+use super::*;
+use crate::sde_last_error;
+
+fn blank() -> cuasm_insn {
+    cuasm_insn {
+        len: 0,
+        flow: cuasm_flow::None,
+        target: 0,
+        has_target: false,
+        undoc: false,
+        data: false,
+        text: [0x55; CUASM_TEXT_SIZE],
+    }
+}
+
+fn decode_with(cpu: &str, addr: u16, bytes: &[u8], name: cuasm_name_fn, ctx: *mut c_void) -> Result<cuasm_insn, i32> {
+    let cpu = CString::new(cpu).unwrap();
+    let mut out = blank();
+    let rc = unsafe { cuasm_decode(cpu.as_ptr(), addr, bytes.as_ptr(), bytes.len(), name, ctx, &mut out) };
+    if rc == 0 {
+        Ok(out)
+    } else {
+        Err(rc)
+    }
+}
+
+fn decode(cpu: &str, addr: u16, bytes: &[u8]) -> cuasm_insn {
+    decode_with(cpu, addr, bytes, None, ptr::null_mut()).unwrap_or_else(|rc| panic!("{cpu} {bytes:02X?}: {rc}"))
+}
+
+fn text(i: &cuasm_insn) -> String {
+    unsafe { CStr::from_ptr(i.text.as_ptr()) }.to_str().unwrap().to_string()
+}
+
+fn last_error() -> String {
+    unsafe { CStr::from_ptr(sde_last_error()) }.to_string_lossy().into_owned()
+}
+
+/// (len, flow, target, undoc, data, text)
+type Summary = (u8, cuasm_flow, Option<u16>, bool, bool, String);
+
+fn summary(i: &cuasm_insn) -> Summary {
+    (i.len, i.flow, i.has_target.then_some(i.target), i.undoc, i.data, text(i))
+}
+
+#[test]
+fn version_is_the_crates() {
+    let v = unsafe { CStr::from_ptr(cuasm_version()) }.to_str().unwrap();
+    assert_eq!(v, cuasm::VERSION);
+    assert!(v.starts_with("0.5."), "{v}");
+}
+
+#[test]
+fn known_instructions() {
+    use cuasm_flow::*;
+    let s = |t: &str| t.to_string();
+    let cases: &[(&str, u16, &[u8], Summary)] = &[
+        ("sc61860", 0x4000, &[0x02, 0x12], (2, None, Option::None, false, false, s("lia 0x12"))),
+        ("sc61860", 0x4002, &[0x78, 0x40, 0x10], (3, Call, Some(0x4010), false, false, s("call 0x4010"))),
+        ("lh5801", 0x4000, &[0xBE, 0x12, 0x34], (3, Call, Some(0x1234), false, false, s("sjp 0x1234"))),
+        ("lh5801", 0x4003, &[0xCD, 0xC0], (2, Vector, Some(0xFFC0), false, false, s("vmj 0xC0"))),
+        ("lh5801", 0x4005, &[0x9A], (1, Return, Option::None, false, false, s("rtn"))),
+        ("lh5803", 0x4000, &[0xFD, 0x81], (2, None, Option::None, false, false, s("sie"))),
+        ("lh5801", 0x4000, &[0xFD, 0xE9, 0x12, 0x34, 0x56], (5, None, Option::None, false, false, s("ani #(0x1234), 0x56"))),
+        ("z80", 0x4000, &[0xCD, 0x34, 0x12], (3, Call, Some(0x1234), false, false, s("call 0x1234"))),
+        ("z80", 0x4000, &[0xC9], (1, Return, Option::None, false, false, s("ret"))),
+        ("z80", 0x4000, &[0xE9], (1, Indirect, Option::None, false, false, s("jp (hl)"))),
+        ("z80u", 0x4000, &[0xDD, 0x7C], (2, None, Option::None, true, false, s("ld a, ixh"))),
+        ("z80u", 0x4000, &[0xDD, 0xCB, 0x12, 0x46], (4, None, Option::None, false, false, s("bit 0, (ix + 0x12)"))),
+        // the CPU name in any case
+        ("Z80", 0x4000, &[0x76], (1, Halt, Option::None, false, false, s("halt"))),
+    ];
+    for (cpu, addr, bytes, want) in cases {
+        assert_eq!(&summary(&decode(cpu, *addr, bytes)), want, "{cpu} {bytes:02X?}");
+    }
+}
+
+#[test]
+fn data_cases() {
+    use cuasm_flow::None;
+    let s = |t: &str| t.to_string();
+    let cases: &[(&str, &[u8], Summary)] = &[
+        // an alternative opcode of a mnemonic
+        ("sc61860", &[0xCD], (1, None, Option::None, true, true, s(".db 0xCD ; nopw"))),
+        // a duplicate opcode; an undocumented one under .cpu z80
+        ("z80", &[0xED, 0x4C], (2, None, Option::None, true, true, s(".db 0xED, 0x4C ; neg"))),
+        ("z80", &[0xDD, 0x7C], (2, None, Option::None, true, true, s(".db 0xDD, 0x7C ; ld a, ixh"))),
+        ("none", &[0x00, 0x01], (1, None, Option::None, false, true, s(".db 0x00 ; unknown opcode"))),
+    ];
+    for (cpu, bytes, want) in cases {
+        assert_eq!(&summary(&decode(cpu, 0, bytes)), want, "{cpu} {bytes:02X?}");
+    }
+    // an LH5801 opcode it does not know
+    let i = decode("lh5801", 0, &[0xFD, 0x00]);
+    assert!(i.data && text(&i).ends_with("; unknown opcode"), "{}", text(&i));
+}
+
+#[test]
+fn too_few_bytes_says_how_many() {
+    for (cpu, bytes, need) in [
+        ("sc61860", &[0x78, 0x40][..], 3),
+        ("lh5801", &[0xBE][..], 3),
+        ("lh5803", &[0xFD][..], 2),
+        ("lh5801", &[0xFD, 0xE9, 0x12, 0x34][..], 5),
+        ("z80", &[0xCD][..], 3),
+        ("z80u", &[0xDD, 0xCB][..], 4),
+        ("z80", &[][..], 1),
+    ] {
+        assert_eq!(decode_with(cpu, 0, bytes, None, ptr::null_mut()).err(), Some(need), "{cpu} {bytes:02X?}");
+    }
+    // *out stays untouched; NULL bytes with n == 0 is an empty buffer, not an error
+    let c = CString::new("z80").unwrap();
+    let mut out = blank();
+    assert_eq!(unsafe { cuasm_decode(c.as_ptr(), 0, ptr::null(), 0, None, ptr::null_mut(), &mut out) }, 1);
+    assert_eq!(out.len, 0);
+}
+
+/// The callback's context: names for some addresses, and the addresses it was asked.
+struct Ctx {
+    names: Vec<(u16, CString)>,
+    asked: Vec<u16>,
+}
+
+unsafe extern "C" fn lookup(ctx: *mut c_void, addr: u16) -> *const c_char {
+    let ctx = &mut *(ctx as *mut Ctx);
+    ctx.asked.push(addr);
+    ctx.names.iter().find(|(a, _)| *a == addr).map_or(ptr::null(), |(_, n)| n.as_ptr())
+}
+
+#[test]
+fn names_through_the_callback() {
+    let mut ctx = Ctx {
+        names: vec![
+            (0x1234, CString::new("MAIN").unwrap()),
+            (0x7A00, CString::new("BUF").unwrap()),
+            (0x0015, CString::new("").unwrap()), // "" is no name
+            (0x0040, CString::new("PORT").unwrap()),
+        ],
+        asked: Vec::new(),
+    };
+    let p = &mut ctx as *mut Ctx as *mut c_void;
+    let t = |cpu: &str, bytes: &[u8]| text(&decode_with(cpu, 0x4000, bytes, Some(lookup), p).unwrap());
+    assert_eq!(t("z80", &[0xCD, 0x34, 0x12]), "call MAIN");
+    assert_eq!(t("z80", &[0x3A, 0x00, 0x7A]), "ld a, (BUF)");
+    assert_eq!(t("z80", &[0x21, 0x15, 0x00]), "ld hl, 0x0015");
+    assert_eq!(t("lh5801", &[0xBE, 0x12, 0x34]), "sjp MAIN");
+    assert_eq!(t("sc61860", &[0x78, 0x12, 0x34]), "call MAIN");
+    // bytes and ports are never named
+    assert_eq!(t("z80", &[0x3E, 0x40]), "ld a, 0x40");
+    assert_eq!(t("z80", &[0xD3, 0x40]), "out (0x40), a");
+    // .db: the comment's instruction is named as well
+    assert_eq!(t("z80", &[0xED, 0x63, 0x34, 0x12]), ".db 0xED, 0x63, 0x34, 0x12 ; ld (MAIN), hl");
+    assert_eq!(ctx.asked, [0x1234, 0x7A00, 0x0015, 0x1234, 0x1234, 0x1234]);
+}
+
+#[test]
+fn null_callback_prints_numbers() {
+    let i = decode_with("z80", 0, &[0xCD, 0x34, 0x12], None, ptr::null_mut()).unwrap();
+    assert_eq!(text(&i), "call 0x1234");
+}
+
+#[test]
+fn long_names_are_cut_at_a_character_boundary() {
+    // "call " and 30 two-byte characters: 65 bytes; 63 would end inside the 30th.
+    let mut ctx = Ctx { names: vec![(0x1234, CString::new("é".repeat(30)).unwrap())], asked: Vec::new() };
+    let p = &mut ctx as *mut Ctx as *mut c_void;
+    let i = decode_with("z80", 0, &[0xCD, 0x34, 0x12], Some(lookup), p).unwrap();
+    assert_eq!(text(&i), format!("call {}", "é".repeat(29)));
+    assert_eq!(i.text[63], 0);
+}
+
+#[test]
+fn bad_arguments() {
+    let mut out = blank();
+    let bytes = [0u8];
+    let c = CString::new("pdp11").unwrap();
+    let rc = unsafe { cuasm_decode(c.as_ptr(), 0, bytes.as_ptr(), 1, None, ptr::null_mut(), &mut out) };
+    assert_eq!(rc, SDE_ERR);
+    assert_eq!(last_error(), "unknown CPU 'pdp11'");
+    assert_eq!(out.len, 0, "*out untouched");
+
+    let z = CString::new("z80").unwrap();
+    for rc in unsafe {
+        [
+            cuasm_decode(ptr::null(), 0, bytes.as_ptr(), 1, None, ptr::null_mut(), &mut out),
+            cuasm_decode(z.as_ptr(), 0, bytes.as_ptr(), 1, None, ptr::null_mut(), ptr::null_mut()),
+            cuasm_decode(z.as_ptr(), 0, ptr::null(), 1, None, ptr::null_mut(), &mut out),
+        ]
+    } {
+        assert_eq!(rc, SDE_ERR_ARGS);
+    }
+    // a good call clears the last error
+    assert!(decode_with("z80", 0, &bytes, None, ptr::null_mut()).is_ok());
+    assert_eq!(last_error(), "");
+}
+
+/// No instruction's text without names comes near 63 bytes, and none is longer than 5
+/// bytes: every first and second byte, with a few bytes after them, for every CPU.
+#[test]
+fn texts_fit_without_names() {
+    let mut longest = (0, String::new());
+    for cpu in ["sc61860", "lh5801", "lh5803", "z80", "z80u", "none"] {
+        for b0 in 0..=255u8 {
+            for b1 in 0..=255u8 {
+                for (b2, b3) in [(0x00, 0x00), (0xFF, 0xFF), (0x80, 0x46)] {
+                    let i = decode(cpu, 0xFFFE, &[b0, b1, b2, b3, 0x12]);
+                    assert!(i.len <= 5);
+                    let t = text(&i);
+                    if t.len() > longest.0 {
+                        longest = (t.len(), format!("{cpu}: {t}"));
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("longest text: {longest:?}");
+    assert!(longest.0 <= 50, "{longest:?}");
+}

@@ -28,6 +28,10 @@ mod info;
 pub use info::*;
 mod wav;
 pub use wav::*;
+#[cfg(feature = "asm")]
+mod asm;
+#[cfg(feature = "asm")]
+pub use asm::*;
 
 #[cfg(test)]
 mod tests;

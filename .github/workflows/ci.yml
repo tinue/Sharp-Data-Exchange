@@ -47,6 +47,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --workspace --all-targets
       - run: cargo test --workspace
+      # sharpdx-ffi's feature `asm` (the cuasm_* functions).
+      - run: cargo test --workspace --all-features
       # The serial-free lib that release archives ship (see release.yml), and sde's
       # modules without their transports.
       - run: cargo test --workspace --no-default-features

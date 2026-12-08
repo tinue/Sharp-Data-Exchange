@@ -13,6 +13,15 @@ GitHub release notes, so keep entries user-facing.
 
 ## [0.4.4] - WIP
 
+### Added
+
+- C library: the disassembler of [cuasm](https://github.com/tinue/Calc-U-Asm) 0.5.0
+  (SC61860, LH5801/LH5803, Z80 with or without its undocumented instructions), behind
+  the `sharpdx-ffi` feature `asm`: `cuasm_decode` decodes one instruction into a
+  `cuasm_insn` (length, control flow, target, cuasm text, with names from a callback),
+  `cuasm_version` gives cuasm's version. The header always declares them; the release
+  archives' libraries are built with the feature. See library.md, "Disassembler".
+
 ### Changed
 
 - License: sde and the library are now under the GNU General Public License, version 3

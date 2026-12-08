@@ -26,6 +26,7 @@ checks:
   - cargo clippy --workspace --all-targets --all-features -- -D warnings
   - cargo build --release --workspace
   - cargo test --workspace
+  - cargo test --workspace --all-features   # sharpdx-ffi's feature `asm`
 
 release:
   # Pushing the real tag doesn't trigger release.yml (only "-pre" tags do),

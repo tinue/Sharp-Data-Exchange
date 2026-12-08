@@ -660,6 +660,12 @@ fn header_is_current() {
         "sde_file_info",
         "SdeFileInfo",
         "SDE_PROBLEM_FATAL",
+        // declared with or without the feature `asm`
+        "cuasm_decode",
+        "cuasm_version",
+        "cuasm_insn",
+        "cuasm_name_fn",
+        "CUASM_FLOW_VECTOR",
     ] {
         assert!(h.contains(sym), "generated header missing {sym}");
     }
