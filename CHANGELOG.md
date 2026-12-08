@@ -29,6 +29,8 @@ GitHub release notes, so keep entries user-facing.
 - `-y` / `--yes` and the setting `yes` are gone: `--no-hints` (or `hints = false`) sends at
   once, without hints or waiting. A `yes` in `~/.sderc` is still read, as the reverse of
   `hints`, with a warning. `sde config` no longer asks about it.
+- The documentation describes the current version only: the Manual's appendix "changes
+  from 0.3.x" is gone (this file keeps them, under 0.4.0).
 
 ## [0.4.6] - 2026-12-08
 

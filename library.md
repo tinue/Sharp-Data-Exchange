@@ -630,7 +630,7 @@ values at the end (`SDE_DEVICE_PC1403 = 2`, `SDE_DEVICE_PC1401 = 3`, `SDE_CONTEN
 `sde_file_kind` tokens (whose list says new ones may be added) and new structs leave
 every existing symbol, value and struct layout as it was. A caller compiled against an
 older header keeps working; one that `switch`es over `SdeContent` should expect values
-it does not know. (0.3.6 added the PC-1403 this way; it changed nothing existing.) `sde_version()` reports the build you linked; pin
+it does not know. `sde_version()` reports the build you linked; pin
 an exact release. Once the project reaches `1.0.0` it follows semver and the
 `sde_*` ABI becomes stable.
 

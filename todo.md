@@ -43,7 +43,7 @@ support abbreviations. Same research as item 2, for the PC-1600:
 
 ## 5. Disk/card images: open items
 
-Floppy images (CE-1600F `.floppy.yaml`) are supported since 0.2.3; layering and the
+Floppy images (CE-1600F `.floppy.yaml`) are supported; layering and the
 settled ROM facts are in `crates/sharpdx/src/diskfs/` and `PC-1600-Filesystem.md` §5.4.
 
 - [ ] **RAM-disk cards** (CE-1601M, superRAM …): geometry from the `55 80` boot sector,

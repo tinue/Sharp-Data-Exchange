@@ -1,8 +1,5 @@
 # sde User Manual
 
-> This manual describes sde 0.4.0. [Appendix B](#appendix-b-changes-from-03x) lists what
-> changed from 0.3.x.
-
 sde moves programs between your computer and a Sharp pocket computer: PC-1500, PC-1500A,
 PC-1600 and PC-1403. Most of the time you only name a file:
 
@@ -883,31 +880,3 @@ stereo input may take the plug on either side.
 
 Troubleshooting for these connections: [README](../README.md#troubleshooting).
 
----
-
-## Appendix B: changes from 0.3.x
-
-Everything not listed here works as it did in 0.3.x.
-
-| Area | 0.3.x | 0.4.0 |
-|---|---|---|
-| File extension | ignored | assumed first; the file is checked again without it if the content doesn't fit ([2.2](#22-what-is-the-file)) |
-| `.bas` listing check | always strict | relaxed under `.bas` (lines start with line numbers) |
-| `.txt` that looks like a listing | tokenized by `put` | stays text |
-| Bare `.img` | only with `-d pc1403` | dialect found from the line structure |
-| Device without a header | `-d`, else `pc1500` | clues, then the setting `device` (built-in `pc1500, pc1600, pc1403`, so with no settings the result only changes where a clue rules the PC-1500 out) |
-| PC-1403 | `convert` and `info` only | `put` over audio. Tapes read and written (`.wav`). Floppy images and host drives. |
-| Floppy images, host drives | PC-1600 only; CE-158 files refused | for the PC-1600 and the PC-1403; each file stored for the computer found in step ②; the PC-1500 is ruled out |
-| `get` from a host drive | not possible (`convert` per file) | `get <folder>:<NAME\|pattern>`, with wildcards |
-| `get` from a tape WAV | `get tape.wav` | `convert tape.wav`; `get` only moves files |
-| `get` over serial | `-d`, else PC-1500; port found automatically | port first (none or several: stop, no fallback to the audio input), then the computer from the port or `device`, then the file from its header |
-| `get` through audio | not possible | `get -d pc1403` (or any computer whose link is audio) decodes the tape from the audio input while it plays |
-| Links | `-f wav` per command; `pc1600emul` as a device | a list of links per computer; `pc1600emul` is short for the PC-1600 plus the emulator link |
-| Emulator | always assumed present for `pc1600emul`; `/tmp` | used when its socket file exists; one socket per interface (RS-232C: PC-1600, CE-158: PC-1500, `pc1500emul`) in `~/Calc-U-1600` |
-| Audio output | the system default only | `audio.output`, `--port`, `config pick` |
-| Ports | automatic, or `--port` | also assigned per computer, which identifies the computer too |
-| Decision line | only with `-v` | always printed |
-| Ambiguity | default `pc1500`, or error for ports | error that names the deciding option and setting |
-| `get` of machine code over serial | error unless `-f binary` | written as binary automatically |
-| Settings | `verbose`, `pc1600emul.port` | every option except five; per computer; `list`, `unset`, `pick`; keys checked |
-| One-off settings | — | `--set key=value` |

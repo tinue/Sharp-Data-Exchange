@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn pc1600emul_paces_byte_by_byte_with_no_segment_pause() {
         let mut t = FakeSerial::new();
-        // header_len=0 for simplicity; payload contains what used to be a segment marker.
+        // header_len=0 for simplicity; the payload holds the bytes of a segment marker (FF 00 00).
         let payload = [0x01u8, 0x02, 0xFF, 0x00, 0x00, 0x03];
         send_data(&mut t, PocketDevice::Pc1600Emul, 0, &payload, false).unwrap();
         assert_eq!(t.written, payload);

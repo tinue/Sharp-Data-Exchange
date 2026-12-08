@@ -225,8 +225,8 @@ mod tests {
     fn scanner_prefix_match_agrees_with_lookup_on_collisions() {
         // The ROM-style scanner path (`longest_keyword_prefix`) must resolve a
         // same-name collision to the same keyword `lookup()` does -- the later
-        // pool entry. Regression: PC-1600 `LCURSOR` / `LINE` used to match the
-        // earlier CE-150 entry here while `lookup()` returned the native one.
+        // pool entry: PC-1600 `LCURSOR` / `LINE` resolve to the native keyword, not
+        // the earlier CE-150 entry.
         let r = pc1600();
         for name in ["LCURSOR", "LINE", "GLCURSOR", "COLOR", "SORGN"] {
             let via_scan = r.longest_keyword_prefix(name.as_bytes()).unwrap().code;

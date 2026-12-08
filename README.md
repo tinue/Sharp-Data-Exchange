@@ -7,7 +7,7 @@ floppy images and host drives of the [Calc-U](https://github.com/tinue/Calc-U-16
 emulators (CE-1600F, CE-140F), read and write cassette-tape WAV files, and tokenize /
 de-tokenize BASIC listings offline. No Java runtime, a single self-contained binary.
 
-**No options needed** (0.4.0): `sde put globe.bas` works out which computer the program is
+**No options needed**: `sde put globe.bas` works out which computer the program is
 for (from a header, its keywords and characters, the ports plugged in), how to reach it and
 on which port, and prints its decision on one line. Every option can be made a setting, per
 computer. The [**User Manual**](docs/Manual.md) describes how sde decides, every option and
