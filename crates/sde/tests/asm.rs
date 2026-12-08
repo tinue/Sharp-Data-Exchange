@@ -99,3 +99,21 @@ fn put_sends_the_loadable_file_from_memory() {
     assert!(!ok && out.is_empty(), "{out}");
     assert!(err.contains("bad.asm:4:5: error:") && err.ends_with("1 error; nothing sent\n"), "{err}");
 }
+
+/// `sde put X.asm` for a PC-1403: the source's `.entry` names the start in the hint; the
+/// tape has no run address. Needs cuasm 0.9.0 (`.entry` under `.machine pc1403`): remove
+/// the `#[ignore]` when the cuasm pin moves past v0.7.0.
+#[test]
+#[ignore = "needs cuasm >= 0.9.0 (.entry under .machine pc1403); un-ignore at the re-pin"]
+fn put_pc1403_source_with_entry_gives_the_call_hint() {
+    let dir = scratch("put1403");
+    let body = ".org 0x8030\nlia 0x41\nGO: rtn\n";
+    std::fs::write(dir.join("a.asm"), format!(".cpu sc61860\n.machine pc1403\n{body}")).unwrap();
+    std::fs::write(dir.join("b.asm"), format!(".cpu sc61860\n.machine pc1403\n.entry GO\n{body}")).unwrap();
+    let (ok, without, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1403", "-f", "wav", "--name", "p", "a.asm"]);
+    assert!(ok && !err.contains("CALL"), "{err}");
+    let (ok, with, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1403", "-f", "wav", "--name", "p", "b.asm"]);
+    assert!(ok, "{err}");
+    assert!(err.contains("To start it, type CALL &8032"), "{err}");
+    assert_eq!(with.replace("b.tap", "a.tap"), without, "the same tape");
+}

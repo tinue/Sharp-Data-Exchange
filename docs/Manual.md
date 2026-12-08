@@ -448,7 +448,7 @@ sde put [options] <file>... <host drive folder>[:]
 | `-f binary` | tokenize a file even though it was found to be text |
 | `-f wav` | play the file as a tape through the audio output, whatever the link |
 | `--start-address <hex>` | *not a setting.* Load address for machine code without a header (PC-1600: 24 bits, bank in the top byte, for example `1C000`) |
-| `--run-address <hex>` | *not a setting.* Start address after loading. Default: no auto-start. |
+| `--run-address <hex>` | *not a setting.* Start address after loading. Default: no auto-start. A PC-1403 tape has no run address: there it only names the start for the hint after a `put` ("To start it, type CALL &XXXX") and is not on the tape. |
 | `-I <dir>` | *not a setting.* An `.asm` source: look for its includes in `<dir>` as well (repeatable). See [3.8](#38-assembly-sources-asm). |
 | `--raw` | *not a setting.* Send or store the file exactly as it is: no header, no conversion (an `.asm` source is sent as text) |
 | `--force` | *not a setting.* Floppy image or host drive: replace a file of the same name, even a write-protected one |
@@ -589,7 +589,8 @@ sends it as text.
 
 Only `-I` (includes are looked for there too, after the including file's directory) and
 `--name` (the name in the header) reach the assembler; the addresses come from `.org` and
-`.entry`, so `-d`, `-f` and `--start-address` do not apply. Listings, debug info and the
+`.entry`, so `-d`, `-f` and `--start-address` do not apply. On a PC-1403 `.entry` is not on
+the tape (it has no run address); `put` names it in its hint, as for `--run-address`. Listings, debug info and the
 other options are the `cuasm` program's. Diagnostics are printed as cuasm prints them; on an
 error nothing is written or sent.
 
@@ -847,7 +848,8 @@ at once, without saying what to type or waiting for Enter.
 set up (only the side the transfer uses: a `put` never asks for `SNDSTAT`, a `get` never for
 `RCVSTAT`), what to connect, and what to type. A `put` then waits for Enter, so the pocket
 computer can be made ready first. For PC-1403 machine code, which a tape can't start by itself,
-`put` also says how to start it, but only when the start address is known.
+`put` also says how to start it ("To start it, type CALL &XXXX"), but only when the start address
+is known: `--run-address`, or the `.entry` of an `.asm` source. Neither goes on the tape.
 `--no-hints` (or `hints = false`) turns all of this off, and then nothing waits.
 
 **PC-1500 / PC-1500A** (CE-158X): `SETDEV U1,CI,CO` after each power-on.

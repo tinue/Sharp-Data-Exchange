@@ -378,6 +378,17 @@ pub fn run_convert_to_wav(
 
 // ── put -f wav: play through the audio output ─────────────────────────────
 
+/// `put` to a tape: the run address for the tape, and the entry for the hint after
+/// playing. A PC-1403 tape has no run address (CSAVE M saves only start and length), so
+/// there `--run-address`, else the source's `.entry`, only names where the program starts
+/// ("To start it, type CALL &XXXX"); other computers keep it in their header.
+pub fn run_and_entry(device: Device, run_address: Option<u32>, asm_entry: Option<u32>) -> (Option<u32>, Option<u32>) {
+    match device {
+        Device::Pc1403 => (None, run_address.or(asm_entry)),
+        _ => (run_address, None),
+    }
+}
+
 #[cfg(feature = "audio")]
 pub struct PlayOptions {
     /// The computer the tape is for (inputs without a header are tokenized for it).
@@ -452,6 +463,9 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
         };
         let through = o.output.as_ref().map_or("the default audio output".to_string(), |n| format!("\"{n}\""));
         hint(o);
+        if let Some(after) = crate::hints::after_put(device, what, o.entry).filter(|_| o.hints) {
+            eprintln!("{after}");
+        }
         return Ok(format!("Dry run: would play {names} ({fmt} tape, {secs:.1} s) through {through}; nothing played"));
     }
 
@@ -617,6 +631,20 @@ fn file_stem(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PC-1403: `--run-address` (or the source's `.entry`) only names the start for the hint;
+    /// the tape is the one without it. Other computers keep it for their header.
+    #[test]
+    fn pc1403_run_address_is_the_entry_only() {
+        assert_eq!(run_and_entry(Device::Pc1403, Some(0x8032), Some(0x8031)), (None, Some(0x8032)));
+        assert_eq!(run_and_entry(Device::Pc1403, None, Some(0x8031)), (None, Some(0x8031)));
+        assert_eq!(run_and_entry(Device::Pc1500, Some(0x40C5), None), (Some(0x40C5), None));
+        let o = TapeOptions { name: Some("P".into()), sample_rate: DEFAULT_SAMPLE_RATE, leader: Leader::Default };
+        let raw = [0x02, 0x41, 0x37];
+        let tape = |run| tape_files_from(&raw, "p.bin", Device::Pc1403, Some(0x8030), run, &o).map(|f| wav::to_image(&f[0]).unwrap());
+        let (run, _) = run_and_entry(Device::Pc1403, Some(0x8032), None);
+        assert_eq!(tape(run).unwrap(), tape(None).unwrap());
+    }
 
     #[test]
     fn leader_values() {

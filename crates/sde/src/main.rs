@@ -963,6 +963,7 @@ fn run() -> Result<()> {
                 );
             }
             let mut input = inputs.into_iter().next().expect("one input");
+            let mut asm_entry = None;
             // An assembly source is sent as its loadable file, assembled in memory (on an
             // error nothing is sent); `--raw` sends the text. On a disk it stays a text file.
             if sde::asm::is_source(&input) && std::path::Path::new(&input).is_file() && !raw {
@@ -970,7 +971,7 @@ fn run() -> Result<()> {
                     bail!("--start-address does not apply to an assembly source (its .org and .entry decide)");
                 }
                 let o = sde::asm::AsmOptions { include_dirs: include, name: tape.name.take() };
-                input = sde::asm::stand_in(&input, &o)?;
+                (input, asm_entry) = sde::asm::stand_in(&input, &o)?;
             }
 
             // ① and ②: the file, and its computer.
@@ -1038,6 +1039,7 @@ fn run() -> Result<()> {
                 if no_flowcontrol || raw || force {
                     bail!("--no-flowcontrol, --raw and --force do not apply to a tape");
                 }
+                let (run_address, entry) = wav_cmd::run_and_entry(d.device, run_address, asm_entry);
                 let o = wav_cmd::PlayOptions {
                     device: Some(d.device),
                     output: match &route {
@@ -1049,7 +1051,7 @@ fn run() -> Result<()> {
                     tape: tape.options(&s),
                     clean: s.flag(clean, "clean"),
                     hints: hints.resolve(&s),
-                    entry: None,
+                    entry,
                     dry_run,
                     verbose: verbosity,
                 };

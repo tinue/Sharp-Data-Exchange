@@ -186,6 +186,26 @@ mod cli {
             .contains("but -d says PC-1403"));
     }
 
+    /// PC-1403 machine code: `--run-address` is not on the tape (CSAVE M has none) but names
+    /// the start in the hint after `put`: "To start it, type CALL &XXXX".
+    #[test]
+    fn pc1403_put_run_address_gives_the_call_hint() {
+        let d = scratch("pc1403run");
+        std::fs::write(d.join("p.bin"), [0x02, 0x41, 0x37]).unwrap();
+        let put = ["put", "p.bin", "-d", "pc1403", "-f", "wav", "--dry-run", "--start-address", "0x8030"];
+        let (success, plain, err) = sde(&d, &put);
+        assert!(success && !err.contains("CALL"), "{err}");
+        let (success, out, err) = sde(&d, &[&put[..], &["--run-address", "0x8032"]].concat());
+        assert!(success, "{err}");
+        assert!(err.contains("To start it, type CALL &8032"), "{err}");
+        assert_eq!(out, plain, "the same tape");
+        let (_, _, err) = sde(&d, &[&put[..], &["--run-address", "0x8032", "--no-hints"]].concat());
+        assert!(!err.contains("CALL"), "{err}");
+        // convert writes the tape: there --run-address is still refused.
+        assert!(fails(&d, &["convert", "p.bin", "-d", "pc1403", "-f", "wav", "--start-address", "0x8030", "--run-address", "0x8032"])
+            .contains("no run address"));
+    }
+
     #[test]
     fn convert_listing_to_wav_and_back() {
         let d = scratch("convert");

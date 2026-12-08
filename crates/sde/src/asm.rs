@@ -67,10 +67,11 @@ fn errors(n: usize) -> String {
     format!("{n} error{}", if n == 1 { "" } else { "s" })
 }
 
-/// Assemble `source` into its loadable files, one per output, as `cuasm -f load` does.
+/// Assemble `source` into its loadable files, one per output, as `cuasm -f load` does, and
+/// its `.entry` (on a PC-1403 only the start for the hint: its tape has no run address).
 /// Diagnostics go to stderr in cuasm's form. `nothing` ends the error message
 /// (`nothing written`, `nothing sent`).
-pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<Vec<Loadable>> {
+pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Loadable>, Option<u32>)> {
     let mut resolver = FsResolver { include_dirs: o.include_dirs.clone() };
     let asm = cuasm::assemble(source, &mut resolver, &Options::default());
     eprint!("{}", asm.render_diagnostics());
@@ -94,13 +95,14 @@ pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<Vec<Loada
     for w in &files.warnings {
         eprint!("{}", w.render(&asm.sources));
     }
-    Ok(files.files.into_iter().map(|f| Loadable { path: f.path, bytes: f.bytes }).collect())
+    let entry = asm.entry.map(|(a, _)| a);
+    Ok((files.files.into_iter().map(|f| Loadable { path: f.path, bytes: f.bytes }).collect(), entry))
 }
 
 /// `sde convert X.asm [OUT]`: write the loadable files beside the source, or the only one
 /// to `OUT`. Returns the line to report.
 pub fn run_convert(source: &str, outfile: Option<&str>, o: &AsmOptions) -> Result<String> {
-    let files = assemble(source, o, "nothing written")?;
+    let (files, _) = assemble(source, o, "nothing written")?;
     let targets: Vec<(String, &[u8])> = match outfile {
         Some(out) if files.len() == 1 => vec![(out.to_string(), &files[0].bytes)],
         Some(_) => bail!(
@@ -128,9 +130,10 @@ static STAND_INS: Mutex<Vec<(String, Vec<u8>)>> = Mutex::new(Vec::new());
 
 /// For `put`: assemble `source` into its one loadable file, which `put` then reads (see
 /// [`read`]) under its path beside the source, as `cuasm -f load` would write it. Returns
-/// that path. A source with several outputs is refused: `put` sends one file.
-pub fn stand_in(source: &str, o: &AsmOptions) -> Result<String> {
-    let mut files = assemble(source, o, "nothing sent")?;
+/// that path and the source's `.entry` (for the PC-1403's "CALL &XXXX" hint). A source
+/// with several outputs is refused: `put` sends one file.
+pub fn stand_in(source: &str, o: &AsmOptions) -> Result<(String, Option<u32>)> {
+    let (mut files, entry) = assemble(source, o, "nothing sent")?;
     if files.len() != 1 {
         let names: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
         bail!(
@@ -144,7 +147,7 @@ pub fn stand_in(source: &str, o: &AsmOptions) -> Result<String> {
     let mut s = STAND_INS.lock().unwrap_or_else(|e| e.into_inner());
     s.retain(|(p, _)| *p != f.path);
     s.push((f.path.clone(), f.bytes));
-    Ok(f.path)
+    Ok((f.path, entry))
 }
 
 /// Read a `put` input: an assembled source's loadable file (see [`stand_in`]), else the file.
@@ -224,11 +227,16 @@ mod tests {
         let d = dir("put");
         std::fs::write(d.join("x.inc"), "X = 0x41\n").unwrap();
         std::fs::write(d.join("p.asm"), PC1403).unwrap();
-        let path = stand_in(&s(&d.join("p.asm")), &AsmOptions::default()).unwrap();
+        let (path, entry) = stand_in(&s(&d.join("p.asm")), &AsmOptions::default()).unwrap();
         assert!(path.ends_with("/p.tap"), "{path}");
+        assert_eq!(entry, None);
         assert!(!Path::new(&path).exists(), "nothing written");
         let bytes = read(Path::new(&path)).unwrap();
         assert_eq!(sharpdx::pc1403::tape::parse(&bytes).unwrap().payload, [0x02, 0x41, 0x37]);
+
+        // `.entry` comes back with the path (here a CE-158 file's run address).
+        std::fs::write(d.join("e.asm"), ".cpu lh5801\n.machine pc1500\n.entry GO\n.org 0x40C5\nrtn\nGO: rtn\n").unwrap();
+        assert_eq!(stand_in(&s(&d.join("e.asm")), &AsmOptions::default()).unwrap().1, Some(0x40C6));
 
         std::fs::write(d.join("bad.asm"), ".cpu sc61860\n.machine pc1403\n.org 0x8030\nlia Y\n").unwrap();
         let e = stand_in(&s(&d.join("bad.asm")), &AsmOptions::default()).unwrap_err();
