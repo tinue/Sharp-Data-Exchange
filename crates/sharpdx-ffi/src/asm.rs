@@ -195,15 +195,16 @@ fn bad_request(msg: &str) -> String {
     let m = msg.replace('\\', "\\\\").replace('"', "\\\"");
     format!(
         "{{\"ok\":false,\"exit\":2,\"error\":\"{m}\",\"diagnostics\":[],\"rendered\":\"cuasm: error: {m}\\n\",\
-         \"sources\":[],\"files\":[],\"symbols\":[],\"references\":[],\"includes\":[]}}"
+         \"sources\":[],\"files\":[],\"program\":null,\"symbols\":[],\"references\":[],\"includes\":[]}}"
     )
 }
 
 /// Assemble as the `cuasm` program would, by request: `request_json` is a JSON request,
 /// the result its JSON answer (cuasm's `request` module, library.md "Assembler"): the
 /// diagnostics, their rendered text, and the files the program would write (loadable
-/// files, `.bin`, listing, symbols, debug info) as base64. Nothing is written. Only in a
-/// library built with the feature `asm`.
+/// files, `.bin`, listing, symbols, debug info) as base64. Nothing is written. cuasm writes
+/// the plain bytes; the loadable files (`"formats"`, `"name"`) are made here
+/// (`asm/loadable.rs`). Only in a library built with the feature `asm`.
 ///
 /// Sources and `.incbin` files come through `read` (see `cuasm_read_fn`); `ctx` is passed
 /// to it. A NULL or non-UTF-8 request, or a panic, answers `"exit": 2` with `"error"`.
@@ -233,7 +234,7 @@ pub unsafe extern "C" fn cuasm_assemble(request_json: *const c_char, read: cuasm
                 slice(p, len).map(<[u8]>::to_vec)
             }
         };
-        cuasm::request::run(request, &mut from_c)
+        loadable::run(request, &mut from_c)
     }))
     .unwrap_or_else(|_| bad_request("panic in cuasm_assemble"));
     // JSON escapes a NUL, so the fallback is never taken.
@@ -253,6 +254,8 @@ pub unsafe extern "C" fn cuasm_free(answer: *mut c_char) {
         drop(CString::from_raw(answer));
     }
 }
+
+mod loadable;
 
 #[cfg(test)]
 mod tests;
