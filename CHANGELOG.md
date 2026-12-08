@@ -13,6 +13,23 @@ GitHub release notes, so keep entries user-facing.
 
 ## [0.9.0] - WIP
 
+### Added
+
+- `put` and `get` say what to do on the pocket computer, for the computer, link and file at
+  hand: the setup commands (only the side the transfer uses: `SETDEV U1,CI,CO`; on the
+  PC-1600 `SETCOM`, `INIT`, `OUTSTAT`, `RCVSTAT` for a `put`, `SNDSTAT` for a `get`), what to
+  connect (CE-158X, USB/UART cable, Calc-U-1600, cassette interface), and what to type
+  (`CLOAD`, `CLOADa`, `CLOADM`, `CLOADr`, `LOAD "COM1:"`, `BLOAD "COM1:"`, `CLOAD M`,
+  `CSAVE` …). A `put` then waits for Enter, on every link. Floppy images and host folders
+  get no hints.
+- Setting `hints` (default `true`, per computer), and `--hints` / `--no-hints`.
+
+### Changed
+
+- `-y` / `--yes` and the setting `yes` are gone: `--no-hints` (or `hints = false`) sends at
+  once, without hints or waiting. A `yes` in `~/.sderc` is still read, as the reverse of
+  `hints`, with a warning. `sde config` no longer asks about it.
+
 ## [0.4.6] - 2026-12-08
 
 ### Added

@@ -81,18 +81,31 @@ pocket computer are in [Appendix A](#appendix-a-the-pocket-computer-side).
 
 ### 1.3 Send a program
 
-Get the pocket computer ready to load (`CLOAD`, or `LOAD "COM1:"` on the PC-1600), then:
+sde says what to do on the pocket computer, then waits until it is ready to load:
 
 ```
 $ sde put globe.bas
 globe.bas: BASIC listing → PC-1600 (keywords: PSET, LLINE) → serial cu.usbserial-FTD4RJIR (RTS/CTS)
+On the PC-1600:
+  Connect: the USB/UART cable to the PC-1600's 15-pin serial port
+  Set up (after each power-on):
+    SETCOM "COM1:",9600,8,N,1,N,N
+    INIT "COM1:",1024
+    OUTSTAT "COM1:"
+    RCVSTAT "COM1:",28,0
+  Type: LOAD "COM1:"
+Press Enter here when it is waiting (--no-hints skips this)…
 Sent 4711 bytes.
 ```
 
 ```
 $ sde put charset.bas
 charset.bas: BASIC listing → PC-1403 (keywords: DECI) → tape via "CalDigit TS4 Audio"
-Tape: 23 s. Type CLOAD on the PC-1403, then press Enter.
+Playing "CHARSET" (BASIC program, 563 bytes): PC-1403 (CE-126P) tape, 23.0 s, on CalDigit TS4 Audio.
+On the PC-1403:
+  Connect: the audio output to the CE-126P's tape input (the plug for the recorder's EAR socket); volume high
+  Type: CLOAD
+Press Enter here when it is waiting (--no-hints skips this)…
 ```
 
 The first line is the **decision line**. sde always prints it. It shows what sde found, and
@@ -125,7 +138,10 @@ received completely, and stops at once if a checksum fails.
 
 ```
 $ sde get -d pc1403
-Waiting for the tape on "CalDigit Thunderbolt 3 Audio". Type CSAVE on the PC-1403 …
+Waiting for the tape on "CalDigit Thunderbolt 3 Audio" (PC-1403) …
+On the PC-1403:
+  Connect: the CE-126P's tape output (the plug for the recorder's MIC socket) to the audio input; input volume at maximum
+  Then type: CSAVE (CSAVE M <start>,<end> for machine code, PRINT# for data)
 "CAL" (BASIC program, 563 bytes) -> CAL.bas (tokenized BASIC (PC-1403), 684 bytes)
 ```
 
@@ -381,7 +397,7 @@ flowchart LR
 | a cassette WAV | the file on the tape | the files on the tape |
 
 Over the **audio** link, `put` turns this into a tape and plays it. Before playing, sde
-says what to type (`CLOAD`, `CLOAD M`) and waits for Enter (`-y` skips the wait).
+says what to type (`CLOAD`, `CLOAD M`) and waits for Enter (`--no-hints` skips both).
 
 On a floppy image or host drive, files are stored as the pocket computer itself saves them,
 and the PC-1600 and PC-1403 behave the same: BASIC is `NAME.BAS`, tokenized for the computer
@@ -406,6 +422,7 @@ sense for one file.
 | `-v`, `--verbose` | explain every decision on stderr: which clues ruled out what, which setting decided |
 | `-q`, `--quiet` | no explanations, even if the setting `verbose` is on |
 | `--dry-run` | decide everything and print the decision line, but send, play or write nothing |
+| `--hints`, `--no-hints` | `put` and `get` to the pocket computer: say what to set up, connect and type on it (`put`: then wait for Enter), or not. See [Appendix A](#appendix-a-the-pocket-computer-side). Default: the setting `hints`, on. |
 | `--set <key>=<value>` | use a setting for this command only, for example `--set detect.extension=off` |
 
 Help is a word, not an option: `sde help` lists the commands, `sde put help` explains `put`,
@@ -439,7 +456,6 @@ sde put [options] <file>... <host drive folder>[:]
 | `--raw` | *not a setting.* Send or store the file exactly as it is: no header, no conversion (an `.asm` source is sent as text) |
 | `--force` | *not a setting.* Floppy image or host drive: replace a file of the same name, even a write-protected one |
 | `--no-flowcontrol` | PC-1600 over serial: no RTS/CTS, pace the bytes instead (for a cable without handshake lines) |
-| `-y`, `--yes` | tape: start playing at once, don't wait for Enter |
 | `--clean` | tape from a WAV file: play a freshly encoded copy instead of the recording |
 | `--name`, `--leader`, `--sample-rate` | tape options, see [3.6](#36-tape-options) |
 
@@ -676,7 +692,6 @@ Serial port of the PC-1500 (1–2) [automatic]: 1
 …
 ── Summary ──
   device       = pc1403, pc1500
-  pc1403.yes   = true
   pc1500.port  = cu.usbserial-D30IUOSH
   audio.output = CalDigit TS4 Audio - Rear
 Write to /Users/you/.sderc? [Y/n]:
@@ -741,7 +756,7 @@ Put the computer's name in front of the key. These are the most useful ones:
 | `skip-header` | `true`, `false` | `false` | yes |
 | `leader` | seconds, `default`, `rom` | `default` | yes |
 | `sample-rate` | 16000–192000 | 48000 | yes |
-| `yes` | `true`, `false` | `false` | yes |
+| `hints` | `true`, `false` | `true` | yes |
 | `clean` | `true`, `false` | `false` | yes |
 | `dry-run` | `true`, `false` | `false` | yes |
 | `verbose` | `true`, `false` | `false` | — |
@@ -821,15 +836,22 @@ the right computer, even when the program itself doesn't show which one it is fo
 
 ```
 audio.output = CalDigit
-pc1403.yes   = true
+pc1403.hints = false
 ```
 
 `sde put charset.bas` tokenizes for the PC-1403 (if the keywords show it) and plays the tape
-at once.
+at once, without saying what to type or waiting for Enter.
 
 ---
 
 ## Appendix A: the pocket computer side
+
+`put` and `get` say all of this themselves, for the computer, link and file at hand: what to
+set up (only the side the transfer uses: a `put` never asks for `SNDSTAT`, a `get` never for
+`RCVSTAT`), what to connect, and what to type. A `put` then waits for Enter, so the pocket
+computer can be made ready first. For PC-1403 machine code, which a tape can't start by itself,
+`put` also says how to start it, but only when the start address is known.
+`--no-hints` (or `hints = false`) turns all of this off, and then nothing waits.
 
 **PC-1500 / PC-1500A** (CE-158X): `SETDEV U1,CI,CO` after each power-on.
 

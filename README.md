@@ -631,14 +631,13 @@ header, a PC-1403 `.tap`, headerless machine code with `--start-address`, a Rese
 | `--leader <SECONDS\|rom>` | Lead-in tone before each file. Default about 2 s (PC-1500) / 3 s (PC-1600); `rom`: the ROMs' own length (about 8 s / 3.3 s). |
 | `--sample-rate <HZ>` | Sample rate of a written WAV file, 16000–192000 (default 48000; below 16 kHz the PC-1600's `CLOAD` fails). Playback (`put`) uses the audio device's rate. |
 | `--clean` | `put -f wav` of a WAV: decode it and play a freshly encoded tape instead of the recording. |
-| `-y`, `--yes` | `put -f wav`: start at once instead of waiting for Enter. |
 
 **Playing to the pocket computer (`put -f wav`).** Connect the computer's headphone
 output to the cassette interface's tape input: the plug the CE-150 or CE-1600P
 normally puts into the recorder's `EAR` socket. Turn the volume up (start high and
 lower it if loading fails). `sde` prints the format, length and what to type,
 then waits for Enter: type `CLOAD` (`CLOAD M` for machine code) on the pocket computer
-first, then press Enter. A WAV input is played as recorded (resampled to the device);
+first, then press Enter (`--no-hints` plays at once). A WAV input is played as recorded (resampled to the device);
 `--clean` plays a re-encoded copy instead, which helps with a noisy recording.
 `--dry-run` reports the length without touching the audio device.
 

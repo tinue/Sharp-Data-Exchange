@@ -284,6 +284,17 @@ mod cli {
         let out = ok(&d, &["put", "depreciation.bas", "-f", "wav", "--dry-run", "--leader", "rom"]);
         assert!(out.contains("PC-1500 (CE-150) tape") && out.contains("would play"), "{out}");
         assert!(fails(&d, &["put", "depreciation.bas", "-f", "wav", "f.floppy.yaml:A:"]).contains("audio output"));
-        assert!(fails(&d, &["put", "depreciation.bas", "-d", "pc1500", "--clean", "--dry-run"]).contains("only apply to a tape"));
+        assert!(fails(&d, &["put", "depreciation.bas", "-d", "pc1500", "--clean", "--dry-run"]).contains("only applies to a tape"));
+        // -y is gone: --no-hints sends at once.
+        assert!(fails(&d, &["put", "depreciation.bas", "-f", "wav", "-y", "--dry-run"]).contains("--no-hints"));
+        // The hints come with a dry run too, on stderr; --no-hints drops them.
+        let both = |args: &[&str]| {
+            let o = std::process::Command::new(env!("CARGO_BIN_EXE_sde")).args(args).current_dir(&d).env("HOME", &d).env("USERPROFILE", &d).output().unwrap();
+            assert!(o.status.success());
+            String::from_utf8(o.stderr).unwrap()
+        };
+        let err = both(&["put", "depreciation.bas", "-f", "wav", "--dry-run"]);
+        assert!(err.contains("CE-150's tape input") && err.contains("Type: CLOAD"), "{err}");
+        assert!(!both(&["put", "depreciation.bas", "-f", "wav", "--dry-run", "--no-hints"]).contains("Type:"));
     }
 }

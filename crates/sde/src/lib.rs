@@ -8,6 +8,7 @@ pub mod asm;
 /// Filesystem glue (extension rules, output-path derivation).
 pub mod paths;
 
+pub mod hints;
 pub mod link;
 /// The four `get`/`put` transport targets (superset of [`sharpdx::registry::Device`]).
 pub mod pocket_device;

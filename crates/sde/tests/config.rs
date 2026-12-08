@@ -68,7 +68,7 @@ fn set_get_unset_list() {
     assert!(fails(&d, &["config"]).contains("needs a terminal"));
     let list = ok(&d, &["config", "list"]);
     assert!(list.lines().any(|l| l.starts_with("device") && l.contains("pc1600, pc1403") && l.contains("~/.sderc")));
-    assert!(list.lines().any(|l| l.starts_with("yes") && l.contains("built-in")));
+    assert!(list.lines().any(|l| l.starts_with("hints") && l.contains("built-in")));
     assert!(list.lines().any(|l| l.starts_with("pc1600.eol")));
 
     assert!(ok(&d, &["config", "unset", "pc1600.eol"]).contains("removed"));
