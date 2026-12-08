@@ -47,7 +47,7 @@ runtime). A signed, notarized, stapled `.pkg` installer is published alongside i
 
 The libraries in `lib/` carry no serial or audio code (the C ABI never exposes
 `sde get`/`put`) and are built with the feature `asm`
-([Disassembler](#disassembler-feature-asm)). To build the same lib from source:
+([Disassembler](#disassembler-feature-asm), [Assembler](#assembler-feature-asm)). To build the same lib from source:
 `cargo build --release -p sharpdx-ffi --features asm` (`target/release/`; without
 `--features asm`, the library has no `cuasm_*` functions).
 
@@ -516,7 +516,7 @@ same bytes. `include/sharpdx.h` always declares its functions: with a library bu
 without the feature, a program that calls them fails to link (`cuasm_decode` undefined).
 
 ```c
-const char *cuasm_version(void);   /* the cuasm crate's version, "0.5.0"; static */
+const char *cuasm_version(void);   /* the cuasm crate's version, "0.7.0"; static */
 
 typedef const char *(*cuasm_name_fn)(void *ctx, uint16_t addr);
 
@@ -574,6 +574,45 @@ typedef struct {
   callback runs on the caller's).
 
 A runnable example is [`examples/disasm_c.c`](examples/disasm_c.c).
+
+## Assembler (feature `asm`)
+
+The same feature carries cuasm's assembler, as the `cuasm` program runs it, through one
+JSON-in, JSON-out function (cuasm's `request` module, the same as its WebAssembly
+binding's). Nothing is written to disk: the answer holds the files the program would
+write, and the caller writes the ones it wants.
+
+```c
+typedef const uint8_t *(*cuasm_read_fn)(void *ctx, const char *path, size_t *len);
+
+char *cuasm_assemble(const char *request_json, cuasm_read_fn read, void *ctx);
+void  cuasm_free(char *answer);
+```
+
+- **The request** mirrors the command line: `{"source": "/abs/main.asm"}` is enough;
+  further keys are `cwd`, `cpu`, `defines` (`["NAME=1"]`), `include_dirs`,
+  `max_errors`, `warn_size`, `warn_cross_bank`, `out`, `bank_outs`, `formats`
+  (`"bin"`, `"load"`, `"bin,load"`), `name`, `list`, `sym`, `debug`, and `files`
+  (`false`: only assemble, for diagnostics). An unknown key is a bad request.
+- **`read`** gets an absolute path (`/` separators, UTF-8) and returns the file's bytes
+  with their number in `*len`, or `NULL` when there is no such file (an empty file is a
+  non-`NULL` pointer with `*len` 0). The buffer stays the caller's; it must stay valid
+  until `read` is called again or `cuasm_assemble` returns (the library copies it). The
+  includes are searched as the program searches them (the including file's directory,
+  then `include_dirs`). It must not throw; `ctx` is passed through. A `NULL` `read`
+  finds no file.
+- **The answer** is never `NULL`; release it with `cuasm_free`. `{"ok", "exit"` (the
+  program's exit code: 0, 1 errors, 2 a bad request)`, "error"` (a bad request's
+  message)`, "diagnostics": [{"severity", "file", "line", "col", "len", "message",
+  "notes"}], "rendered"` (the text the program prints to stderr)`, "sources"` (every
+  file read)`, "files": [{"path", "base64"}], "symbols", "references", "includes"}`.
+  A `NULL` request, one that is not UTF-8, or a panic caught at the boundary answer
+  `"exit": 2` with `"error"` set (`request: NULL`, `request: not UTF-8`).
+- With `.machine pc1403` the files hold the `CSAVE M` tape image (`.tap`), with `pc1500`
+  the CE-158 file (`.ce158.bin`), with `pc1600` the PC-1600 file (`.pc1600.bin`): the
+  same bytes as `cuasm -f load` and `sde convert X.asm`.
+
+cuasm's `crates/cuasm/src/request.rs` documents every field.
 
 ## Threading
 

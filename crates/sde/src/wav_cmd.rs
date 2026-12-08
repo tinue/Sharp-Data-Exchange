@@ -133,7 +133,7 @@ pub fn decode_source(src: &WavSource, verbose: bool) -> Result<Vec<TapeFile>> {
 /// unchanged.
 pub fn read_put_input(arg: &str, verbose: bool) -> Result<(Vec<u8>, Option<String>)> {
     let Some(src) = wav_source(arg) else {
-        return Ok((std::fs::read(arg).with_context(|| format!("cannot read {arg}"))?, None));
+        return Ok((crate::asm::read(Path::new(arg)).with_context(|| format!("cannot read {arg}"))?, None));
     };
     let files = decode_source(&src, verbose)?;
     if files.len() > 1 {
@@ -414,7 +414,7 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
             Err(e) => return Err(e),
         },
         None => {
-            let raw = std::fs::read(input).with_context(|| format!("cannot read {input}"))?;
+            let raw = crate::asm::read(Path::new(input)).with_context(|| format!("cannot read {input}"))?;
             if raw.is_empty() {
                 bail!("{input} is empty");
             }

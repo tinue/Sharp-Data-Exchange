@@ -3,6 +3,8 @@
 //! `sharpdx` library; this crate is a library only so its integration tests can reach
 //! these modules.
 
+/// `.asm` sources for `convert` and `put`, assembled by the cuasm library.
+pub mod asm;
 /// Filesystem glue (extension rules, output-path derivation).
 pub mod paths;
 

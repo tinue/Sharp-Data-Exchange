@@ -285,7 +285,8 @@ flowchart LR
 ```
 
 - **`convert`** works on the PC alone: tokenizes or de-tokenizes BASIC, adds or strips
-  a machine-code header, unpacks or writes a cassette WAV.
+  a machine-code header, unpacks or writes a cassette WAV, assembles an `.asm` source
+  into its loadable file.
 - **`info`** describes what a file holds.
 - **`dir`** and **`del`** list and delete files on a floppy image.
 - **`config`** shows and changes the settings; `sde config` alone walks through a setup.
@@ -382,6 +383,9 @@ the extension is ignored and the content decides; the decision line says so (`pr
 machine code, CE-158 header (extension .bas ignored)`). A `.txt` file stays text even when
 it looks like a listing. The table is a setting (`ext.<x>`), and `detect.extension = off`
 goes by content alone. Details: [Manual §2.2](docs/Manual.md#22-what-is-the-file).
+
+An `.asm` file is an assembly source: `convert` and `put` assemble it with the
+[cuasm](https://github.com/tinue/Calc-U-Asm) library (see [Assembly sources](#assembly-sources-asm)).
 
 When sde names a file it writes, it uses one convention everywhere (serial, disk image,
 tape, `convert`):
@@ -519,7 +523,8 @@ file is played as a tape.
 | `-f`, `--format <format>` | For headerless ASCII BASIC input: `binary` (default when omitted) tokenizes it before sending; `ascii` sends it line-by-line, untokenized (slower; mirrors the device's `CLOADa`/ASCII load). On input detected as [text](#text), `binary` forces it to be tokenized as a BASIC listing — the override when a listing is not recognized as BASIC. Has no effect on machine language (always sent as raw binary) or on input that already has a header (always sent as-is). |
 | `--start-address <hex>` | Load address for a **headerless** machine-language input (e.g. `38C5` or `0x38C5`). Required to send headerless machine code — see below. |
 | `--run-address <hex>` | Auto-run address for a headerless machine-language input; requires `--start-address`. Defaults to `0xFFFF` (no auto-run) if `--start-address` is given without it. |
-| `--raw` | Send a headerless machine-language file exactly as read, unmodified — even without `--start-address`. Overrides the error below. |
+| `-I <dir>` | An `.asm` source: look for its includes in `<dir>` as well (repeatable); see [Assembly sources](#assembly-sources-asm). |
+| `--raw` | Send a headerless machine-language file exactly as read, unmodified — even without `--start-address`. Overrides the error below. An `.asm` source is then sent as text, not assembled. |
 | `--force` | Disk images and folders only: replace an existing file of the same name. |
 | `--dry-run` | Decide, and report what would be sent (header present/added/omitted, size, addresses), without opening the port or the audio output. If the computer can't be reached now, says what is missing. |
 | `-v`, `--verbose` / `-q`, `--quiet` | See [Verbosity](#verbosity--v---q--config-default). |
@@ -536,6 +541,8 @@ file is played as a tape.
 - Plain text (see [Text](#text)) is converted to the Sharp character set with CRLF
   line ends and a trailing `1A` and sent without a header — PC-1600 family only.
   For the PC-1500, use `--raw`.
+- An `.asm` source is assembled, and its loadable file is sent (see
+  [Assembly sources](#assembly-sources-asm)).
 
 ### `dir`, `get`, `put`, `del` on a disk image
 
@@ -680,6 +687,39 @@ would be the input (other than the rename above), it stops with an error — giv
 With no `<infile>` and data on stdin, `sde` reads stdin and writes the converted bytes
 to stdout (in that mode, direction is always ASCII→tokenized, and `--start-address` is
 not accepted).
+
+#### Assembly sources (`.asm`)
+
+An input named `.asm` is an assembly source for
+[cuasm](https://github.com/tinue/Calc-U-Asm), the assembler of the Calc-U-SDK. sde
+assembles it with the cuasm library into the loadable file of its `.machine`, the same
+bytes as `cuasm -f load`:
+
+| `.machine` | File |
+|---|---|
+| `pc1403` | `X.tap`: a `CSAVE M` tape image |
+| `pc1500`, or `pc1600` with `.cpu lh5803` | `X.ce158.bin`: CE-158 header + code |
+| `pc1600` with `.cpu z80` | `X.pc1600.bin`: PC-1600 header + code |
+
+```
+sde convert -I ~/Calc-U-SDK/machines/pc1403/include game.asm   # → game.tap
+sde put -I ~/Calc-U-SDK/machines/pc1500/include game.asm       # assembled, then sent
+```
+
+- **`convert`** writes the file beside the source (a source with several outputs, one
+  per bank, writes one file each), or to `<outfile>` when it has one output.
+- **`put`** sends the loadable file to the computer without writing it. A source with
+  several outputs is refused (write them with `convert` and put each). On a floppy image
+  or a host drive, an `.asm` file is stored as it is: as text.
+- **Options:** only `-I <dir>` (look for includes there too, after the including file's
+  directory; repeatable) and `--name <NAME>` (the name in the header; default: the
+  source's name, upper case, cut to the format's length) reach the assembler. The
+  addresses come from the source's `.org` and `.entry`, so `-d`, `-f` and
+  `--start-address` do not apply. Listings, symbols, debug info and the other options
+  are the `cuasm` program's.
+- **Diagnostics** are printed as cuasm prints them (`game.asm:12:5: error: …`). On an
+  error nothing is written or sent, and sde exits with 1. A source without `.machine`
+  has no loadable file: assemble it with `cuasm`.
 
 | Option | Description |
 |---|---|

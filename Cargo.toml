@@ -11,7 +11,7 @@ resolver = "2"
 members = ["crates/sharpdx", "crates/sharpdx-ffi", "crates/sde"]
 
 [workspace.package]
-version = "0.4.5"
+version = "0.4.6"
 edition = "2021"
 authors = ["Martin Erzberger <martin@erzberger.ch>"]
 license = "GPL-3.0-or-later"
@@ -19,6 +19,12 @@ publish = false
 
 [workspace.dependencies]
 anyhow = "1"
+sharpdx = { path = "crates/sharpdx" }
+
+# cuasm (sharpdx-ffi's feature `asm`, sde) depends on sharpdx by its git URL (its feature
+# `loadable`). This makes it use the workspace's own `sharpdx`: one copy is compiled, and
+# a change here reaches cuasm's loadable files at once.
+[patch."https://github.com/tinue/Sharp-Data-Exchange"]
 sharpdx = { path = "crates/sharpdx" }
 
 [profile.release]

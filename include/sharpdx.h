@@ -565,6 +565,16 @@ typedef struct {
     char text[CUASM_TEXT_SIZE];
 } cuasm_insn;
 
+/*
+ Reads a source for `cuasm_assemble`: `path` is absolute, NUL-terminated UTF-8 with `/`
+ separators. Returns the file's bytes with their number in `*len`, or NULL when there is
+ no such file. The buffer belongs to the caller and must stay valid until `read` is
+ called again or `cuasm_assemble` returns (the library copies it). An empty file is a
+ non-NULL pointer with `*len` 0. It must not unwind (throw). The pointer itself may be
+ NULL: no file is found.
+ */
+typedef const uint8_t *(*cuasm_read_fn)(void *ctx, const char *path, size_t *len);
+
 
 
 #ifdef __cplusplus
@@ -857,7 +867,7 @@ int32_t sde_wav_encode(const uint8_t *input,
                        size_t *out_len);
 
 /*
- The version of the cuasm crate this library was built with ("0.5.0"): static,
+ The version of the cuasm crate this library was built with ("0.7.0"): static,
  NUL-terminated. Only in a library built with the feature `asm`.
  */
 const char *cuasm_version(void);
@@ -891,6 +901,32 @@ int32_t cuasm_decode(const char *cpu,
                      cuasm_name_fn name,
                      void *ctx,
                      cuasm_insn *out);
+
+/*
+ Assemble as the `cuasm` program would, by request: `request_json` is a JSON request,
+ the result its JSON answer (cuasm's `request` module, library.md "Assembler"): the
+ diagnostics, their rendered text, and the files the program would write (loadable
+ files, `.bin`, listing, symbols, debug info) as base64. Nothing is written. Only in a
+ library built with the feature `asm`.
+
+ Sources and `.incbin` files come through `read` (see `cuasm_read_fn`); `ctx` is passed
+ to it. A NULL or non-UTF-8 request, or a panic, answers `"exit": 2` with `"error"`.
+
+ Returns a NUL-terminated UTF-8 string, never NULL: release it with `cuasm_free`.
+
+ # Safety
+ `request_json` is NULL or a NUL-terminated string; `read` follows `cuasm_read_fn`.
+ */
+char *cuasm_assemble(const char *request_json, cuasm_read_fn read, void *ctx);
+
+/*
+ Release an answer of `cuasm_assemble`. NULL is ignored. Only in a library built with
+ the feature `asm`.
+
+ # Safety
+ `answer` is NULL or what `cuasm_assemble` returned, released once.
+ */
+void cuasm_free(char *answer);
 
 #ifdef __cplusplus
 }  // extern "C"

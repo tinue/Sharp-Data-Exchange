@@ -301,8 +301,13 @@ dependencies = [
 
 [[package]]
 name = "cuasm"
-version = "0.6.0"
-source = "git+https://github.com/tinue/Calc-U-Asm-sha1?tag=v0.6.0#73de9dc02c32f7109e6de6a0f98b3f2951f3bc8c"
+version = "0.7.0"
+source = "git+https://github.com/tinue/Calc-U-Asm-sha1?tag=v0.7.0#a8fa211c5e058204b9d20b380a98b62e8062efff"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sharpdx",
+]
 
 [[package]]
 name = "dasp_sample"
@@ -968,12 +973,13 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "sde"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "anyhow",
  "chrono",
  "clap",
  "cpal",
+ "cuasm",
  "libc",
  "serialport",
  "sharpdx",
@@ -1058,18 +1064,19 @@ dependencies = [
 
 [[package]]
 name = "sharpdx"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "anyhow",
 ]
 
 [[package]]
 name = "sharpdx-ffi"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "anyhow",
  "cbindgen",
  "cuasm",
+ "serde_json",
  "sharpdx",
 ]
 

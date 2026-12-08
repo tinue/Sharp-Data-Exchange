@@ -11,6 +11,28 @@ GitHub release notes, so keep entries user-facing.
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-08
+
+### Added
+
+- `sde convert X.asm` and `sde put X.asm`: an assembly source is assembled by the
+  [cuasm](https://github.com/tinue/Calc-U-Asm) library into the loadable file of its
+  `.machine` (`X.tap` for the PC-1403, `X.ce158.bin` for the PC-1500, `X.pc1600.bin` for
+  the PC-1600), the same bytes as `cuasm -f load`. `convert` writes it, `put` sends it
+  without writing it. `-I <dir>` and `--name` are passed to the assembler; diagnostics are
+  printed as cuasm prints them, and on an error nothing is written or sent. On a floppy
+  image or host drive an `.asm` file is still stored as text. See README, "Assembly
+  sources".
+- C library: `cuasm_assemble` and `cuasm_free` (feature `asm`): cuasm's assembler by
+  request, a JSON request in and its JSON answer out (diagnostics, rendered messages, the
+  files `cuasm` would write, as base64), sources read through a callback. See library.md,
+  "Assembler".
+
+### Changed
+
+- The `asm` feature uses cuasm 0.7.0, with its loadable files; cuasm's sharpdx is this
+  workspace's (one copy is compiled).
+
 ## [0.4.5] - 2026-12-08
 
 ### Changed
@@ -648,7 +670,8 @@ GitHub release notes, so keep entries user-facing.
   it lower-case); `testsuite.md` marks those bytes "don't care". Payloads match
   the Java output exactly.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.2...v0.4.3

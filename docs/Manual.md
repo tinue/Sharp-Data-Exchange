@@ -146,6 +146,7 @@ sde convert lander.bas      # listing → tokenized program (lander.bbas)
 sde convert lander.bbas     # tokenized program → listing
 sde convert game.tap        # PC-1403 tape image → listing
 sde convert lander.bas -f wav   # → lander.wav, a tape you can play later
+sde convert game.asm        # assembly source → its loadable file (game.tap, game.ce158.bin, …)
 sde info mystery.bin        # what is this file?
 ```
 
@@ -434,7 +435,8 @@ sde put [options] <file>... <host drive folder>[:]
 | `-f wav` | play the file as a tape through the audio output, whatever the link |
 | `--start-address <hex>` | *not a setting.* Load address for machine code without a header (PC-1600: 24 bits, bank in the top byte, for example `1C000`) |
 | `--run-address <hex>` | *not a setting.* Start address after loading. Default: no auto-start. |
-| `--raw` | *not a setting.* Send or store the file exactly as it is: no header, no conversion |
+| `-I <dir>` | *not a setting.* An `.asm` source: look for its includes in `<dir>` as well (repeatable). See [3.8](#38-assembly-sources-asm). |
+| `--raw` | *not a setting.* Send or store the file exactly as it is: no header, no conversion (an `.asm` source is sent as text) |
 | `--force` | *not a setting.* Floppy image or host drive: replace a file of the same name, even a write-protected one |
 | `--no-flowcontrol` | PC-1600 over serial: no RTS/CTS, pace the bytes instead (for a cable without handshake lines) |
 | `-y`, `--yes` | tape: start playing at once, don't wait for Enter |
@@ -516,6 +518,7 @@ overwritten.
 | machine code with a header | the bare machine code (`prog.pure.bin`); the addresses are printed |
 | machine code without a header, with `--start-address` | machine code with a header (`prog.ce158.bin`, `prog.pc1600.bin`, `prog.tap`) |
 | a cassette WAV | the files on the tape |
+| an assembly source (`.asm`) | its loadable file, as `cuasm -f load` writes it; see [3.8](#38-assembly-sources-asm) |
 
 | Option | Meaning |
 |---|---|
@@ -523,6 +526,7 @@ overwritten.
 | `-f img` | tokenize a listing into bare program lines without a header (`.img`) |
 | `--eol` | line ends of a written listing |
 | `--start-address`, `--run-address` | *not settings.* As for `put`. |
+| `-I <dir>` | *not a setting.* As for `put`. |
 
 ### 3.5 `info`
 
@@ -541,7 +545,7 @@ These apply whenever sde writes or plays a tape (`-f wav`, or the audio link).
 
 | Option | Meaning |
 |---|---|
-| `--name <NAME>` | *not a setting.* The file name on the tape (default: from the header, else from the file name). `CLOAD "NAME"` looks for it. |
+| `--name <NAME>` | *not a setting.* The file name on the tape (default: from the header, else from the file name). `CLOAD "NAME"` looks for it. For an `.asm` source: the name in its loadable file's header. |
 | `--leader <seconds>\|rom\|default` | length of the tone before each file. `default`: about 2 s (PC-1500), 3 s (PC-1600). `rom`: as long as the computer's own (about 8 s / 3.3 s). |
 | `--sample-rate <Hz>` | for a written WAV file: 16000–192000, default 48000. Playback uses the output's own rate. |
 
@@ -554,6 +558,27 @@ sde del [--force] [--dry-run] <image>.floppy.yaml:<A|B>:<NAME|pattern>...
 
 `dir` lists name, size, date, attributes and the kind of each file, and the free space. `del`
 deletes files, write-protected ones only with `--force`.
+
+### 3.8 Assembly sources (`.asm`)
+
+```
+sde convert [-I <dir>]... [--name <NAME>] <source>.asm [<output>]
+sde put     [-I <dir>]... [--name <NAME>] <source>.asm
+```
+
+A file named `.asm` is an assembly source for cuasm, the assembler of the Calc-U-SDK. sde
+assembles it with the cuasm library into the loadable file of its `.machine`, the same bytes
+as `cuasm -f load`: `X.tap` (`pc1403`), `X.ce158.bin` (`pc1500`, and `pc1600` with
+`.cpu lh5803`), `X.pc1600.bin` (`pc1600` with `.cpu z80`). `convert` writes it beside the
+source (one file per output) or to `<output>`; `put` sends it without writing it (one output
+only). On a floppy image or a host drive an `.asm` file is stored as text, and `put --raw`
+sends it as text.
+
+Only `-I` (includes are looked for there too, after the including file's directory) and
+`--name` (the name in the header) reach the assembler; the addresses come from `.org` and
+`.entry`, so `-d`, `-f` and `--start-address` do not apply. Listings, debug info and the
+other options are the `cuasm` program's. Diagnostics are printed as cuasm prints them; on an
+error nothing is written or sent.
 
 ---
 
