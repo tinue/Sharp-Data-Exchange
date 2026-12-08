@@ -248,15 +248,21 @@ unsafe extern "C" fn disk_read(ctx: *mut c_void, path: *const c_char, len: *mut 
     }
 }
 
+/// An answer of `cuasm_assemble` as text, released.
+fn take(p: *mut c_char) -> String {
+    assert!(!p.is_null());
+    let answer = unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_string();
+    unsafe { cuasm_free(p) };
+    answer
+}
+
 /// The answer of `cuasm_assemble` for `request`, as text; and what `cuasm::request::run`
 /// answers for the same request and files.
 fn assemble(request: &str, files: &[(&'static str, &'static str)]) -> (String, String) {
     let mut disk = Disk { files: files.to_vec(), lent: Vec::new(), asked: Vec::new() };
     let req = CString::new(request).unwrap();
     let p = unsafe { cuasm_assemble(req.as_ptr(), Some(disk_read), &mut disk as *mut Disk as *mut c_void) };
-    assert!(!p.is_null());
-    let answer = unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_string();
-    unsafe { cuasm_free(p) };
+    let answer = take(p);
     let mut read = |path: &str| files.iter().find(|(p, _)| *p == path).map(|(_, t)| t.as_bytes().to_vec());
     (answer, cuasm::request::run(request, &mut read))
 }
@@ -331,12 +337,10 @@ fn assemble_bad_requests_have_cuasms_shape() {
     assert_eq!(theirs["exit"], 2);
 
     let p = unsafe { cuasm_assemble(ptr::null(), Some(disk_read), ptr::null_mut()) };
-    let null = json(unsafe { CStr::from_ptr(p) }.to_str().unwrap());
-    unsafe { cuasm_free(p) };
+    let null = json(&take(p));
     let bad = [0x7B_u8, 0xFF, 0x7D, 0]; // "{\xFF}"
     let p = unsafe { cuasm_assemble(bad.as_ptr() as *const c_char, None, ptr::null_mut()) };
-    let utf8 = json(unsafe { CStr::from_ptr(p) }.to_str().unwrap());
-    unsafe { cuasm_free(p) };
+    let utf8 = json(&take(p));
     for (a, msg) in [(&null, "request: NULL"), (&utf8, "request: not UTF-8")] {
         assert_eq!(keys(a), keys(&theirs));
         assert_eq!((a["ok"].as_bool(), a["exit"].as_i64(), a["error"].as_str()), (Some(false), Some(2), Some(msg)));
@@ -349,7 +353,6 @@ fn assemble_bad_requests_have_cuasms_shape() {
 fn assemble_without_a_callback_finds_no_file() {
     let req = CString::new(r#"{"source": "/w/main.asm"}"#).unwrap();
     let p = unsafe { cuasm_assemble(req.as_ptr(), None, ptr::null_mut()) };
-    let a = json(unsafe { CStr::from_ptr(p) }.to_str().unwrap());
-    unsafe { cuasm_free(p) };
+    let a = json(&take(p));
     assert_eq!(a["exit"], 1, "{a}");
 }

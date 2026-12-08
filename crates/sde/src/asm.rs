@@ -51,8 +51,7 @@ impl FsResolver {
 
 impl Resolver for FsResolver {
     fn load(&mut self, from: Option<&str>, path: &str) -> Result<SourceText, String> {
-        let found = self.find(from, path)?;
-        let bytes = std::fs::read(&found).map_err(|e| e.to_string())?;
+        let (found, bytes) = self.load_binary(from, path)?;
         let text = String::from_utf8(bytes).map_err(|_| format!("{found} is not UTF-8 text"))?;
         Ok(SourceText { path: found, text })
     }

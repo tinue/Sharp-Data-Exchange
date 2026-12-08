@@ -879,7 +879,6 @@ fn run() -> Result<()> {
             verbosity,
         } => {
             reject_convert_only(format)?;
-
             let s = Settings { config: &config, scope: device.map(DeviceArg::scope) };
             let verbosity = verbosity.resolve(&config);
             let format = s.format(format);
