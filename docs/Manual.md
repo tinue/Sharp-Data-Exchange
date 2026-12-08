@@ -531,7 +531,7 @@ overwritten.
 | machine code with a header | the bare machine code (`prog.pure.bin`); the addresses are printed |
 | machine code without a header, with `--start-address` | machine code with a header (`prog.ce158.bin`, `prog.pc1600.bin`, `prog.tap`) |
 | a cassette WAV | the files on the tape |
-| an assembly source (`.asm`) | its loadable file, as `cuasm -f load` writes it; see [3.8](#38-assembly-sources-asm) |
+| an assembly source (`.asm`) | its loadable file: cuasm's plain bytes with the header or tape image of its `.machine`; see [3.8](#38-assembly-sources-asm) |
 
 | Option | Meaning |
 |---|---|
@@ -580,15 +580,15 @@ sde put     [-I <dir>]... [--name <NAME>] <source>.asm
 ```
 
 A file named `.asm` is an assembly source for cuasm, the assembler of the Calc-U-SDK. sde
-assembles it with the cuasm library into the loadable file of its `.machine`, the same bytes
-as `cuasm -f load`: `X.tap` (`pc1403`), `X.ce158.bin` (`pc1500`, and `pc1600` with
+assembles it with the cuasm library, which writes the plain bytes, and makes the loadable
+file of its `.machine` from them (the `cuasm` program writes no loadable files): `X.tap` (`pc1403`), `X.ce158.bin` (`pc1500`, and `pc1600` with
 `.cpu lh5803`), `X.pc1600.bin` (`pc1600` with `.cpu z80`). `convert` writes it beside the
 source (one file per output) or to `<output>`; `put` sends it without writing it (one output
 only). On a floppy image or a host drive an `.asm` file is stored as text, and `put --raw`
 sends it as text.
 
-Only `-I` (includes are looked for there too, after the including file's directory) and
-`--name` (the name in the header) reach the assembler; the addresses come from `.org` and
+Only `-I` (includes are looked for there too, after the including file's directory) reaches
+the assembler, and `--name` names the file (the name in the header); the addresses come from `.org` and
 `.entry`, so `-d`, `-f` and `--start-address` do not apply. On a PC-1403 `.entry` is not on
 the tape (it has no run address); `put` names it in its hint, as for `--run-address`.
 
@@ -614,8 +614,10 @@ To start it:
 ```
 
 Every `put` of machine code (an `.asm`, a file with a header, a tape file) names where it is
-loaded: `loaded at &40C5` (on the PC-1600 with the bank when it is not 0). Listings, debug info and the other options are the `cuasm` program's. Diagnostics are
-printed as cuasm prints them; on an error nothing is written or sent.
+loaded: `loaded at &40C5` (on the PC-1600 with the bank when it is not 0). Listings, debug
+info and the other options are the `cuasm` program's. Diagnostics are printed as cuasm prints
+them; on an error nothing is written or sent. A source without `.machine` has no loadable
+file: `cuasm` assembles it into plain bytes, and `convert --start-address` adds a header.
 
 ---
 

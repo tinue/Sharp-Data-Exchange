@@ -867,7 +867,7 @@ int32_t sde_wav_encode(const uint8_t *input,
                        size_t *out_len);
 
 /*
- The version of the cuasm crate this library was built with ("0.7.0"): static,
+ The version of the cuasm crate this library was built with ("0.9.0"): static,
  NUL-terminated. Only in a library built with the feature `asm`.
  */
 const char *cuasm_version(void);
@@ -906,8 +906,9 @@ int32_t cuasm_decode(const char *cpu,
  Assemble as the `cuasm` program would, by request: `request_json` is a JSON request,
  the result its JSON answer (cuasm's `request` module, library.md "Assembler"): the
  diagnostics, their rendered text, and the files the program would write (loadable
- files, `.bin`, listing, symbols, debug info) as base64. Nothing is written. Only in a
- library built with the feature `asm`.
+ files, `.bin`, listing, symbols, debug info) as base64. Nothing is written. cuasm writes
+ the plain bytes; the loadable files (`"formats"`, `"name"`) are made here
+ (`asm/loadable.rs`). Only in a library built with the feature `asm`.
 
  Sources and `.incbin` files come through `read` (see `cuasm_read_fn`); `ctx` is passed
  to it. A NULL or non-UTF-8 request, or a panic, answers `"exit": 2` with `"error"`.

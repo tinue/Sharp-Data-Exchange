@@ -91,7 +91,7 @@ The repository is a Cargo workspace of three crates:
 
 A plain `cargo build --release` builds all three. The C library's feature `asm`
 (`cargo build --release -p sharpdx-ffi --features asm`, as in the release archives) adds
-the disassembler of [cuasm](https://github.com/tinue/Calc-U-Asm): see
+the disassembler and the assembler of [cuasm](https://github.com/tinue/Calc-U-Asm): see
 [library.md](library.md#disassembler-feature-asm).
 
 ---
@@ -692,8 +692,8 @@ not accepted).
 
 An input named `.asm` is an assembly source for
 [cuasm](https://github.com/tinue/Calc-U-Asm), the assembler of the Calc-U-SDK. sde
-assembles it with the cuasm library into the loadable file of its `.machine`, the same
-bytes as `cuasm -f load`:
+assembles it with the cuasm library, which writes the plain bytes, and makes the loadable
+file of its `.machine` from them (the `cuasm` program writes no loadable files):
 
 | `.machine` | File |
 |---|---|
@@ -712,8 +712,9 @@ sde put -I ~/Calc-U-SDK/machines/pc1500/include game.asm       # assembled, then
   several outputs is refused (write them with `convert` and put each). On a floppy image
   or a host drive, an `.asm` file is stored as it is: as text.
 - **Options:** only `-I <dir>` (look for includes there too, after the including file's
-  directory; repeatable) and `--name <NAME>` (the name in the header; default: the
-  source's name, upper case, cut to the format's length) reach the assembler. The
+  directory; repeatable) reaches the assembler, and `--name <NAME>` names the file (the
+  name in the header; default: the source's name, upper case, cut to the format's
+  length). The
   addresses come from the source's `.org` and `.entry`, so `-d`, `-f` and
   `--start-address` do not apply. Listings, symbols, debug info and the other options
   are the `cuasm` program's.
@@ -723,7 +724,8 @@ sde put -I ~/Calc-U-SDK/machines/pc1500/include game.asm       # assembled, then
   CALL &40C5,X`). On a PC-1403 without `.usage`, `.entry` gives "CALL &XXXX".
 - **Diagnostics** are printed as cuasm prints them (`game.asm:12:5: error: …`). On an
   error nothing is written or sent, and sde exits with 1. A source without `.machine`
-  has no loadable file: assemble it with `cuasm`.
+  has no loadable file: assemble it with `cuasm` into plain bytes, and add a header
+  with `convert --start-address`.
 
 | Option | Description |
 |---|---|
