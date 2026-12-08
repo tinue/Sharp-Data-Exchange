@@ -118,7 +118,8 @@ pub unsafe extern "C" fn sde_file_info(input: *const u8, in_len: usize, out: *mu
     })
 }
 
-/// `n` as a NUL-terminated UTF-8 name field, truncated on a character boundary.
+/// `n` as a NUL-terminated UTF-8 field (a name, `cuasm_insn::text`), truncated on a
+/// character boundary.
 pub(super) fn c_name<const N: usize>(n: &str) -> [c_char; N] {
     let mut name = [0 as c_char; N];
     let mut end = n.len().min(N - 1);

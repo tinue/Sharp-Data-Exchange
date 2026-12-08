@@ -49,8 +49,7 @@ jobs:
       - run: cargo test --workspace
       # sharpdx-ffi's feature `asm` (the cuasm_* functions).
       - run: cargo test --workspace --all-features
-      # The serial-free lib that release archives ship (see release.yml), and sde's
-      # modules without their transports.
+      # sde's modules without their transports (its features off).
       - run: cargo test --workspace --no-default-features
 
   cross-build:

@@ -3,17 +3,20 @@
 //! The header always declares these functions; the library has them only when built
 //! with `--features asm` (library.md, "Disassembler").
 
+// The C names of the types follow cuasm's (`cuasm_insn`, not `SdeInsn`).
+#![allow(non_camel_case_types)]
+
 use std::ffi::{c_char, c_void, CStr};
 
 use cuasm::disasm::{self, Flow, Names};
 
-use super::{guard, set_error, slice, SDE_ERR, SDE_ERR_ARGS};
+use super::info::c_name;
+use super::{guard, opt_str, set_error, slice, SDE_ERR, SDE_ERR_ARGS};
 
 /// Bytes in `cuasm_insn::text`: up to 63 bytes of UTF-8 text, plus the NUL.
 pub const CUASM_TEXT_SIZE: usize = 64;
 
 /// What an instruction does to the program counter (cuasm's `disasm::Flow`).
-#[allow(non_camel_case_types)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum cuasm_flow {
@@ -59,7 +62,6 @@ impl From<Flow> for cuasm_flow {
 }
 
 /// One decoded instruction (`cuasm_decode`).
-#[allow(non_camel_case_types)]
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct cuasm_insn {
@@ -84,7 +86,6 @@ pub struct cuasm_insn {
 /// or NULL (or "") for none. The string must stay valid until the callback is called
 /// again or `cuasm_decode` returns. It must not unwind (throw). The pointer itself may
 /// be NULL: no names.
-#[allow(non_camel_case_types)]
 pub type cuasm_name_fn = Option<unsafe extern "C" fn(ctx: *mut c_void, addr: u16) -> *const c_char>;
 
 /// The C callback as cuasm's `Names` (words only: Z80 ports stay numbers).
@@ -97,25 +98,9 @@ impl Names for CNames {
     fn name(&self, addr: u16) -> Option<String> {
         let f = self.name?;
         // SAFETY: the caller's contract (cuasm_name_fn).
-        let p = unsafe { f(self.ctx, addr) };
-        if p.is_null() {
-            return None;
-        }
-        let s = unsafe { CStr::from_ptr(p) }.to_str().ok()?;
+        let s = unsafe { opt_str(f(self.ctx, addr)) }?;
         (!s.is_empty()).then(|| s.to_string())
     }
-}
-
-/// `text` cut to at most `CUASM_TEXT_SIZE - 1` bytes at a character boundary, NUL-terminated.
-fn copy_text(text: &str, out: &mut [c_char; CUASM_TEXT_SIZE]) {
-    let mut n = text.len().min(CUASM_TEXT_SIZE - 1);
-    while !text.is_char_boundary(n) {
-        n -= 1;
-    }
-    for (o, &b) in out.iter_mut().zip(&text.as_bytes()[..n]) {
-        *o = b as c_char;
-    }
-    out[n] = 0;
 }
 
 static VERSION: [u8; cuasm::VERSION.len() + 1] = {
@@ -180,18 +165,15 @@ pub unsafe extern "C" fn cuasm_decode(
             Ok(i) => i,
             Err(disasm::Need(k)) => return k as i32,
         };
-        let text = disasm::render(c, &insn, &CNames { name, ctx });
-        let mut o = cuasm_insn {
+        *out = cuasm_insn {
             len: insn.len as u8,
             flow: insn.flow.into(),
             target: insn.target.unwrap_or(0),
             has_target: insn.target.is_some(),
             undoc: insn.undoc,
             data: insn.data,
-            text: [0; CUASM_TEXT_SIZE],
+            text: c_name(&disasm::render(c, &insn, &CNames { name, ctx })),
         };
-        copy_text(&text, &mut o.text);
-        *out = o;
         0
     })
 }

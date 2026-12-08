@@ -45,11 +45,11 @@ The macOS archive is Apple Silicon (`arm64`) only and targets macOS 15.8+
 runtime). A signed, notarized, stapled `.pkg` installer is published alongside it
 — see the main [README](README.md#on-macos).
 
-The libraries in `lib/` are built without the serial transport (`sde get`/`put`),
-which the C ABI never exposes, so they carry no `serialport` dependency, and with the
-feature `asm` ([Disassembler](#disassembler-feature-asm)). To build the same lib from
-source: `cargo build --release -p sharpdx-ffi --features asm` (`target/release/`;
-without `--features asm`, the library has no `cuasm_*` functions).
+The libraries in `lib/` carry no serial or audio code (the C ABI never exposes
+`sde get`/`put`) and are built with the feature `asm`
+([Disassembler](#disassembler-feature-asm)). To build the same lib from source:
+`cargo build --release -p sharpdx-ffi --features asm` (`target/release/`; without
+`--features asm`, the library has no `cuasm_*` functions).
 
 ## C ABI contract
 
@@ -299,13 +299,12 @@ module target. See [`examples/embed_swift.swift`](examples/embed_swift.swift).
 
 ```toml
 [dependencies]
-sharpdx = { git = "https://github.com/tinue/Sharp-Data-Exchange", default-features = false }
+sharpdx = { git = "https://github.com/tinue/Sharp-Data-Exchange" }
 ```
 
-The library has no features and depends only on `anyhow`; `default-features = false`
-is harmless. The `get`/`put` transports (serial, audio) and the other program-only
-modules live in the `sde` crate (`crates/sde`), with its features `cli`, `serial` and
-`audio`.
+The library has no features and depends only on `anyhow`. The `get`/`put` transports
+(serial, audio) and the other program-only modules live in the `sde` crate
+(`crates/sde`), with its features `cli`, `serial` and `audio`.
 
 The pure core is safe Rust — no need to go through the C ABI:
 
