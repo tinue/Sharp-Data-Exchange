@@ -11,6 +11,13 @@ GitHub release notes, so keep entries user-facing.
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-08
+
+### Changed
+
+- `sharpdx-ffi`'s `asm` feature uses cuasm 0.6.0: the undocumented LH5801 vector calls `vej 0xF8` … `vej 0xFE`
+  (F8, FA, FC, FE) decode as instructions with `undoc` set, flow `CUASM_FLOW_VECTOR`, instead of as data.
+
 ## [0.4.4] - 2026-12-08
 
 ### Added
@@ -641,7 +648,8 @@ GitHub release notes, so keep entries user-facing.
   it lower-case); `testsuite.md` marks those bytes "don't care". Payloads match
   the Java output exactly.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.5...HEAD
+[0.4.5]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.1...v0.4.2
