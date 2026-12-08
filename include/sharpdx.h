@@ -148,6 +148,11 @@
 #define SDE_WAV_LEADER_ROM 4294967295
 
 /*
+ Bytes in `cuasm_insn::text`: up to 63 bytes of UTF-8 text, plus the NUL.
+ */
+#define CUASM_TEXT_SIZE 64
+
+/*
  Detected input content kind.
  */
 typedef enum {
@@ -326,6 +331,54 @@ typedef enum {
 } SdeTapeKind;
 
 /*
+ What an instruction does to the program counter (cuasm's `disasm::Flow`).
+ */
+typedef enum {
+    /*
+     Falls through to the next instruction.
+     */
+    CUASM_FLOW_NONE = 0,
+    /*
+     Unconditional transfer to `target`.
+     */
+    CUASM_FLOW_JUMP = 1,
+    /*
+     Conditional transfer (branch, loop) or fall through.
+     */
+    CUASM_FLOW_COND_JUMP = 2,
+    /*
+     Pushes a return address, then transfers (`sjp`, `call`, `cal`, `rst`).
+     */
+    CUASM_FLOW_CALL = 3,
+    /*
+     A conditional call (`call nz, …`; the LH5801's `vcr` … `vvs`, whose `target` is
+     the vector's address, FFxx).
+     */
+    CUASM_FLOW_COND_CALL = 4,
+    /*
+     LH5801 `vej`/`vmj`: a call through the vector at `target` (FFxx); the caller
+     reads the handler's address there.
+     */
+    CUASM_FLOW_VECTOR = 5,
+    /*
+     Pops the return address.
+     */
+    CUASM_FLOW_RETURN = 6,
+    /*
+     `ret cc`.
+     */
+    CUASM_FLOW_COND_RETURN = 7,
+    /*
+     Stops until an interrupt (`halt`, `hlt`, `off`).
+     */
+    CUASM_FLOW_HALT = 8,
+    /*
+     A transfer with no static target: `jp (hl)`, LH5801 `stx p`, SC61860 `dtc`.
+     */
+    CUASM_FLOW_INDIRECT = 9,
+} cuasm_flow;
+
+/*
  One directory entry.
  */
 typedef struct {
@@ -472,6 +525,45 @@ typedef struct {
      */
     uint32_t speed_permille;
 } SdeWavFile;
+
+/*
+ The name of the address `addr`, for `cuasm_decode`: a NUL-terminated UTF-8 string,
+ or NULL (or "") for none. The string must stay valid until the callback is called
+ again or `cuasm_decode` returns. It must not unwind (throw). The pointer itself may
+ be NULL: no names.
+ */
+typedef const char *(*cuasm_name_fn)(void *ctx, uint16_t addr);
+
+/*
+ One decoded instruction (`cuasm_decode`).
+ */
+typedef struct {
+    /*
+     Its length in bytes, 1 to 5 (the LH5801's longest; the Z80's is 4, the SC61860's 3).
+     */
+    uint8_t len;
+    cuasm_flow flow;
+    /*
+     The static target of a jump or call, or the vector's address (FFxx) for the
+     LH5801's vector calls; valid when `has_target`.
+     */
+    uint16_t target;
+    bool has_target;
+    /*
+     An undocumented opcode (it runs, but no manual lists it).
+     */
+    bool undoc;
+    /*
+     `text` is `.db` of the bytes, with the instruction (or `unknown opcode`) in a
+     comment: the instruction would not assemble to these bytes under this CPU.
+     */
+    bool data;
+    /*
+     The instruction in cuasm syntax (`call 0x1234`, `.db 0xED, 0x4C ; neg`), UTF-8,
+     NUL-terminated; cut at a character boundary if longer than 63 bytes.
+     */
+    char text[CUASM_TEXT_SIZE];
+} cuasm_insn;
 
 
 
@@ -763,6 +855,42 @@ int32_t sde_wav_encode(const uint8_t *input,
                        const char *name,
                        uint8_t **out,
                        size_t *out_len);
+
+/*
+ The version of the cuasm crate this library was built with ("0.5.0"): static,
+ NUL-terminated. Only in a library built with the feature `asm`.
+ */
+const char *cuasm_version(void);
+
+/*
+ Decode the instruction at `addr` from `bytes` (`n` of them, starting at `addr`) for
+ `cpu`: `"sc61860"`, `"lh5801"`, `"lh5803"`, `"z80"`, `"z80u"` (the Z80 with its
+ undocumented instructions) or `"none"` (every byte `.db`), in any case. Five bytes
+ are always enough (the LH5801 has 5-byte ones: `ani #(0x7A00), 0x0F`). Only in a
+ library built with the feature `asm`.
+
+ `name` (may be NULL) names the words of the text: jump and call targets, 16-bit
+ immediates and absolute addresses; byte operands, Z80 ports and the LH5801's ME1
+ addresses stay numbers. A name is printed as given: if it is not a symbol the
+ assembling source defines, the text no longer assembles. `ctx` is passed to it.
+
+ Returns `0` with `*out` written; a number above 0 when `bytes` ends before the
+ instruction does: the bytes it needs from `addr` (`*out` untouched; call again with
+ that many); below 0 on an error, with `sde_last_error()` saying which (`*out`
+ untouched): `SDE_ERR` an unknown CPU name, `SDE_ERR_ARGS` `cpu` or `out` NULL or
+ `bytes` NULL with `n` above 0, `SDE_ERR_PANIC` a panic.
+
+ # Safety
+ `cpu` is NULL or a NUL-terminated string; `bytes`/`n` describe a readable buffer;
+ `out` is NULL or writable; `name` follows `cuasm_name_fn`.
+ */
+int32_t cuasm_decode(const char *cpu,
+                     uint16_t addr,
+                     const uint8_t *bytes,
+                     size_t n,
+                     cuasm_name_fn name,
+                     void *ctx,
+                     cuasm_insn *out);
 
 #ifdef __cplusplus
 }  // extern "C"

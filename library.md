@@ -11,12 +11,13 @@ Three consumers share one core verbatim:
 
 | consumer | artifact | interface |
 |---|---|---|
-| Rust callers | `libsharpdx.rlib` (crate `sharpdx`) | [`src/lib.rs`](src/lib.rs) |
+| Rust callers | crate `sharpdx` (`crates/sharpdx`) | [`crates/sharpdx/src/lib.rs`](crates/sharpdx/src/lib.rs) |
 | C / C++ / Objective-C | `libsharpdx.a` (static) or `libsharpdx.{so,dylib,dll}` (shared) | [`include/sharpdx.h`](include/sharpdx.h) |
 | Swift | same as C, plus `include/module.modulemap` | `import SharpDX` |
 
-`include/sharpdx.h` and `include/module.modulemap` are generated from
-[`src/ffi/`](src/ffi) by `build.rs` (via cbindgen) and are committed, so a C
+The C ABI is its own crate, `sharpdx-ffi` ([`crates/sharpdx-ffi`](crates/sharpdx-ffi)),
+whose library keeps the name `sharpdx`. `include/sharpdx.h` is generated from it by its
+`build.rs` (via cbindgen); the header and `include/module.modulemap` are committed, so a C
 or Swift embedder needs **no Rust toolchain** — only the prebuilt library and the
 `include/` directory from a [release archive](../../releases).
 
@@ -44,9 +45,11 @@ The macOS archive is Apple Silicon (`arm64`) only and targets macOS 15.8+
 runtime). A signed, notarized, stapled `.pkg` installer is published alongside it
 — see the main [README](README.md#on-macos).
 
-The libraries in `lib/` are built without the serial transport (`sde get`/`put`),
-which the C ABI never exposes, so they carry no `serialport` dependency. To build
-the same lib from source: `cargo build --release --lib --no-default-features`.
+The libraries in `lib/` carry no serial or audio code (the C ABI never exposes
+`sde get`/`put`) and are built with the feature `asm`
+([Disassembler](#disassembler-feature-asm)). To build the same lib from source:
+`cargo build --release -p sharpdx-ffi --features asm` (`target/release/`; without
+`--features asm`, the library has no `cuasm_*` functions).
 
 ## C ABI contract
 
@@ -296,12 +299,12 @@ module target. See [`examples/embed_swift.swift`](examples/embed_swift.swift).
 
 ```toml
 [dependencies]
-sharpdx = { git = "https://github.com/tinue/Sharp-Data-Exchange", default-features = false }
+sharpdx = { git = "https://github.com/tinue/Sharp-Data-Exchange" }
 ```
 
-`default-features = false` drops the `cli` feature (the `sde` binary's `clap`) and
-the `serial` feature (the `get`/`put` transport modules and `serialport`); enable
-`features = ["serial"]` if you want those modules.
+The library has no features and depends only on `anyhow`. The `get`/`put` transports
+(serial, audio) and the other program-only modules live in the `sde` crate
+(`crates/sde`), with its features `cli`, `serial` and `audio`.
 
 The pure core is safe Rust — no need to go through the C ABI:
 
@@ -444,7 +447,7 @@ keyword table and its abbreviations (`D.` is `DIM`, `DE.` is `DEGREE`), no longe
 `PRINT`), lower case stored upper case, `DATA` tokenized, the √ and π characters (FC,
 FB), one `:` after the line number dropped, lines sorted and a line number alone
 deleting its line. The tests compare it byte for byte with program areas the real ROM
-stored (`tests/fixtures/pc1403/`).
+stored (`crates/sharpdx/tests/fixtures/pc1403/`).
 
 **The bare output** (`with_header = 0`) is the bytes the PC-1403 stores when the lines
 are typed: the lines of its program area, `[line hi][line lo][length][body][0D]…`,
@@ -497,11 +500,80 @@ PC-1403's main table without `MDF`, `MERGE`, `OPEN`, `CLOSE`, `SAVE`, `LOAD` and
 `CHAIN`, and they have no `EF` table; these words are stored as letters. Their
 characters are 20–5F (`5C` is `¥`; `\` is read as `¥` too), √ and π: lower case and
 the PC-1403's card suits are refused. The tests compare it with program areas their
-ROM stored (`tests/fixtures/pc1401/`).
+ROM stored (`crates/sharpdx/tests/fixtures/pc1401/`).
 
 In Rust: `sharpdx::pc1403::basic` (`tokenize`, `detokenize`, `detokenize_to_text`,
 `is_bare_program`; `tokenize_as` and the other `_as` forms take a `Dialect`) and `sharpdx::pc1403::tape` (`parse`, `build`, `looks_like_tape`), or
 `convert` / `convert_with` / `add_machine_header` with `Device::Pc1403` or `Device::Pc1401`.
+
+## Disassembler (feature `asm`)
+
+With the feature `asm` (`cargo build --release -p sharpdx-ffi --features asm`; the
+release archives' libraries have it), the library carries the disassembler of
+[cuasm](https://github.com/tinue/Calc-U-Asm), the assembler of the Calc-U-SDK: the
+same decoder as `cuasm disasm`, which writes cuasm syntax that assembles back to the
+same bytes. `include/sharpdx.h` always declares its functions: with a library built
+without the feature, a program that calls them fails to link (`cuasm_decode` undefined).
+
+```c
+const char *cuasm_version(void);   /* the cuasm crate's version, "0.5.0"; static */
+
+typedef const char *(*cuasm_name_fn)(void *ctx, uint16_t addr);
+
+int32_t cuasm_decode(const char *cpu, uint16_t addr, const uint8_t *bytes, size_t n,
+                     cuasm_name_fn name, void *ctx, cuasm_insn *out);
+```
+
+`cuasm_decode` decodes the one instruction at `addr` from `bytes` (`n` of them, the
+first at `addr`) for `cpu`: `"sc61860"`, `"lh5801"`, `"lh5803"`, `"z80"`, `"z80u"` (the
+Z80 with its undocumented instructions) or `"none"` (every byte `.db`), in any case.
+An instruction is at most 5 bytes long (LH5801 `ani #(0x7A00), 0x0F`; Z80 4, SC61860 3),
+so 5 bytes always do.
+
+| returns | meaning |
+|---|---|
+| `0` | decoded: `*out` written |
+| `> 0` | `bytes` ends before the instruction does: it needs that many bytes from `addr`; `*out` untouched |
+| `SDE_ERR` (`-1`) | unknown CPU name (`sde_last_error()` names it); `*out` untouched |
+| `SDE_ERR_ARGS` (`-3`) | `cpu` or `out` `NULL`, or `bytes` `NULL` with `n > 0` |
+| `SDE_ERR_PANIC` (`-2`) | a panic was caught at the boundary (please report) |
+
+```c
+typedef struct {
+    uint8_t    len;        /* 1 to 5 */
+    cuasm_flow flow;       /* CUASM_FLOW_NONE, _JUMP, _COND_JUMP, _CALL, _COND_CALL,
+                              _VECTOR, _RETURN, _COND_RETURN, _HALT, _INDIRECT */
+    uint16_t   target;     /* valid when has_target */
+    bool       has_target;
+    bool       undoc;      /* an undocumented opcode: it runs, no manual lists it */
+    bool       data;       /* text is ".db …" with the instruction in a comment */
+    char       text[CUASM_TEXT_SIZE];  /* 64: UTF-8, NUL-terminated */
+} cuasm_insn;
+```
+
+- **`flow` and `target`** say what the instruction does to the program counter (step
+  over, step out): `target` is the static target of a jump or call; for
+  `CUASM_FLOW_VECTOR` (LH5801 `vej`/`vmj`) and the LH5801's conditional vector calls
+  (`vcr` … `vvs`, `CUASM_FLOW_COND_CALL`) it is the vector's address (FFxx), whose
+  handler the caller reads from memory. `CUASM_FLOW_INDIRECT` (`jp (hl)`, `stx p`,
+  `dtc`) has none.
+- **`data`**: the text is `.db` of the bytes with the instruction (or `unknown
+  opcode`) in a comment, `.db 0xED, 0x4C ; neg`: an unknown opcode, a duplicate or
+  alternative opcode, an undocumented one under `"z80"`, and the other cases of cuasm's
+  `docs/syntax.md` §12.
+- **`text`**: cuasm syntax (`call 0x1234`, `ld a, (ix + 0x12)`), at most 50 bytes
+  without names; with long names it is cut to 63 bytes at a UTF-8 character boundary.
+- **`name`** (may be `NULL`) names words: jump and call targets, 16-bit immediates and
+  absolute addresses. Bytes, Z80 ports and the LH5801's ME1 addresses (`#(0xF00A)`)
+  stay numbers. It returns a NUL-terminated UTF-8 string, or `NULL` or `""` for no
+  name; the string must stay valid until the callback is called again or
+  `cuasm_decode` returns (the library copies it). The callback must not throw. A name
+  is printed as given: one that is not a symbol of the assembling source makes the text
+  a display text that no longer assembles. `ctx` is passed through.
+- No state, no allocation the caller frees; it may be called from any thread (the
+  callback runs on the caller's).
+
+A runnable example is [`examples/disasm_c.c`](examples/disasm_c.c).
 
 ## Threading
 
@@ -525,6 +597,7 @@ an exact release. Once the project reaches `1.0.0` it follows semver and the
 
 ## License
 
-[GNU General Public License, version 3](LICENSE). An application that embeds this
+[GNU General Public License](LICENSE), version 3 or (at your option) any later
+version. An application that embeds this
 library and is distributed must be under a GPLv3-compatible license, offer its
 source code, and ship a copy of the `LICENSE` file.

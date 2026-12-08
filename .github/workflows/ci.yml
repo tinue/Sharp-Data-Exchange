@@ -15,7 +15,7 @@ jobs:
     name: clippy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: true
       - name: Install libudev + ALSA (Linux serial-port and audio support)
@@ -24,7 +24,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets --all-features
+      - run: cargo clippy --workspace --all-targets --all-features
       # Advisory only — the tree is not maintained rustfmt-clean.
       - run: cargo fmt --all --check
         continue-on-error: true
@@ -37,7 +37,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest, windows-11-arm]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: true
       - name: Install libudev + ALSA (Linux serial-port and audio support)
@@ -47,7 +47,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --workspace --all-targets
       - run: cargo test --workspace
-      # The serial-free lib that release archives ship (see release.yml).
+      # sharpdx-ffi's feature `asm` (the cuasm_* functions).
+      - run: cargo test --workspace --all-features
+      # sde's modules without their transports (its features off).
       - run: cargo test --workspace --no-default-features
 
   cross-build:
@@ -63,7 +65,7 @@ jobs:
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
           - { os: windows-11-arm, target: aarch64-pc-windows-msvc }
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: true
       - name: Install libudev + ALSA (Linux serial-port and audio support)
@@ -73,4 +75,4 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --target ${{ matrix.target }}
+      - run: cargo build --release --workspace --target ${{ matrix.target }}

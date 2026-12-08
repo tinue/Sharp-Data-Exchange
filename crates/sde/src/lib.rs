@@ -1,0 +1,45 @@
+//! The `sde` program's modules: the serial and audio transports, the `get`/`put`/
+//! `dir`/`del` orchestration and the host-file glue. The formats themselves live in the
+//! `sharpdx` library; this crate is a library only so its integration tests can reach
+//! these modules.
+
+/// Filesystem glue (extension rules, output-path derivation).
+pub mod paths;
+
+pub mod link;
+/// The four `get`/`put` transport targets (superset of [`sharpdx::registry::Device`]).
+pub mod pocket_device;
+/// `-v`/`-q`/config-file verbosity precedence, shared by `get`/`put`.
+pub mod verbosity;
+/// Serial transport abstraction (`get`/`put`), real and in-memory.
+#[cfg(feature = "serial")]
+pub mod serial;
+/// Receive/accumulate/end-of-transfer logic for `get`.
+#[cfg(feature = "serial")]
+pub mod receiver;
+/// Paced/unpaced transmit logic for `put`.
+#[cfg(feature = "serial")]
+pub mod sender;
+/// `get` orchestration.
+#[cfg(feature = "serial")]
+pub mod get_cmd;
+/// `put` orchestration.
+#[cfg(feature = "serial")]
+pub mod put_cmd;
+/// The cassette-WAV forms of `get`/`put`/`convert`.
+pub mod wav_cmd;
+/// `put -f wav` playback through the default audio output.
+#[cfg(feature = "audio")]
+pub mod audio_out;
+
+#[cfg(feature = "audio")]
+pub mod audio_in;
+/// Numbers with the platform's thousands separator (the audio receive status line).
+#[cfg(feature = "audio")]
+pub mod numfmt;
+/// `dir`/`del` and the disk-image forms of `get`/`put`.
+#[cfg(feature = "cli")]
+pub mod disk_cmd;
+
+#[cfg(feature = "cli")]
+pub mod setup;

@@ -4,8 +4,6 @@
 
 - Native arm64 runners (`ubuntu-22.04-arm` / `ubuntu-24.04-arm` / `windows-11-arm`)
   are used; fall back to cross-compilation if those labels are ever unavailable.
-- `Swatinem/rust-cache@v2` still triggers a Node 20 deprecation warning; revisit
-  when a Node 24 major ships.
 
 ## 2. Abbreviations via keyword ordering (not an explicit abbreviation list)
 
@@ -46,7 +44,7 @@ support abbreviations. Same research as item 2, for the PC-1600:
 ## 5. Disk/card images: open items
 
 Floppy images (CE-1600F `.floppy.yaml`) are supported since 0.2.3; layering and the
-settled ROM facts are in `src/diskfs/` and `PC-1600-Filesystem.md` §5.4.
+settled ROM facts are in `crates/sharpdx/src/diskfs/` and `PC-1600-Filesystem.md` §5.4.
 
 - [ ] **RAM-disk cards** (CE-1601M, superRAM …): geometry from the `55 80` boot sector,
       `FF` end of chain; card instance files are spliced in place with comments preserved
@@ -123,8 +121,8 @@ would change behaviour or is too large for a cleanup pass. Grouped by why it was
       polarities and keeps the better one. Choosing the polarity from the leader
       (`find_steady`) would halve the work, but could change which recordings decode;
       re-verify against the tape matrix (`dev/tape-matrix` in Calc-U-1600) first.
-- [ ] **C ABI error text.** `ffi/mod.rs::finish_bytes` and `ffi/wav.rs::fail` set the
-      message with `to_string()` (top-level error only), while `ffi/disk.rs::fail` uses
+- [ ] **C ABI error text.** `sharpdx-ffi`'s `lib.rs::finish_bytes` and `wav.rs::fail` set
+      the message with `to_string()` (top-level error only), while `disk.rs::fail` uses
       `{e:#}` (the full context chain). One `fail_with(e, code_fn)` would unify them, but
       the message text that C callers see would change.
 - [ ] **Serial `put --format ascii`.** `transfer.rs` claims to be the one place that

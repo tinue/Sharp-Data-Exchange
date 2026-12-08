@@ -1,5 +1,5 @@
 # The tokenizer works on raw bytes, and the byte-parity fixtures under
-# tests/fixtures/ assume LF-only source listings. Force LF in the working tree on
+# crates/sharpdx/tests/fixtures/ assume LF-only source listings. Force LF in the working tree on
 # every platform so a Windows checkout does not turn each newline into CR + LF and
 # add a stray 0x0D to every tokenized line.
 * text=auto eol=lf
@@ -9,7 +9,7 @@
 # Device files copied off a PC-1600 disk: CRLF and the 1A end byte are the content.
 *.PUN binary
 # Files the PC-1403 ROM wrote on its disk drive: CRLF and the 1A end byte are the content.
-tests/fixtures/pc1403/disk/** binary
+crates/sharpdx/tests/fixtures/pc1403/disk/** binary
 
 # Shell scripts stay LF and executable.
 *.sh text eol=lf

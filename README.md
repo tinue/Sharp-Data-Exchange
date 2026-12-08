@@ -73,13 +73,26 @@ online on first run); the archive itself carries no stapled ticket.
 ### From source
 
 ```
-cargo build --release
+cargo build --release -p sde
 ```
 
 `target/release/sde` is the CLI; it links only the system C library and the system's
 audio library (for `put -f wav`). On Linux, building needs the ALSA development
-package (`libasound2-dev` on Debian/Ubuntu, `alsa-lib-devel` on Fedora). The library
-alone (`cargo build --release --lib --no-default-features`) needs neither.
+package (`libasound2-dev` on Debian/Ubuntu, `alsa-lib-devel` on Fedora). The C library
+alone (`cargo build --release -p sharpdx-ffi`) needs neither.
+
+The repository is a Cargo workspace of three crates:
+
+| Crate | Path | Builds |
+|---|---|---|
+| `sharpdx` | `crates/sharpdx` | the Rust library: formats, headers, tokenizer (only dependency `anyhow`) |
+| `sharpdx-ffi` | `crates/sharpdx-ffi` | its C ABI: `libsharpdx.a`, `libsharpdx.dylib`/`.so`/`sharpdx.dll`, `include/sharpdx.h` |
+| `sde` | `crates/sde` | the `sde` program (serial, audio, disk-image and setup code) |
+
+A plain `cargo build --release` builds all three. The C library's feature `asm`
+(`cargo build --release -p sharpdx-ffi --features asm`, as in the release archives) adds
+the disassembler of [cuasm](https://github.com/tinue/Calc-U-Asm): see
+[library.md](library.md#disassembler-feature-asm).
 
 ---
 
@@ -1006,7 +1019,7 @@ PC-1500/1500A only; not reachable through `convert`, only `get`/`put`. The binar
 payload behind a CE-158 header is a sequence of records with no fixed total length —
 each record is a `0x00` separator, a 4-byte prefix (record length, array dimension,
 reserved, type), then data. A `0x88` type byte marks numeric data (8-byte
-PC-1500-hardware BCD floats — see `src/bcd.rs`'s doc comment for the exact byte
+PC-1500-hardware BCD floats — see `crates/sharpdx/src/bcd.rs`'s doc comment for the exact byte
 layout); any other type byte is a string element's length in bytes. A `0` dimension
 byte marks a scalar; a nonzero value `N` marks an array of `N + 1` elements (a
 `DIM`'d variable).
@@ -1295,8 +1308,8 @@ Not implemented (may change):
 ## Development
 
 ```
-cargo test          # byte-parity, round-trip, unit, and C-ABI tests
-cargo clippy --all-targets -- -D warnings
+cargo test          # byte-parity, round-trip, unit, and C-ABI tests (whole workspace)
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
 The tree is not kept rustfmt-clean (CI's `cargo fmt --check` is advisory); format only
@@ -1309,8 +1322,8 @@ compared as "don't care"; payloads match exactly.
 The BASIC keyword tables come from
 [`Keyword-Tokens.md`](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/Keyword-Tokens.md)
 in [Sharp-BASIC-Ref](https://github.com/tinue/Sharp-BASIC-Ref), included as a git
-submodule at `external/Sharp-BASIC-Ref`. `build.rs` (`build/keywords.rs`) parses it and
-generates the tables that `src/keywords.rs` includes, and the build fails with
+submodule at `external/Sharp-BASIC-Ref`. `crates/sharpdx/build.rs` (`build/keywords.rs`)
+parses it and generates the tables that `crates/sharpdx/src/keywords.rs` includes, and the build fails with
 file:line when a row breaks the format rules stated in that file. Clone with the
 submodule:
 
@@ -1324,7 +1337,7 @@ git submodule update --init                 # in an existing clone
 - **Take a new table version:** `git -C external/Sharp-BASIC-Ref pull origin main`, run
   `cargo test`, then commit the new submodule pointer.
 - **Add a BASIC dialect:** add a ``## Table `Id` `` section and a row in its Sets table
-  in Sharp-BASIC-Ref, add a `Device` variant for the new set in `src/registry.rs`, then
+  in Sharp-BASIC-Ref, add a `Device` variant for the new set in `crates/sharpdx/src/registry.rs`, then
   update the submodule pointer.
 
 `get`/`put`'s serial transport, config file, and pacing/receive logic are unit
@@ -1340,7 +1353,7 @@ Releases are cut with the `release` command from
 ## License
 
 Copyright 2026 Martin Erzberger. Free software under the
-[GNU General Public License, version 3](LICENSE).
+[GNU General Public License](LICENSE), version 3 or (at your option) any later version.
 
 The keyword table (`external/Sharp-BASIC-Ref`) is part of Sharp-BASIC-Ref and is under
 that project's MIT License.

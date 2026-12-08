@@ -20,7 +20,7 @@ CLI="$CALC/headless/pc1600_cli"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/sde-e2e.XXXXXX")
 echo "work dir: $WORK"
 
-(cd "$SDE_DIR" && cargo build -q)
+(cd "$SDE_DIR" && cargo build -q -p sde)
 [ -x "$CLI" ] || (cd "$CALC" && tools/build_pc1600_cli.sh)
 
 cd "$WORK"

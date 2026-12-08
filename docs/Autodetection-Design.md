@@ -2,8 +2,9 @@
 
 Status: implemented in sde 0.4.0 (2026-12-04), `get` through the audio input included (§7).
 [Manual.md](Manual.md) is the specification and wins where the two differ; this document keeps
-the reasoning. Code: `src/config.rs` (settings), `src/decide/` (steps ①–④, the decision line),
-`src/pc1403/disk.rs` (CE-140F files).
+the reasoning. Code: `crates/sharpdx/src/config.rs` (settings), `crates/sharpdx/src/decide/`
+(steps ①–②, the decision line), `crates/sde/src/link.rs` (steps ③–④),
+`crates/sharpdx/src/pc1403/disk.rs` (CE-140F files).
 
 Goal: the common case needs no options. Three tools get us there:
 
@@ -360,7 +361,7 @@ Choices made while building: a `ports` clue that would rule out every computer l
 used (the link step then says what is missing); a dry run that can't reach the computer still
 prints the decision line, with a warning.
 
-`get` through the audio input (done 2026-12-04, `src/wav/live.rs`, `src/audio_in.rs`): the tape
+`get` through the audio input (done 2026-12-04, `crates/sharpdx/src/wav/live.rs`, `crates/sde/src/audio_in.rs`): the tape
 is decoded *while it plays*, not recorded first. No gain or calibration setting (user decision):
 the decoder is level independent, the leader lock (≥ 256 steady half periods in the format's
 band) starts it, and the ROMs' long leaders give the level that the end (0.5 s of silence) is
@@ -390,7 +391,7 @@ for the warnings, decoding doesn't care).
       (2026-12-04, line input, about −26 dBFS; loads in the emulator only when amplified, as
       such a recording would on the machine); `CLOAD` of an emulator-recorded WAV through EAR
       (level and polarity) is still to do.
-   4. **WAV codec here** (done, 0.4.0), on top of the existing `.tap` bytes (`src/pc1403/tape.rs`): written
+   4. **WAV codec here** (done, 0.4.0), on top of the existing `.tap` bytes (`crates/sharpdx/src/pc1403/tape.rs`): written
       WAVs checked by `CLOAD` in the emulator, the reader by the emulator recordings and, for
       tolerance to real audio, the real one. Once `sde get` and `sde put` play and record
       PC-1403 tapes, the real machine validates them.

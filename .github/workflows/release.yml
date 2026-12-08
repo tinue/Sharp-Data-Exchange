@@ -60,7 +60,7 @@ jobs:
             targets: aarch64-pc-windows-msvc
             archive: sharpdx-windows-aarch64.zip
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
           submodules: true
@@ -78,17 +78,18 @@ jobs:
           key: ${{ matrix.name }}
 
       - name: Test
-        run: cargo test --release
+        run: cargo test --release --workspace --all-features
 
       - name: Build
         shell: bash
         run: |
           IFS=',' read -ra TS <<< "${{ matrix.targets }}"
           for t in "${TS[@]}"; do
-            cargo build --release --target "$t" --bin sde
-            # The shipped C lib has no serial entry points, so build it without the
-            # serial transport (drops serialport and its Windows import-lib baggage).
-            cargo build --release --target "$t" --lib --no-default-features
+            cargo build --release --target "$t" -p sde
+            # The C lib (sharpdx-ffi) has no serial or audio code: no serialport,
+            # no cpal and none of their Windows import-lib baggage. With `asm`: the
+            # cuasm_* functions (Calc-U's Linux and Windows builds link this lib).
+            cargo build --release --target "$t" -p sharpdx-ffi --features asm
           done
 
       - name: Package
@@ -99,7 +100,7 @@ jobs:
           ARCHIVE: ${{ matrix.archive }}
         run: bash .github/scripts/package.sh
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.archive }}
           path: ${{ matrix.archive }}
@@ -109,7 +110,7 @@ jobs:
     name: build macos-arm64 (signed + .pkg)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
           submodules: true
@@ -123,12 +124,12 @@ jobs:
           key: macos-arm64
 
       - name: Test
-        run: cargo test --release
+        run: cargo test --release --workspace --all-features
 
       - name: Build
         run: |
-          cargo build --release --target aarch64-apple-darwin --bin sde
-          cargo build --release --target aarch64-apple-darwin --lib --no-default-features
+          cargo build --release --target aarch64-apple-darwin -p sde
+          cargo build --release --target aarch64-apple-darwin -p sharpdx-ffi --features asm
 
       - name: Check minimum macOS (.cargo/config.toml)
         run: |
@@ -242,13 +243,13 @@ jobs:
           xcrun stapler validate "$PKG"
           spctl -a -vvv -t install "$PKG"
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: sharpdx-macos-arm64.tar.gz
           path: sharpdx-macos-arm64.tar.gz
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: sharpdx-macos-pkg
           path: SharpDataExchange-*.pkg
@@ -272,12 +273,12 @@ jobs:
       # it the download step 403s ("Failed to ListArtifacts").
       actions: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
           submodules: true
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

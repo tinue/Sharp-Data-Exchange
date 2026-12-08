@@ -11,7 +11,7 @@ fi
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$script_dir"
 
-cargo build --release
+cargo build --release -p sde
 
 install_dir="$HOME/.local/bin"
 mkdir -p "$install_dir"
