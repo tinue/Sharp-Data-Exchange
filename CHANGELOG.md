@@ -17,6 +17,18 @@ GitHub release notes, so keep entries user-facing.
 
 - License: sde and the library are now under the GNU General Public License, version 3
   or (at your option) any later version (previously version 3 only).
+- Source layout: the repository is a Cargo workspace of three crates: `sharpdx` (the Rust
+  library, `crates/sharpdx`), `sharpdx-ffi` (the C ABI, `crates/sharpdx-ffi`) and `sde`
+  (the program, `crates/sde`). The C ABI, `include/sharpdx.h` and the file names
+  `libsharpdx.a` / `libsharpdx.dylib` / `libsharpdx.so` / `sharpdx.dll` and `sde` stay
+  the same. To build from source: `cargo build --release -p sde` for the program,
+  `-p sharpdx-ffi` for the C library (was `--lib --no-default-features`). The static
+  library is now built with link-time optimization, which makes it smaller.
+- Rust library: the modules only the program uses moved to the `sde` crate (`paths`,
+  `pocket_device`, `verbosity`, `serial`, `receiver`, `sender`, `get_cmd`, `put_cmd`,
+  `wav_cmd`, `audio_out`, `audio_in`, `numfmt`, `disk_cmd`, `setup`, `decide::link` as
+  `link`), and the library has no features any more (`cli`, `serial` and `audio` are the
+  `sde` crate's). The C ABI is no longer a module of the library (`sharpdx::ffi`).
 
 ## [0.4.3] - 2026-12-07
 

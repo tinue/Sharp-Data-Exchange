@@ -11,12 +11,13 @@ Three consumers share one core verbatim:
 
 | consumer | artifact | interface |
 |---|---|---|
-| Rust callers | `libsharpdx.rlib` (crate `sharpdx`) | [`src/lib.rs`](src/lib.rs) |
+| Rust callers | crate `sharpdx` (`crates/sharpdx`) | [`crates/sharpdx/src/lib.rs`](crates/sharpdx/src/lib.rs) |
 | C / C++ / Objective-C | `libsharpdx.a` (static) or `libsharpdx.{so,dylib,dll}` (shared) | [`include/sharpdx.h`](include/sharpdx.h) |
 | Swift | same as C, plus `include/module.modulemap` | `import SharpDX` |
 
-`include/sharpdx.h` and `include/module.modulemap` are generated from
-[`src/ffi/`](src/ffi) by `build.rs` (via cbindgen) and are committed, so a C
+The C ABI is its own crate, `sharpdx-ffi` ([`crates/sharpdx-ffi`](crates/sharpdx-ffi)),
+whose library keeps the name `sharpdx`. `include/sharpdx.h` is generated from it by its
+`build.rs` (via cbindgen); the header and `include/module.modulemap` are committed, so a C
 or Swift embedder needs **no Rust toolchain** — only the prebuilt library and the
 `include/` directory from a [release archive](../../releases).
 
@@ -46,7 +47,7 @@ runtime). A signed, notarized, stapled `.pkg` installer is published alongside i
 
 The libraries in `lib/` are built without the serial transport (`sde get`/`put`),
 which the C ABI never exposes, so they carry no `serialport` dependency. To build
-the same lib from source: `cargo build --release --lib --no-default-features`.
+the same lib from source: `cargo build --release -p sharpdx-ffi` (`target/release/`).
 
 ## C ABI contract
 
@@ -299,9 +300,10 @@ module target. See [`examples/embed_swift.swift`](examples/embed_swift.swift).
 sharpdx = { git = "https://github.com/tinue/Sharp-Data-Exchange", default-features = false }
 ```
 
-`default-features = false` drops the `cli` feature (the `sde` binary's `clap`) and
-the `serial` feature (the `get`/`put` transport modules and `serialport`); enable
-`features = ["serial"]` if you want those modules.
+The library has no features and depends only on `anyhow`; `default-features = false`
+is harmless. The `get`/`put` transports (serial, audio) and the other program-only
+modules live in the `sde` crate (`crates/sde`), with its features `cli`, `serial` and
+`audio`.
 
 The pure core is safe Rust — no need to go through the C ABI:
 
@@ -444,7 +446,7 @@ keyword table and its abbreviations (`D.` is `DIM`, `DE.` is `DEGREE`), no longe
 `PRINT`), lower case stored upper case, `DATA` tokenized, the √ and π characters (FC,
 FB), one `:` after the line number dropped, lines sorted and a line number alone
 deleting its line. The tests compare it byte for byte with program areas the real ROM
-stored (`tests/fixtures/pc1403/`).
+stored (`crates/sharpdx/tests/fixtures/pc1403/`).
 
 **The bare output** (`with_header = 0`) is the bytes the PC-1403 stores when the lines
 are typed: the lines of its program area, `[line hi][line lo][length][body][0D]…`,
@@ -497,7 +499,7 @@ PC-1403's main table without `MDF`, `MERGE`, `OPEN`, `CLOSE`, `SAVE`, `LOAD` and
 `CHAIN`, and they have no `EF` table; these words are stored as letters. Their
 characters are 20–5F (`5C` is `¥`; `\` is read as `¥` too), √ and π: lower case and
 the PC-1403's card suits are refused. The tests compare it with program areas their
-ROM stored (`tests/fixtures/pc1401/`).
+ROM stored (`crates/sharpdx/tests/fixtures/pc1401/`).
 
 In Rust: `sharpdx::pc1403::basic` (`tokenize`, `detokenize`, `detokenize_to_text`,
 `is_bare_program`; `tokenize_as` and the other `_as` forms take a `Dialect`) and `sharpdx::pc1403::tape` (`parse`, `build`, `looks_like_tape`), or

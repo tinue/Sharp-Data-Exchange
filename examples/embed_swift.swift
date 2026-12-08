@@ -2,7 +2,7 @@
 //
 //   swiftc examples/embed_swift.swift -I include -L target/release -lsharpdx \
 //     -o /tmp/embed_swift
-//   /tmp/embed_swift tests/fixtures/depreciation.bas
+//   /tmp/embed_swift crates/sharpdx/tests/fixtures/depreciation.bas
 //
 // `include/module.modulemap` exposes the C header as `module SharpDX`.
 

@@ -1,7 +1,7 @@
 /* Minimal C embedder: read a .bas file, tokenize it, print the payload as hex.
  *
  *   cc examples/embed_c.c -Iinclude -Ltarget/release -lsharpdx -o /tmp/embed_c
- *   /tmp/embed_c tests/fixtures/depreciation.bas
+ *   /tmp/embed_c crates/sharpdx/tests/fixtures/depreciation.bas
  *
  * On macOS you may need: -Wl,-rpath,target/release (for the .dylib) or link the
  * static lib explicitly: target/release/libsharpdx.a plus -lSystem.

@@ -24,7 +24,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets --all-features
+      - run: cargo clippy --workspace --all-targets --all-features
       # Advisory only — the tree is not maintained rustfmt-clean.
       - run: cargo fmt --all --check
         continue-on-error: true
@@ -47,7 +47,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --workspace --all-targets
       - run: cargo test --workspace
-      # The serial-free lib that release archives ship (see release.yml).
+      # The serial-free lib that release archives ship (see release.yml), and sde's
+      # modules without their transports.
       - run: cargo test --workspace --no-default-features
 
   cross-build:
@@ -73,4 +74,4 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --target ${{ matrix.target }}
+      - run: cargo build --release --workspace --target ${{ matrix.target }}

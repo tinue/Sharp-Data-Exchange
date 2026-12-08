@@ -1,0 +1,41 @@
+[package]
+name = "sde"
+version.workspace = true
+edition.workspace = true
+description = "SharpDataExchange: move programs between a PC and a Sharp PC-1500 / PC-1600 / PC-1403"
+authors.workspace = true
+readme = "../../README.md"
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sde"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[dependencies]
+sharpdx.workspace = true
+anyhow.workspace = true
+clap = { version = "4", features = ["derive"], optional = true }
+serialport = { version = "4", optional = true }
+libc = { version = "0.2", optional = true }
+chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
+cpal = { version = "0.18.2", optional = true }
+
+# Linux: play and record through the sound server (PulseAudio, or PipeWire via
+# pipewire-pulse) when one runs, else plain ALSA. Pure Rust: no extra system library.
+# Through ALSA alone, a device the sound server holds is "busy" for sde.
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { version = "0.18.2", optional = true, features = ["pulseaudio"] }
+
+[features]
+default = ["cli"]
+# The `sde` binary: `get`/`put` over serial, disk-image verbs, the argument parser,
+# the local clock (disk directory timestamps) and `put -f wav` audio playback.
+cli = ["serial", "audio", "dep:clap", "dep:chrono"]
+# `get`/`put` serial transport modules.
+serial = ["dep:serialport", "dep:libc"]
+# Tapes through the audio output and input (cpal; on Linux it needs the ALSA
+# development package, e.g. `libasound2-dev`, for the fallback without a sound server).
+# `libc`: the locale's thousands separator on Linux.
+audio = ["dep:cpal", "dep:libc"]

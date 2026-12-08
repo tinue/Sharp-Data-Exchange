@@ -1,0 +1,14 @@
+[package]
+name = "sharpdx"
+version.workspace = true
+edition.workspace = true
+description = "ROM-style Sharp PC-1500 / PC-1600 BASIC tokenizer / de-tokenizer (convert-verb parity)"
+authors.workspace = true
+readme = "../../README.md"
+license.workspace = true
+publish.workspace = true
+
+# No I/O transports and no C ABI: those are `sde` (serial, audio, the CLI) and
+# `sharpdx-ffi` (libsharpdx). Its only dependency is `anyhow`.
+[dependencies]
+anyhow.workspace = true

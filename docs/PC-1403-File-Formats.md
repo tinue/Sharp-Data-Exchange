@@ -47,7 +47,7 @@ definition, Tape-Format.md). It verifies every checksum of the five real files b
 
 The same layout holds for the bytes the PC-1403 ROM hands its tape writer (`TAPE_WRBYTE` at 09EE, which sends A low
 nibble first): read in the emulator for `CSAVE M "AB";&8100,&8103` and for 120-byte BASIC and machine-code bodies,
-which end `FF FF cs` with no block checksum. sde's `src/pc1403/tape.rs` tests rebuild those streams byte for byte.
+which end `FF FF cs` with no block checksum. sde's `crates/sharpdx/src/pc1403/tape.rs` tests rebuild those streams byte for byte.
 
 **The four `CSAVE M` header bytes:** PT writes `00 00 00 00` and its reader ignores them; the ROM wrote `00 00 00 00`
 after a cold boot in the emulator; a real PC-1403H wrote `33 32 32 34` and `33 34 30 35` (PC-1403-Ref). sde reads
@@ -56,7 +56,7 @@ them without insisting on a value, reports them (`sde info`, `SdeTapeImage::rese
 **Recognition:** ID 70, 71 or 76, byte 8 = `5F`, and a matching name checksum. A bare program would need a line
 number of 28672 or more and both of the other matches; sde then walks the body and checks every checksum.
 
-**Samples:** SharpManager-Updated `examples/` (`CHRONO.tap`, two `TEST.tap`; Apache 2.0, in `tests/fixtures/pc1403/tap/`);
+**Samples:** SharpManager-Updated `examples/` (`CHRONO.tap`, two `TEST.tap`; Apache 2.0, in `crates/sharpdx/tests/fixtures/pc1403/tap/`);
 PT's `HELLO.tap` (a PC-1401 file); Queen's Quest in SharpManager-Updated (19 blocks, the author's property, so not a
 fixture; sde reads it without a problem). No real `76` file was found.
 
@@ -86,7 +86,7 @@ addresses for a `76` file without `-a`: PC-1403 E030, PC-1401 3800 (old ROM) / 2
 
 ## Checked against PocketTools
 
-On the fixtures in `tests/fixtures/pc1403/`: `bin2wav --tap` writes the same `.tap` as sde, byte for byte, for BASIC and
+On the fixtures in `crates/sharpdx/tests/fixtures/pc1403/`: `bin2wav --tap` writes the same `.tap` as sde, byte for byte, for BASIC and
 machine code, 120-byte bodies included, and `wav2bin` reads sde's files back. PT's `bas2img -p 1403` agrees with the
 ROM on every keyword typed in full and on the test program, but not on 42 of the 436 dotted abbreviations (`AS.`,
 `CU.`, `CA.`, …, PT uses its own table), nor on spaces inside keywords (`P R I N T`, `AS N`), the space after `REM`

@@ -1,0 +1,28 @@
+[package]
+name = "sharpdx-ffi"
+version.workspace = true
+edition.workspace = true
+description = "C ABI of the sharpdx library: libsharpdx.a / libsharpdx.{dylib,so,dll} and include/sharpdx.h"
+authors.workspace = true
+readme = "../../library.md"
+license.workspace = true
+publish.workspace = true
+
+# The library keeps the name `sharpdx`, so the files stay libsharpdx.a and
+# libsharpdx.{dylib,so} (sharpdx.lib / sharpdx.dll on Windows). No rlib: nothing in
+# Rust links this crate (Rust code uses the `sharpdx` library directly).
+# `doc = false`: its documentation is the header; rustdoc would also put it where the
+# library's goes (same crate name).
+[lib]
+name = "sharpdx"
+crate-type = ["staticlib", "cdylib"]
+doc = false
+
+# The C ABI never touches serial or audio: no serialport, cpal or their platform
+# library baggage.
+[dependencies]
+sharpdx.workspace = true
+anyhow.workspace = true
+
+[build-dependencies]
+cbindgen = "0.27"
