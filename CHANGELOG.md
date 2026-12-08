@@ -6,6 +6,8 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 
 ## [Unreleased]
 
+## [0.9.1] - WIP
+
 ## [0.9.0] - 2026-12-08
 - **Hints:** `put` and `get` say what to set up, connect and type on the pocket computer (`--no-hints` / `hints`
   replace `--yes`); `put` names the load address and shows an `.asm` source's `.usage` lines.
@@ -92,7 +94,8 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 ## [0.1.0] - 2026-09-08
 - First version: `sde convert` tokenizes and de-tokenizes PC-1500 / PC-1600 BASIC; the C library `libsharpdx`.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.6...v0.9.0
 [0.4.6]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.4...v0.4.5
