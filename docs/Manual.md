@@ -92,7 +92,7 @@ On the PC-1600:
     RCVSTAT "COM1:",28,0
   Type: LOAD "COM1:"
 Press Enter here when it is waiting (--no-hints skips this)…
-Sent 4711 bytes.
+Sent 4711 bytes to /dev/cu.usbserial-FTD4RJIR (pc1600)
 ```
 
 ```
@@ -591,7 +591,30 @@ Only `-I` (includes are looked for there too, after the including file's directo
 `--name` (the name in the header) reach the assembler; the addresses come from `.org` and
 `.entry`, so `-d`, `-f` and `--start-address` do not apply. On a PC-1403 `.entry` is not on
 the tape (it has no run address); `put` names it in its hint, as for `--run-address`.
-Listings, debug info and the other options are the `cuasm` program's. Diagnostics are
+
+A program that needs more than a jump to start (an argument in a variable, a key to press)
+says so with `.usage` (cuasm 0.9.0), one line each, with values filled in: `{expr}` in hex,
+`{expr:d}` in decimal. After the `put` (with hints on), sde shows these lines on every
+computer, in place of the PC-1403's `CALL` line:
+
+```asm
+ENTRY   =       0x40C5          ; PC-1500 stock, no module
+        .cpu    lh5801
+        .machine pc1500
+        .usage  "X=[number of passes]: CALL &{ENTRY},X"
+        .org    ENTRY
+```
+
+```
+$ sde put passes.asm
+…
+Sent 211 bytes to /dev/cu.usbserial-D30IUOSH (pc1500), loaded at &40C5
+To start it:
+  X=[number of passes]: CALL &40C5,X
+```
+
+Every `put` of machine code (an `.asm`, a file with a header, a tape file) names where it is
+loaded: `loaded at &40C5` (on the PC-1600 with the bank when it is not 0). Listings, debug info and the other options are the `cuasm` program's. Diagnostics are
 printed as cuasm prints them; on an error nothing is written or sent.
 
 ---
@@ -849,7 +872,9 @@ set up (only the side the transfer uses: a `put` never asks for `SNDSTAT`, a `ge
 `RCVSTAT`), what to connect, and what to type. A `put` then waits for Enter, so the pocket
 computer can be made ready first. For PC-1403 machine code, which a tape can't start by itself,
 `put` also says how to start it ("To start it, type CALL &XXXX"), but only when the start address
-is known: `--run-address`, or the `.entry` of an `.asm` source. Neither goes on the tape.
+is known: `--run-address`, or the `.entry` of an `.asm` source. Neither goes on the tape. An
+`.asm` source's `.usage` lines ([3.8](#38-assembly-sources-asm)) say how to start it on any
+computer, and take the place of the `CALL` line.
 `--no-hints` (or `hints = false`) turns all of this off, and then nothing waits.
 
 **PC-1500 / PC-1500A** (CE-158X): `SETDEV U1,CI,CO` after each power-on.

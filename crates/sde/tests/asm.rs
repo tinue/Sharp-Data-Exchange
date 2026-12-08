@@ -101,8 +101,7 @@ fn put_sends_the_loadable_file_from_memory() {
 }
 
 /// `sde put X.asm` for a PC-1403: the source's `.entry` names the start in the hint; the
-/// tape has no run address. Needs cuasm 0.9.0 (`.entry` under `.machine pc1403`): remove
-/// the `#[ignore]` when the cuasm pin moves past v0.7.0.
+/// tape has no run address.
 #[test]
 fn put_pc1403_source_with_entry_gives_the_call_hint() {
     let dir = scratch("put1403");
@@ -115,4 +114,28 @@ fn put_pc1403_source_with_entry_gives_the_call_hint() {
     assert!(ok, "{err}");
     assert!(err.contains("To start it, type CALL &8032"), "{err}");
     assert_eq!(with.replace("b.tap", "a.tap"), without, "the same tape");
+}
+
+/// `.usage` lines are shown after the put, values filled in, on any computer; on a PC-1403
+/// in place of the CALL line. `--no-hints` drops them. The put names the load address.
+#[test]
+fn put_shows_the_usage_and_the_load_address() {
+    let dir = scratch("usage");
+    let src = "ENTRY = 0x40C5\n.cpu lh5801\n.machine pc1500\n.usage \"X=[number of passes]: CALL &{ENTRY},X\"\n\
+               .org ENTRY\nrtn\n";
+    std::fs::write(dir.join("u.asm"), src).unwrap();
+    let (ok, out, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1500emul", "u.asm"]);
+    assert!(ok, "{err}");
+    assert!(out.contains(", loaded at &40C5;"), "{out}");
+    assert!(err.ends_with("To start it:\n  X=[number of passes]: CALL &40C5,X\n"), "{err}");
+    let (ok, _, err) = sde(&dir, &["put", "--dry-run", "--no-hints", "-d", "pc1500emul", "u.asm"]);
+    assert!(ok && !err.contains("To start it"), "{err}");
+
+    let src = ".cpu sc61860\n.machine pc1403\n.entry GO\n.usage \"CALL &{GO}, then press DEF A\"\n\
+               .org 0x8030\nlia 0x41\nGO: rtn\n";
+    std::fs::write(dir.join("t.asm"), src).unwrap();
+    let (ok, out, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1403", "-f", "wav", "--name", "p", "t.asm"]);
+    assert!(ok, "{err}");
+    assert!(out.contains("machine code, 3 bytes, at &8030"), "{out}");
+    assert!(err.contains("To start it:\n  CALL &8032, then press DEF A") && !err.contains("type CALL"), "{err}");
 }

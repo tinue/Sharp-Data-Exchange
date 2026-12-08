@@ -26,6 +26,11 @@ GitHub release notes, so keep entries user-facing.
 - PC-1403 machine code: a tape `put` takes `--run-address` (it was refused) and, for an
   `.asm` source, its `.entry` (with cuasm 0.9.0), as the start for the hint after playing:
   "To start it, type CALL &XXXX". Neither goes on the tape, which has no run address.
+- An `.asm` source's `.usage` lines (cuasm 0.9.0) say how to start the program, with values
+  filled in (`.usage "X=[number of passes]: CALL &{ENTRY},X"`); `put` shows them after
+  sending or playing, on every computer, in place of the PC-1403's `CALL` line.
+- `put` of machine code names where it is loaded: "Sent 211 bytes to … (pc1500), loaded at
+  &40C5"; tape files are described with their load address too.
 
 ### Changed
 

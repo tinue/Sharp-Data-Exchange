@@ -717,6 +717,10 @@ sde put -I ~/Calc-U-SDK/machines/pc1500/include game.asm       # assembled, then
   addresses come from the source's `.org` and `.entry`, so `-d`, `-f` and
   `--start-address` do not apply. Listings, symbols, debug info and the other options
   are the `cuasm` program's.
+- **Starting it:** `put` names where the code is loaded (`loaded at &40C5`), and after
+  the put shows the source's `.usage` lines, how to start the program, with values
+  filled in (`.usage "X=[number of passes]: CALL &{ENTRY},X"` → `X=[number of passes]:
+  CALL &40C5,X`). On a PC-1403 without `.usage`, `.entry` gives "CALL &XXXX".
 - **Diagnostics** are printed as cuasm prints them (`game.asm:12:5: error: …`). On an
   error nothing is written or sent, and sde exits with 1. A source without `.machine`
   has no loadable file: assemble it with `cuasm`.

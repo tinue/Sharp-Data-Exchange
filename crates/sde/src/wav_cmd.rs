@@ -72,7 +72,8 @@ pub fn describe(f: &TapeFile) -> String {
         let blocks = sharpdx::pc1403::tape::parse(&f.header).map_or(0, |t| t.blocks.len());
         return format!("{name} (PRINT# data, {blocks} block{})", if blocks == 1 { "" } else { "s" });
     }
-    format!("{name} ({}, {} bytes)", f.kind.describe(), f.payload.len())
+    let at = if f.kind == wav::TapeKind::Machine { format!(", at {}", crate::put_cmd::address(f.load)) } else { String::new() };
+    format!("{name} ({}, {} bytes{at})", f.kind.describe(), f.payload.len())
 }
 
 /// Decode a WAV source: every safely decoded file, or the one `:NAME` picks. Files that
@@ -405,6 +406,8 @@ pub struct PlayOptions {
     pub hints: bool,
     /// Where machine code starts, when known: the hint after playing (PC-1403).
     pub entry: Option<u32>,
+    /// The source's `.usage` lines: how to start it, shown after playing.
+    pub usage: Vec<String>,
     pub dry_run: bool,
     pub verbose: bool,
 }
@@ -448,9 +451,9 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
     let device = files.first().map(|f| f.format.device()).or(o.device).unwrap_or(Device::Pc1500);
     let (hints, after) = if o.hints {
         let before = crate::hints::put(device, crate::link::Link::Audio, what, false);
-        (before, crate::hints::after_put(device, what, o.entry))
+        (before, crate::hints::after_put(device, what, o.entry, &o.usage))
     } else {
-        (Vec::new(), None)
+        (Vec::new(), Vec::new())
     };
     let opts = |rate| EncodeOptions { sample_rate: rate, leader: o.tape.leader };
 
@@ -464,9 +467,7 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
         };
         let through = o.output.as_ref().map_or("the default audio output".to_string(), |n| format!("\"{n}\""));
         crate::hints::show(&hints);
-        if let Some(after) = after {
-            eprintln!("{after}");
-        }
+        crate::hints::show(&after);
         return Ok(format!("Dry run: would play {names} ({fmt} tape, {secs:.1} s) through {through}; nothing played"));
     }
 
@@ -493,9 +494,7 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
     if o.verbose {
         eprintln!("Output latency: {:.0} ms", latency.as_secs_f64() * 1000.0);
     }
-    if let Some(after) = after {
-        eprintln!("{after}");
-    }
+    crate::hints::show(&after);
     Ok(format!("Played {names}"))
 }
 

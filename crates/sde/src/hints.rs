@@ -1,6 +1,6 @@
 //! What to do on the pocket computer for a `put` or `get` (Manual Appendix A): what to
-//! set up, what to plug in, what to type, and for machine code that cannot start itself,
-//! how to start it. Shown unless the setting `hints` is off (`--no-hints`); a `put` then
+//! set up, what to plug in, what to type, and for machine code how to start it (the
+//! source's `.usage`, or a PC-1403 `CALL` to its start). Shown unless the setting `hints` is off (`--no-hints`); a `put` then
 //! waits for Enter, because the computer has to be ready before sde sends.
 //!
 //! Only what sde needs is asked for: a `put` (sde sends) never sets the computer's send
@@ -60,13 +60,20 @@ pub fn get(device: Device, link: Link, flow_control: bool) -> Vec<String> {
     out
 }
 
-/// The line to show once a `put` has finished: how to start machine code that the
-/// computer can't start by itself. Only with a known entry: the PC-1500 and PC-1600 start
-/// it from the header's run address (`FFFF`: none, and anything else would be a guess).
-pub fn after_put(device: Device, what: What, entry: Option<u32>) -> Option<String> {
-    match (device, what, entry) {
-        (Device::Pc1403 | Device::Pc1401, What::Machine, Some(e)) => Some(format!("To start it, type CALL &{e:04X}")),
-        _ => None,
+/// The lines to show once a `put` has finished: how to start machine code. The source's
+/// `.usage` lines on any computer; else, on a PC-1403, a `CALL` to a known entry (the
+/// PC-1500 and PC-1600 start it from the header's run address; without one, anything
+/// else would be a guess).
+pub fn after_put(device: Device, what: What, entry: Option<u32>, usage: &[String]) -> Vec<String> {
+    if what != What::Machine {
+        return Vec::new();
+    }
+    if !usage.is_empty() {
+        return std::iter::once("To start it:".to_string()).chain(usage.iter().map(|l| format!("  {l}"))).collect();
+    }
+    match (device, entry) {
+        (Device::Pc1403 | Device::Pc1401, Some(e)) => vec![format!("To start it, type CALL &{e:04X}")],
+        _ => Vec::new(),
     }
 }
 
@@ -239,10 +246,21 @@ mod tests {
 
     #[test]
     fn after_only_for_a_known_pc1403_entry() {
-        assert_eq!(after_put(Device::Pc1403, What::Machine, Some(0x8030)).as_deref(), Some("To start it, type CALL &8030"));
-        assert_eq!(after_put(Device::Pc1403, What::Machine, None), None);
-        assert_eq!(after_put(Device::Pc1403, What::Basic, Some(0x8030)), None);
-        assert_eq!(after_put(Device::Pc1500, What::Machine, Some(0x40C5)), None);
-        assert_eq!(after_put(Device::Pc1600, What::Machine, Some(0xC000)), None);
+        assert_eq!(after_put(Device::Pc1403, What::Machine, Some(0x8030), &[]), ["To start it, type CALL &8030"]);
+        assert!(after_put(Device::Pc1403, What::Machine, None, &[]).is_empty());
+        assert!(after_put(Device::Pc1403, What::Basic, Some(0x8030), &[]).is_empty());
+        assert!(after_put(Device::Pc1500, What::Machine, Some(0x40C5), &[]).is_empty());
+        assert!(after_put(Device::Pc1600, What::Machine, Some(0xC000), &[]).is_empty());
+    }
+
+    #[test]
+    fn after_shows_the_usage_on_any_computer() {
+        let usage = ["X=[number of passes]: CALL &40C5,X".to_string(), "Then press DEF A".to_string()];
+        let want = ["To start it:", "  X=[number of passes]: CALL &40C5,X", "  Then press DEF A"];
+        assert_eq!(after_put(Device::Pc1500, What::Machine, None, &usage), want);
+        assert_eq!(after_put(Device::Pc1600, What::Machine, Some(0xC000), &usage), want);
+        // On a PC-1403 it takes the place of the CALL line.
+        assert_eq!(after_put(Device::Pc1403, What::Machine, Some(0x8030), &usage), want);
+        assert!(after_put(Device::Pc1500, What::Basic, None, &usage).is_empty());
     }
 }

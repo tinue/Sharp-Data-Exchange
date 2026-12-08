@@ -141,9 +141,10 @@ pub fn run_put(opts: &PutOptions) -> Result<String> {
         PutKind::Raw => crate::verbosity::narrate(opts.verbose, "Sending raw bytes unmodified (no header, --raw)"),
     }
 
+    let at = loaded_at(&bytes);
     if opts.dry_run {
         return Ok(format!(
-            "Dry run: would send {} bytes to {} (header_len={header_len}, device={device}); nothing transmitted",
+            "Dry run: would send {} bytes to {} (header_len={header_len}, device={device}){at}; nothing transmitted",
             bytes.len(),
             opts.input_file
         ));
@@ -154,7 +155,24 @@ pub fn run_put(opts: &PutOptions) -> Result<String> {
     let mut transport = serial::open_transport(&port_name, device, opts.no_flow_control)?;
     sender::send_data(&mut transport, device, header_len, &bytes, opts.no_flow_control)?;
 
-    Ok(format!("Sent {} bytes to {port_name} ({device})", bytes.len()))
+    Ok(format!("Sent {} bytes to {port_name} ({device}){at}", bytes.len()))
+}
+
+/// Where machine code goes, from the header of the bytes sent: `, loaded at &40C5`; empty for anything else.
+pub fn loaded_at(bytes: &[u8]) -> String {
+    match header::find(bytes) {
+        Some(h) if h.file_type == header::FileType::Machine => format!(", loaded at {}", address(h.start_addr)),
+        _ => String::new(),
+    }
+}
+
+/// A load address as the pocket computer's BASIC writes it: `&40C5`; on the PC-1600 (bank in bits 16-23) with the
+/// bank when it is not 0: `&C000 in bank 3`.
+pub fn address(a: u32) -> String {
+    match a >> 16 {
+        0 => format!("&{:04X}", a & 0xFFFF),
+        bank => format!("&{:04X} in bank {bank}", a & 0xFFFF),
+    }
 }
 
 /// Line-by-line ASCII send for headerless ASCII BASIC input, when `--format ascii` is
