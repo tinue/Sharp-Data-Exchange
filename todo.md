@@ -272,3 +272,14 @@ alone, for the same reasons as §7.
 
 Kept on purpose: `prepare_disk_puts` repeats `check_disk_options`' PC-1500 rejection;
 `run_put_disk` / `run_put_dir` are library functions and keep their own guard.
+
+## 9. From the 0.9.0 cleanup (2026-12-08)
+
+- [ ] `sde put X.tap --run-address …` asks for `--start-address` too, although the tape carries its load address.
+- [ ] The tree is not rustfmt-clean; CI's fmt check is advisory.
+- [ ] To decide: `docs/Autodetection-Design.md` (a design record: as-is, proposal, decisions 2026-12-02): delete it
+      (Manual.md is the spec; its "Still open" items into this file first), keep it as a record, or rewrite it.
+- [ ] To decide: `tools/e2e_floppy.sh` drives the old `../Calc-U-1600` checkout (`pc1600_cli`): port it to Calc-U's
+      harness or delete it (and reword `diskfs/mod.rs`'s reference).
+- [ ] To decide: compatibility code (`pc1600emul.port`, the `yes` key, `computer_from_key("pc1600emul")`, floppy
+      format versions 1–2): drop any in a release? sde is public.
