@@ -140,7 +140,8 @@ Two detectors, both configurable: `detect.input = extension, content` (default: 
 | Extension | Allowed kinds | What content decides |
 |---|---|---|
 | `.bas` | ASCII listing, tokenized BASIC (with or without header) | listing vs. tokenized. Under `.bas` the ASCII check may be **looser**: deep indent, few lines. |
-| `.txt`, `.asm`, `.s` | text | nothing. A text file that looks like a listing is **not** tokenized any more. |
+| `.txt`, `.s` | text | nothing. A text file that looks like a listing is **not** tokenized any more. |
+| `.asm` | an assembly source (since 0.4.6) | nothing: `convert` and `put` assemble it with cuasm; stored on a disk as text |
 | `.tap` | PC-1403 tape | — |
 | `.img` | headerless tokenized BASIC | the dialect (see ②) |
 | `.bin`, `.ml` | machine code, with or without header | header or none |
