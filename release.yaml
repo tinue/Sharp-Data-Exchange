@@ -17,6 +17,14 @@ changelog:
   insert_next: after-unreleased
   compare_links: https://github.com/tinue/Sharp-Data-Exchange
 
+# cuasm, through its SHA-1 mirror: `release pin cuasm` once Calc-U-Asm has its release.
+pins:
+  - name: cuasm
+    repo: tinue/Calc-U-Asm
+    read: { file: crates/sde/Cargo.toml, regex: 'Calc-U-Asm-sha1", tag = "([^"]+)"' }
+    update: tools/pin-cuasm.sh {tag} {commit}
+    files: [crates/sde/Cargo.toml, crates/sharpdx-ffi/Cargo.toml, Cargo.lock]
+
 next:
   bump: patch
   after_bump: ["cargo check --workspace --quiet"]   # refreshes Cargo.lock
