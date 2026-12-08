@@ -1,7 +1,7 @@
 //! Assembly sources (`.asm`) for `convert` and `put`: assembled by the cuasm library, whose
 //! plain bytes sharpdx wraps into the loadable file of the source's `.machine`
 //! ([`sharpdx::loadable`]: the `.tap` of the PC-1403, the CE-158 file of the PC-1500, the
-//! PC-1600 file; the bytes `cuasm -f load` wrote up to cuasm 0.9.0). Only `-I` reaches the
+//! PC-1600 file; the bytes `cuasm -f load` wrote before cuasm 0.9.0). Only `-I` reaches the
 //! assembler, and `--name` the header; listings, debug info and every other option stay with
 //! the `cuasm` program.
 //!

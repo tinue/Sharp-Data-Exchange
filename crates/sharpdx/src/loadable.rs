@@ -11,7 +11,7 @@
 //!   16-byte header (length, start and run address of 24 bits, the bank in the top byte; no
 //!   name) in front of the unchanged bytes.
 //!
-//! The bytes are those cuasm 0.9.0 wrote with `-f load`.
+//! The bytes are those cuasm wrote with `-f load` before 0.9.0.
 
 use crate::header::{build_header, BuildHeader, FileType};
 use crate::registry::Device;

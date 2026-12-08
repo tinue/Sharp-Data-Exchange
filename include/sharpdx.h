@@ -867,7 +867,7 @@ int32_t sde_wav_encode(const uint8_t *input,
                        size_t *out_len);
 
 /*
- The version of the cuasm crate this library was built with ("0.7.0"): static,
+ The version of the cuasm crate this library was built with ("0.9.0"): static,
  NUL-terminated. Only in a library built with the feature `asm`.
  */
 const char *cuasm_version(void);

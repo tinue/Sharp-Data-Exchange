@@ -622,7 +622,7 @@ fn run() -> Result<()> {
     match cli.command {
         Command::Convert { infile, outfile, device, eol, format, tape, start_address, run_address, include, verbosity } => {
             let verbose = verbosity.resolve(&config);
-            // An assembly source: cuasm writes its loadable file (`cuasm -f load`).
+            // An assembly source: cuasm assembles it, sharpdx makes its loadable file.
             if let Some(source) = infile.as_deref().filter(|p| sde::asm::is_source(p)) {
                 if device.is_some() || format.is_some() || start_address.is_some() {
                     bail!("{source}: -d, -f and --start-address do not apply to an assembly source (its .machine, .org and .entry decide)");

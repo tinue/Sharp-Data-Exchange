@@ -116,7 +116,7 @@ static VERSION: [u8; cuasm::VERSION.len() + 1] = {
     b
 };
 
-/// The version of the cuasm crate this library was built with ("0.7.0"): static,
+/// The version of the cuasm crate this library was built with ("0.9.0"): static,
 /// NUL-terminated. Only in a library built with the feature `asm`.
 #[no_mangle]
 pub extern "C" fn cuasm_version() -> *const c_char {

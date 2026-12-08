@@ -9,7 +9,7 @@
 //!
 //! The files come per output, the loadable file first, then the listing, symbols and debug
 //! info, whose `outputs[]` get `"loadable": {"file", "format", "header_len"}`: the answer
-//! cuasm 0.9.0 gave. An answer that needs none of this is cuasm's, unchanged.
+//! cuasm gave before 0.9.0. An answer that needs none of this is cuasm's, unchanged.
 
 use serde_json::{json, Map, Value};
 

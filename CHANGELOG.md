@@ -31,6 +31,8 @@ GitHub release notes, so keep entries user-facing.
   sending or playing, on every computer, in place of the PC-1403's `CALL` line.
 - `put` of machine code names where it is loaded: "Sent 211 bytes to … (pc1500), loaded at
   &40C5"; tape files are described with their load address too.
+- Rust: `sharpdx::loadable` makes the file a machine loads (PC-1403 `.tap`, CE-158 file,
+  PC-1600 file) from an assembled program's plain bytes.
 
 ### Changed
 
@@ -40,6 +42,12 @@ GitHub release notes, so keep entries user-facing.
 - The documentation describes the current version only: the Manual's appendix "changes
   from 0.3.x" is gone (this file keeps them, under 0.4.0).
 - `sde convert/put X.asm` and the C library's `cuasm_*` functions use cuasm 0.9.0.
+- cuasm 0.9.0 writes the plain bytes only (`cuasm -f load` is gone): sde makes the loadable
+  file of an `.asm` source itself, with the same bytes as before. `sde convert X.asm` is now
+  the way to get the `.tap`, CE-158 or PC-1600 file. cuasm no longer depends on sharpdx.
+- C library: `cuasm_assemble` still answers `"formats"` and `"name"` with the loadable
+  files, now made by the library; its answer has cuasm's new `"program"` (`.machine`,
+  `.cpu`, `.entry`, `.usage`, the outputs).
 
 ## [0.4.6] - 2026-12-08
 
