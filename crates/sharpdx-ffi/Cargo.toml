@@ -30,7 +30,7 @@ anyhow.workspace = true
 # is compiled.
 # Calc-U-Asm is a SHA-256 repository, which cargo cannot fetch: the dependency is its SHA-1
 # mirror (main and the release tags, pushed by Calc-U-Asm's tools/sha1-mirror.sh).
-cuasm = { git = "https://github.com/tinue/Calc-U-Asm-sha1", tag = "v0.7.0-pre", default-features = false, features = ["loadable", "request"], optional = true }
+cuasm = { git = "https://github.com/tinue/Calc-U-Asm-sha1", tag = "v0.7.0", default-features = false, features = ["loadable", "request"], optional = true }
 
 [features]
 # `cuasm_decode`, `cuasm_assemble`, `cuasm_free` and `cuasm_version` in libsharpdx (off
