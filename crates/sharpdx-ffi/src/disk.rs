@@ -8,7 +8,9 @@
 
 use std::ffi::c_char;
 
-use super::{finish_bytes, guard, opt_str, set_error, slice, SdeLineEnding, SDE_ERR, SDE_ERR_ARGS, SDE_OK};
+use super::{
+    finish_bytes, guard, opt_str, set_error, slice, SdeLineEnding, SDE_ERR, SDE_ERR_ARGS, SDE_OK,
+};
 use sharpdx::diskfs::{self, DiskError, DosTimestamp, FileName, Volume};
 use sharpdx::registry::Device;
 use sharpdx::transfer::{self, DiskFileKind, Endpoint, Format, GetSpec, PutSpec};
@@ -151,7 +153,9 @@ unsafe fn edit_side<T>(
     edit: impl FnOnce(&mut Volume<&mut [u8]>) -> anyhow::Result<T>,
 ) -> Result<T, i32> {
     let mut copy = bytes.to_vec();
-    let result = Volume::open_floppy_side(&mut copy[..]).map_err(anyhow::Error::from).and_then(|mut vol| edit(&mut vol));
+    let result = Volume::open_floppy_side(&mut copy[..])
+        .map_err(anyhow::Error::from)
+        .and_then(|mut vol| edit(&mut vol));
     match result {
         Ok(v) => {
             std::slice::from_raw_parts_mut(side_buf, bytes.len()).copy_from_slice(&copy);
@@ -188,7 +192,9 @@ pub unsafe extern "C" fn sde_disk_list(
     out_free_bytes: *mut u32,
 ) -> i32 {
     guard(|| {
-        let Some(bytes) = side(side_buf, side_len) else { return SDE_ERR_ARGS };
+        let Some(bytes) = side(side_buf, side_len) else {
+            return SDE_ERR_ARGS;
+        };
         if out_count.is_null() || (entries.is_null() && capacity > 0) {
             return SDE_ERR_ARGS;
         }
@@ -249,17 +255,27 @@ pub unsafe extern "C" fn sde_disk_get(
         let result = (|| -> anyhow::Result<Vec<u8>> {
             let vol = Volume::open_floppy_side(bytes)?;
             let n = FileName::parse(name)?;
-            let e = vol.find(&n).ok_or_else(|| DiskError::NotFound(n.to_string()))?;
+            let e = vol
+                .find(&n)
+                .ok_or_else(|| DiskError::NotFound(n.to_string()))?;
             let stored = vol.read(&e)?;
             if !out_kind.is_null() {
                 *out_kind = kind_of(transfer::classify_disk_file(&stored)).0;
             }
-            let spec = |format, skip_header| GetSpec { format, skip_header, eol: line_ending.into() };
+            let spec = |format, skip_header| GetSpec {
+                format,
+                skip_header,
+                eol: line_ending.into(),
+            };
             Ok(match mode {
                 SdeDiskGetMode::Raw => stored,
                 SdeDiskGetMode::Auto => transfer::extract(&stored, &spec(None, false))?.bytes,
-                SdeDiskGetMode::Binary => transfer::extract(&stored, &spec(Some(Format::Binary), false))?.bytes,
-                SdeDiskGetMode::Payload => transfer::extract(&stored, &spec(Some(Format::Binary), true))?.bytes,
+                SdeDiskGetMode::Binary => {
+                    transfer::extract(&stored, &spec(Some(Format::Binary), false))?.bytes
+                }
+                SdeDiskGetMode::Payload => {
+                    transfer::extract(&stored, &spec(Some(Format::Binary), true))?.bytes
+                }
             })
         })();
         match result {
@@ -293,9 +309,11 @@ pub unsafe extern "C" fn sde_disk_put(
     when: *const SdeDiskTime,
 ) -> i32 {
     guard(|| {
-        let (Some(bytes), Some(name), Some(data)) =
-            (side(side_buf, side_len), opt_str(name), slice(input, in_len))
-        else {
+        let (Some(bytes), Some(name), Some(data)) = (
+            side(side_buf, side_len),
+            opt_str(name),
+            slice(input, in_len),
+        ) else {
             return SDE_ERR_ARGS;
         };
         let ts = if flags & SDE_DISK_NO_TIME != 0 {
@@ -324,10 +342,17 @@ pub unsafe extern "C" fn sde_disk_put(
                 raw: matches!(mode, SdeDiskPutMode::Raw),
                 endpoint: Endpoint::Disk,
             };
-            if matches!(mode, SdeDiskPutMode::AsciiListing) && content != sharpdx::detect::Content::AsciiBasic {
+            if matches!(mode, SdeDiskPutMode::AsciiListing)
+                && content != sharpdx::detect::Content::AsciiBasic
+            {
                 anyhow::bail!("input is not a BASIC listing");
             }
-            let out = transfer::build_put(data, if machine { None } else { h.as_ref() }, content, &spec)?;
+            let out = transfer::build_put(
+                data,
+                if machine { None } else { h.as_ref() },
+                content,
+                &spec,
+            )?;
             vol.write(&n, &out.bytes, ts, flags & SDE_DISK_FORCE != 0)?;
             Ok(())
         });
@@ -405,12 +430,16 @@ pub unsafe extern "C" fn sde_disk_rename(
     to: *const c_char,
 ) -> i32 {
     guard(|| {
-        let (Some(bytes), Some(from), Some(to)) = (side(side_buf, side_len), opt_str(from), opt_str(to)) else {
+        let (Some(bytes), Some(from), Some(to)) =
+            (side(side_buf, side_len), opt_str(from), opt_str(to))
+        else {
             return SDE_ERR_ARGS;
         };
         let result = edit_side(side_buf, bytes, |vol| {
             let (a, b) = (FileName::parse(from)?, FileName::parse(to)?);
-            let e = vol.find(&a).ok_or_else(|| DiskError::NotFound(a.to_string()))?;
+            let e = vol
+                .find(&a)
+                .ok_or_else(|| DiskError::NotFound(a.to_string()))?;
             vol.rename(&e, &b)?;
             Ok(())
         });

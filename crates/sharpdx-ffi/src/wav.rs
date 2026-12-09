@@ -180,8 +180,16 @@ pub unsafe extern "C" fn sde_wav_decode(
                     TapeKind::Ascii => SdeTapeKind::Ascii,
                 },
                 name: c_name(&f.name),
-                load_addr: if f.kind == TapeKind::Machine { f.load } else { 0 },
-                run_addr: if f.kind == TapeKind::Machine { f.entry } else { 0 },
+                load_addr: if f.kind == TapeKind::Machine {
+                    f.load
+                } else {
+                    0
+                },
+                run_addr: if f.kind == TapeKind::Machine {
+                    f.entry
+                } else {
+                    0
+                },
                 autorun: f.autorun() as i32,
                 payload_len: f.payload.len(),
                 start_ms: (f.start_time * 1000.0) as u32,
@@ -227,7 +235,13 @@ pub unsafe extern "C" fn sde_wav_encode(
             Ok(f) => f,
             Err(e) => return fail(e),
         };
-        match wav::encode(&[f], &EncodeOptions { sample_rate, leader }) {
+        match wav::encode(
+            &[f],
+            &EncodeOptions {
+                sample_rate,
+                leader,
+            },
+        ) {
             Ok(bytes) => finish_bytes(Ok(bytes), out, out_len),
             Err(e) => fail(e),
         }

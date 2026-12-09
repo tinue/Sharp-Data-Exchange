@@ -154,7 +154,9 @@ pub unsafe extern "C" fn cuasm_decode(
     out: *mut cuasm_insn,
 ) -> i32 {
     guard(|| {
-        let Some(data) = slice(bytes, n) else { return SDE_ERR_ARGS };
+        let Some(data) = slice(bytes, n) else {
+            return SDE_ERR_ARGS;
+        };
         if cpu.is_null() || out.is_null() {
             return SDE_ERR_ARGS;
         }
@@ -186,8 +188,9 @@ pub unsafe extern "C" fn cuasm_decode(
 /// called again or `cuasm_assemble` returns (the library copies it). An empty file is a
 /// non-NULL pointer with `*len` 0. It must not unwind (throw). The pointer itself may be
 /// NULL: no file is found.
-pub type cuasm_read_fn =
-    Option<unsafe extern "C" fn(ctx: *mut c_void, path: *const c_char, len: *mut usize) -> *const u8>;
+pub type cuasm_read_fn = Option<
+    unsafe extern "C" fn(ctx: *mut c_void, path: *const c_char, len: *mut usize) -> *const u8,
+>;
 
 /// The answer to a request cuasm never saw (NULL, not UTF-8, a panic): the shape of
 /// cuasm's own "bad request" answer, exit 2.
@@ -214,7 +217,11 @@ fn bad_request(msg: &str) -> String {
 /// # Safety
 /// `request_json` is NULL or a NUL-terminated string; `read` follows `cuasm_read_fn`.
 #[no_mangle]
-pub unsafe extern "C" fn cuasm_assemble(request_json: *const c_char, read: cuasm_read_fn, ctx: *mut c_void) -> *mut c_char {
+pub unsafe extern "C" fn cuasm_assemble(
+    request_json: *const c_char,
+    read: cuasm_read_fn,
+    ctx: *mut c_void,
+) -> *mut c_char {
     let answer = catch_unwind(AssertUnwindSafe(|| {
         if request_json.is_null() {
             return bad_request("request: NULL");

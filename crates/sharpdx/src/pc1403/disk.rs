@@ -28,7 +28,11 @@ pub enum DiskFile {
     /// Program lines, without the `FF` markers.
     Basic(Vec<u8>),
     /// Machine code, its load address, and the address `LOAD M` starts it at.
-    Machine { code: Vec<u8>, start: u16, entry: Option<u16> },
+    Machine {
+        code: Vec<u8>,
+        start: u16,
+        entry: Option<u16>,
+    },
 }
 
 /// Whether `data` starts with a PC-1403 binary file header (`LOAD` takes header byte 1
@@ -58,11 +62,18 @@ pub fn parse(data: &[u8]) -> Result<DiskFile> {
         _ => {
             let len = u32::from_le_bytes([data[5], data[6], data[7], 0]) as usize;
             if body.len() < len {
-                bail!("PC-1403 disk file: the header says {len} bytes of code, the file holds {}", body.len());
+                bail!(
+                    "PC-1403 disk file: the header says {len} bytes of code, the file holds {}",
+                    body.len()
+                );
             }
             let start = u16::from_le_bytes([data[8], data[9]]);
             let entry = u16::from_le_bytes([data[11], data[12]]);
-            Ok(DiskFile::Machine { code: body[..len].to_vec(), start, entry: (entry != 0).then_some(entry) })
+            Ok(DiskFile::Machine {
+                code: body[..len].to_vec(),
+                start,
+                entry: (entry != 0).then_some(entry),
+            })
         }
     }
 }
@@ -82,7 +93,10 @@ pub fn build_machine(code: &[u8], start: u16, entry: Option<u16>) -> Result<Vec<
         bail!("no machine code to store");
     }
     if code.len() > 0x1_0000 || start as usize + code.len() > 0x1_0000 {
-        bail!("{} bytes from {start:#06X} run past the end of the PC-1403's address space", code.len());
+        bail!(
+            "{} bytes from {start:#06X} run past the end of the PC-1403's address space",
+            code.len()
+        );
     }
     let mut out = header(TYPE_MACHINE, code.len() as u32, start, entry.unwrap_or(0));
     out.extend_from_slice(code);
@@ -93,7 +107,9 @@ fn header(kind: u8, len: u32, start: u16, entry: u16) -> Vec<u8> {
     let [l0, l1, l2, _] = len.to_le_bytes();
     let [s0, s1] = start.to_le_bytes();
     let [e0, e1] = entry.to_le_bytes();
-    vec![0xFF, 0x20, 0, 0, kind, l0, l1, l2, s0, s1, 0, e0, e1, 0, 0, 0x0F]
+    vec![
+        0xFF, 0x20, 0, 0, kind, l0, l1, l2, s0, s1, 0, e0, e1, 0, 0, 0x0F,
+    ]
 }
 
 /// The tape image (`.tap`) of a disk file, named `name` (the disk name's stem). A
@@ -101,9 +117,10 @@ fn header(kind: u8, len: u32, start: u16, entry: u16) -> Vec<u8> {
 pub fn to_tap(file: &DiskFile, name: &str) -> Result<(Vec<u8>, Option<u16>)> {
     match file {
         DiskFile::Basic(lines) => Ok((super::basic_tape(lines, Some(name))?, None)),
-        DiskFile::Machine { code, start, entry } => {
-            Ok((super::machine_tape(code, Some(name), *start as u32, None)?, *entry))
-        }
+        DiskFile::Machine { code, start, entry } => Ok((
+            super::machine_tape(code, Some(name), *start as u32, None)?,
+            *entry,
+        )),
     }
 }
 
@@ -113,7 +130,9 @@ pub fn from_tap(tap: &[u8]) -> Result<Vec<u8>> {
     match f.kind {
         TapeType::Basic | TapeType::BasicPassword => Ok(build_basic(&f.payload)),
         TapeType::Machine => build_machine(&f.payload, f.machine.map_or(0, |h| h.start), None),
-        TapeType::Data => bail!("PRINT# data on a tape has no disk form (a disk data file is text: PRINT# #n)"),
+        TapeType::Data => {
+            bail!("PRINT# data on a tape has no disk form (a disk data file is text: PRINT# #n)")
+        }
     }
 }
 
@@ -192,12 +211,18 @@ mod tests {
     const ROM_SAVE_M_NO_ENTRY: &str = "ff 20 00 00 10 04 00 00 00 81 00 00 00 00 00 0f 01 02 03 04";
 
     fn hex(s: &str) -> Vec<u8> {
-        s.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
+        s.split_whitespace()
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect()
     }
 
     fn fixture(name: &str) -> Vec<u8> {
-        std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pc1403").join(name))
-            .unwrap()
+        std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/pc1403")
+                .join(name),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -210,12 +235,22 @@ mod tests {
         assert_eq!(from_tap(&tap).unwrap(), save);
 
         let m = hex(ROM_SAVE_M);
-        let want = DiskFile::Machine { code: vec![1, 2, 3, 4], start: 0x8100, entry: Some(0x8102) };
+        let want = DiskFile::Machine {
+            code: vec![1, 2, 3, 4],
+            start: 0x8100,
+            entry: Some(0x8102),
+        };
         assert_eq!(parse(&m).unwrap(), want);
-        assert_eq!(build_machine(&[1, 2, 3, 4], 0x8100, Some(0x8102)).unwrap(), m);
+        assert_eq!(
+            build_machine(&[1, 2, 3, 4], 0x8100, Some(0x8102)).unwrap(),
+            m
+        );
         let m0 = hex(ROM_SAVE_M_NO_ENTRY);
         assert_eq!(build_machine(&[1, 2, 3, 4], 0x8100, None).unwrap(), m0);
-        assert!(matches!(parse(&m0).unwrap(), DiskFile::Machine { entry: None, .. }));
+        assert!(matches!(
+            parse(&m0).unwrap(),
+            DiskFile::Machine { entry: None, .. }
+        ));
     }
 
     #[test]
@@ -248,10 +283,16 @@ mod tests {
         let rom = b"10 REM  CAL\r\n20 INPUT \"A=\";A\r\n30 PRINT A*A\r\n40 GOTO 20\r\n\x1a";
         let listing = "10 REM  CAL\n20 INPUT \"A=\";A\n30 PRINT A*A\n40 GOTO 20\n";
         assert_eq!(ascii_listing(listing).unwrap(), rom);
-        assert_eq!(ascii_listing("10 PRINT \"√\"\n").unwrap(), b"10 PRINT \"\xfc\"\r\n\x1a");
+        assert_eq!(
+            ascii_listing("10 PRINT \"√\"\n").unwrap(),
+            b"10 PRINT \"\xfc\"\r\n\x1a"
+        );
         assert!(ascii_listing("10 PRINT \"ü\"\n").is_err());
         assert_eq!(text_to_host(rom, "\n").unwrap(), listing);
-        assert_eq!(text_to_host(b"10 PRINT \"\xfc\"\r\n\x1a", "\n").unwrap(), "10 PRINT \"√\"\n");
+        assert_eq!(
+            text_to_host(b"10 PRINT \"\xfc\"\r\n\x1a", "\n").unwrap(),
+            "10 PRINT \"√\"\n"
+        );
         assert_eq!(text_from_host("AB\n12\n").unwrap(), b"AB\r\n12\r\n");
     }
 
@@ -260,6 +301,9 @@ mod tests {
         let tap = fixture("wav/csave.tap");
         assert_eq!(&*tape_form(&tap), &tap[..]);
         let from_disk = tape_form(&hex(ROM_SAVE)).into_owned();
-        assert_eq!(tape::parse(&from_disk).unwrap().payload, tape::parse(&tap).unwrap().payload);
+        assert_eq!(
+            tape::parse(&from_disk).unwrap().payload,
+            tape::parse(&tap).unwrap().payload
+        );
     }
 }

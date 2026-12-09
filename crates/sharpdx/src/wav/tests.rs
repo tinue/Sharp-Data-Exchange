@@ -4,7 +4,11 @@
 use super::*;
 
 /// Every format, each with the kinds a test file can have.
-const ALL: [TapeFormat; 3] = [TapeFormat::Pc1500Ce150, TapeFormat::Pc1600Ce1600p, TapeFormat::Pc1403Ce126p];
+const ALL: [TapeFormat; 3] = [
+    TapeFormat::Pc1500Ce150,
+    TapeFormat::Pc1600Ce1600p,
+    TapeFormat::Pc1403Ce126p,
+];
 
 pub(super) fn file(format: TapeFormat, kind: TapeKind, len: usize) -> TapeFile {
     let mut x = 0x1234_5678u32;
@@ -59,21 +63,34 @@ fn pc1403_file(kind: TapeKind, bytes: Vec<u8>) -> TapeFile {
             build(TapeType::Basic, "TEST", None, None, &lines).unwrap()
         }
         TapeKind::Machine => {
-            let h = MachineHeader { reserved: [0; 4], start: 0x8100, length: bytes.len() };
+            let h = MachineHeader {
+                reserved: [0; 4],
+                start: 0x8100,
+                length: bytes.len(),
+            };
             build(TapeType::Machine, "TEST", None, Some(h), &bytes).unwrap()
         }
-        _ => build_data("TEST", &[DataBlock::fixed(vec![0x12; 8]), DataBlock::array((bytes.len() as u8, 0), 1, {
-            let mut d = bytes.clone();
-            d.push(0);
-            d
-        })])
+        _ => build_data(
+            "TEST",
+            &[
+                DataBlock::fixed(vec![0x12; 8]),
+                DataBlock::array((bytes.len() as u8, 0), 1, {
+                    let mut d = bytes.clone();
+                    d.push(0);
+                    d
+                }),
+            ],
+        )
         .unwrap(),
     };
     super::from_image(&tap, None).unwrap()
 }
 
 fn short_leader(rate: u32) -> EncodeOptions {
-    EncodeOptions { sample_rate: rate, leader: Leader::Seconds(0.5) }
+    EncodeOptions {
+        sample_rate: rate,
+        leader: Leader::Seconds(0.5),
+    }
 }
 
 fn decode_samples(s: &[f32], rate: u32) -> DecodeReport {
@@ -85,13 +102,21 @@ fn assert_round_trip(f: &TapeFile, s: &[f32], rate: u32, what: &str) {
     assert!(r.issues.is_empty(), "{what}: issues {:?}", r.issues);
     assert_eq!(r.files.len(), 1, "{what}: {} files", r.files.len());
     let g = &r.files[0];
-    assert_eq!((g.format, g.kind, &g.name), (f.format, f.kind, &f.name), "{what}");
+    assert_eq!(
+        (g.format, g.kind, &g.name),
+        (f.format, f.kind, &f.name),
+        "{what}"
+    );
     assert_eq!(g.payload, f.payload, "{what}: payload");
     if f.format == TapeFormat::Pc1403Ce126p {
         assert_eq!(g.header, f.header, "{what}: tape image");
     }
     if f.kind == TapeKind::Machine {
-        assert_eq!((g.load, g.autorun()), (f.load, f.autorun()), "{what}: addresses");
+        assert_eq!(
+            (g.load, g.autorun()),
+            (f.load, f.autorun()),
+            "{what}: addresses"
+        );
     }
 }
 
@@ -124,7 +149,10 @@ fn several_files_on_one_tape() {
     for format in ALL {
         let name = |f: TapeFile, n: &str| match format {
             TapeFormat::Pc1403Ce126p => from_image(&to_image(&f).unwrap(), Some(n)).unwrap(),
-            _ => TapeFile { name: n.into(), ..f },
+            _ => TapeFile {
+                name: n.into(),
+                ..f
+            },
         };
         let a = name(file(format, TapeKind::Basic, 100), "ONE");
         let b = name(file(format, TapeKind::Machine, 30), "TWO");
@@ -146,8 +174,9 @@ fn header_fields_match_the_rom() {
     assert_eq!(
         r.files[0].header,
         [
-            0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x00, b'M', b'L', b'8', b'0', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x7C, 0x01, 0x00, 0x4F, 0xFF, 0xFF
+            0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x00, b'M', b'L', b'8', b'0', 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x7C, 0x01, 0x00, 0x4F, 0xFF,
+            0xFF
         ]
     );
     // PC-1600: as the CE-1600P's CSAVE M writes it (ROM-made recording, ml257).
@@ -157,7 +186,9 @@ fn header_fields_match_the_rom() {
     let r = decode_samples(&encode_samples(&[f], &short_leader(22050)).unwrap(), 22050);
     let mut want = vec![0u8; 48];
     want[..6].copy_from_slice(&[0x01, b'M', b'L', b'2', b'5', b'7']);
-    want[0x11..0x20].copy_from_slice(&[0x0D, 0x01, 0x01, 0x00, 0xD0, 0xFF, 0xFF, 0x00, 1, 1, 0, 0, 0, 0, 0xFF]);
+    want[0x11..0x20].copy_from_slice(&[
+        0x0D, 0x01, 0x01, 0x00, 0xD0, 0xFF, 0xFF, 0x00, 1, 1, 0, 0, 0, 0, 0xFF,
+    ]);
     assert_eq!(r.files[0].header, want);
 }
 
@@ -222,7 +253,9 @@ fn lowpass(s: &[f32], rate: u32, hz: f64) -> Vec<f32> {
 }
 
 fn quantize8(s: &[f32]) -> Vec<f32> {
-    s.iter().map(|&v| ((v * 127.0).round() / 127.0).clamp(-1.0, 1.0)).collect()
+    s.iter()
+        .map(|&v| ((v * 127.0).round() / 127.0).clamp(-1.0, 1.0))
+        .collect()
 }
 
 fn distortions(s: &[f32], rate: u32) -> Vec<(&'static str, Vec<f32>)> {
@@ -241,10 +274,16 @@ fn distortions(s: &[f32], rate: u32) -> Vec<(&'static str, Vec<f32>)> {
         ("inverted", s.iter().map(|v| -v).collect()),
         ("DC offset", s.iter().map(|v| v * 0.5 + 0.3).collect()),
         ("low-pass 4 kHz", lowpass(s, rate, 4000.0)),
-        ("8-bit", quantize8(&s.iter().map(|v| v * 0.3).collect::<Vec<_>>())),
+        (
+            "8-bit",
+            quantize8(&s.iter().map(|v| v * 0.3).collect::<Vec<_>>()),
+        ),
         (
             "slow + flutter + noise + quiet",
-            noise(&flutter(&resample(s, 0.9), rate, 0.02, 8.0), 0.01).iter().map(|v| v * 0.1).collect(),
+            noise(&flutter(&resample(s, 0.9), rate, 0.02, 8.0), 0.01)
+                .iter()
+                .map(|v| v * 0.1)
+                .collect(),
         ),
     ]
 }
@@ -284,10 +323,16 @@ fn corrupted_block_is_rejected_not_misread() {
             *v = 0.0;
         }
         let r = decode_samples(&s, rate);
-        assert!(r.files.is_empty(), "{format:?}: a damaged file must not decode");
+        assert!(
+            r.files.is_empty(),
+            "{format:?}: a damaged file must not decode"
+        );
         assert_eq!(r.issues.len(), 1, "{format:?}: {:?}", r.issues);
         assert_eq!(r.issues[0].name.as_deref(), Some("TEST"));
-        assert!(matches!(decode_files(&riff::write_pcm16(&s, rate)), Err(TapeError::Corrupt(_))));
+        assert!(matches!(
+            decode_files(&riff::write_pcm16(&s, rate)),
+            Err(TapeError::Corrupt(_))
+        ));
     }
 }
 
@@ -295,8 +340,13 @@ fn corrupted_block_is_rejected_not_misread() {
 fn silence_and_non_tape_audio_have_no_files() {
     let rate = 22050;
     let silence = vec![0.0f32; rate as usize];
-    assert!(matches!(decode_files(&riff::write_pcm16(&silence, rate)), Err(TapeError::NoSignal)));
-    let tone: Vec<f32> = (0..rate * 2).map(|i| (i as f32 * 0.31).sin() * 0.5).collect();
+    assert!(matches!(
+        decode_files(&riff::write_pcm16(&silence, rate)),
+        Err(TapeError::NoSignal)
+    ));
+    let tone: Vec<f32> = (0..rate * 2)
+        .map(|i| (i as f32 * 0.31).sin() * 0.5)
+        .collect();
     let r = decode_samples(&tone, rate);
     assert!(r.files.is_empty() && r.issues.is_empty());
 }
@@ -305,13 +355,31 @@ fn silence_and_non_tape_audio_have_no_files() {
 fn leader_lengths() {
     let f = file(TapeFormat::Pc1500Ce150, TapeKind::Machine, 10);
     let len = |l| {
-        let s = encode_samples(std::slice::from_ref(&f), &EncodeOptions { sample_rate: 8000, leader: l }).unwrap();
+        let s = encode_samples(
+            std::slice::from_ref(&f),
+            &EncodeOptions {
+                sample_rate: 8000,
+                leader: l,
+            },
+        )
+        .unwrap();
         duration(&s, 8000)
     };
-    let (d, rom, long) = (len(Leader::Default), len(Leader::Rom), len(Leader::Seconds(20.0)));
+    let (d, rom, long) = (
+        len(Leader::Default),
+        len(Leader::Rom),
+        len(Leader::Seconds(20.0)),
+    );
     assert!(rom - d > 5.5 && rom - d < 6.5, "default {d} rom {rom}");
     assert!((long - d - 18.0).abs() < 0.1);
-    assert!(encode_samples(&[f], &EncodeOptions { sample_rate: 8000, leader: Leader::Seconds(0.0) }).is_err());
+    assert!(encode_samples(
+        &[f],
+        &EncodeOptions {
+            sample_rate: 8000,
+            leader: Leader::Seconds(0.0)
+        }
+    )
+    .is_err());
 }
 
 #[test]
@@ -326,19 +394,40 @@ fn pc1403_data_file_round_trip() {
 #[test]
 fn pc1500_and_pc1403_tapes_are_not_confused() {
     let rate = 44100;
-    for (format, speed) in [(TapeFormat::Pc1500Ce150, 1.2), (TapeFormat::Pc1403Ce126p, 0.8)] {
+    for (format, speed) in [
+        (TapeFormat::Pc1500Ce150, 1.2),
+        (TapeFormat::Pc1403Ce126p, 0.8),
+    ] {
         let f = file(format, TapeKind::Machine, 50);
-        let s = resample(&encode_samples(std::slice::from_ref(&f), &short_leader(rate)).unwrap(), speed);
+        let s = resample(
+            &encode_samples(std::slice::from_ref(&f), &short_leader(rate)).unwrap(),
+            speed,
+        );
         let r = decode_samples(&s, rate);
         assert!(r.issues.is_empty(), "{format:?}: {:?}", r.issues);
-        assert_eq!(r.files.iter().map(|f| f.format).collect::<Vec<_>>(), [format]);
+        assert_eq!(
+            r.files.iter().map(|f| f.format).collect::<Vec<_>>(),
+            [format]
+        );
     }
 }
 
 #[test]
 fn pc1403_leader_lengths() {
     let f = file(TapeFormat::Pc1403Ce126p, TapeKind::Machine, 10);
-    let len = |l| duration(&encode_samples(std::slice::from_ref(&f), &EncodeOptions { sample_rate: 16000, leader: l }).unwrap(), 16000);
+    let len = |l| {
+        duration(
+            &encode_samples(
+                std::slice::from_ref(&f),
+                &EncodeOptions {
+                    sample_rate: 16000,
+                    leader: l,
+                },
+            )
+            .unwrap(),
+            16000,
+        )
+    };
     let (d, rom) = (len(Leader::Default), len(Leader::Rom));
     assert!((rom - d - 6.0).abs() < 0.01, "default {d} rom {rom}");
 }
@@ -346,18 +435,28 @@ fn pc1403_leader_lengths() {
 #[test]
 fn image_round_trip() {
     // CE-158 BASIC image → tape file → image is the identity.
-    let raw =
-        std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/depreciation-tokenized-ce158header.bin"))
-            .unwrap();
+    let raw = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/depreciation-tokenized-ce158header.bin"
+    ))
+    .unwrap();
     let f = from_image(&raw, None).unwrap();
-    assert_eq!((f.format, f.kind, f.name.as_str()), (TapeFormat::Pc1500Ce150, TapeKind::Basic, "depreciation"));
+    assert_eq!(
+        (f.format, f.kind, f.name.as_str()),
+        (TapeFormat::Pc1500Ce150, TapeKind::Basic, "depreciation")
+    );
     assert_eq!(f.payload, raw[27..]);
     let back = to_image(&f).unwrap();
     assert_eq!(back[27..], raw[27..]);
-    let raw =
-        std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/depreciation-tokenized-pc1600header.bin"))
-            .unwrap();
+    let raw = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/depreciation-tokenized-pc1600header.bin"
+    ))
+    .unwrap();
     let f = from_image(&raw, Some("DEPR")).unwrap();
-    assert_eq!((f.format, f.name.as_str()), (TapeFormat::Pc1600Ce1600p, "DEPR"));
+    assert_eq!(
+        (f.format, f.name.as_str()),
+        (TapeFormat::Pc1600Ce1600p, "DEPR")
+    );
     assert_eq!(to_image(&f).unwrap(), raw);
 }

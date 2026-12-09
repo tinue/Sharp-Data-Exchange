@@ -25,7 +25,11 @@ fn bin2wav_recordings() {
         let files = wav::decode_files(&fixture(f)).unwrap();
         assert_eq!(files.len(), 1, "{f}");
         let t = &files[0];
-        assert_eq!((t.format, t.kind, t.name.as_str()), (format, TapeKind::Basic, "SIMPLE.BAS"), "{f}");
+        assert_eq!(
+            (t.format, t.kind, t.name.as_str()),
+            (format, TapeKind::Basic, "SIMPLE.BAS"),
+            "{f}"
+        );
         assert_eq!(t.payload, SIMPLE, "{f}");
     }
 }
@@ -35,10 +39,19 @@ fn rom_csave_m_recordings() {
     // `CSAVE M` of one poked byte (0B) by the emulated CE-150 / CE-1600P ROM
     // (Calc-U-1600), leaders trimmed.
     let f = &wav::decode_files(&fixture("wav/ml1-1500-rom.wav")).unwrap()[0];
-    assert_eq!((f.format, f.kind, f.name.as_str()), (TapeFormat::Pc1500Ce150, TapeKind::Machine, "ML1"));
-    assert_eq!((f.load, f.entry, f.payload.as_slice()), (0x7C01, 0xFFFF, &[0x0B][..]));
+    assert_eq!(
+        (f.format, f.kind, f.name.as_str()),
+        (TapeFormat::Pc1500Ce150, TapeKind::Machine, "ML1")
+    );
+    assert_eq!(
+        (f.load, f.entry, f.payload.as_slice()),
+        (0x7C01, 0xFFFF, &[0x0B][..])
+    );
     let f = &wav::decode_files(&fixture("wav/ml1-1600-rom.wav")).unwrap()[0];
-    assert_eq!((f.format, f.kind, f.name.as_str()), (TapeFormat::Pc1600Ce1600p, TapeKind::Machine, "ML1"));
+    assert_eq!(
+        (f.format, f.kind, f.name.as_str()),
+        (TapeFormat::Pc1600Ce1600p, TapeKind::Machine, "ML1")
+    );
     assert_eq!((f.load, f.payload.as_slice()), (0xD000, &[0x0B][..]));
     assert!(!f.autorun());
 }
@@ -115,12 +128,22 @@ mod cli {
         for f in ["depreciation.bas", "depreciation-tokenized-ce158header.bin"] {
             std::fs::copy(fixture_dir().join(f), dir.join(f)).unwrap();
         }
-        std::fs::copy(fixture_dir().join("floppy/formatted.floppy.yaml"), dir.join("f.floppy.yaml")).unwrap();
+        std::fs::copy(
+            fixture_dir().join("floppy/formatted.floppy.yaml"),
+            dir.join("f.floppy.yaml"),
+        )
+        .unwrap();
         dir
     }
 
     fn sde(dir: &Path, args: &[&str]) -> (bool, String, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_sde")).args(args).current_dir(dir).env("HOME", dir).env("USERPROFILE", dir).output().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_sde"))
+            .args(args)
+            .current_dir(dir)
+            .env("HOME", dir)
+            .env("USERPROFILE", dir)
+            .output()
+            .unwrap();
         (
             out.status.success(),
             String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -145,45 +168,99 @@ mod cli {
     #[test]
     fn pc1403_tapes() {
         let d = scratch("pc1403");
-        std::fs::write(d.join("cal.bas"), "10 REM CAL\n20 INPUT \"A=\";A\n30 PRINT A*A\n40 GOTO 20\n").unwrap();
+        std::fs::write(
+            d.join("cal.bas"),
+            "10 REM CAL\n20 INPUT \"A=\";A\n30 PRINT A*A\n40 GOTO 20\n",
+        )
+        .unwrap();
         let pc = fixture_dir().join("pc1403/wav");
         for f in ["csave-m.tap", "print-mixed.tap", "two-files.wav"] {
             std::fs::copy(pc.join(f), d.join(f)).unwrap();
         }
-        ok(&d, &["convert", "cal.bas", "-d", "pc1403", "-f", "wav", "--leader", "0.5"]);
+        ok(
+            &d,
+            &[
+                "convert", "cal.bas", "-d", "pc1403", "-f", "wav", "--leader", "0.5",
+            ],
+        );
         let r = wav::decode(&std::fs::read(d.join("cal.wav")).unwrap()).unwrap();
         assert_eq!(r.files.len(), 1);
         // The tape holds exactly the bytes the ROM's own CSAVE sends for this program.
-        assert_eq!(wav::to_image(&r.files[0]).unwrap(), std::fs::read(pc.join("csave.tap")).unwrap());
+        assert_eq!(
+            wav::to_image(&r.files[0]).unwrap(),
+            std::fs::read(pc.join("csave.tap")).unwrap()
+        );
         ok(&d, &["convert", "cal.wav", "back.bas"]);
-        assert_eq!(std::fs::read_to_string(d.join("back.bas")).unwrap().lines().nth(1), Some("20 INPUT \"A=\";A"));
+        assert_eq!(
+            std::fs::read_to_string(d.join("back.bas"))
+                .unwrap()
+                .lines()
+                .nth(1),
+            Some("20 INPUT \"A=\";A")
+        );
         // Machine code and PRINT# tape images, named on tape as given.
-        ok(&d, &["convert", "csave-m.tap", "-f", "wav", "--name", "code"]);
+        ok(
+            &d,
+            &["convert", "csave-m.tap", "-f", "wav", "--name", "code"],
+        );
         let f = &wav::decode_files(&std::fs::read(d.join("csave-m.wav")).unwrap()).unwrap()[0];
-        assert_eq!((f.kind, f.name.as_str(), f.load, &f.payload[..]), (wav::TapeKind::Machine, "CODE", 0x8100, &[1, 2, 3, 4][..]));
+        assert_eq!(
+            (f.kind, f.name.as_str(), f.load, &f.payload[..]),
+            (wav::TapeKind::Machine, "CODE", 0x8100, &[1, 2, 3, 4][..])
+        );
         ok(&d, &["convert", "print-mixed.tap", "-f", "wav"]);
         let out = ok(&d, &["convert", "print-mixed.wav"]);
         assert!(out.contains("PRINT# data, 3 blocks"), "{out}");
-        assert_eq!(std::fs::read(d.join("M.tap")).unwrap(), std::fs::read(pc.join("print-mixed.tap")).unwrap());
+        assert_eq!(
+            std::fs::read(d.join("M.tap")).unwrap(),
+            std::fs::read(pc.join("print-mixed.tap")).unwrap()
+        );
         // A tape with two files: BASIC as a listing, machine code as its tape image.
         ok(&d, &["convert", "two-files.wav"]);
-        assert_eq!(std::fs::read_to_string(d.join("P1.bas")).unwrap().trim_end(), "10 PRINT 1");
-        assert!(std::fs::read(d.join("M1.tap")).unwrap().starts_with(&[0x76]));
+        assert_eq!(
+            std::fs::read_to_string(d.join("P1.bas"))
+                .unwrap()
+                .trim_end(),
+            "10 PRINT 1"
+        );
+        assert!(std::fs::read(d.join("M1.tap"))
+            .unwrap()
+            .starts_with(&[0x76]));
         // info names the format; put -f wav plays it (dry run).
         assert!(ok(&d, &["info", "cal.wav"]).contains("kind:         wav-pc1403"));
-        let out = ok(&d, &["put", "cal.bas", "-d", "pc1403", "-f", "wav", "--dry-run"]);
+        let out = ok(
+            &d,
+            &["put", "cal.bas", "-d", "pc1403", "-f", "wav", "--dry-run"],
+        );
         assert!(out.contains("PC-1403 (CE-126P) tape"), "{out}");
         // The PC-1403's link is audio: no -f wav needed.
         let (success, _, stderr) = sde(&d, &["put", "cal.bas", "-d", "pc1403", "--dry-run"]);
-        assert!(success && stderr.contains("cal.bas: BASIC listing → PC-1403 (-d) → tape via"), "{stderr}");
+        assert!(
+            success && stderr.contains("cal.bas: BASIC listing → PC-1403 (-d) → tape via"),
+            "{stderr}"
+        );
         // get -d pc1403 records from the audio input: an input that isn't there stops it
         // before anything is opened, and so do serial-only options.
         let e = fails(&d, &["get", "-d", "pc1403", "--port", "no-such-input-xyz"]);
-        assert!(e.contains("audio input \"no-such-input-xyz\"") && e.contains("not connected"), "{e}");
-        assert!(fails(&d, &["get", "-d", "pc1403", "--raw", "x.bin"]).contains("do not apply to the audio input"));
+        assert!(
+            e.contains("audio input \"no-such-input-xyz\"") && e.contains("not connected"),
+            "{e}"
+        );
+        assert!(fails(&d, &["get", "-d", "pc1403", "--raw", "x.bin"])
+            .contains("do not apply to the audio input"));
         // A file with a CE-158 header is not a PC-1403 file.
-        assert!(fails(&d, &["convert", "depreciation-tokenized-ce158header.bin", "-d", "pc1403", "-f", "wav"])
-            .contains("but -d says PC-1403"));
+        assert!(fails(
+            &d,
+            &[
+                "convert",
+                "depreciation-tokenized-ce158header.bin",
+                "-d",
+                "pc1403",
+                "-f",
+                "wav"
+            ]
+        )
+        .contains("but -d says PC-1403"));
     }
 
     /// PC-1403 machine code: `--run-address` is not on the tape (CSAVE M has none) but names
@@ -192,27 +269,67 @@ mod cli {
     fn pc1403_put_run_address_gives_the_call_hint() {
         let d = scratch("pc1403run");
         std::fs::write(d.join("p.bin"), [0x02, 0x41, 0x37]).unwrap();
-        let put = ["put", "p.bin", "-d", "pc1403", "-f", "wav", "--dry-run", "--start-address", "0x8030"];
+        let put = [
+            "put",
+            "p.bin",
+            "-d",
+            "pc1403",
+            "-f",
+            "wav",
+            "--dry-run",
+            "--start-address",
+            "0x8030",
+        ];
         let (success, plain, err) = sde(&d, &put);
         assert!(success && !err.contains("CALL"), "{err}");
         let (success, out, err) = sde(&d, &[&put[..], &["--run-address", "0x8032"]].concat());
         assert!(success, "{err}");
         assert!(err.contains("To start it, type CALL &8032"), "{err}");
         assert_eq!(out, plain, "the same tape");
-        let (_, _, err) = sde(&d, &[&put[..], &["--run-address", "0x8032", "--no-hints"]].concat());
+        let (_, _, err) = sde(
+            &d,
+            &[&put[..], &["--run-address", "0x8032", "--no-hints"]].concat(),
+        );
         assert!(!err.contains("CALL"), "{err}");
         // convert writes the tape: there --run-address is still refused.
-        assert!(fails(&d, &["convert", "p.bin", "-d", "pc1403", "-f", "wav", "--start-address", "0x8030", "--run-address", "0x8032"])
-            .contains("no run address"));
+        assert!(fails(
+            &d,
+            &[
+                "convert",
+                "p.bin",
+                "-d",
+                "pc1403",
+                "-f",
+                "wav",
+                "--start-address",
+                "0x8030",
+                "--run-address",
+                "0x8032"
+            ]
+        )
+        .contains("no run address"));
     }
 
     #[test]
     fn convert_listing_to_wav_and_back() {
         let d = scratch("convert");
-        ok(&d, &["convert", "depreciation.bas", "-f", "wav", "--leader", "0.5"]);
+        ok(
+            &d,
+            &[
+                "convert",
+                "depreciation.bas",
+                "-f",
+                "wav",
+                "--leader",
+                "0.5",
+            ],
+        );
         let w = std::fs::read(d.join("depreciation.wav")).unwrap();
         let f = &wav::decode_files(&w).unwrap()[0];
-        assert_eq!((f.format, f.name.as_str()), (TapeFormat::Pc1500Ce150, "DEPRECIATION"));
+        assert_eq!(
+            (f.format, f.name.as_str()),
+            (TapeFormat::Pc1500Ce150, "DEPRECIATION")
+        );
         let want = fixture("depreciation-tokenized-ce158header.bin");
         assert_eq!(f.payload, want[27..]);
 
@@ -242,7 +359,10 @@ mod cli {
         let w = std::fs::read(d.join("p16.wav")).unwrap();
         assert_eq!(u32::from_le_bytes(w[24..28].try_into().unwrap()), 22050);
         let f = &wav::decode_files(&w).unwrap()[0];
-        assert_eq!((f.format, f.name.as_str()), (TapeFormat::Pc1600Ce1600p, "DEP"));
+        assert_eq!(
+            (f.format, f.name.as_str()),
+            (TapeFormat::Pc1600Ce1600p, "DEP")
+        );
     }
 
     #[test]
@@ -260,18 +380,47 @@ mod cli {
     #[test]
     fn get_info_put_from_a_wav() {
         let d = scratch("get");
-        ok(&d, &["convert", "depreciation-tokenized-ce158header.bin", "tape.wav", "-f", "wav", "--leader", "0.5"]);
+        ok(
+            &d,
+            &[
+                "convert",
+                "depreciation-tokenized-ce158header.bin",
+                "tape.wav",
+                "-f",
+                "wav",
+                "--leader",
+                "0.5",
+            ],
+        );
         let info = ok(&d, &["info", "tape.wav"]);
-        assert!(info.starts_with("PC-1500 (CE-150) cassette WAV: BASIC program \"depreciation\""), "{info}");
-        assert!(info.contains("kind:") && info.contains("wav-pc1500"), "{info}");
+        assert!(
+            info.starts_with("PC-1500 (CE-150) cassette WAV: BASIC program \"depreciation\""),
+            "{info}"
+        );
+        assert!(
+            info.contains("kind:") && info.contains("wav-pc1500"),
+            "{info}"
+        );
 
         // convert takes the files off the tape (by content, no option); `get` moves files
         // from the pocket computer and points to convert.
         ok(&d, &["convert", "tape.wav", "--eol", "lf", "out.bas"]);
         let listing = std::fs::read_to_string(d.join("out.bas")).unwrap();
-        let want = ok(&d, &["convert", "depreciation-tokenized-ce158header.bin", "--eol", "lf", "want.bas"]);
+        let want = ok(
+            &d,
+            &[
+                "convert",
+                "depreciation-tokenized-ce158header.bin",
+                "--eol",
+                "lf",
+                "want.bas",
+            ],
+        );
         assert!(want.contains("want.bas"), "{want}");
-        assert_eq!(listing, std::fs::read_to_string(d.join("want.bas")).unwrap());
+        assert_eq!(
+            listing,
+            std::fs::read_to_string(d.join("want.bas")).unwrap()
+        );
         let e = fails(&d, &["get", "tape.wav", "x.bas"]);
         assert!(e.contains("sde convert tape.wav x.bas"), "{e}");
         // Picking a file by name, and a wrong name.
@@ -283,16 +432,31 @@ mod cli {
         let sent = ok(&d, &["put", "tape.wav", "--dry-run"]);
         assert!(sent.contains("613 bytes"), "{sent}");
         // PC-1500 tapes don't go onto a floppy: the PC-1500 has no disk drive.
-        assert!(fails(&d, &["put", "tape.wav", "f.floppy.yaml:A:"]).contains("the PC-1500 has no disk drive"));
+        assert!(fails(&d, &["put", "tape.wav", "f.floppy.yaml:A:"])
+            .contains("the PC-1500 has no disk drive"));
     }
 
     #[test]
     fn get_wav_from_disk_and_put_wav_on_disk() {
         let d = scratch("disk");
         ok(&d, &["put", "depreciation.bas", "f.floppy.yaml:A:DEPR.BAS"]);
-        ok(&d, &["get", "f.floppy.yaml:A:DEPR.BAS", ".", "-f", "wav", "--leader", "0.5"]);
+        ok(
+            &d,
+            &[
+                "get",
+                "f.floppy.yaml:A:DEPR.BAS",
+                ".",
+                "-f",
+                "wav",
+                "--leader",
+                "0.5",
+            ],
+        );
         let f = &wav::decode_files(&std::fs::read(d.join("DEPR.wav")).unwrap()).unwrap()[0];
-        assert_eq!((f.format, f.name.as_str()), (TapeFormat::Pc1600Ce1600p, "DEPR"));
+        assert_eq!(
+            (f.format, f.name.as_str()),
+            (TapeFormat::Pc1600Ce1600p, "DEPR")
+        );
         // The tape name names the disk file.
         ok(&d, &["put", "DEPR.wav", "f.floppy.yaml:B:"]);
         assert!(ok(&d, &["dir", "f.floppy.yaml:B"]).contains("DEPR.BAS"));
@@ -301,20 +465,70 @@ mod cli {
     #[test]
     fn play_dry_run() {
         let d = scratch("play");
-        let out = ok(&d, &["put", "depreciation.bas", "-f", "wav", "--dry-run", "--leader", "rom"]);
-        assert!(out.contains("PC-1500 (CE-150) tape") && out.contains("would play"), "{out}");
-        assert!(fails(&d, &["put", "depreciation.bas", "-f", "wav", "f.floppy.yaml:A:"]).contains("audio output"));
-        assert!(fails(&d, &["put", "depreciation.bas", "-d", "pc1500", "--clean", "--dry-run"]).contains("only applies to a tape"));
+        let out = ok(
+            &d,
+            &[
+                "put",
+                "depreciation.bas",
+                "-f",
+                "wav",
+                "--dry-run",
+                "--leader",
+                "rom",
+            ],
+        );
+        assert!(
+            out.contains("PC-1500 (CE-150) tape") && out.contains("would play"),
+            "{out}"
+        );
+        assert!(fails(
+            &d,
+            &["put", "depreciation.bas", "-f", "wav", "f.floppy.yaml:A:"]
+        )
+        .contains("audio output"));
+        assert!(fails(
+            &d,
+            &[
+                "put",
+                "depreciation.bas",
+                "-d",
+                "pc1500",
+                "--clean",
+                "--dry-run"
+            ]
+        )
+        .contains("only applies to a tape"));
         // -y is gone: --no-hints sends at once.
-        assert!(fails(&d, &["put", "depreciation.bas", "-f", "wav", "-y", "--dry-run"]).contains("--no-hints"));
+        assert!(fails(
+            &d,
+            &["put", "depreciation.bas", "-f", "wav", "-y", "--dry-run"]
+        )
+        .contains("--no-hints"));
         // The hints come with a dry run too, on stderr; --no-hints drops them.
         let both = |args: &[&str]| {
-            let o = std::process::Command::new(env!("CARGO_BIN_EXE_sde")).args(args).current_dir(&d).env("HOME", &d).env("USERPROFILE", &d).output().unwrap();
+            let o = std::process::Command::new(env!("CARGO_BIN_EXE_sde"))
+                .args(args)
+                .current_dir(&d)
+                .env("HOME", &d)
+                .env("USERPROFILE", &d)
+                .output()
+                .unwrap();
             assert!(o.status.success());
             String::from_utf8(o.stderr).unwrap()
         };
         let err = both(&["put", "depreciation.bas", "-f", "wav", "--dry-run"]);
-        assert!(err.contains("CE-150's tape input") && err.contains("Type: CLOAD"), "{err}");
-        assert!(!both(&["put", "depreciation.bas", "-f", "wav", "--dry-run", "--no-hints"]).contains("Type:"));
+        assert!(
+            err.contains("CE-150's tape input") && err.contains("Type: CLOAD"),
+            "{err}"
+        );
+        assert!(!both(&[
+            "put",
+            "depreciation.bas",
+            "-f",
+            "wav",
+            "--dry-run",
+            "--no-hints"
+        ])
+        .contains("Type:"));
     }
 }

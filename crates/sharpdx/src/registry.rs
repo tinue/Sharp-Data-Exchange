@@ -110,7 +110,13 @@ impl Registry {
             // preserved for same-name/same-length collisions.
             list.sort_by_key(|kw| std::cmp::Reverse(kw.name.len()));
         }
-        Registry { device, by_name, by_code, high_bytes, by_first_letter }
+        Registry {
+            device,
+            by_name,
+            by_code,
+            high_bytes,
+            by_first_letter,
+        }
     }
 
     /// Longest keyword whose `name` is a prefix of `rest` (an upper-case byte string),
@@ -133,7 +139,9 @@ impl Registry {
         if name_or_abbrev.is_empty() {
             return None;
         }
-        self.by_name.get(&name_or_abbrev.to_ascii_uppercase()).copied()
+        self.by_name
+            .get(&name_or_abbrev.to_ascii_uppercase())
+            .copied()
     }
 
     pub fn lookup_code(&self, code: u16) -> Option<&'static Keyword> {
@@ -231,7 +239,10 @@ mod tests {
         for name in ["LCURSOR", "LINE", "GLCURSOR", "COLOR", "SORGN"] {
             let via_scan = r.longest_keyword_prefix(name.as_bytes()).unwrap().code;
             let via_name = r.lookup(name).unwrap().code;
-            assert_eq!(via_scan, via_name, "{name}: scanner {via_scan:#06X} != lookup {via_name:#06X}");
+            assert_eq!(
+                via_scan, via_name,
+                "{name}: scanner {via_scan:#06X} != lookup {via_name:#06X}"
+            );
         }
         assert_eq!(r.longest_keyword_prefix(b"LCURSOR").unwrap().code, 0xF0A5);
         assert_eq!(r.longest_keyword_prefix(b"LINE").unwrap().code, 0xF099);

@@ -6,14 +6,16 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
+use crate::verbosity::narrate;
 use sharpdx::detect::Content;
 use sharpdx::detokenize::LineEnding;
 use sharpdx::header;
 use sharpdx::registry::Device;
 use sharpdx::scanner::SegmentMarker;
-use crate::verbosity::narrate;
 
-use sharpdx::filename::{BASIC_ASCII_EXT as ASCII_EXT, BASIC_BINARY_EXT as TOKENIZED_EXT, MACHINE_EXT};
+use sharpdx::filename::{
+    BASIC_ASCII_EXT as ASCII_EXT, BASIC_BINARY_EXT as TOKENIZED_EXT, MACHINE_EXT,
+};
 /// Output tags for a machine-code convert: `NAME.pure.bin` (header stripped),
 /// `NAME.ce158.bin` / `NAME.pc1600.bin` (header added).
 const PURE_TAG: &str = "pure";
@@ -57,22 +59,32 @@ pub struct ConvertOptions {
 /// The output never overwrites the input file.
 pub fn run_convert(infile: &str, outfile: Option<&str>, opts: &ConvertOptions) -> Result<String> {
     let in_path = append_bas_if_missing(infile);
-    let raw = std::fs::read(&in_path)
-        .with_context(|| format!("cannot read {}", in_path.display()))?;
+    let raw =
+        std::fs::read(&in_path).with_context(|| format!("cannot read {}", in_path.display()))?;
     if raw.is_empty() {
         bail!("{} is empty", in_path.display());
     }
-    narrate(opts.verbose, format!("Read {} bytes from {}", raw.len(), in_path.display()));
+    narrate(
+        opts.verbose,
+        format!("Read {} bytes from {}", raw.len(), in_path.display()),
+    );
 
     let (content, bare_lines) = match &opts.kind {
         Some(k) => (k.content, k.bare_basic),
         None => (sharpdx::detect::detect(&raw), false),
     };
-    narrate(opts.verbose, format!("Detected content: {}", content.describe()));
+    narrate(
+        opts.verbose,
+        format!("Detected content: {}", content.describe()),
+    );
     if let Some((ext, says)) = opts.kind.as_ref().and_then(|k| k.ext_ignored.as_ref()) {
         narrate(
             opts.verbose,
-            format!(".{ext} suggests {}; the content is {}, so the extension was ignored", says.describe(), content.describe()),
+            format!(
+                ".{ext} suggests {}; the content is {}, so the extension was ignored",
+                says.describe(),
+                content.describe()
+            ),
         );
     }
 
@@ -81,12 +93,22 @@ pub fn run_convert(infile: &str, outfile: Option<&str>, opts: &ConvertOptions) -
     }
 
     if opts.bare && content != Content::AsciiBasic {
-        bail!("-f img tokenizes a BASIC listing; {} is {}", in_path.display(), content.describe());
+        bail!(
+            "-f img tokenizes a BASIC listing; {} is {}",
+            in_path.display(),
+            content.describe()
+        );
     }
     // Headerless program lines (PocketTools' .img): the dialect is the computer of step
     // ②, found from the token format of the lines.
     if bare_lines {
-        narrate(opts.verbose, format!("Headerless program lines; de-tokenizing as {:?} BASIC", opts.device));
+        narrate(
+            opts.verbose,
+            format!(
+                "Headerless program lines; de-tokenizing as {:?} BASIC",
+                opts.device
+            ),
+        );
         let listing = sharpdx::convert::detokenize_payload(&raw, opts.device, opts.eol)?;
         let out_path = derive_convert_output(outfile, &in_path, ASCII_EXT)?;
         write_output(&in_path, &out_path, listing.as_bytes(), opts.verbose)?;
@@ -125,7 +147,13 @@ pub fn run_convert(infile: &str, outfile: Option<&str>, opts: &ConvertOptions) -
 
     let name = in_path.file_stem().and_then(|s| s.to_str());
     if tokenizing && opts.bare {
-        narrate(opts.verbose, format!("Tokenizing with the {:?} keyword table, no header (bare program lines)", opts.device));
+        narrate(
+            opts.verbose,
+            format!(
+                "Tokenizing with the {:?} keyword table, no header (bare program lines)",
+                opts.device
+            ),
+        );
     } else if tokenizing && opts.device == Device::Pc1403 {
         narrate(opts.verbose, "Tokenizing with the PC-1403 keyword table, writing a PC-1403 tape image (CSAVE, ID 70)");
     } else if tokenizing {
@@ -138,14 +166,34 @@ pub fn run_convert(infile: &str, outfile: Option<&str>, opts: &ConvertOptions) -
             ),
         );
     } else {
-        narrate(opts.verbose, "De-tokenizing; keyword table taken from the header");
+        narrate(
+            opts.verbose,
+            "De-tokenizing; keyword table taken from the header",
+        );
     }
     let outcome = if tokenizing {
         // The listing as step ① found it (a loose listing under .bas, too).
-        let bytes = sharpdx::convert::tokenize_listing(&raw, opts.device, name, !opts.bare, SegmentMarker::Wire)?;
-        sharpdx::convert::ConvertOutcome { bytes, content, device: opts.device }
+        let bytes = sharpdx::convert::tokenize_listing(
+            &raw,
+            opts.device,
+            name,
+            !opts.bare,
+            SegmentMarker::Wire,
+        )?;
+        sharpdx::convert::ConvertOutcome {
+            bytes,
+            content,
+            device: opts.device,
+        }
     } else {
-        sharpdx::convert::convert_with(&raw, opts.device, name, !opts.bare, opts.eol, SegmentMarker::Wire)?
+        sharpdx::convert::convert_with(
+            &raw,
+            opts.device,
+            name,
+            !opts.bare,
+            opts.eol,
+            SegmentMarker::Wire,
+        )?
     };
     let out_path = derive_convert_output(outfile, &in_path, target_ext)?;
     // Tokenized `PROG.BAS` (a PC-1600 disk's naming): its listing's default name is the
@@ -169,13 +217,19 @@ pub fn run_convert(infile: &str, outfile: Option<&str>, opts: &ConvertOptions) -
                 aside.display()
             ),
         );
-        std::fs::rename(&in_path, &aside)
-            .with_context(|| format!("cannot rename {} to {}", in_path.display(), aside.display()))?;
+        std::fs::rename(&in_path, &aside).with_context(|| {
+            format!("cannot rename {} to {}", in_path.display(), aside.display())
+        })?;
         Some(aside)
     } else {
         None
     };
-    if let Err(e) = write_output(renamed.as_deref().unwrap_or(&in_path), &out_path, &outcome.bytes, opts.verbose) {
+    if let Err(e) = write_output(
+        renamed.as_deref().unwrap_or(&in_path),
+        &out_path,
+        &outcome.bytes,
+        opts.verbose,
+    ) {
         if let Some(aside) = &renamed {
             let _ = std::fs::rename(aside, &in_path);
         }
@@ -190,7 +244,9 @@ pub fn run_convert(infile: &str, outfile: Option<&str>, opts: &ConvertOptions) -
             opts.device
         )
     } else {
-        let note = renamed.map(|a| format!("; input renamed to {}", a.display())).unwrap_or_default();
+        let note = renamed
+            .map(|a| format!("; input renamed to {}", a.display()))
+            .unwrap_or_default();
         format!(
             "Converted {} -> {} (ASCII, {:?}{note})",
             in_path.display(),
@@ -226,7 +282,10 @@ fn add_header(
     if content == Content::AsciiBasic {
         narrate(opts.verbose, "Input looks like a BASIC listing; treating it as machine code anyway (--start-address)");
     } else {
-        narrate(opts.verbose, "No header; treating the input as machine code (--start-address)");
+        narrate(
+            opts.verbose,
+            "No header; treating the input as machine code (--start-address)",
+        );
     }
 
     let device = opts.device;
@@ -252,7 +311,11 @@ fn add_header(
     }
     let h = header::find(&bytes).expect("add_machine_header writes a header");
     let w = device.addr_hex_width();
-    let run_note = if opts.run_address.is_some() { "" } else { " (no auto-start)" };
+    let run_note = if opts.run_address.is_some() {
+        ""
+    } else {
+        " (no auto-start)"
+    };
     narrate(
         opts.verbose,
         format!(
@@ -278,7 +341,12 @@ fn add_header(
 }
 
 /// Machine code with a header: write the bare payload.
-fn strip_header(in_path: &Path, outfile: Option<&str>, raw: &[u8], opts: &ConvertOptions) -> Result<String> {
+fn strip_header(
+    in_path: &Path,
+    outfile: Option<&str>,
+    raw: &[u8],
+    opts: &ConvertOptions,
+) -> Result<String> {
     let s = sharpdx::convert::strip_machine_header(raw)?;
     let h = &s.header;
     let w = h.device.addr_hex_width();
@@ -295,9 +363,15 @@ fn strip_header(in_path: &Path, outfile: Option<&str>, raw: &[u8], opts: &Conver
             h.length,
         ),
     );
-    narrate(opts.verbose, "Stripping the header (load/run addresses are not kept)");
+    narrate(
+        opts.verbose,
+        "Stripping the header (load/run addresses are not kept)",
+    );
     if s.trailing > 0 {
-        narrate(opts.verbose, format!("Dropping {} trailing bytes past the payload", s.trailing));
+        narrate(
+            opts.verbose,
+            format!("Dropping {} trailing bytes past the payload", s.trailing),
+        );
     }
 
     let out_path = derive_machine_output(outfile, in_path, Some(PURE_TAG), MACHINE_EXT)?;
@@ -313,7 +387,12 @@ fn strip_header(in_path: &Path, outfile: Option<&str>, raw: &[u8], opts: &Conver
 }
 
 /// A PC-1403 `CSAVE M` tape image: write the bare data.
-fn strip_tape(in_path: &Path, outfile: Option<&str>, raw: &[u8], opts: &ConvertOptions) -> Result<String> {
+fn strip_tape(
+    in_path: &Path,
+    outfile: Option<&str>,
+    raw: &[u8],
+    opts: &ConvertOptions,
+) -> Result<String> {
     let tap = sharpdx::pc1403::disk::tape_form(raw);
     let f = sharpdx::pc1403::tape::parse(&tap).expect("detect() found a PC-1403 file");
     if let Some(p) = f.problems.first() {
@@ -327,9 +406,15 @@ fn strip_tape(in_path: &Path, outfile: Option<&str>, raw: &[u8], opts: &ConvertO
             f.name, h.start, h.length, h.reserved
         ),
     );
-    narrate(opts.verbose, "Dropping the tape header and checksums (the start address is not kept)");
+    narrate(
+        opts.verbose,
+        "Dropping the tape header and checksums (the start address is not kept)",
+    );
     if f.trailing > 0 {
-        narrate(opts.verbose, format!("Dropping {} trailing bytes past the tape file", f.trailing));
+        narrate(
+            opts.verbose,
+            format!("Dropping {} trailing bytes past the tape file", f.trailing),
+        );
     }
     let out_path = derive_machine_output(outfile, in_path, Some(PURE_TAG), MACHINE_EXT)?;
     write_output(in_path, &out_path, &f.payload, opts.verbose)?;
@@ -348,19 +433,37 @@ fn write_output(in_path: &Path, out_path: &Path, bytes: &[u8], verbose: bool) ->
             out_path.display()
         );
     }
-    std::fs::write(out_path, bytes).with_context(|| format!("cannot write {}", out_path.display()))?;
-    narrate(verbose, format!("Wrote {} bytes to {}", bytes.len(), out_path.display()));
+    std::fs::write(out_path, bytes)
+        .with_context(|| format!("cannot write {}", out_path.display()))?;
+    narrate(
+        verbose,
+        format!("Wrote {} bytes to {}", bytes.len(), out_path.display()),
+    );
     Ok(())
 }
 
 /// Write one file got from a disk image or tape (`label` names it there), or under
 /// `dry_run` only say what would be written. Returns the line to report.
-pub(crate) fn write_got_file(label: &str, path: &Path, bytes: &[u8], what: &str, dry_run: bool) -> Result<String> {
+pub(crate) fn write_got_file(
+    label: &str,
+    path: &Path,
+    bytes: &[u8],
+    what: &str,
+    dry_run: bool,
+) -> Result<String> {
     if dry_run {
-        return Ok(format!("Dry run: would write {} bytes to {} ({what})", bytes.len(), path.display()));
+        return Ok(format!(
+            "Dry run: would write {} bytes to {} ({what})",
+            bytes.len(),
+            path.display()
+        ));
     }
     std::fs::write(path, bytes).with_context(|| format!("cannot write {}", path.display()))?;
-    Ok(format!("{label} -> {} ({what}, {} bytes)", path.display(), bytes.len()))
+    Ok(format!(
+        "{label} -> {} ({what}, {} bytes)",
+        path.display(),
+        bytes.len()
+    ))
 }
 
 pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
@@ -374,7 +477,9 @@ fn header_tag(device: Device) -> &'static str {
     match device {
         Device::Pc1500 => CE158_TAG,
         Device::Pc1600 => PC1600_TAG,
-        Device::Pc1403 | Device::Pc1401 => unreachable!("a PC-1403 file is a tape image, named by add_header"),
+        Device::Pc1403 | Device::Pc1401 => {
+            unreachable!("a PC-1403 file is a tape image, named by add_header")
+        }
     }
 }
 
@@ -395,12 +500,20 @@ fn base_stem(p: &Path) -> &str {
 /// Output for a machine-code add/strip: the given file (`.<ext>` appended if it has no
 /// extension; `.bas`/`.bbas` rejected), else `<dir>/<base>.<tag>.<ext>` (`<base>.<ext>`
 /// without a tag, e.g. a PC-1403 `.tap`).
-fn derive_machine_output(outfile: Option<&str>, in_path: &Path, tag: Option<&str>, ext: &str) -> Result<PathBuf> {
+fn derive_machine_output(
+    outfile: Option<&str>,
+    in_path: &Path,
+    tag: Option<&str>,
+    ext: &str,
+) -> Result<PathBuf> {
     match outfile {
         Some(given) => {
             let p = PathBuf::from(sharpdx::filename::append_ext_if_missing(given, ext));
             if let Some(e @ (ASCII_EXT | TOKENIZED_EXT)) = ext_of(&p).as_deref() {
-                bail!("output {} has extension .{e}, which is for BASIC", p.display());
+                bail!(
+                    "output {} has extension .{e}, which is for BASIC",
+                    p.display()
+                );
             }
             Ok(p)
         }
@@ -422,15 +535,26 @@ pub fn append_bas_if_missing(file: &str) -> PathBuf {
 }
 
 fn ext_of(p: &Path) -> Option<String> {
-    p.extension().and_then(|s| s.to_str()).map(|s| s.to_ascii_lowercase())
+    p.extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
 }
 
-fn derive_convert_output(outfile: Option<&str>, in_path: &Path, target_ext: &str) -> Result<PathBuf> {
+fn derive_convert_output(
+    outfile: Option<&str>,
+    in_path: &Path,
+    target_ext: &str,
+) -> Result<PathBuf> {
     match outfile {
         Some(given) => {
             let p = Path::new(given);
-            if p.file_name().and_then(|s| s.to_str()).is_some_and(|n| !n.contains('.')) {
-                return Ok(PathBuf::from(sharpdx::filename::append_ext_if_missing(given, target_ext)));
+            if p.file_name()
+                .and_then(|s| s.to_str())
+                .is_some_and(|n| !n.contains('.'))
+            {
+                return Ok(PathBuf::from(sharpdx::filename::append_ext_if_missing(
+                    given, target_ext,
+                )));
             }
             match ext_of(p).as_deref() {
                 Some(e @ (ASCII_EXT | TOKENIZED_EXT)) if e != target_ext => bail!(
@@ -458,7 +582,10 @@ mod tests {
     #[test]
     fn derive_output() {
         let inp = Path::new("a/prog.bas");
-        assert_eq!(derive_convert_output(None, inp, "bbas").unwrap(), Path::new("a/prog.bbas"));
+        assert_eq!(
+            derive_convert_output(None, inp, "bbas").unwrap(),
+            Path::new("a/prog.bbas")
+        );
         assert_eq!(
             derive_convert_output(Some("out"), inp, "bbas").unwrap(),
             Path::new("out.bbas")
@@ -472,19 +599,37 @@ mod tests {
 
     #[test]
     fn machine_output_names() {
-        let tagged = |f: &str, tag| derive_machine_output(None, Path::new(f), Some(tag), MACHINE_EXT).unwrap();
-        assert_eq!(tagged("a/prog.bin", CE158_TAG), Path::new("a/prog.ce158.bin"));
+        let tagged = |f: &str, tag| {
+            derive_machine_output(None, Path::new(f), Some(tag), MACHINE_EXT).unwrap()
+        };
+        assert_eq!(
+            tagged("a/prog.bin", CE158_TAG),
+            Path::new("a/prog.ce158.bin")
+        );
         assert_eq!(tagged("prog.bin", PC1600_TAG), Path::new("prog.pc1600.bin"));
-        assert_eq!(tagged("prog.ce158.bin", PURE_TAG), Path::new("prog.pure.bin"));
-        assert_eq!(tagged("prog.PC1600.bin", PURE_TAG), Path::new("prog.pure.bin"));
-        assert_eq!(tagged("prog.pure.bin", CE158_TAG), Path::new("prog.ce158.bin"));
+        assert_eq!(
+            tagged("prog.ce158.bin", PURE_TAG),
+            Path::new("prog.pure.bin")
+        );
+        assert_eq!(
+            tagged("prog.PC1600.bin", PURE_TAG),
+            Path::new("prog.pure.bin")
+        );
+        assert_eq!(
+            tagged("prog.pure.bin", CE158_TAG),
+            Path::new("prog.ce158.bin")
+        );
         assert_eq!(tagged("prog", PURE_TAG), Path::new("prog.pure.bin"));
-        let given = |f| derive_machine_output(Some(f), Path::new("prog.bin"), Some(PURE_TAG), MACHINE_EXT);
+        let given =
+            |f| derive_machine_output(Some(f), Path::new("prog.bin"), Some(PURE_TAG), MACHINE_EXT);
         assert_eq!(given("out").unwrap(), Path::new("out.bin"));
         assert_eq!(given("out.x").unwrap(), Path::new("out.x"));
         assert!(given("out.bas").is_err());
         assert!(given("out.bbas").is_err());
-        assert_eq!(derive_machine_output(None, Path::new("a/prog.bin"), None, TAP_EXT).unwrap(), Path::new("a/prog.tap"));
+        assert_eq!(
+            derive_machine_output(None, Path::new("a/prog.bin"), None, TAP_EXT).unwrap(),
+            Path::new("a/prog.tap")
+        );
     }
 
     fn opts(start_address: Option<u32>) -> ConvertOptions {
@@ -516,10 +661,18 @@ mod tests {
         run_convert(bin.to_str().unwrap(), None, &opts(Some(0x38C5))).unwrap();
         let wrapped = std::fs::read(d.join("prog.ce158.bin")).unwrap();
         let h = header::find(&wrapped).unwrap();
-        assert_eq!((h.file_type, h.start_addr, h.run_addr), (header::FileType::Machine, 0x38C5, 0xFFFF));
+        assert_eq!(
+            (h.file_type, h.start_addr, h.run_addr),
+            (header::FileType::Machine, 0x38C5, 0xFFFF)
+        );
         assert_eq!(h.filename.as_deref(), Some("PROG"));
 
-        run_convert(d.join("prog.ce158.bin").to_str().unwrap(), None, &opts(None)).unwrap();
+        run_convert(
+            d.join("prog.ce158.bin").to_str().unwrap(),
+            None,
+            &opts(None),
+        )
+        .unwrap();
         assert_eq!(std::fs::read(d.join("prog.pure.bin")).unwrap(), code);
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -547,7 +700,11 @@ mod tests {
     #[test]
     fn pc1403_tape_and_bare_images() {
         let d = scratch_dir("pc1403");
-        let o = |bare, start_address| ConvertOptions { device: Device::Pc1403, bare, ..opts(start_address) };
+        let o = |bare, start_address| ConvertOptions {
+            device: Device::Pc1403,
+            bare,
+            ..opts(start_address)
+        };
         let bas = d.join("prog.bas");
         std::fs::write(&bas, "10 PRINT \"HI\"\n20 GOTO 10\n").unwrap();
         run_convert(bas.to_str().unwrap(), None, &o(false, None)).unwrap();
@@ -555,20 +712,46 @@ mod tests {
         assert_eq!(&tap[..1], [0x70]);
         run_convert(bas.to_str().unwrap(), None, &o(true, None)).unwrap();
         let img = std::fs::read(d.join("prog.img")).unwrap();
-        assert_eq!(img, [0, 10, 6, 0xDE, b'"', b'H', b'I', b'"', 13, 0, 20, 4, 0xC6, b'1', b'0', 13]);
+        assert_eq!(
+            img,
+            [0, 10, 6, 0xDE, b'"', b'H', b'I', b'"', 13, 0, 20, 4, 0xC6, b'1', b'0', 13]
+        );
         // Back: the tape image by content; the bare image as step ① finds it (bare lines),
         // in the dialect of step ②.
         std::fs::remove_file(&bas).unwrap();
         run_convert(d.join("prog.tap").to_str().unwrap(), None, &opts(None)).unwrap();
-        assert_eq!(std::fs::read_to_string(&bas).unwrap(), "10 PRINT \"HI\"\n20 GOTO 10\n");
+        assert_eq!(
+            std::fs::read_to_string(&bas).unwrap(),
+            "10 PRINT \"HI\"\n20 GOTO 10\n"
+        );
         let img_path = d.join("prog.img");
-        let e = run_convert(img_path.to_str().unwrap(), Some(d.join("x.bas").to_str().unwrap()), &opts(None)).unwrap_err();
+        let e = run_convert(
+            img_path.to_str().unwrap(),
+            Some(d.join("x.bas").to_str().unwrap()),
+            &opts(None),
+        )
+        .unwrap_err();
         assert!(e.to_string().contains("not a BASIC listing"), "{e}");
-        let kind = sharpdx::decide::kind_of(Some(&img_path), &img, &sharpdx::config::Config::from_text(""));
+        let kind = sharpdx::decide::kind_of(
+            Some(&img_path),
+            &img,
+            &sharpdx::config::Config::from_text(""),
+        );
         assert!(kind.bare_basic);
-        let with_kind = ConvertOptions { kind: Some(kind), ..o(false, None) };
-        run_convert(img_path.to_str().unwrap(), Some(d.join("x.bas").to_str().unwrap()), &with_kind).unwrap();
-        assert_eq!(std::fs::read(d.join("x.bas")).unwrap(), std::fs::read(&bas).unwrap());
+        let with_kind = ConvertOptions {
+            kind: Some(kind),
+            ..o(false, None)
+        };
+        run_convert(
+            img_path.to_str().unwrap(),
+            Some(d.join("x.bas").to_str().unwrap()),
+            &with_kind,
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(d.join("x.bas")).unwrap(),
+            std::fs::read(&bas).unwrap()
+        );
         // Machine code: wrapped into a CSAVE M image and stripped again.
         let bin = d.join("code.bin");
         std::fs::write(&bin, [1, 2, 3]).unwrap();
@@ -596,7 +779,10 @@ mod tests {
         let msg = run_convert(tokenized.to_str().unwrap(), None, &opts(None)).unwrap();
         assert!(msg.contains("input renamed to"), "{msg}");
         assert_eq!(std::fs::read(d.join("prog.bbas")).unwrap(), tokens);
-        assert_eq!(std::fs::read_to_string(d.join("prog.bas")).unwrap(), "10 PRINT 1\n");
+        assert_eq!(
+            std::fs::read_to_string(d.join("prog.bas")).unwrap(),
+            "10 PRINT 1\n"
+        );
 
         // With the .bbas name taken, it is an error and nothing changes.
         std::fs::write(&tokenized, &tokens).unwrap();

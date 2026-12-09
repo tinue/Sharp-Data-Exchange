@@ -83,7 +83,9 @@ pub fn tokenize(source: &str, reg: &Registry, marker: SegmentMarker) -> Result<V
         if line.starts_with("//") || line.starts_with('#') {
             continue;
         }
-        let digits_end = line.find(|c: char| !c.is_ascii_digit()).unwrap_or(line.len());
+        let digits_end = line
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(line.len());
         if digits_end == 0 {
             // No line number -> unnumbered content is dropped.
             continue;
@@ -150,12 +152,16 @@ fn scan_line(rest: &str, reg: &Registry) -> Vec<u8> {
         let was_expecting_line_number_target = expect_line_number_target;
         expect_line_number_target = false;
 
-        if use_binary_line_number_targets && was_expecting_line_number_target && b.is_ascii_digit() {
+        if use_binary_line_number_targets && was_expecting_line_number_target && b.is_ascii_digit()
+        {
             let start = i;
             while i < bytes.len() && bytes[i].is_ascii_digit() && i - start < 5 {
                 i += 1;
             }
-            if let Ok(target) = std::str::from_utf8(&bytes[start..i]).unwrap().parse::<u32>() {
+            if let Ok(target) = std::str::from_utf8(&bytes[start..i])
+                .unwrap()
+                .parse::<u32>()
+            {
                 if target <= 0xFFFF {
                     content.push(0x1F);
                     content.extend_from_slice(&(target as u16).to_be_bytes());
@@ -208,7 +214,10 @@ fn scan_line(rest: &str, reg: &Registry) -> Vec<u8> {
                     if kw.code == REM_CODE {
                         content.extend_from_slice(&bytes[i..]);
                         i = bytes.len();
-                    } else if matches!(kw.name, "GOTO" | "GOSUB" | "THEN" | "RESUME" | "RUN" | "RESTORE") {
+                    } else if matches!(
+                        kw.name,
+                        "GOTO" | "GOSUB" | "THEN" | "RESUME" | "RUN" | "RESTORE"
+                    ) {
                         expect_line_number_target = true;
                     }
                 }
@@ -274,7 +283,10 @@ mod tests {
         // 10 REM FOR I  -> F1 AB then " FOR I" literal (FOR not tokenized)
         let got = tok("10 REM FOR I\n");
         assert_eq!(&got[..3], &[0x00, 0x0A, 0x09]);
-        assert_eq!(&got[3..], &[0xF1, 0xAB, b' ', b'F', b'O', b'R', b' ', b'I', 0x0D]);
+        assert_eq!(
+            &got[3..],
+            &[0xF1, 0xAB, b' ', b'F', b'O', b'R', b' ', b'I', 0x0D]
+        );
     }
 
     #[test]
@@ -326,7 +338,8 @@ mod tests {
             tok1600("10 ON A GOSUB 100\n"),
             vec![0x00, 0x0A, 0x0A, 0xF1, 0x9C, 0x41, 0xF1, 0x94, 0x1F, 0x00, 0x64, 0x00, 0x0D]
         );
-        let has_binary_target = |bytes: &[u8]| bytes.windows(4).any(|w| w == [0x1F, 0x00, 0x64, 0x00]);
+        let has_binary_target =
+            |bytes: &[u8]| bytes.windows(4).any(|w| w == [0x1F, 0x00, 0x64, 0x00]);
         assert!(has_binary_target(&tok1600("10 GOTO 100\n")));
         assert!(has_binary_target(&tok1600("10 GOSUB 100\n")));
         assert!(has_binary_target(&tok1600("10 IF 1 THEN 100\n")));

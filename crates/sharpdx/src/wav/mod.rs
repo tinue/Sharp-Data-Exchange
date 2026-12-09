@@ -185,7 +185,10 @@ pub struct DecodeReport {
 impl DecodeReport {
     /// The tape format, if anything on the tape was recognised.
     pub fn format(&self) -> Option<TapeFormat> {
-        self.files.first().map(|f| f.format).or_else(|| self.issues.first().map(|i| i.format))
+        self.files
+            .first()
+            .map(|f| f.format)
+            .or_else(|| self.issues.first().map(|i| i.format))
     }
 }
 
@@ -295,7 +298,10 @@ pub struct EncodeOptions {
 
 impl Default for EncodeOptions {
     fn default() -> Self {
-        EncodeOptions { sample_rate: 48_000, leader: Leader::Default }
+        EncodeOptions {
+            sample_rate: 48_000,
+            leader: Leader::Default,
+        }
     }
 }
 
@@ -319,7 +325,10 @@ pub fn encode(files: &[TapeFile], opts: &EncodeOptions) -> Result<Vec<u8>, TapeE
 /// Encode to raw samples in `-1.0..=1.0` at `opts.sample_rate` (for live playback).
 pub fn encode_samples(files: &[TapeFile], opts: &EncodeOptions) -> Result<Vec<f32>, TapeError> {
     if !(4000..=384_000).contains(&opts.sample_rate) {
-        return Err(TapeError::Unsupported(format!("sample rate {} Hz", opts.sample_rate)));
+        return Err(TapeError::Unsupported(format!(
+            "sample rate {} Hz",
+            opts.sample_rate
+        )));
     }
     if let Leader::Seconds(s) = opts.leader {
         if !(s.is_finite() && s > 0.0 && s <= 600.0) {
@@ -388,13 +397,18 @@ pub fn from_image(raw: &[u8], name: Option<&str>) -> Result<TapeFile, TapeError>
         let name = name.map(|n| crate::pc1403::tape_name(Some(n)));
         return pc1403::from_tap(raw, name.as_deref());
     }
-    let h = header::find(raw)
-        .ok_or_else(|| TapeError::Unsupported("the input has no CE-158 / PC-1600 header to put on tape".into()))?;
+    let h = header::find(raw).ok_or_else(|| {
+        TapeError::Unsupported("the input has no CE-158 / PC-1600 header to put on tape".into())
+    })?;
     let kind = match h.file_type {
         FileType::Basic => TapeKind::Basic,
         FileType::Machine => TapeKind::Machine,
         FileType::Reserve => TapeKind::Reserve,
-        FileType::Variables => return Err(TapeError::Unsupported("variables can't be saved to tape".into())),
+        FileType::Variables => {
+            return Err(TapeError::Unsupported(
+                "variables can't be saved to tape".into(),
+            ))
+        }
     };
     let start = h.payload_start().min(raw.len());
     let end = (start + h.length).min(raw.len());
@@ -406,14 +420,21 @@ pub fn from_image(raw: &[u8], name: Option<&str>) -> Result<TapeFile, TapeError>
         TapeFormat::Pc1403Ce126p => unreachable!("header::find never returns a PC-1403 header"),
     };
     if end - start >= limit {
-        return Err(TapeError::Unsupported(format!("{} bytes is too long for a tape file", end - start)));
+        return Err(TapeError::Unsupported(format!(
+            "{} bytes is too long for a tape file",
+            end - start
+        )));
     }
     Ok(TapeFile {
         format,
         kind,
         name,
         load: h.start_addr,
-        entry: if kind == TapeKind::Machine { h.run_addr } else { 0 },
+        entry: if kind == TapeKind::Machine {
+            h.run_addr
+        } else {
+            0
+        },
         payload: raw[start..end].to_vec(),
         header: Vec::new(),
         start_time: 0.0,
@@ -432,7 +453,10 @@ struct Tracker {
 
 impl Tracker {
     fn new(short: f64, ratio: f64) -> Self {
-        Tracker { short, long: short * ratio }
+        Tracker {
+            short,
+            long: short * ratio,
+        }
     }
 
     fn threshold(&self) -> f64 {
@@ -442,7 +466,11 @@ impl Tracker {
     /// `true` = long. Outliers (glitches, gaps) don't move the centres.
     fn classify(&mut self, d: f64) -> bool {
         let long = d > self.threshold();
-        let (c, w) = if long { (&mut self.long, 0.02) } else { (&mut self.short, 0.02) };
+        let (c, w) = if long {
+            (&mut self.long, 0.02)
+        } else {
+            (&mut self.short, 0.02)
+        };
         if d > *c * 0.7 && d < *c * 1.4 {
             *c += w * (d - *c);
         }

@@ -5,8 +5,8 @@
 
 use anyhow::{bail, Result};
 
-use sharpdx::decide::{computer_key, computer_name, Clue, COMPUTERS};
 use sharpdx::config::{Config, CE158EMUL_SOCKET_FILENAME, PC1600EMUL_SOCKET_FILENAME};
+use sharpdx::decide::{computer_key, computer_name, Clue, COMPUTERS};
 use sharpdx::registry::Device;
 
 /// A way to reach a pocket computer.
@@ -69,7 +69,10 @@ pub fn emulator_socket(d: Device, config: &Config) -> Option<String> {
         Device::Pc1600 => PC1600EMUL_SOCKET_FILENAME,
         Device::Pc1403 | Device::Pc1401 => return None,
     };
-    Some(format!("{}/{name}", config.emulator_dir().trim_end_matches('/')))
+    Some(format!(
+        "{}/{name}",
+        config.emulator_dir().trim_end_matches('/')
+    ))
 }
 
 /// The last path component of a port name (`cu.usbserial-D30IUOSH`).
@@ -80,14 +83,22 @@ pub fn port_basename(p: &str) -> &str {
 /// The one of `names` that `want` names: the same name (or the same last path component),
 /// else the only one containing it, ignoring case. `Err` lists what matched when it is
 /// not exactly one.
-pub fn match_name<'a>(want: &str, names: &'a [String]) -> std::result::Result<&'a String, Vec<&'a String>> {
+pub fn match_name<'a>(
+    want: &str,
+    names: &'a [String],
+) -> std::result::Result<&'a String, Vec<&'a String>> {
     let w = want.to_lowercase();
-    let exact: Vec<&String> =
-        names.iter().filter(|n| n.to_lowercase() == w || port_basename(n).to_lowercase() == w).collect();
+    let exact: Vec<&String> = names
+        .iter()
+        .filter(|n| n.to_lowercase() == w || port_basename(n).to_lowercase() == w)
+        .collect();
     if let [one] = exact[..] {
         return Ok(one);
     }
-    let part: Vec<&String> = names.iter().filter(|n| n.to_lowercase().contains(&w)).collect();
+    let part: Vec<&String> = names
+        .iter()
+        .filter(|n| n.to_lowercase().contains(&w))
+        .collect();
     match part[..] {
         [one] => Ok(one),
         _ => Err(part),
@@ -105,20 +116,35 @@ pub fn serial_port(
 ) -> Result<Option<SerialChoice>> {
     if let Some(t) = typed {
         return Ok(Some(match match_name(t, plugged) {
-            Ok(p) => SerialChoice { port: p.clone(), how: "--port".into() },
+            Ok(p) => SerialChoice {
+                port: p.clone(),
+                how: "--port".into(),
+            },
             // A port the probe doesn't list (Windows COM ports, a pseudo-terminal): as given.
-            Err(m) if m.is_empty() => SerialChoice { port: t.to_string(), how: "--port".into() },
+            Err(m) if m.is_empty() => SerialChoice {
+                port: t.to_string(),
+                how: "--port".into(),
+            },
             Err(m) => bail!("--port {t} matches several ports: {}", list(&m)),
         }));
     }
     if let Some((want, src)) = config.lookup("port", Some(computer_key(d))) {
         return match match_name(want, plugged) {
-            Ok(p) => Ok(Some(SerialChoice { port: p.clone(), how: format!("setting {}", src_key(&src)) })),
+            Ok(p) => Ok(Some(SerialChoice {
+                port: p.clone(),
+                how: format!("setting {}", src_key(&src)),
+            })),
             Err(m) if m.is_empty() => Ok(None),
-            Err(m) => bail!("the setting port ({want}) matches several ports: {}", list(&m)),
+            Err(m) => bail!(
+                "the setting port ({want}) matches several ports: {}",
+                list(&m)
+            ),
         };
     }
-    let free: Vec<&String> = plugged.iter().filter(|p| assigned_to(p, config, plugged).is_empty()).collect();
+    let free: Vec<&String> = plugged
+        .iter()
+        .filter(|p| assigned_to(p, config, plugged).is_empty())
+        .collect();
     match free[..] {
         [] => Ok(None),
         [one] => Ok(Some(SerialChoice { port: one.clone(), how: "the only one plugged in".into() })),
@@ -161,7 +187,11 @@ fn src_key(src: &sharpdx::config::Source) -> String {
 }
 
 fn list(names: &[&String]) -> String {
-    names.iter().map(|n| port_basename(n)).collect::<Vec<_>>().join(", ")
+    names
+        .iter()
+        .map(|n| port_basename(n))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Whether `link` can reach `d` now.
@@ -174,7 +204,10 @@ fn available(
     probe: &dyn Probe,
 ) -> bool {
     match link {
-        Link::Serial => matches!(serial_port(d, typed_port, config, plugged), Ok(Some(_)) | Err(_)),
+        Link::Serial => matches!(
+            serial_port(d, typed_port, config, plugged),
+            Ok(Some(_)) | Err(_)
+        ),
         Link::Emulator => emulator_socket(d, config).is_some_and(|s| probe.exists(&s)),
         Link::Audio => true,
     }
@@ -187,7 +220,11 @@ pub fn ports_clue(typed_port: Option<&str>, config: &Config, probe: &dyn Probe) 
     let keeps: Vec<Device> = COMPUTERS
         .iter()
         .copied()
-        .filter(|d| links_for(*d, config).iter().any(|l| available(*d, *l, typed_port, config, &plugged, probe)))
+        .filter(|d| {
+            links_for(*d, config)
+                .iter()
+                .any(|l| available(*d, *l, typed_port, config, &plugged, probe))
+        })
         .collect();
     if keeps.len() == COMPUTERS.len() {
         return None;
@@ -197,7 +234,12 @@ pub fn ports_clue(typed_port: Option<&str>, config: &Config, probe: &dyn Probe) 
     } else {
         format!("plugged in: {}", list(&plugged.iter().collect::<Vec<_>>()))
     };
-    Some(Clue { detector: "ports", label: "port".into(), keeps, why })
+    Some(Clue {
+        detector: "ports",
+        label: "port".into(),
+        keeps,
+        why,
+    })
 }
 
 /// Where a file goes (steps ③ and ④).
@@ -254,7 +296,12 @@ pub fn route(
     for link in &links {
         match link {
             Link::Serial => match serial_port(d, typed_port, config, &plugged)? {
-                Some(c) => return Ok(Route::Serial { port: c.port, how: c.how }),
+                Some(c) => {
+                    return Ok(Route::Serial {
+                        port: c.port,
+                        how: c.how,
+                    })
+                }
                 None => tried.push(match config.lookup("port", Some(computer_key(d))) {
                     Some((want, src)) => format!(
                         "serial: {want} ({}) is not plugged in{}",
@@ -262,7 +309,10 @@ pub fn route(
                         if plugged.is_empty() {
                             String::new()
                         } else {
-                            format!("; plugged in: {}", list(&plugged.iter().collect::<Vec<_>>()))
+                            format!(
+                                "; plugged in: {}",
+                                list(&plugged.iter().collect::<Vec<_>>())
+                            )
                         }
                     ),
                     None => "serial: no USB serial port is plugged in".into(),
@@ -271,7 +321,10 @@ pub fn route(
             Link::Emulator => {
                 let socket = match (typed_port, emulator_socket(d, config)) {
                     (_, None) => {
-                        tried.push(format!("emulator: Calc-U-1600 has no serial socket for the {}", computer_name(d)));
+                        tried.push(format!(
+                            "emulator: Calc-U-1600 has no serial socket for the {}",
+                            computer_name(d)
+                        ));
                         continue;
                     }
                     (Some(p), _) => p.to_string(),
@@ -280,37 +333,75 @@ pub fn route(
                 if forced.is_some() || probe.exists(&socket) {
                     return Ok(Route::Emulator { socket });
                 } else {
-                    let what = if d == Device::Pc1500 { "with its CE-158 powered" } else { "the PC-1600" };
-                    tried.push(format!("emulator: {socket} doesn't exist (is Calc-U-1600 running {what}?)"));
+                    let what = if d == Device::Pc1500 {
+                        "with its CE-158 powered"
+                    } else {
+                        "the PC-1600"
+                    };
+                    tried.push(format!(
+                        "emulator: {socket} doesn't exist (is Calc-U-1600 running {what}?)"
+                    ));
                 }
             }
             Link::Audio => return audio_route(d, typed_port, config, probe, false),
         }
     }
-    bail!("the {} can't be reached: {}", computer_name(d), tried.join("; "))
+    bail!(
+        "the {} can't be reached: {}",
+        computer_name(d),
+        tried.join("; ")
+    )
 }
 
 /// The audio output (`inputs`: input) for `d`: `--port`, else the setting `audio.output`,
 /// else the system default. A name that matches no connected device stops sde with the
 /// list (Manual §2.4): a tape must not play through the wrong speakers.
-pub fn audio_route(d: Device, typed: Option<&str>, config: &Config, probe: &dyn Probe, inputs: bool) -> Result<Route> {
-    let key = if inputs { "audio.input" } else { "audio.output" };
-    let want = typed.map(|t| (t.to_string(), "--port".to_string())).or_else(|| {
-        config.lookup(key, Some(computer_key(d))).map(|(v, s)| (v.to_string(), format!("setting {}", src_key(&s))))
-    });
+pub fn audio_route(
+    d: Device,
+    typed: Option<&str>,
+    config: &Config,
+    probe: &dyn Probe,
+    inputs: bool,
+) -> Result<Route> {
+    let key = if inputs {
+        "audio.input"
+    } else {
+        "audio.output"
+    };
+    let want = typed
+        .map(|t| (t.to_string(), "--port".to_string()))
+        .or_else(|| {
+            config
+                .lookup(key, Some(computer_key(d)))
+                .map(|(v, s)| (v.to_string(), format!("setting {}", src_key(&s))))
+        });
     let devices = probe.audio_devices(inputs)?;
     let names: Vec<String> = devices.iter().map(|(n, _)| n.clone()).collect();
-    let what = if inputs { "audio input" } else { "audio output" };
+    let what = if inputs {
+        "audio input"
+    } else {
+        "audio output"
+    };
     match want {
         None => {
-            let name = devices.iter().find(|(_, def)| *def).map_or("system default".to_string(), |(n, _)| n.clone());
+            let name = devices
+                .iter()
+                .find(|(_, def)| *def)
+                .map_or("system default".to_string(), |(n, _)| n.clone());
             Ok(Route::Audio { output: None, name })
         }
         Some((w, how)) => match match_name(&w, &names) {
-            Ok(n) => Ok(Route::Audio { output: Some(n.clone()), name: n.clone() }),
+            Ok(n) => Ok(Route::Audio {
+                output: Some(n.clone()),
+                name: n.clone(),
+            }),
             Err(m) if m.is_empty() => bail!(
                 "the {what} {w:?} ({how}) is not connected. Connected: {}",
-                if names.is_empty() { "none".into() } else { names.join(", ") }
+                if names.is_empty() {
+                    "none".into()
+                } else {
+                    names.join(", ")
+                }
             ),
             Err(m) => bail!(
                 "the {what} {w:?} ({how}) matches several: {}",
@@ -331,7 +422,8 @@ pub fn get_route(
     // 1. The port: --port, else a port assigned to -d's computer (or to any computer),
     // else the only one plugged in.
     let port = if let Some(t) = typed_port {
-        let c = serial_port(typed.unwrap_or(Device::Pc1500), Some(t), config, &plugged)?.expect("typed");
+        let c = serial_port(typed.unwrap_or(Device::Pc1500), Some(t), config, &plugged)?
+            .expect("typed");
         c.port
     } else if let Some(d) = typed {
         match serial_port(d, None, config, &plugged)? {
@@ -339,7 +431,10 @@ pub fn get_route(
             None => bail!("no serial port for the {} is plugged in", computer_name(d)),
         }
     } else {
-        let assigned: Vec<&String> = plugged.iter().filter(|p| !assigned_to(p, config, &plugged).is_empty()).collect();
+        let assigned: Vec<&String> = plugged
+            .iter()
+            .filter(|p| !assigned_to(p, config, &plugged).is_empty())
+            .collect();
         match (&assigned[..], &plugged[..]) {
             ([one], _) => (*one).clone(),
             ([], [one]) => one.clone(),
@@ -428,10 +523,16 @@ mod tests {
             self.ports.iter().map(|s| s.to_string()).collect()
         }
         fn exists(&self, path: &str) -> bool {
-            self.sockets.iter().any(|s| path.ends_with(&format!("/{s}")))
+            self.sockets
+                .iter()
+                .any(|s| path.ends_with(&format!("/{s}")))
         }
         fn audio_devices(&self, _: bool) -> Result<Vec<(String, bool)>> {
-            Ok(self.outputs.iter().map(|(n, d)| (n.to_string(), *d)).collect())
+            Ok(self
+                .outputs
+                .iter()
+                .map(|(n, d)| (n.to_string(), *d))
+                .collect())
         }
     }
 
@@ -442,7 +543,10 @@ mod tests {
         Fake {
             ports: ports.to_vec(),
             sockets: vec![],
-            outputs: vec![("MacBook Pro Speakers", true), ("CalDigit TS4 Audio - Rear", false)],
+            outputs: vec![
+                ("MacBook Pro Speakers", true),
+                ("CalDigit TS4 Audio - Rear", false),
+            ],
         }
     }
 
@@ -473,14 +577,33 @@ mod tests {
     fn assigned_ports() {
         let c = cfg("pc1500.port = D30IUOSH\npc1600.port = FTD4RJIR\n");
         let both = fake(&[A, B]);
-        assert_eq!(route(Device::Pc1500, None, None, &c, &both).unwrap().describe(), "serial cu.usbserial-D30IUOSH");
-        assert_eq!(route(Device::Pc1600, None, None, &c, &both).unwrap().describe(), "serial cu.usbserial-FTD4RJIR");
+        assert_eq!(
+            route(Device::Pc1500, None, None, &c, &both)
+                .unwrap()
+                .describe(),
+            "serial cu.usbserial-D30IUOSH"
+        );
+        assert_eq!(
+            route(Device::Pc1600, None, None, &c, &both)
+                .unwrap()
+                .describe(),
+            "serial cu.usbserial-FTD4RJIR"
+        );
         // Only the PC-1600's cable: the PC-1500 can't be reached.
         let e = route(Device::Pc1500, None, None, &c, &fake(&[B])).unwrap_err();
-        assert!(e.to_string().contains("D30IUOSH (pc1500.port) is not plugged in"), "{e}");
+        assert!(
+            e.to_string()
+                .contains("D30IUOSH (pc1500.port) is not plugged in"),
+            "{e}"
+        );
         // An unassigned port next to an assigned one is free for a computer with none.
         let c = cfg("pc1600.port = FTD4RJIR\n");
-        assert_eq!(route(Device::Pc1500, None, None, &c, &both).unwrap().describe(), "serial cu.usbserial-D30IUOSH");
+        assert_eq!(
+            route(Device::Pc1500, None, None, &c, &both)
+                .unwrap()
+                .describe(),
+            "serial cu.usbserial-D30IUOSH"
+        );
     }
 
     const RS232C: &str = "calcu1600-rs232c.serial";
@@ -493,21 +616,36 @@ mod tests {
         p.sockets = vec![RS232C];
         assert_eq!(
             route(Device::Pc1600, None, None, &c, &p).unwrap(),
-            Route::Emulator { socket: "/tmp/emu/calcu1600-rs232c.serial".into() }
+            Route::Emulator {
+                socket: "/tmp/emu/calcu1600-rs232c.serial".into()
+            }
         );
         p.sockets = vec![];
         let e = route(Device::Pc1600, None, None, &c, &p).unwrap_err();
-        assert!(e.to_string().contains("is Calc-U-1600 running the PC-1600?"), "{e}");
+        assert!(
+            e.to_string()
+                .contains("is Calc-U-1600 running the PC-1600?"),
+            "{e}"
+        );
         // pc1600.link = emulator, serial: the emulator first.
         let c = cfg("pc1600.link = emulator, serial\n");
         let mut p = fake(&[A]);
         p.sockets = vec![RS232C];
-        assert_eq!(route(Device::Pc1600, None, None, &c, &p).unwrap().link(), Link::Emulator);
+        assert_eq!(
+            route(Device::Pc1600, None, None, &c, &p).unwrap().link(),
+            Link::Emulator
+        );
         p.sockets = vec![];
-        assert_eq!(route(Device::Pc1600, None, None, &c, &p).unwrap().link(), Link::Serial);
+        assert_eq!(
+            route(Device::Pc1600, None, None, &c, &p).unwrap().link(),
+            Link::Serial
+        );
         // The PC-1403 has no socket.
         let e = route(Device::Pc1403, Some(Link::Emulator), None, &c, &p).unwrap_err();
-        assert!(e.to_string().contains("no serial socket for the PC-1403"), "{e}");
+        assert!(
+            e.to_string().contains("no serial socket for the PC-1403"),
+            "{e}"
+        );
     }
 
     /// The PC-1500 is reached through the emulated CE-158's socket, after the cable.
@@ -518,36 +656,58 @@ mod tests {
         p.sockets = vec![CE158];
         assert_eq!(
             route(Device::Pc1500, None, None, &c, &p).unwrap(),
-            Route::Emulator { socket: "/tmp/emu/calcu1600-ce158.serial".into() }
+            Route::Emulator {
+                socket: "/tmp/emu/calcu1600-ce158.serial".into()
+            }
         );
         // Not the PC-1600's socket.
         p.sockets = vec![RS232C];
         let e = route(Device::Pc1500, None, None, &c, &p).unwrap_err();
-        assert!(e.to_string().contains("running with its CE-158 powered"), "{e}");
+        assert!(
+            e.to_string().contains("running with its CE-158 powered"),
+            "{e}"
+        );
         // A cable plugged in comes first.
         p = fake(&[A]);
         p.sockets = vec![CE158];
-        assert_eq!(route(Device::Pc1500, None, None, &c, &p).unwrap().link(), Link::Serial);
+        assert_eq!(
+            route(Device::Pc1500, None, None, &c, &p).unwrap().link(),
+            Link::Serial
+        );
     }
 
     #[test]
     fn audio_outputs() {
         let p = fake(&[]);
         assert_eq!(
-            route(Device::Pc1403, None, None, &cfg(""), &p).unwrap().describe(),
+            route(Device::Pc1403, None, None, &cfg(""), &p)
+                .unwrap()
+                .describe(),
             "tape via \"MacBook Pro Speakers\""
         );
         let c = cfg("audio.output = caldigit\n");
         assert_eq!(
             route(Device::Pc1403, None, None, &c, &p).unwrap(),
-            Route::Audio { output: Some("CalDigit TS4 Audio - Rear".into()), name: "CalDigit TS4 Audio - Rear".into() }
+            Route::Audio {
+                output: Some("CalDigit TS4 Audio - Rear".into()),
+                name: "CalDigit TS4 Audio - Rear".into()
+            }
         );
         let c = cfg("audio.output = BlackHole\n");
         let e = route(Device::Pc1403, None, None, &c, &p).unwrap_err();
-        assert!(e.to_string().contains("not connected. Connected: MacBook Pro Speakers, CalDigit"), "{e}");
+        assert!(
+            e.to_string()
+                .contains("not connected. Connected: MacBook Pro Speakers, CalDigit"),
+            "{e}"
+        );
         // pc1600.link = audio: the PC-1600 as a tape.
         let c = cfg("pc1600.link = audio\n");
-        assert_eq!(route(Device::Pc1600, None, None, &c, &fake(&[A])).unwrap().link(), Link::Audio);
+        assert_eq!(
+            route(Device::Pc1600, None, None, &c, &fake(&[A]))
+                .unwrap()
+                .link(),
+            Link::Audio
+        );
     }
 
     #[test]
@@ -559,13 +719,22 @@ mod tests {
         assert!(ports_clue(None, &cfg(""), &fake(&[A])).is_none());
         // The only port is the PC-1600's: the PC-1500 is out.
         let c = cfg("pc1500.port = D30IUOSH\npc1600.port = FTD4RJIR\n");
-        assert_eq!(ports_clue(None, &c, &fake(&[B])).unwrap().keeps, [Device::Pc1600, Device::Pc1403]);
+        assert_eq!(
+            ports_clue(None, &c, &fake(&[B])).unwrap().keeps,
+            [Device::Pc1600, Device::Pc1403]
+        );
         // The emulator's RS-232C socket keeps the PC-1600, its CE-158 the PC-1500.
         let mut p = fake(&[]);
         p.sockets = vec![RS232C];
-        assert_eq!(ports_clue(None, &cfg(""), &p).unwrap().keeps, [Device::Pc1600, Device::Pc1403]);
+        assert_eq!(
+            ports_clue(None, &cfg(""), &p).unwrap().keeps,
+            [Device::Pc1600, Device::Pc1403]
+        );
         p.sockets = vec![CE158];
-        assert_eq!(ports_clue(None, &cfg(""), &p).unwrap().keeps, [Device::Pc1500, Device::Pc1403]);
+        assert_eq!(
+            ports_clue(None, &cfg(""), &p).unwrap().keeps,
+            [Device::Pc1500, Device::Pc1403]
+        );
         // Both (a PC-1600 with its CE-158 powered): the clue leaves both.
         p.sockets = vec![RS232C, CE158];
         assert!(ports_clue(None, &cfg(""), &p).is_none());
@@ -582,13 +751,30 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("never listens on the audio input"));
-        assert!(get_route(None, None, &c, &fake(&[A, B])).unwrap_err().to_string().contains("name one"));
+        assert!(get_route(None, None, &c, &fake(&[A, B]))
+            .unwrap_err()
+            .to_string()
+            .contains("name one"));
         let c = cfg("pc1600.port = FTD4RJIR\n");
-        assert_eq!(get_route(None, None, &c, &fake(&[A, B])).unwrap(), (B.into(), Device::Pc1600, "port".into()));
-        assert_eq!(get_route(None, None, &c, &fake(&[A])).unwrap().1, Device::Pc1500);
+        assert_eq!(
+            get_route(None, None, &c, &fake(&[A, B])).unwrap(),
+            (B.into(), Device::Pc1600, "port".into())
+        );
+        assert_eq!(
+            get_route(None, None, &c, &fake(&[A])).unwrap().1,
+            Device::Pc1500
+        );
         // device = pc1403, pc1600: the first with a serial link.
         let c = cfg("device = pc1403, pc1600\n");
-        assert_eq!(get_route(None, None, &c, &fake(&[A])).unwrap().1, Device::Pc1600);
-        assert_eq!(get_route(Some("d30"), None, &cfg(""), &fake(&[A, B])).unwrap().0, A);
+        assert_eq!(
+            get_route(None, None, &c, &fake(&[A])).unwrap().1,
+            Device::Pc1600
+        );
+        assert_eq!(
+            get_route(Some("d30"), None, &cfg(""), &fake(&[A, B]))
+                .unwrap()
+                .0,
+            A
+        );
     }
 }

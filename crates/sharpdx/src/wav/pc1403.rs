@@ -36,7 +36,12 @@ struct TapeByte {
     t: f64,
 }
 
-pub(super) const RUNS: RunFormat = RunFormat { bit_secs: BIT_SECS, leader_ok, nominal_speed, parse_bits };
+pub(super) const RUNS: RunFormat = RunFormat {
+    bit_secs: BIT_SECS,
+    leader_ok,
+    nominal_speed,
+    parse_bits,
+};
 
 pub(super) fn decode(edges: &[f64]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
     decode_runs(edges, &RUNS)
@@ -55,7 +60,12 @@ pub(super) fn nominal_speed(short: f64) -> f64 {
 /// The files in one stream of bits that began on a leader of half period `short`.
 pub(super) fn parse_bits(bits: &[Bit], short: f64) -> (Vec<TapeFile>, Vec<TapeIssue>) {
     let (mut files, mut issues) = (Vec::new(), Vec::new());
-    parse_stream(&read_bytes(bits), nominal_speed(short), &mut files, &mut issues);
+    parse_stream(
+        &read_bytes(bits),
+        nominal_speed(short),
+        &mut files,
+        &mut issues,
+    );
     (files, issues)
 }
 
@@ -76,8 +86,14 @@ fn read_bytes(bits: &[Bit]) -> Vec<TapeByte> {
         Some((b[0].v | b[1].v << 1 | b[2].v << 2 | b[3].v << 3, ones, t))
     };
     while let Some((hi, ones_before, t)) = nibble(&mut k) {
-        let Some((lo, _, _)) = nibble(&mut k) else { break };
-        out.push(TapeByte { v: hi << 4 | lo, ones_before, t });
+        let Some((lo, _, _)) = nibble(&mut k) else {
+            break;
+        };
+        out.push(TapeByte {
+            v: hi << 4 | lo,
+            ones_before,
+            t,
+        });
     }
     out
 }
@@ -86,18 +102,29 @@ fn read_bytes(bits: &[Bit]) -> Vec<TapeByte> {
 /// block whose checksum matches; it runs to the next such start (a `PRINT#` file has
 /// gaps of its own between blocks) or the end of the stream. The image parser checks
 /// every checksum; a file with any problem is an issue, never a file.
-fn parse_stream(bytes: &[TapeByte], speed: f64, files: &mut Vec<TapeFile>, issues: &mut Vec<TapeIssue>) {
+fn parse_stream(
+    bytes: &[TapeByte],
+    speed: f64,
+    files: &mut Vec<TapeFile>,
+    issues: &mut Vec<TapeIssue>,
+) {
     let raw: Vec<u8> = bytes.iter().map(|b| b.v).collect();
     let starts: Vec<usize> = (0..raw.len())
-        .filter(|&i| (i == 0 || bytes[i].ones_before >= GAP_BITS) && image::looks_like_tape(&raw[i..]))
+        .filter(|&i| {
+            (i == 0 || bytes[i].ones_before >= GAP_BITS) && image::looks_like_tape(&raw[i..])
+        })
         .collect();
     for (n, &s) in starts.iter().enumerate() {
         let end = starts.get(n + 1).copied().unwrap_or(raw.len());
         let chunk = &raw[s..end];
-        let Some(f) = image::parse(chunk) else { continue };
+        let Some(f) = image::parse(chunk) else {
+            continue;
+        };
         let kind = tape_kind(f.kind);
         let used = chunk.len() - f.trailing;
-        let end_time = bytes.get(s + used).map_or_else(|| bytes[end - 1].t, |b| b.t);
+        let end_time = bytes
+            .get(s + used)
+            .map_or_else(|| bytes[end - 1].t, |b| b.t);
         if let Some(p) = f.problems.first() {
             issues.push(TapeIssue {
                 format: TapeFormat::Pc1403Ce126p,
@@ -193,7 +220,8 @@ const FIXED_END_BITS: usize = 101;
 /// (the stop bits of the byte before it, or a leader), and the "1"s after the last byte.
 /// Measured on the ROM's own recordings (Calc-U-1403); `tests` compares them.
 fn schedule(tap: &[u8], leader_bits: usize) -> Result<(Vec<(u8, usize)>, usize), TapeError> {
-    let f = image::parse(tap).ok_or_else(|| TapeError::Unsupported("not a PC-1403 tape image".into()))?;
+    let f = image::parse(tap)
+        .ok_or_else(|| TapeError::Unsupported("not a PC-1403 tape image".into()))?;
     if let Some(p) = f.problems.first() {
         return Err(TapeError::Unsupported(format!("PC-1403 tape image: {p}")));
     }
@@ -223,7 +251,11 @@ fn schedule(tap: &[u8], leader_bits: usize) -> Result<(Vec<(u8, usize)>, usize),
     for (n, b) in f.blocks.iter().enumerate() {
         push(pos..pos + 6, if n == 0 { 6 } else { DATA_GAP_BITS }, 4);
         pos += 6;
-        let groups = if b.is_fixed() { b.data.len() / 8 * 9 } else { b.data.len() + b.data.len().div_ceil(8) };
+        let groups = if b.is_fixed() {
+            b.data.len() / 8 * 9
+        } else {
+            b.data.len() + b.data.len().div_ceil(8)
+        };
         push(pos..pos + groups, 4, 4);
         pos += groups;
         if b.end_code {
@@ -237,7 +269,13 @@ fn schedule(tap: &[u8], leader_bits: usize) -> Result<(Vec<(u8, usize)>, usize),
 pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), TapeError> {
     let leader_bits = leader.bits(DEFAULT_LEADER_SECS, ROM_LEADER_BITS, BIT_SECS);
     let (bytes, tail) = schedule(&f.header, leader_bits)?;
-    let bit = |s: &mut Synth, v: u8| if v == 1 { s.tone(F1, 8.0) } else { s.tone(F0, 4.0) };
+    let bit = |s: &mut Synth, v: u8| {
+        if v == 1 {
+            s.tone(F1, 8.0)
+        } else {
+            s.tone(F0, 4.0)
+        }
+    };
     let nibble = |s: &mut Synth, n: u8| {
         bit(s, 0);
         for i in 0..4 {
@@ -271,7 +309,8 @@ mod tests {
         let mut seen = 0;
         for e in std::fs::read_dir(dir).unwrap() {
             let p = e.unwrap().path();
-            if p.extension().and_then(|x| x.to_str()) != Some("tap") || p.ends_with("two-files.tap") {
+            if p.extension().and_then(|x| x.to_str()) != Some("tap") || p.ends_with("two-files.tap")
+            {
                 continue;
             }
             let rom = super::debug_gaps(&std::fs::read(p.with_extension("wav")).unwrap());
@@ -281,7 +320,10 @@ mod tests {
             // The "1"s after the last byte last until the motor stops: not compared.
             for (k, (r, o)) in rom.iter().zip(&ours).enumerate().take(ours.len() - 1) {
                 let long = |n: usize| n >= super::GAP_BITS;
-                assert!(r.0 == o.0 && (r.1 == o.1 || long(r.1) && long(o.1)), "{p:?} byte {k}: ROM {r:?}, ours {o:?}");
+                assert!(
+                    r.0 == o.0 && (r.1 == o.1 || long(r.1) && long(o.1)),
+                    "{p:?} byte {k}: ROM {r:?}, ours {o:?}"
+                );
             }
             seen += 1;
         }

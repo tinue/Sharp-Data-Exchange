@@ -82,7 +82,11 @@ pub fn send_ascii_lines<T: Transport>(
             transport.sleep(TAIL_PAUSE);
         }
     }
-    let eof: u8 = if device.is_pc1500_family() { 0x0D } else { 0x1A };
+    let eof: u8 = if device.is_pc1500_family() {
+        0x0D
+    } else {
+        0x1A
+    };
     transport.write_all(&[eof])?;
     if paced {
         transport.drain(DRAIN_TIMEOUT);
@@ -117,7 +121,10 @@ mod tests {
         let data = [1u8, 2];
         send_data(&mut t, PocketDevice::Pc1600, 0, &data, true).unwrap();
         assert_eq!(t.written, data);
-        assert_eq!(t.sleeps, vec![HEADER_PAUSE, BYTE_DELAY, BYTE_DELAY, TAIL_PAUSE]);
+        assert_eq!(
+            t.sleeps,
+            vec![HEADER_PAUSE, BYTE_DELAY, BYTE_DELAY, TAIL_PAUSE]
+        );
     }
 
     #[test]

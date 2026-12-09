@@ -5,9 +5,9 @@
 
 #![cfg(feature = "serial")]
 
-use sharpdx::header::{self, BuildHeader, FileType};
 use sde::pocket_device::PocketDevice;
 use sde::put_cmd::PutOptions;
+use sharpdx::header::{self, BuildHeader, FileType};
 use sharpdx::registry::{Device, Registry};
 use sharpdx::{detect, reserve, variables};
 

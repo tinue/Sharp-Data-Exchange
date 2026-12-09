@@ -41,8 +41,18 @@ pub const DEVICES: &[&str] = &["pc1500", "pc1500a", "pc1600", "pc1403"];
 pub const NOT_SETTINGS: &[&str] = &["start-address", "run-address", "raw", "force", "name"];
 
 /// The kinds `ext.<extension>` can name (Manual §4.7).
-pub const EXT_KINDS: &[&str] =
-    &["basic", "basic-tokenized", "machine", "tape-image", "bare-basic", "wav", "reserve", "variables", "text", "none"];
+pub const EXT_KINDS: &[&str] = &[
+    "basic",
+    "basic-tokenized",
+    "machine",
+    "tape-image",
+    "bare-basic",
+    "wav",
+    "reserve",
+    "variables",
+    "text",
+    "none",
+];
 
 /// What a setting's value may be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,19 +89,55 @@ pub struct Spec {
 
 const BOOL: ValueType = ValueType::Bool;
 const fn spec(key: &'static str, ty: ValueType, default: &'static str, per_device: bool) -> Spec {
-    Spec { key, ty, default, per_device }
+    Spec {
+        key,
+        ty,
+        default,
+        per_device,
+    }
 }
 
 /// Every setting except `ext.<extension>`, in the order of Manual §4.5.
 pub const SPECS: &[Spec] = &[
-    spec("device", ValueType::List { of: DEVICES, empty_ok: false }, "pc1500, pc1600, pc1403", false),
-    spec("link", ValueType::List { of: &["serial", "emulator", "audio"], empty_ok: false }, "(per computer)", true),
+    spec(
+        "device",
+        ValueType::List {
+            of: DEVICES,
+            empty_ok: false,
+        },
+        "pc1500, pc1600, pc1403",
+        false,
+    ),
+    spec(
+        "link",
+        ValueType::List {
+            of: &["serial", "emulator", "audio"],
+            empty_ok: false,
+        },
+        "(per computer)",
+        true,
+    ),
     spec("port", ValueType::Name, "(automatic)", true),
-    spec(KEY_EMULATOR_DIR, ValueType::Path, DEFAULT_PC1600EMUL_DIR, false),
+    spec(
+        KEY_EMULATOR_DIR,
+        ValueType::Path,
+        DEFAULT_PC1600EMUL_DIR,
+        false,
+    ),
     spec("audio.output", ValueType::Name, "(system default)", true),
     spec("audio.input", ValueType::Name, "(system default)", true),
-    spec("format", ValueType::Choice(&["ascii", "binary"]), "(put: binary, get: ascii)", true),
-    spec("eol", ValueType::Choice(&["auto", "lf", "crlf", "cr"]), "auto", true),
+    spec(
+        "format",
+        ValueType::Choice(&["ascii", "binary"]),
+        "(put: binary, get: ascii)",
+        true,
+    ),
+    spec(
+        "eol",
+        ValueType::Choice(&["auto", "lf", "crlf", "cr"]),
+        "auto",
+        true,
+    ),
     spec("no-flowcontrol", BOOL, "false", true),
     spec("skip-header", BOOL, "false", true),
     spec("leader", ValueType::Leader, "default", true),
@@ -100,10 +146,18 @@ pub const SPECS: &[Spec] = &[
     spec("clean", BOOL, "false", true),
     spec("dry-run", BOOL, "false", true),
     spec(KEY_VERBOSE, BOOL, "false", false),
-    spec("detect.extension", ValueType::Choice(&["on", "off"]), "on", false),
+    spec(
+        "detect.extension",
+        ValueType::Choice(&["on", "off"]),
+        "on",
+        false,
+    ),
     spec(
         "detect.device",
-        ValueType::List { of: &["keywords", "characters", "structure", "ports", "cpu"], empty_ok: true },
+        ValueType::List {
+            of: &["keywords", "characters", "structure", "ports", "cpu"],
+            empty_ok: true,
+        },
         "keywords, characters, structure, ports",
         false,
     ),
@@ -116,7 +170,10 @@ pub fn spec_for(key: &str) -> Option<(Spec, Option<&'static str>)> {
         return Some((*s, None));
     }
     if let Some(ext) = key.strip_prefix("ext.") {
-        let ok = !ext.is_empty() && ext.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        let ok = !ext.is_empty()
+            && ext
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
         return ok.then_some((spec("ext.*", ValueType::Choice(EXT_KINDS), "", false), None));
     }
     let (dev, rest) = key.split_once('.')?;
@@ -155,7 +212,11 @@ pub fn normalize(key: &str, value: &str) -> Result<String> {
         }
         ValueType::List { of, empty_ok } => {
             let mut out: Vec<&str> = Vec::new();
-            for w in lower.split([',', ' ']).map(str::trim).filter(|w| !w.is_empty()) {
+            for w in lower
+                .split([',', ' '])
+                .map(str::trim)
+                .filter(|w| !w.is_empty())
+            {
                 let Some(w) = of.iter().find(|x| **x == w) else {
                     return bad(format!("a list of {}", of.join(", ")));
                 };
@@ -222,8 +283,12 @@ impl Config {
     /// The settings file: `~/.sderc` (`%USERPROFILE%\.sderc` on Windows). It need not
     /// exist.
     pub fn path() -> Result<PathBuf> {
-        let home = if cfg!(windows) { std::env::var("USERPROFILE") } else { std::env::var("HOME") }
-            .context("could not determine home directory ($HOME / %USERPROFILE% not set)")?;
+        let home = if cfg!(windows) {
+            std::env::var("USERPROFILE")
+        } else {
+            std::env::var("HOME")
+        }
+        .context("could not determine home directory ($HOME / %USERPROFILE% not set)")?;
         Ok(PathBuf::from(home).join(".sderc"))
     }
 
@@ -266,7 +331,9 @@ impl Config {
             if let Some(scope) = legacy_yes_scope(&k) {
                 let new = scope.map_or(KEY_HINTS.to_string(), |d| format!("{d}.{KEY_HINTS}"));
                 let Ok(yes) = normalize(&new, &v) else {
-                    problems.push(format!("{k} = {v}: not true or false; ignored (`sde config unset {k}` removes it)"));
+                    problems.push(format!(
+                        "{k} = {v}: not true or false; ignored (`sde config unset {k}` removes it)"
+                    ));
                     continue;
                 };
                 let hints = if yes == "true" { "false" } else { "true" };
@@ -280,10 +347,16 @@ impl Config {
                 Ok(v) => {
                     entries.insert(k, v);
                 }
-                Err(e) => problems.push(format!("{e:#}; ignored (`sde config unset {k}` removes it)")),
+                Err(e) => problems.push(format!(
+                    "{e:#}; ignored (`sde config unset {k}` removes it)"
+                )),
             }
         }
-        Config { entries, overrides: BTreeMap::new(), problems }
+        Config {
+            entries,
+            overrides: BTreeMap::new(),
+            problems,
+        }
     }
 
     /// Lines of the file that were ignored, and why.
@@ -295,7 +368,11 @@ impl Config {
     /// tests (also `sde`'s).
     #[doc(hidden)]
     pub fn from_entries_for_test(entries: BTreeMap<String, String>) -> Config {
-        Config { entries, overrides: BTreeMap::new(), problems: Vec::new() }
+        Config {
+            entries,
+            overrides: BTreeMap::new(),
+            problems: Vec::new(),
+        }
     }
 
     /// The value of the setting `key` as written (`pc1600.port`, `eol`, `ext.txt`): for a
@@ -303,7 +380,9 @@ impl Config {
     /// applies, or for an unknown key.
     pub fn current(&self, key: &str) -> Option<(&str, Source)> {
         let (spec, dev) = spec_for(key)?;
-        self.lookup(spec.key, dev).filter(|_| !key.starts_with("ext.")).or(self.lookup(key, None))
+        self.lookup(spec.key, dev)
+            .filter(|_| !key.starts_with("ext."))
+            .or(self.lookup(key, None))
     }
 
     /// The value of `key` for `device` (a [`DEVICES`] name, or `None` for no computer),
@@ -357,7 +436,11 @@ impl Config {
         let dir = self.get(KEY_EMULATOR_DIR).unwrap_or(DEFAULT_PC1600EMUL_DIR);
         match dir.strip_prefix('~') {
             Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-                let home = if cfg!(windows) { std::env::var("USERPROFILE") } else { std::env::var("HOME") };
+                let home = if cfg!(windows) {
+                    std::env::var("USERPROFILE")
+                } else {
+                    std::env::var("HOME")
+                };
                 match home {
                     Ok(h) => format!("{}{rest}", h.trim_end_matches('/')),
                     Err(_) => dir.to_string(),
@@ -369,7 +452,10 @@ impl Config {
 
     /// The setting `device`: the computers in order of preference.
     pub fn device_order(&self) -> Vec<&str> {
-        self.get("device").unwrap_or(spec_default("device")).split(", ").collect()
+        self.get("device")
+            .unwrap_or(spec_default("device"))
+            .split(", ")
+            .collect()
     }
 
     /// Every setting with its value and source, for `config list`: the keys of
@@ -426,7 +512,8 @@ impl Config {
         let new = with_key(&text, &key, None, legacy);
         let was = new != text;
         if was {
-            std::fs::write(&path, new).with_context(|| format!("cannot write {}", path.display()))?;
+            std::fs::write(&path, new)
+                .with_context(|| format!("cannot write {}", path.display()))?;
         }
         self.entries.remove(&key);
         Ok(was)
@@ -447,7 +534,10 @@ fn legacy_yes_scope(key: &str) -> Option<Option<&'static str>> {
 
 /// The built-in default of a [`SPECS`] key.
 pub fn spec_default(key: &str) -> &'static str {
-    SPECS.iter().find(|s| s.key == key).map_or("", |s| s.default)
+    SPECS
+        .iter()
+        .find(|s| s.key == key)
+        .map_or("", |s| s.default)
 }
 
 /// `key = value` lines, keys in lower case. `#` comments, blank lines and lines without
@@ -468,7 +558,10 @@ fn with_key(text: &str, key: &str, value: Option<&str>, legacy: Option<&str>) ->
     let mut out = String::new();
     let mut done = false;
     for line in text.lines() {
-        let k = line.trim().split_once('=').filter(|_| !line.trim_start().starts_with('#'));
+        let k = line
+            .trim()
+            .split_once('=')
+            .filter(|_| !line.trim_start().starts_with('#'));
         let k = k.map(|(k, _)| k.trim().to_ascii_lowercase());
         if k.as_deref() == Some(key) || (k.is_some() && k.as_deref() == legacy) {
             if let (Some(v), false) = (value, done) {
@@ -492,10 +585,22 @@ mod tests {
 
     #[test]
     fn keys_and_scopes() {
-        assert_eq!(spec_for("eol").map(|(s, d)| (s.key, d)), Some(("eol", None)));
-        assert_eq!(spec_for("pc1600.eol").map(|(s, d)| (s.key, d)), Some(("eol", Some("pc1600"))));
-        assert_eq!(spec_for("pc1403.audio.output").map(|(s, d)| (s.key, d)), Some(("audio.output", Some("pc1403"))));
-        assert!(spec_for("pc1600.device").is_none(), "device is not per computer");
+        assert_eq!(
+            spec_for("eol").map(|(s, d)| (s.key, d)),
+            Some(("eol", None))
+        );
+        assert_eq!(
+            spec_for("pc1600.eol").map(|(s, d)| (s.key, d)),
+            Some(("eol", Some("pc1600")))
+        );
+        assert_eq!(
+            spec_for("pc1403.audio.output").map(|(s, d)| (s.key, d)),
+            Some(("audio.output", Some("pc1403")))
+        );
+        assert!(
+            spec_for("pc1600.device").is_none(),
+            "device is not per computer"
+        );
         assert!(spec_for("pc1600.verbose").is_none());
         assert!(spec_for("pc1234.eol").is_none());
         assert!(spec_for("colour").is_none());
@@ -509,7 +614,10 @@ mod tests {
         assert_eq!(normalize("eol", "CRLF").unwrap(), "crlf");
         assert!(normalize("eol", "dos").is_err());
         assert_eq!(normalize("hints", "on").unwrap(), "true");
-        assert_eq!(normalize("device", "PC1600,pc1403 pc1500").unwrap(), "pc1600, pc1403, pc1500");
+        assert_eq!(
+            normalize("device", "PC1600,pc1403 pc1500").unwrap(),
+            "pc1600, pc1403, pc1500"
+        );
         assert!(normalize("device", "pc1600, pc1600").is_err());
         assert!(normalize("device", "").is_err());
         assert_eq!(normalize("detect.device", "").unwrap(), "");
@@ -519,31 +627,50 @@ mod tests {
         assert!(normalize("sample-rate", "8000").is_err());
         assert_eq!(normalize("ext.b16", "basic").unwrap(), "basic");
         assert!(normalize("ext.b16", "pc1600").is_err());
-        assert_eq!(normalize("audio.output", " CalDigit TS4 Audio - Rear ").unwrap(), "CalDigit TS4 Audio - Rear");
+        assert_eq!(
+            normalize("audio.output", " CalDigit TS4 Audio - Rear ").unwrap(),
+            "CalDigit TS4 Audio - Rear"
+        );
         assert!(normalize("start-address", "1000").is_err());
     }
 
     #[test]
     fn the_more_specific_wins() {
         let mut c = Config::from_text("eol = crlf\npc1600.eol = cr\npc1500.hints = false\n");
-        assert_eq!(c.lookup("eol", Some("pc1600")), Some(("cr", Source::File("pc1600.eol".into()))));
-        assert_eq!(c.lookup("eol", Some("pc1500")), Some(("crlf", Source::File("eol".into()))));
-        assert_eq!(c.lookup("eol", None), Some(("crlf", Source::File("eol".into()))));
+        assert_eq!(
+            c.lookup("eol", Some("pc1600")),
+            Some(("cr", Source::File("pc1600.eol".into())))
+        );
+        assert_eq!(
+            c.lookup("eol", Some("pc1500")),
+            Some(("crlf", Source::File("eol".into())))
+        );
+        assert_eq!(
+            c.lookup("eol", None),
+            Some(("crlf", Source::File("eol".into())))
+        );
         // A PC-1500A takes the PC-1500's keys.
         assert!(!c.flag("hints", Some("pc1500a")));
         assert!(c.flag("hints", Some("pc1600")));
         // --set beats the file, even the file's key for the computer.
         c.overrides.insert("eol".into(), "lf".into());
-        assert_eq!(c.lookup("eol", Some("pc1600")), Some(("lf", Source::Set("eol".into()))));
+        assert_eq!(
+            c.lookup("eol", Some("pc1600")),
+            Some(("lf", Source::Set("eol".into())))
+        );
         c.overrides.insert("pc1600.eol".into(), "crlf".into());
-        assert_eq!(c.lookup("eol", Some("pc1600")).map(|(v, _)| v), Some("crlf"));
+        assert_eq!(
+            c.lookup("eol", Some("pc1600")).map(|(v, _)| v),
+            Some("crlf")
+        );
         assert_eq!(c.lookup("eol", Some("pc1403")).map(|(v, _)| v), Some("lf"));
         assert_eq!(c.lookup("leader", None), None);
     }
 
     #[test]
     fn bad_lines_are_reported_and_ignored() {
-        let c = Config::from_text("# comment\n\neol = dos\ncolour = red\nhints = false\nnot a line\n");
+        let c =
+            Config::from_text("# comment\n\neol = dos\ncolour = red\nhints = false\nnot a line\n");
         assert_eq!(c.problems().len(), 2, "{:?}", c.problems());
         assert_eq!(c.get("eol"), None);
         assert!(!c.flag("hints", None));
@@ -558,9 +685,18 @@ mod tests {
         let c = Config::from_text("pc1600emul.port = /old\nemulator.dir = /new\n");
         assert_eq!(c.emulator_dir(), "/new");
         let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap();
-        assert_eq!(Config::from_text("").emulator_dir(), format!("{}/Calc-U-1600", home.trim_end_matches('/')));
-        assert_eq!(Config::from_text("emulator.dir = ~/x\n").emulator_dir(), format!("{}/x", home.trim_end_matches('/')));
-        assert_eq!(Config::from_text("emulator.dir = ~x\n").emulator_dir(), "~x");
+        assert_eq!(
+            Config::from_text("").emulator_dir(),
+            format!("{}/Calc-U-1600", home.trim_end_matches('/'))
+        );
+        assert_eq!(
+            Config::from_text("emulator.dir = ~/x\n").emulator_dir(),
+            format!("{}/x", home.trim_end_matches('/'))
+        );
+        assert_eq!(
+            Config::from_text("emulator.dir = ~x\n").emulator_dir(),
+            "~x"
+        );
     }
 
     #[test]
@@ -569,7 +705,11 @@ mod tests {
         assert!(!c.flag("hints", Some("pc1403")));
         assert!(c.flag("hints", Some("pc1600")));
         assert_eq!(c.problems().len(), 1);
-        assert!(c.problems()[0].contains("pc1403.hints = false"), "{:?}", c.problems());
+        assert!(
+            c.problems()[0].contains("pc1403.hints = false"),
+            "{:?}",
+            c.problems()
+        );
         let c = Config::from_text("yes = false\n");
         assert!(c.flag("hints", None));
         // The new key wins, wherever each line is.
@@ -584,8 +724,14 @@ mod tests {
 
     #[test]
     fn device_order() {
-        assert_eq!(Config::from_text("").device_order(), ["pc1500", "pc1600", "pc1403"]);
-        assert_eq!(Config::from_text("device = pc1403\n").device_order(), ["pc1403"]);
+        assert_eq!(
+            Config::from_text("").device_order(),
+            ["pc1500", "pc1600", "pc1403"]
+        );
+        assert_eq!(
+            Config::from_text("device = pc1403\n").device_order(),
+            ["pc1403"]
+        );
     }
 
     #[test]
@@ -599,8 +745,14 @@ mod tests {
             with_key(text, "emulator.dir", Some("/y"), Some("pc1600emul.port")),
             "# mine\neol = crlf   \n# PC-1600\nemulator.dir = /y\nyes = true\n"
         );
-        assert_eq!(with_key(text, "yes", None, None), "# mine\neol = crlf   \n# PC-1600\npc1600emul.port = /x\n");
-        assert_eq!(with_key("", "device", Some("pc1403"), None), "device = pc1403\n");
+        assert_eq!(
+            with_key(text, "yes", None, None),
+            "# mine\neol = crlf   \n# PC-1600\npc1600emul.port = /x\n"
+        );
+        assert_eq!(
+            with_key("", "device", Some("pc1403"), None),
+            "device = pc1403\n"
+        );
     }
 
     #[test]
@@ -609,7 +761,15 @@ mod tests {
         let l = c.list();
         assert!(l.contains(&("eol".into(), "cr".into(), Source::File("eol".into()))));
         assert!(l.contains(&("hints".into(), "true".into(), Source::Default)));
-        assert!(l.contains(&("pc1600.port".into(), "cu.usbserial-X".into(), Source::File("pc1600.port".into()))));
-        assert!(l.contains(&("ext.b16".into(), "basic".into(), Source::File("ext.b16".into()))));
+        assert!(l.contains(&(
+            "pc1600.port".into(),
+            "cu.usbserial-X".into(),
+            Source::File("pc1600.port".into())
+        )));
+        assert!(l.contains(&(
+            "ext.b16".into(),
+            "basic".into(),
+            Source::File("ext.b16".into())
+        )));
     }
 }

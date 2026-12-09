@@ -11,7 +11,9 @@ pub fn decode_bas_listing(raw: &[u8]) -> String {
 }
 
 fn normalize(s: &str) -> String {
-    normalize_newlines(s).trim_end_matches('\u{001A}').to_string()
+    normalize_newlines(s)
+        .trim_end_matches('\u{001A}')
+        .to_string()
 }
 
 /// CRLF / CR -> LF.
@@ -62,7 +64,10 @@ mod tests {
 
     #[test]
     fn crlf_and_eof_marker() {
-        assert_eq!(decode_bas_listing(b"10 PRINT\r\n20 END\r\n\x1a"), "10 PRINT\n20 END\n");
+        assert_eq!(
+            decode_bas_listing(b"10 PRINT\r\n20 END\r\n\x1a"),
+            "10 PRINT\n20 END\n"
+        );
         assert_eq!(decode_bas_listing(b"10 A\r20 B"), "10 A\n20 B");
     }
 
@@ -75,6 +80,9 @@ mod tests {
     #[test]
     fn seven_bit_check() {
         assert_eq!(first_non_ascii_for_pc1500("10 PRINT\n20 END\n"), None);
-        assert_eq!(first_non_ascii_for_pc1500("10 A\n20 \u{00dc}"), Some((2, 4, 'Ü')));
+        assert_eq!(
+            first_non_ascii_for_pc1500("10 A\n20 \u{00dc}"),
+            Some((2, 4, 'Ü'))
+        );
     }
 }

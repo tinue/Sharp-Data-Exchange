@@ -22,7 +22,12 @@ pub(super) struct Synth {
 
 impl Synth {
     pub fn new(rate: u32) -> Self {
-        Synth { rate: rate as f64, out: Vec::new(), t: 0.0, burst_start: None }
+        Synth {
+            rate: rate as f64,
+            out: Vec::new(),
+            t: 0.0,
+            burst_start: None,
+        }
     }
 
     /// `cycles` whole cycles of `freq` Hz.

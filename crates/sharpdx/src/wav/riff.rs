@@ -86,7 +86,8 @@ pub fn read(buf: &[u8]) -> Result<Pcm<'_>, TapeError> {
         }
         pos = body_start.saturating_add(size + (size & 1));
     }
-    let (tag, channels, rate, align, bits) = fmt.ok_or_else(|| TapeError::NotWav("no fmt chunk".into()))?;
+    let (tag, channels, rate, align, bits) =
+        fmt.ok_or_else(|| TapeError::NotWav("no fmt chunk".into()))?;
     let data = data.ok_or_else(|| TapeError::NotWav("no data chunk".into()))?;
     let float = match (tag, bits) {
         (FMT_PCM, 8 | 16 | 24 | 32) => false,
@@ -105,14 +106,27 @@ pub fn read(buf: &[u8]) -> Result<Pcm<'_>, TapeError> {
     let bytes = (bits / 8) as usize;
     let frame = (align as usize).max(bytes * channels as usize);
     let frames = data.len() / frame;
-    let mut pcm = Pcm { sample_rate: rate, channels, bits, float, data, frame, bytes, frames, channel: 0 };
+    let mut pcm = Pcm {
+        sample_rate: rate,
+        channels,
+        bits,
+        float,
+        data,
+        frame,
+        bytes,
+        frames,
+        channel: 0,
+    };
     // Pick the channel with the most AC energy: stereo rips often carry the tape on
     // one side only, and mixing would halve (or cancel) the signal.
     if channels > 1 {
         let mut best_e = -1.0f64;
         for c in 0..channels as usize {
-            let mean = (0..frames).map(|f| pcm.sample(f, c) as f64).sum::<f64>() / frames.max(1) as f64;
-            let e: f64 = (0..frames).map(|f| (pcm.sample(f, c) as f64 - mean).powi(2)).sum();
+            let mean =
+                (0..frames).map(|f| pcm.sample(f, c) as f64).sum::<f64>() / frames.max(1) as f64;
+            let e: f64 = (0..frames)
+                .map(|f| (pcm.sample(f, c) as f64 - mean).powi(2))
+                .sum();
             if e > best_e {
                 best_e = e;
                 pcm.channel = c;

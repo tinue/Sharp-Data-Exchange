@@ -31,7 +31,10 @@ impl FileName {
         if ext.len() > 3 {
             return Err(bad("extension longer than 3 characters"));
         }
-        let mut name = FileName { stem: [b' '; 8], ext: [b' '; 3] };
+        let mut name = FileName {
+            stem: [b' '; 8],
+            ext: [b' '; 3],
+        };
         for (dst, src) in [(&mut name.stem[..], stem), (&mut name.ext[..], ext)] {
             for (i, c) in src.bytes().enumerate() {
                 let c = c.to_ascii_uppercase();
@@ -46,7 +49,10 @@ impl FileName {
 
     /// From the 11 raw bytes of a directory entry (not validated: whatever the ROM wrote).
     pub fn from_raw(raw: &[u8]) -> FileName {
-        let mut name = FileName { stem: [b' '; 8], ext: [b' '; 3] };
+        let mut name = FileName {
+            stem: [b' '; 8],
+            ext: [b' '; 3],
+        };
         name.stem.copy_from_slice(&raw[0..8]);
         name.ext.copy_from_slice(&raw[8..11]);
         name
@@ -100,8 +106,14 @@ impl Pattern {
             None if s == "*" => ("*", "*"),
             None => (s, ""),
         };
-        let mut p = Pattern { stem: [b' '; 8], ext: [b' '; 3] };
-        for (dst, src, what) in [(&mut p.stem[..], stem, "name"), (&mut p.ext[..], ext, "extension")] {
+        let mut p = Pattern {
+            stem: [b' '; 8],
+            ext: [b' '; 3],
+        };
+        for (dst, src, what) in [
+            (&mut p.stem[..], stem, "name"),
+            (&mut p.ext[..], ext, "extension"),
+        ] {
             let mut i = 0;
             for c in src.bytes() {
                 if i == dst.len() {
@@ -113,7 +125,11 @@ impl Pattern {
                     i = dst.len();
                     continue;
                 }
-                if !(c == b'?' || c.is_ascii_uppercase() || c.is_ascii_digit() || EXTRA_CHARS.contains(&c)) {
+                if !(c == b'?'
+                    || c.is_ascii_uppercase()
+                    || c.is_ascii_digit()
+                    || EXTRA_CHARS.contains(&c))
+                {
                     return Err(bad(&format!("character {:?} is not allowed", c as char)));
                 }
                 dst[i] = c;
@@ -133,7 +149,11 @@ impl Pattern {
 
     pub fn matches(&self, name: &FileName) -> bool {
         let raw = name.raw();
-        self.stem.iter().chain(self.ext.iter()).zip(raw.iter()).all(|(&p, &c)| p == b'?' || p == c)
+        self.stem
+            .iter()
+            .chain(self.ext.iter())
+            .zip(raw.iter())
+            .all(|(&p, &c)| p == b'?' || p == c)
     }
 }
 
@@ -148,7 +168,17 @@ mod tests {
         assert_eq!(n.to_string(), "GLOBUS.BAS");
         assert_eq!(FileName::parse("MC").unwrap().to_string(), "MC");
         assert_eq!(FileName::parse("A-1_$.C~").unwrap().to_string(), "A-1_$.C~");
-        for bad in ["", ".BAS", "TOOLONGNAME.BAS", "A.BASX", "A B.BAS", "A*.BAS", "A/B", "Ä.BAS", "A.B.C"] {
+        for bad in [
+            "",
+            ".BAS",
+            "TOOLONGNAME.BAS",
+            "A.BASX",
+            "A B.BAS",
+            "A*.BAS",
+            "A/B",
+            "Ä.BAS",
+            "A.B.C",
+        ] {
             assert!(FileName::parse(bad).is_err(), "{bad:?} accepted");
         }
     }

@@ -6,13 +6,13 @@ use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 
-use sharpdx::detokenize::LineEnding;
-use sharpdx::header::{self, ParsedHeader};
 use crate::pocket_device::PocketDevice;
-use crate::serial;
-use sharpdx::transfer::{self, GetSpec};
 use crate::receiver;
+use crate::serial;
+use sharpdx::detokenize::LineEnding;
 use sharpdx::filename;
+use sharpdx::header::{self, ParsedHeader};
+use sharpdx::transfer::{self, GetSpec};
 
 pub use sharpdx::transfer::Format;
 
@@ -116,19 +116,29 @@ fn process_raw(raw: &[u8], opts: &GetOptions) -> Result<Outcome> {
         } else {
             crate::verbosity::narrate(
                 opts.verbose,
-                format!("Not stripping {} header, as device is {}", h.device.header_name(), opts.device),
+                format!(
+                    "Not stripping {} header, as device is {}",
+                    h.device.header_name(),
+                    opts.device
+                ),
             );
         }
     }
 
-    let checksum: u16 = bytes.iter().fold(0u16, |acc, &b| acc.wrapping_add(b as u16));
+    let checksum: u16 = bytes
+        .iter()
+        .fold(0u16, |acc, &b| acc.wrapping_add(b as u16));
     // Wording avoids claiming anything was saved -- under --dry-run nothing is written
     // to disk; the caller's final message ("Saving to ..." / "Dry run: would write ...")
     // is what actually reports the save/no-save outcome.
     println!("Received {} bytes (target: {path})", bytes.len());
     println!("Checksum (16-bit sum): 0x{checksum:04X}");
 
-    Ok(Outcome { path, bytes, summary: format!("checksum 0x{checksum:04X}") })
+    Ok(Outcome {
+        path,
+        bytes,
+        summary: format!("checksum 0x{checksum:04X}"),
+    })
 }
 
 /// Normal mode: detect content, convert per `--format`, derive the output filename.
@@ -136,12 +146,18 @@ fn process_normal(raw: &[u8], opts: &GetOptions) -> Result<Outcome> {
     let header = header::find(raw);
 
     match &header {
-        Some(h) => crate::verbosity::narrate(opts.verbose, format!("Header found: {:?} ({:?})", h.file_type, h.device)),
+        Some(h) => crate::verbosity::narrate(
+            opts.verbose,
+            format!("Header found: {:?} ({:?})", h.file_type, h.device),
+        ),
         None => crate::verbosity::narrate(opts.verbose, "No header in received data"),
     }
     // The file is written for the computer that sent it; the port only ran at the
     // expected computer's speed.
-    if let Some(h) = header.as_ref().filter(|h| h.device != opts.device.to_registry_device()) {
+    if let Some(h) = header
+        .as_ref()
+        .filter(|h| h.device != opts.device.to_registry_device())
+    {
         eprintln!(
             "WARNING: the file came from a {} ({} header), but the port was opened for the {} ({} baud); \
              if it is garbled, give -d",
@@ -154,12 +170,19 @@ fn process_normal(raw: &[u8], opts: &GetOptions) -> Result<Outcome> {
 
     let extracted = transfer::extract(
         raw,
-        &GetSpec { format: opts.format, skip_header: opts.skip_header, eol: opts.eol },
+        &GetSpec {
+            format: opts.format,
+            skip_header: opts.skip_header,
+            eol: opts.eol,
+        },
     )?;
     if header.is_none() && extracted.content == sharpdx::detect::Content::Unknown {
         eprintln!("WARNING: No recognizable header in received data");
     }
-    crate::verbosity::narrate(opts.verbose, format!("Content: {}", extracted.content.describe()));
+    crate::verbosity::narrate(
+        opts.verbose,
+        format!("Content: {}", extracted.content.describe()),
+    );
     for note in &extracted.notes {
         eprintln!("WARNING: {note}");
     }
@@ -167,7 +190,11 @@ fn process_normal(raw: &[u8], opts: &GetOptions) -> Result<Outcome> {
     let bytes = extracted.bytes;
     let path = resolve_output_path(opts.output_file.as_deref(), header.as_ref(), extracted.ext);
 
-    Ok(Outcome { path, bytes, summary: content.describe().to_string() })
+    Ok(Outcome {
+        path,
+        bytes,
+        summary: content.describe().to_string(),
+    })
 }
 
 /// The output file name: the given one, else the header's, else `unnamed`; `ext` is
@@ -176,7 +203,9 @@ fn resolve_output_path(given: Option<&str>, header: Option<&ParsedHeader>, ext: 
     if let Some(name) = given {
         return filename::append_ext_if_missing(name, ext);
     }
-    let derived = header.and_then(|h| h.filename.clone()).filter(|n| !n.trim().is_empty());
+    let derived = header
+        .and_then(|h| h.filename.clone())
+        .filter(|n| !n.trim().is_empty());
     match derived {
         Some(name) => filename::append_ext_if_missing(&name, ext),
         None => {
@@ -330,7 +359,9 @@ mod tests {
 
     #[test]
     fn variables_ascii_get() {
-        let values = vec![sharpdx::variables::VarValue::NumericScalar("42".to_string())];
+        let values = vec![sharpdx::variables::VarValue::NumericScalar(
+            "42".to_string(),
+        )];
         let payload = sharpdx::variables::encode_payload(&values).unwrap();
         // build_header always writes wire length 0 for Variables; get_cmd must still
         // decode the full payload by reading to end of buffer.

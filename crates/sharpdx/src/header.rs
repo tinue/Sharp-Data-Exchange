@@ -103,7 +103,11 @@ fn parse_ce158(data: &[u8], offset: usize) -> Option<ParsedHeader> {
     let name_bytes = &data[offset + 0x05..offset + 0x15];
     let decoded = cp437::decode(name_bytes);
     let trimmed = decoded.trim_end_matches(['\0', ' ']);
-    let filename = if trimmed.is_empty() { None } else { Some(trimmed.to_string()) };
+    let filename = if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    };
 
     let start_addr_raw = be16(data, offset + 0x15) as u32;
     // Wire stores "capacity - 1" (CE-158 Technical Reference Manual §13).
@@ -219,7 +223,9 @@ pub fn build_header(spec: BuildHeader) -> Vec<u8> {
     match spec.device {
         Device::Pc1500 => build_ce158(spec),
         Device::Pc1600 => build_pc1600(spec),
-        Device::Pc1403 | Device::Pc1401 => panic!("the PC-1403 has no serial header; build a tape image with pc1403::tape::build"),
+        Device::Pc1403 | Device::Pc1401 => {
+            panic!("the PC-1403 has no serial header; build a tape image with pc1403::tape::build")
+        }
     }
 }
 
@@ -235,7 +241,11 @@ fn build_ce158(spec: BuildHeader) -> Vec<u8> {
     h[2..5].copy_from_slice(b"COM");
 
     let name = spec.name.unwrap_or("");
-    let upper: String = name.chars().take(16).collect::<String>().to_ascii_uppercase();
+    let upper: String = name
+        .chars()
+        .take(16)
+        .collect::<String>()
+        .to_ascii_uppercase();
     let mut fname = cp437::encode_lossy(&upper);
     fname.truncate(16);
     h[5..5 + fname.len()].copy_from_slice(&fname);
@@ -267,7 +277,9 @@ fn build_pc1600(spec: BuildHeader) -> Vec<u8> {
         FileType::Basic => 0x21,
         FileType::Machine => 0x10,
         FileType::Reserve | FileType::Variables => {
-            unreachable!("PC-1600 has no Reserve/Variables header type -- see FileType's doc comment")
+            unreachable!(
+                "PC-1600 has no Reserve/Variables header type -- see FileType's doc comment"
+            )
         }
     };
 

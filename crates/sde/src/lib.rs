@@ -8,41 +8,41 @@ pub mod asm;
 /// Filesystem glue (extension rules, output-path derivation).
 pub mod paths;
 
+/// `put -f wav` playback through the default audio output.
+#[cfg(feature = "audio")]
+pub mod audio_out;
+/// `get` orchestration.
+#[cfg(feature = "serial")]
+pub mod get_cmd;
 pub mod hints;
 pub mod link;
 /// The four `get`/`put` transport targets (superset of [`sharpdx::registry::Device`]).
 pub mod pocket_device;
-/// `-v`/`-q`/config-file verbosity precedence, shared by `get`/`put`.
-pub mod verbosity;
-/// Serial transport abstraction (`get`/`put`), real and in-memory.
+/// `put` orchestration.
 #[cfg(feature = "serial")]
-pub mod serial;
+pub mod put_cmd;
 /// Receive/accumulate/end-of-transfer logic for `get`.
 #[cfg(feature = "serial")]
 pub mod receiver;
 /// Paced/unpaced transmit logic for `put`.
 #[cfg(feature = "serial")]
 pub mod sender;
-/// `get` orchestration.
+/// Serial transport abstraction (`get`/`put`), real and in-memory.
 #[cfg(feature = "serial")]
-pub mod get_cmd;
-/// `put` orchestration.
-#[cfg(feature = "serial")]
-pub mod put_cmd;
+pub mod serial;
+/// `-v`/`-q`/config-file verbosity precedence, shared by `get`/`put`.
+pub mod verbosity;
 /// The cassette-WAV forms of `get`/`put`/`convert`.
 pub mod wav_cmd;
-/// `put -f wav` playback through the default audio output.
-#[cfg(feature = "audio")]
-pub mod audio_out;
 
 #[cfg(feature = "audio")]
 pub mod audio_in;
-/// Numbers with the platform's thousands separator (the audio receive status line).
-#[cfg(feature = "audio")]
-pub mod numfmt;
 /// `dir`/`del` and the disk-image forms of `get`/`put`.
 #[cfg(feature = "cli")]
 pub mod disk_cmd;
+/// Numbers with the platform's thousands separator (the audio receive status line).
+#[cfg(feature = "audio")]
+pub mod numfmt;
 
 #[cfg(feature = "cli")]
 pub mod setup;

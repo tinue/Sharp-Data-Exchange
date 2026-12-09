@@ -27,9 +27,13 @@ impl Input {
     pub fn open(name: Option<&str>) -> Result<Self> {
         let device = match name {
             Some(name) => find_device(true, name)?,
-            None => cpal::default_host().default_input_device().ok_or_else(|| anyhow!("no audio input device found"))?,
+            None => cpal::default_host()
+                .default_input_device()
+                .ok_or_else(|| anyhow!("no audio input device found"))?,
         };
-        let config = device.default_input_config().context("cannot query the audio input")?;
+        let config = device
+            .default_input_config()
+            .context("cannot query the audio input")?;
         Ok(Input { device, config })
     }
 
@@ -108,7 +112,11 @@ struct Downmix {
 
 impl Downmix {
     fn new(channels: usize) -> Self {
-        Downmix { channels, power: vec![0.0; channels], pick: 0 }
+        Downmix {
+            channels,
+            power: vec![0.0; channels],
+            pick: 0,
+        }
     }
 
     fn mono(&mut self, frames: Vec<f32>) -> Vec<f32> {
@@ -120,11 +128,19 @@ impl Downmix {
                 *p = *p * 0.9999 + (s as f64) * (s as f64) * 0.0001;
             }
         }
-        let (best, &loudest) = self.power.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap_or((0, &0.0));
+        let (best, &loudest) = self
+            .power
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .unwrap_or((0, &0.0));
         if loudest > self.power[self.pick] * 4.0 {
             self.pick = best;
         }
-        frames.chunks_exact(self.channels).map(|f| f[self.pick]).collect()
+        frames
+            .chunks_exact(self.channels)
+            .map(|f| f[self.pick])
+            .collect()
     }
 }
 
@@ -136,7 +152,9 @@ mod tests {
     fn takes_the_loud_channel() {
         let mut m = Downmix::new(2);
         // Left silent, right a tone.
-        let frames: Vec<f32> = (0..20_000).flat_map(|i| [0.0, if i % 2 == 0 { 0.1 } else { -0.1 }]).collect();
+        let frames: Vec<f32> = (0..20_000)
+            .flat_map(|i| [0.0, if i % 2 == 0 { 0.1 } else { -0.1 }])
+            .collect();
         let out = m.mono(frames);
         assert_eq!(out.len(), 20_000);
         assert!(out[10_000..].iter().all(|x| x.abs() == 0.1));

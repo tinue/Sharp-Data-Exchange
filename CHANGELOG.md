@@ -7,6 +7,9 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 ## [Unreleased]
 
 ## [0.9.1] - WIP
+- **Built-in includes:** an `.asm` that includes its machine's ROM names (`.include "PC1600.inc"`, `PC1500.inc`,
+  `PC1403.inc`, …) assembles without `-I` and without the SDK: cuasm 0.9.1 holds them; a file of that name beside
+  the source or in a `-I` folder still wins.
 
 ## [0.9.0] - 2026-12-08
 - **Hints:** `put` and `get` say what to set up, connect and type on the pocket computer (`--no-hints` / `hints`

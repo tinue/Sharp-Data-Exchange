@@ -173,11 +173,14 @@ impl Kind {
     /// The computer a header, tape image or the text form of a PC-1500 file names.
     pub fn certain_device(&self) -> Option<Device> {
         match self.content {
-            Content::Ce158Basic | Content::Ce158Machine | Content::Ce158Reserve | Content::Ce158Variables => {
-                Some(Device::Pc1500)
-            }
+            Content::Ce158Basic
+            | Content::Ce158Machine
+            | Content::Ce158Reserve
+            | Content::Ce158Variables => Some(Device::Pc1500),
             Content::Pc1600Basic | Content::Pc1600Machine => Some(Device::Pc1600),
-            Content::Pc1403Basic | Content::Pc1403Machine | Content::Pc1403Data => Some(Device::Pc1403),
+            Content::Pc1403Basic | Content::Pc1403Machine | Content::Pc1403Data => {
+                Some(Device::Pc1403)
+            }
             _ => None,
         }
     }
@@ -188,13 +191,23 @@ impl Kind {
 pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
     let content = detect::detect(data);
     let wav = crate::wav::is_wav(data);
-    let bare =
-        !wav && matches!(content, Content::Unknown | Content::Text) && crate::pc1403::basic::is_bare_program(data);
-    let from_content = |ext_ignored| Kind { content, bare_basic: bare, wav, ext_ignored, ext_used: None };
+    let bare = !wav
+        && matches!(content, Content::Unknown | Content::Text)
+        && crate::pc1403::basic::is_bare_program(data);
+    let from_content = |ext_ignored| Kind {
+        content,
+        bare_basic: bare,
+        wav,
+        ext_ignored,
+        ext_used: None,
+    };
     let Some((ext_kind, ext)) = path.and_then(|p| ext_kind(p, config)) else {
         return from_content(None);
     };
-    let header_basic = matches!(content, Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic);
+    let header_basic = matches!(
+        content,
+        Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic
+    );
     let fit = |content: Content, bare_basic: bool| Kind {
         content,
         bare_basic,
@@ -203,7 +216,9 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
         ext_used: Some((ext.clone(), ext_kind)),
     };
     let fitted = match ext_kind {
-        ExtKind::Basic if content == Content::AsciiBasic || header_basic => Some(fit(content, false)),
+        ExtKind::Basic if content == Content::AsciiBasic || header_basic => {
+            Some(fit(content, false))
+        }
         ExtKind::Basic | ExtKind::BasicTokenized if bare => Some(fit(content, true)),
         ExtKind::Basic if matches!(content, Content::Text) && looks_like_listing_relaxed(data) => {
             Some(fit(Content::AsciiBasic, false))
@@ -213,13 +228,19 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
             if !wav
                 && matches!(
                     content,
-                    Content::Ce158Machine | Content::Pc1600Machine | Content::Pc1403Machine | Content::Unknown
+                    Content::Ce158Machine
+                        | Content::Pc1600Machine
+                        | Content::Pc1403Machine
+                        | Content::Unknown
                 ) =>
         {
             Some(fit(content, false))
         }
         ExtKind::TapeImage
-            if matches!(content, Content::Pc1403Basic | Content::Pc1403Machine | Content::Pc1403Data) =>
+            if matches!(
+                content,
+                Content::Pc1403Basic | Content::Pc1403Machine | Content::Pc1403Data
+            ) =>
         {
             Some(fit(content, false))
         }
@@ -228,7 +249,9 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
         ExtKind::Reserve if content == Content::Ce158Reserve => Some(fit(content, false)),
         ExtKind::Variables if content == Content::Ce158Variables => Some(fit(content, false)),
         // A `.txt` file stays text, even when it looks like a listing.
-        ExtKind::Text if matches!(content, Content::Text | Content::AsciiBasic) => Some(fit(Content::Text, false)),
+        ExtKind::Text if matches!(content, Content::Text | Content::AsciiBasic) => {
+            Some(fit(Content::Text, false))
+        }
         _ => None,
     };
     fitted.unwrap_or_else(|| from_content(Some((ext, ext_kind))))
@@ -238,12 +261,23 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
 /// three of them or all) start with a line number. Looser than the check without an
 /// extension (Manual §2.2).
 pub fn looks_like_listing_relaxed(data: &[u8]) -> bool {
-    if data.iter().any(|&b| b < 0x20 && !matches!(b, 0x09 | 0x0A | 0x0D | 0x1A)) {
+    if data
+        .iter()
+        .any(|&b| b < 0x20 && !matches!(b, 0x09 | 0x0A | 0x0D | 0x1A))
+    {
         return false;
     }
     let text = crate::text::decode_bas_listing(data);
-    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).take(5).collect();
-    let numbered = lines.iter().filter(|l| l.starts_with(|c: char| c.is_ascii_digit())).count();
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .take(5)
+        .collect();
+    let numbered = lines
+        .iter()
+        .filter(|l| l.starts_with(|c: char| c.is_ascii_digit()))
+        .count();
     !lines.is_empty() && numbered >= lines.len().min(3)
 }
 
@@ -320,55 +354,112 @@ pub fn decide_device(
             );
         }
         if !allowed.contains(&c) {
-            bail!("the file is for the {}, which this target doesn't take", computer_name(c));
+            bail!(
+                "the file is for the {}, which this target doesn't take",
+                computer_name(c)
+            );
         }
-        let how = if typed.is_some() { How::Typed } else { How::Certain };
-        return Ok(DeviceDecision { device: c, how, detail: Vec::new() });
+        let how = if typed.is_some() {
+            How::Typed
+        } else {
+            How::Certain
+        };
+        return Ok(DeviceDecision {
+            device: c,
+            how,
+            detail: Vec::new(),
+        });
     }
     if let Some(t) = typed {
         if !allowed.contains(&t) {
-            bail!("-d {}: this target doesn't take files for the {}", computer_key(t), computer_name(t));
+            bail!(
+                "-d {}: this target doesn't take files for the {}",
+                computer_key(t),
+                computer_name(t)
+            );
         }
-        return Ok(DeviceDecision { device: t, how: How::Typed, detail: Vec::new() });
+        return Ok(DeviceDecision {
+            device: t,
+            how: How::Typed,
+            detail: Vec::new(),
+        });
     }
 
-    let enabled = config.get("detect.device").unwrap_or(crate::config::spec_default("detect.device"));
+    let enabled = config
+        .get("detect.device")
+        .unwrap_or(crate::config::spec_default("detect.device"));
     let enabled: HashSet<&str> = enabled.split(", ").filter(|s| !s.is_empty()).collect();
-    let mut left: Vec<Device> = COMPUTERS.iter().copied().filter(|d| allowed.contains(d)).collect();
+    let mut left: Vec<Device> = COMPUTERS
+        .iter()
+        .copied()
+        .filter(|d| allowed.contains(d))
+        .collect();
     let mut labels = Vec::new();
     let mut detail = Vec::new();
     let mut found: Vec<Clue> = Vec::new();
     if kind.content == Content::AsciiBasic && !kind.bare_basic {
         let text = crate::text::decode_bas_listing(data);
-        found.extend(enabled.contains("keywords").then(|| keyword_clue(&text)).flatten());
-        found.extend(enabled.contains("characters").then(|| character_clue(&text)).flatten());
+        found.extend(
+            enabled
+                .contains("keywords")
+                .then(|| keyword_clue(&text))
+                .flatten(),
+        );
+        found.extend(
+            enabled
+                .contains("characters")
+                .then(|| character_clue(&text))
+                .flatten(),
+        );
     }
     if kind.bare_basic && enabled.contains("structure") {
         found.extend(structure_clue(data));
     }
-    if kind.content == Content::Unknown && !kind.bare_basic && !kind.wav && enabled.contains("cpu") {
+    if kind.content == Content::Unknown && !kind.bare_basic && !kind.wav && enabled.contains("cpu")
+    {
         found.extend(cpu_clue(data));
     }
-    found.extend(clues.iter().filter(|c| enabled.contains(c.detector)).cloned());
+    found.extend(
+        clues
+            .iter()
+            .filter(|c| enabled.contains(c.detector))
+            .cloned(),
+    );
     for clue in &found {
-        let out: Vec<Device> = left.iter().copied().filter(|d| !clue.keeps.contains(d)).collect();
+        let out: Vec<Device> = left
+            .iter()
+            .copied()
+            .filter(|d| !clue.keeps.contains(d))
+            .collect();
         if out.is_empty() {
             continue;
         }
         if clue.detector == "ports" && out.len() == left.len() {
             // Nothing that fits can be reached: the link step says what is missing.
-            detail.push(format!("{} would rule out every computer left ({}); not used", clue.label, clue.why));
+            detail.push(format!(
+                "{} would rule out every computer left ({}); not used",
+                clue.label, clue.why
+            ));
             continue;
         }
         let names: Vec<&str> = out.iter().map(|d| computer_name(*d)).collect();
-        detail.push(format!("{} rules out {} ({})", clue.label, names.join(", "), clue.why));
+        detail.push(format!(
+            "{} rules out {} ({})",
+            clue.label,
+            names.join(", "),
+            clue.why
+        ));
         let before = left.clone();
         left.retain(|d| clue.keeps.contains(d));
         if left.is_empty() {
             let all: Vec<&str> = before.iter().map(|d| computer_name(*d)).collect();
             bail!(
                 "no pocket computer fits: {} left {}, and {} rules them out ({}). -d decides",
-                if labels.is_empty() { "the target".to_string() } else { labels.join("; ") },
+                if labels.is_empty() {
+                    "the target".to_string()
+                } else {
+                    labels.join("; ")
+                },
                 all.join(", "),
                 clue.label,
                 clue.why
@@ -377,10 +468,18 @@ pub fn decide_device(
         labels.push(clue.label.clone());
     }
     if let [d] = left[..] {
-        return Ok(DeviceDecision { device: d, how: How::Clues(labels), detail });
+        return Ok(DeviceDecision {
+            device: d,
+            how: How::Clues(labels),
+            detail,
+        });
     }
     let order = config.device_order();
-    if let Some(d) = order.iter().filter_map(|k| computer_from_key(k)).find(|d| left.contains(d)) {
+    if let Some(d) = order
+        .iter()
+        .filter_map(|k| computer_from_key(k))
+        .find(|d| left.contains(d))
+    {
         let names: Vec<&str> = left.iter().map(|d| computer_name(*d)).collect();
         detail.push(format!(
             "{} fit; the setting device ({}) picks {}",
@@ -388,7 +487,11 @@ pub fn decide_device(
             order.join(", "),
             computer_name(d)
         ));
-        return Ok(DeviceDecision { device: d, how: How::Setting, detail });
+        return Ok(DeviceDecision {
+            device: d,
+            how: How::Setting,
+            detail,
+        });
     }
     let names: Vec<&str> = left.iter().map(|d| computer_key(*d)).collect();
     bail!(
@@ -405,8 +508,12 @@ fn keyword_names(d: Device) -> &'static HashSet<&'static str> {
     static SETS: OnceLock<[HashSet<&'static str>; 4]> = OnceLock::new();
     let sets = SETS.get_or_init(|| {
         let names = |set: &'static [crate::keywords::Keyword]| set.iter().map(|k| k.name).collect();
-        [names(crate::keywords::PC1500_SET), names(crate::keywords::PC1600_SET), names(crate::keywords::PC1403_SET),
-         names(crate::keywords::PC1401_SET)]
+        [
+            names(crate::keywords::PC1500_SET),
+            names(crate::keywords::PC1600_SET),
+            names(crate::keywords::PC1403_SET),
+            names(crate::keywords::PC1401_SET),
+        ]
     });
     &sets[match d {
         Device::Pc1500 => 0,
@@ -420,12 +527,18 @@ fn keyword_names(d: Device) -> &'static HashSet<&'static str> {
 /// strings, up to `REM` or `DATA` (whose rest is not code), matched longest first as the
 /// ROMs match them.
 pub fn listing_keywords(text: &str) -> Vec<&'static str> {
-    let mut all: Vec<&'static str> =
-        COMPUTERS.iter().flat_map(|d| keyword_names(*d).iter().copied()).collect::<HashSet<_>>().into_iter().collect();
+    let mut all: Vec<&'static str> = COMPUTERS
+        .iter()
+        .flat_map(|d| keyword_names(*d).iter().copied())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
     all.sort_by_key(|k| std::cmp::Reverse(k.len()));
     let mut found = Vec::new();
     for line in text.lines() {
-        let body = line.trim_start().trim_start_matches(|c: char| c.is_ascii_digit());
+        let body = line
+            .trim_start()
+            .trim_start_matches(|c: char| c.is_ascii_digit());
         let chars: Vec<char> = body.chars().collect();
         let mut i = 0;
         let mut in_string = false;
@@ -465,7 +578,11 @@ fn keyword_clue(text: &str) -> Option<Clue> {
     // Every keyword some computer lacks is evidence.
     let mut deciding = Vec::new();
     for k in &used {
-        let knows: Vec<Device> = COMPUTERS.iter().copied().filter(|d| keyword_names(*d).contains(k)).collect();
+        let knows: Vec<Device> = COMPUTERS
+            .iter()
+            .copied()
+            .filter(|d| keyword_names(*d).contains(k))
+            .collect();
         if knows.len() < COMPUTERS.len() {
             deciding.push(*k);
             keeps.retain(|d| knows.contains(d));
@@ -498,9 +615,13 @@ fn character_clue(text: &str) -> Option<Clue> {
         .filter(|d| {
             odd.iter().all(|&c| match d {
                 Device::Pc1500 => false,
-                Device::Pc1600 => !PC1403_ONLY_CHARS.contains(&c) && crate::cp437::to_byte(c).is_some(),
+                Device::Pc1600 => {
+                    !PC1403_ONLY_CHARS.contains(&c) && crate::cp437::to_byte(c).is_some()
+                }
                 Device::Pc1403 => crate::pc1403::basic::char_to_byte(c).is_some(),
-                Device::Pc1401 => crate::pc1403::basic::Dialect::Pc1401.char_to_byte(c).is_some(),
+                Device::Pc1401 => crate::pc1403::basic::Dialect::Pc1401
+                    .char_to_byte(c)
+                    .is_some(),
             })
         })
         .collect();
@@ -515,7 +636,11 @@ fn character_clue(text: &str) -> Option<Clue> {
 
 /// structure: bare program lines keep the dialects whose tokens they follow.
 fn structure_clue(data: &[u8]) -> Option<Clue> {
-    let keeps: Vec<Device> = COMPUTERS.iter().copied().filter(|d| bare_lines_fit(data, *d)).collect();
+    let keeps: Vec<Device> = COMPUTERS
+        .iter()
+        .copied()
+        .filter(|d| bare_lines_fit(data, *d))
+        .collect();
     Some(Clue {
         detector: "structure",
         label: "structure".into(),
@@ -543,7 +668,9 @@ pub fn bare_lines_fit(data: &[u8], d: Device) -> bool {
         while i < body.len() {
             let b = body[i];
             if reg.is_two_byte_token_high_byte(b) {
-                let Some(&lo) = body.get(i + 1) else { return false };
+                let Some(&lo) = body.get(i + 1) else {
+                    return false;
+                };
                 let code = u16::from_be_bytes([b, lo]);
                 if reg.lookup_code(code).is_none() {
                     return false;
@@ -570,7 +697,12 @@ fn cpu_clue(data: &[u8]) -> Option<Clue> {
         Cpu::Z80 => (vec![Device::Pc1600], "Z80"),
         Cpu::Lh5801 => (vec![Device::Pc1500, Device::Pc1600], "LH5801"),
     };
-    Some(Clue { detector: "cpu", label: format!("cpu: {cpu}"), keeps, why: format!("the code looks like {cpu} code") })
+    Some(Clue {
+        detector: "cpu",
+        label: format!("cpu: {cpu}"),
+        keeps,
+        why: format!("the code looks like {cpu} code"),
+    })
 }
 
 #[cfg(test)]

@@ -79,7 +79,11 @@ impl RealSerial {
     /// lock (so a peer that already holds the port open doesn't make the open fail);
     /// Windows has no non-exclusive open mode for `serialport`, so this is skipped
     /// there and every open is exclusive.
-    pub fn open(port_name: &str, device: PocketDevice, no_flow_control: bool) -> Result<RealSerial> {
+    pub fn open(
+        port_name: &str,
+        device: PocketDevice,
+        no_flow_control: bool,
+    ) -> Result<RealSerial> {
         let flow = if device.uses_hardware_flow_control(no_flow_control) {
             serialport::FlowControl::Hardware
         } else {
@@ -210,12 +214,18 @@ impl PtySerial {
         let fd = file.as_raw_fd();
         let mut termios: libc::termios = unsafe { std::mem::zeroed() };
         if unsafe { libc::tcgetattr(fd, &mut termios) } != 0 {
-            bail!("tcgetattr failed on pty {path}: {}", std::io::Error::last_os_error());
+            bail!(
+                "tcgetattr failed on pty {path}: {}",
+                std::io::Error::last_os_error()
+            );
         }
         termios.c_cflag |= libc::CREAD | libc::CLOCAL;
         unsafe { libc::cfmakeraw(&mut termios) };
         if unsafe { libc::tcsetattr(fd, libc::TCSANOW, &termios) } != 0 {
-            bail!("tcsetattr failed on pty {path}: {}", std::io::Error::last_os_error());
+            bail!(
+                "tcsetattr failed on pty {path}: {}",
+                std::io::Error::last_os_error()
+            );
         }
 
         Ok(PtySerial { file })
@@ -259,12 +269,20 @@ impl Transport for PtySerial {
 /// Open the transport for `device`: [`PtySerial`] for `pc1600emul` (see its doc
 /// comment for why), [`RealSerial`] for everything else. This is what
 /// `get_cmd`/`put_cmd` actually open.
-pub fn open_transport(port_name: &str, device: PocketDevice, no_flow_control: bool) -> Result<Box<dyn Transport>> {
+pub fn open_transport(
+    port_name: &str,
+    device: PocketDevice,
+    no_flow_control: bool,
+) -> Result<Box<dyn Transport>> {
     #[cfg(unix)]
     if device.is_emulator() {
         return Ok(Box::new(PtySerial::open(port_name)?));
     }
-    Ok(Box::new(RealSerial::open(port_name, device, no_flow_control)?))
+    Ok(Box::new(RealSerial::open(
+        port_name,
+        device,
+        no_flow_control,
+    )?))
 }
 
 /// The USB serial ports plugged in, by full name (`/dev/cu.usbserial-…`, `COM3`): the
@@ -276,10 +294,20 @@ pub fn usb_serial_ports() -> Result<Vec<String>> {
     let ports = serialport::available_ports().context("could not list serial ports")?;
     let ports: Vec<String> = ports
         .into_iter()
-        .filter(|p| is_usb_serial(&p.port_name, matches!(p.port_type, serialport::SerialPortType::UsbPort(_)), OS))
+        .filter(|p| {
+            is_usb_serial(
+                &p.port_name,
+                matches!(p.port_type, serialport::SerialPortType::UsbPort(_)),
+                OS,
+            )
+        })
         .map(|p| p.port_name)
         .collect();
-    Ok(if OS == "linux" { by_id_names(ports, &by_id_links(BY_ID_DIR)) } else { ports })
+    Ok(if OS == "linux" {
+        by_id_names(ports, &by_id_links(BY_ID_DIR))
+    } else {
+        ports
+    })
 }
 
 /// Where Linux (udev) keeps a stable name for each serial device.
@@ -287,10 +315,17 @@ const BY_ID_DIR: &str = "/dev/serial/by-id";
 
 /// The links in `dir`: each link's path and the device it points to.
 fn by_id_links(dir: &str) -> Vec<(String, std::path::PathBuf)> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
     let mut links: Vec<(String, std::path::PathBuf)> = entries
         .flatten()
-        .filter_map(|e| Some((e.path().to_str()?.to_string(), std::fs::canonicalize(e.path()).ok()?)))
+        .filter_map(|e| {
+            Some((
+                e.path().to_str()?.to_string(),
+                std::fs::canonicalize(e.path()).ok()?,
+            ))
+        })
         .collect();
     links.sort();
     links
@@ -303,7 +338,10 @@ fn by_id_names(ports: Vec<String>, links: &[(String, std::path::PathBuf)]) -> Ve
         .into_iter()
         .map(|p| {
             let dev = std::fs::canonicalize(&p).unwrap_or_else(|_| std::path::PathBuf::from(&p));
-            links.iter().find(|(_, target)| *target == dev).map_or(p, |(link, _)| link.clone())
+            links
+                .iter()
+                .find(|(_, target)| *target == dev)
+                .map_or(p, |(link, _)| link.clone())
         })
         .collect()
 }
@@ -409,7 +447,11 @@ mod tests {
         assert!(is_usb_serial("/dev/cu.usbserial-D30IUOSH", false, "macos"));
         assert!(is_usb_serial("/dev/cu.SLAB_USBtoUART", true, "macos"));
         assert!(!is_usb_serial("/dev/tty.usbserial-D30IUOSH", true, "macos"));
-        assert!(!is_usb_serial("/dev/cu.Bluetooth-Incoming-Port", false, "macos"));
+        assert!(!is_usb_serial(
+            "/dev/cu.Bluetooth-Incoming-Port",
+            false,
+            "macos"
+        ));
         // Linux: by type, or ttyUSB / ttyACM when udev can't tell.
         assert!(is_usb_serial("/dev/ttyUSB0", false, "linux"));
         assert!(is_usb_serial("/dev/ttyACM0", false, "linux"));
@@ -419,10 +461,20 @@ mod tests {
     #[test]
     fn linux_ports_by_id() {
         let links = vec![
-            ("/dev/serial/by-id/usb-FTDI_TTL232R_FTD4RJIR-if00-port0".to_string(), "/dev/ttyUSB0".into()),
-            ("/dev/serial/by-id/usb-FTDI_FT232R_D30IUOSH-if00-port0".to_string(), "/dev/ttyUSB1".into()),
+            (
+                "/dev/serial/by-id/usb-FTDI_TTL232R_FTD4RJIR-if00-port0".to_string(),
+                "/dev/ttyUSB0".into(),
+            ),
+            (
+                "/dev/serial/by-id/usb-FTDI_FT232R_D30IUOSH-if00-port0".to_string(),
+                "/dev/ttyUSB1".into(),
+            ),
         ];
-        let ports = vec!["/dev/ttyUSB1".to_string(), "/dev/ttyUSB0".to_string(), "/dev/ttyACM0".to_string()];
+        let ports = vec![
+            "/dev/ttyUSB1".to_string(),
+            "/dev/ttyUSB0".to_string(),
+            "/dev/ttyACM0".to_string(),
+        ];
         assert_eq!(
             by_id_names(ports, &links),
             [
@@ -440,17 +492,30 @@ mod tests {
         use crate::link::emulator_socket;
         use sharpdx::registry::Device;
         let mut entries = std::collections::BTreeMap::new();
-        entries.insert(sharpdx::config::KEY_EMULATOR_DIR.to_string(), "/tmp/emul".to_string());
+        entries.insert(
+            sharpdx::config::KEY_EMULATOR_DIR.to_string(),
+            "/tmp/emul".to_string(),
+        );
         let config = sharpdx::config::Config::from_entries_for_test(entries);
-        assert_eq!(emulator_socket(Device::Pc1600, &config).unwrap(), "/tmp/emul/calcu1600-rs232c.serial");
-        assert_eq!(emulator_socket(Device::Pc1500, &config).unwrap(), "/tmp/emul/calcu1600-ce158.serial");
+        assert_eq!(
+            emulator_socket(Device::Pc1600, &config).unwrap(),
+            "/tmp/emul/calcu1600-rs232c.serial"
+        );
+        assert_eq!(
+            emulator_socket(Device::Pc1500, &config).unwrap(),
+            "/tmp/emul/calcu1600-ce158.serial"
+        );
         assert_eq!(emulator_socket(Device::Pc1403, &config), None);
     }
 
     #[test]
     fn emulator_socket_defaults_to_the_calc_u_folder() {
         let config = sharpdx::config::Config::from_entries_for_test(Default::default());
-        let port = crate::link::emulator_socket(sharpdx::registry::Device::Pc1600, &config).unwrap();
-        assert!(port.ends_with("/Calc-U-1600/calcu1600-rs232c.serial"), "{port}");
+        let port =
+            crate::link::emulator_socket(sharpdx::registry::Device::Pc1600, &config).unwrap();
+        assert!(
+            port.ends_with("/Calc-U-1600/calcu1600-rs232c.serial"),
+            "{port}"
+        );
     }
 }

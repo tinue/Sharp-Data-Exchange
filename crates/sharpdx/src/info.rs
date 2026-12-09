@@ -10,10 +10,10 @@
 use crate::cpu_guess::{self, Cpu, CpuGuess};
 use crate::detect::{self, Content};
 use crate::header::{self, FileType, ParsedHeader};
+use crate::pc1403::tape::{TapeFile as Pc1403Tape, TapeProblem};
 use crate::registry::{Device, Registry};
 use crate::scanner::SegmentMarker;
 use crate::wav::{self, DecodeReport, TapeError, TapeFile, TapeFormat};
-use crate::pc1403::tape::{TapeFile as Pc1403Tape, TapeProblem};
 use crate::{convert, detokenize, pc1403, reserve, text, variables};
 
 /// What a file is, as a stable one-word token ([`FileKind::as_str`]).
@@ -261,7 +261,11 @@ fn analyze_as(data: &[u8], content: Option<Content>) -> Analysis<'_> {
             s.kind = FileKind::BasicAscii;
             let listing = text::decode_bas_listing(data);
             a.decoded = Decoded::Lines(
-                listing.lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect(),
+                listing
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                    .map(str::to_string)
+                    .collect(),
             );
         }
         Content::Ce158Reserve => {
@@ -325,7 +329,9 @@ fn analyze_headered<'a>(a: &mut Analysis<'a>, data: &'a [u8], h: &ParsedHeader) 
             s.kind = match h.device {
                 Device::Pc1500 => FileKind::BasicPc1500,
                 Device::Pc1600 => FileKind::BasicPc1600,
-                Device::Pc1403 | Device::Pc1401 => unreachable!("PC-1403 tape images are analysed by analyze_tape"),
+                Device::Pc1403 | Device::Pc1401 => {
+                    unreachable!("PC-1403 tape images are analysed by analyze_tape")
+                }
             };
             a.decoded = match detokenize::detokenize(a.payload, reg) {
                 Ok(lines) => Decoded::Lines(lines),
@@ -338,7 +344,9 @@ fn analyze_headered<'a>(a: &mut Analysis<'a>, data: &'a [u8], h: &ParsedHeader) 
             s.kind = match h.device {
                 Device::Pc1500 => FileKind::MlLh5801,
                 Device::Pc1600 => FileKind::MlZ80,
-                Device::Pc1403 | Device::Pc1401 => unreachable!("PC-1403 tape images are analysed by analyze_tape"),
+                Device::Pc1403 | Device::Pc1401 => {
+                    unreachable!("PC-1403 tape images are analysed by analyze_tape")
+                }
             };
             s.load_addr = h.start_addr;
             s.run_addr = h.run_addr;
@@ -438,7 +446,11 @@ fn finish(a: &mut Analysis) {
 /// [`describe`] a file read from `path`, with the steps of the decision chain the file
 /// alone settles (Manual §2.2, §2.3): what its extension said, and for a listing or bare
 /// program lines the computer it is for and why.
-pub fn describe_file(path: &std::path::Path, data: &[u8], config: &crate::config::Config) -> FileInfo {
+pub fn describe_file(
+    path: &std::path::Path,
+    data: &[u8],
+    config: &crate::config::Config,
+) -> FileInfo {
     use crate::decide;
     if data.is_empty() || wav::is_wav(data) {
         return describe(data);
@@ -450,7 +462,11 @@ pub fn describe_file(path: &std::path::Path, data: &[u8], config: &crate::config
     if let Some((ext, says)) = &kind.ext_ignored {
         info.detail(
             "extension",
-            format!(".{ext} suggests {}; content is {}, so it was ignored", says.describe(), content_word(&kind)),
+            format!(
+                ".{ext} suggests {}; content is {}, so it was ignored",
+                says.describe(),
+                content_word(&kind)
+            ),
         );
     } else if let Some((ext, _)) = &kind.ext_used {
         if kind.content != plain {
@@ -463,7 +479,8 @@ pub fn describe_file(path: &std::path::Path, data: &[u8], config: &crate::config
         }
     }
     if kind.content == Content::AsciiBasic || kind.bare_basic {
-        info.details.retain(|(k, v)| !(k == "note" && v.starts_with("bare tokenized program lines")));
+        info.details
+            .retain(|(k, v)| !(k == "note" && v.starts_with("bare tokenized program lines")));
         match decide::decide_device(&kind, data, None, None, &decide::COMPUTERS, &[], config) {
             Ok(d) => {
                 info.detail("computer", d.describe());
@@ -490,12 +507,24 @@ fn describe_as(data: &[u8], content: Option<Content>) -> FileInfo {
     info.detail("kind", s.kind.as_str());
     info.detail("file size", format!("{} bytes", data.len()));
     if let Some(h) = &a.header {
-        info.detail("header", format!("{}, {} bytes at offset {}", h.device.header_name(), h.header_len, h.offset));
+        info.detail(
+            "header",
+            format!(
+                "{}, {} bytes at offset {}",
+                h.device.header_name(),
+                h.header_len,
+                h.offset
+            ),
+        );
     }
     if let Some(name) = &s.name {
         info.detail("name", name.clone());
     }
-    let hdr = a.header.as_ref().map(|h| h.device.header_name()).unwrap_or_default();
+    let hdr = a
+        .header
+        .as_ref()
+        .map(|h| h.device.header_name())
+        .unwrap_or_default();
     info.summary = match s.kind {
         FileKind::Empty => "empty file".into(),
         FileKind::BasicAscii => "ASCII BASIC listing".into(),
@@ -503,8 +532,14 @@ fn describe_as(data: &[u8], content: Option<Content>) -> FileInfo {
         FileKind::BasicPc1600 => format!("PC-1600 tokenized BASIC program, {hdr} header"),
         FileKind::MlLh5801 => format!("{} machine code, {hdr} header", cpu_name(Cpu::Lh5801)),
         FileKind::MlZ80 => format!("{} machine code, {hdr} header", cpu_name(Cpu::Z80)),
-        FileKind::RawLh5801 => format!("probably {} machine code, no header (heuristic)", cpu_name(Cpu::Lh5801)),
-        FileKind::RawZ80 => format!("probably {} machine code, no header (heuristic)", cpu_name(Cpu::Z80)),
+        FileKind::RawLh5801 => format!(
+            "probably {} machine code, no header (heuristic)",
+            cpu_name(Cpu::Lh5801)
+        ),
+        FileKind::RawZ80 => format!(
+            "probably {} machine code, no header (heuristic)",
+            cpu_name(Cpu::Z80)
+        ),
         FileKind::Raw => "binary data, no header; CPU not recognized".into(),
         FileKind::Reserve => format!("Reserve Area, {hdr} header"),
         FileKind::ReserveText => "Reserve Area, SDAR text".into(),
@@ -520,17 +555,28 @@ fn describe_as(data: &[u8], content: Option<Content>) -> FileInfo {
     };
     if let Ok(file) = pc1403::disk::parse(data) {
         info.summary = match file {
-            pc1403::disk::DiskFile::Basic(_) => "PC-1403 tokenized BASIC program, disk file (SAVE)".into(),
-            pc1403::disk::DiskFile::Machine { .. } => "SC61860 machine code, PC-1403 disk file (SAVE M)".into(),
+            pc1403::disk::DiskFile::Basic(_) => {
+                "PC-1403 tokenized BASIC program, disk file (SAVE)".into()
+            }
+            pc1403::disk::DiskFile::Machine { .. } => {
+                "SC61860 machine code, PC-1403 disk file (SAVE M)".into()
+            }
         };
         info.detail("header", "PC-1403 disk header, 16 bytes");
         match file {
-            pc1403::disk::DiskFile::Basic(lines) => info.detail("payload", format!("{} bytes", lines.len())),
+            pc1403::disk::DiskFile::Basic(lines) => {
+                info.detail("payload", format!("{} bytes", lines.len()))
+            }
             pc1403::disk::DiskFile::Machine { code, start, entry } => {
                 info.detail("load address", format!("0x{start:04X}"));
-                info.detail("end address", format!("0x{:04X}", start as usize + code.len() - 1));
+                info.detail(
+                    "end address",
+                    format!("0x{:04X}", start as usize + code.len() - 1),
+                );
                 info.detail("payload", format!("{} bytes", code.len()));
-                let entry = entry.map_or("none".to_string(), |e| format!("0x{e:04X} (LOAD M starts it)"));
+                let entry = entry.map_or("none".to_string(), |e| {
+                    format!("0x{e:04X} (LOAD M starts it)")
+                });
                 info.detail("entry address", entry);
             }
         }
@@ -547,21 +593,33 @@ fn describe_as(data: &[u8], content: Option<Content>) -> FileInfo {
             let h = a.header.as_ref().expect("ml-* kinds have a header");
             machine_details(&mut info, h);
         }
-        FileKind::Raw | FileKind::RawLh5801 | FileKind::RawZ80 if pc1403::basic::is_bare_program(data) => {
+        FileKind::Raw | FileKind::RawLh5801 | FileKind::RawZ80
+            if pc1403::basic::is_bare_program(data) =>
+        {
             info.detail(
                 "note",
                 "bare tokenized program lines, no header: the machine can't be told (a PC-1403 .img: convert --device pc1403)",
             );
         }
-        FileKind::Raw | FileKind::RawLh5801 | FileKind::RawZ80 if data.len() < cpu_guess::MIN_LEN => {
-            info.detail("note", format!("too short to guess a CPU (< {} bytes)", cpu_guess::MIN_LEN));
+        FileKind::Raw | FileKind::RawLh5801 | FileKind::RawZ80
+            if data.len() < cpu_guess::MIN_LEN =>
+        {
+            info.detail(
+                "note",
+                format!("too short to guess a CPU (< {} bytes)", cpu_guess::MIN_LEN),
+            );
         }
         _ => {}
     }
     match &a.decoded {
         Decoded::Lines(lines) => line_details(&mut info, lines),
         Decoded::Reserve(layout) => {
-            let assigned = layout.keys.iter().flatten().filter(|k| !k.is_empty()).count();
+            let assigned = layout
+                .keys
+                .iter()
+                .flatten()
+                .filter(|k| !k.is_empty())
+                .count();
             info.detail("assigned keys", assigned.to_string());
         }
         Decoded::Variables(file) => info.detail("variables", file.values.len().to_string()),
@@ -579,7 +637,10 @@ fn describe_as(data: &[u8], content: Option<Content>) -> FileInfo {
             _ => None,
         };
         if let Some(looks) = guess.cpu.filter(|&c| implied.is_some_and(|i| i != c)) {
-            info.detail("code looks like", format!("{} (heuristic)", cpu_name(looks)));
+            info.detail(
+                "code looks like",
+                format!("{} (heuristic)", cpu_name(looks)),
+            );
         }
         info.evidence = evidence(guess);
     }
@@ -602,12 +663,17 @@ fn warnings(a: &Analysis, data: &[u8]) -> Vec<String> {
         }
         if p & problem::TRAILING != 0 {
             let end = a.summary.payload_offset + a.summary.payload_len;
-            w.push(format!("{} trailing bytes after the payload", data.len() - end));
+            w.push(format!(
+                "{} trailing bytes after the payload",
+                data.len() - end
+            ));
         }
     }
     if p & problem::HEADER_CUT != 0 {
         let hdr = header_magic(data).unwrap_or("serial");
-        w.push(format!("starts like a {hdr} header, but the header is cut short or has an unknown type byte"));
+        w.push(format!(
+            "starts like a {hdr} header, but the header is cut short or has an unknown type byte"
+        ));
     }
     if let Some(f) = &a.tape {
         w.extend(f.problems.iter().map(ToString::to_string));
@@ -629,9 +695,15 @@ fn tape_details(info: &mut FileInfo, f: &Pc1403Tape) {
     match f.machine {
         Some(h) => {
             info.detail("load address", format!("0x{:04X}", h.start));
-            info.detail("end address", format!("0x{:04X}", h.start as usize + h.length - 1));
+            info.detail(
+                "end address",
+                format!("0x{:04X}", h.start as usize + h.length - 1),
+            );
             info.detail("payload", format!("{} bytes", h.length));
-            info.detail("header bytes 1-4", format!("{:02X?} (meaning not settled)", h.reserved));
+            info.detail(
+                "header bytes 1-4",
+                format!("{:02X?} (meaning not settled)", h.reserved),
+            );
         }
         None if f.kind == pc1403::tape::TapeType::Data => {
             info.detail("blocks", f.blocks.len().to_string());
@@ -648,13 +720,19 @@ fn data_block_text(b: &pc1403::tape::DataBlock) -> String {
     let [_, _, d1, d2, item] = b.label;
     if b.is_fixed() {
         let n = b.data.len() / 8;
-        format!("{n} fixed variable{} (A–Z, A(n))", if n == 1 { "" } else { "s" })
+        format!(
+            "{n} fixed variable{} (A–Z, A(n))",
+            if n == 1 { "" } else { "s" }
+        )
     } else if d1 == 0 && d2 == 0 {
         format!("simple variable, {item} bytes")
     } else if d2 == 0 {
         format!("array ({d1}), {item}-byte elements, {} bytes", b.data.len())
     } else {
-        format!("array ({d1},{d2}), {item}-byte elements, {} bytes", b.data.len())
+        format!(
+            "array ({d1},{d2}), {item}-byte elements, {} bytes",
+            b.data.len()
+        )
     }
 }
 
@@ -712,20 +790,31 @@ fn evidence(g: &CpuGuess) -> Vec<String> {
     vec![
         line("LH5801", &g.lh5801),
         line("Z80", &g.z80),
-        format!("heuristic, {}-byte windows voting LH5801 / Z80 / undecided: {lh} / {z} / {none}", cpu_guess::WINDOW),
+        format!(
+            "heuristic, {}-byte windows voting LH5801 / Z80 / undecided: {lh} / {z} / {none}",
+            cpu_guess::WINDOW
+        ),
     ]
 }
 
 fn listing_details(info: &mut FileInfo, data: &[u8]) {
     eol_details(info, data);
-    let fits: Vec<&str> = [(Device::Pc1500, "PC-1500"), (Device::Pc1600, "PC-1600"), (Device::Pc1403, "PC-1403")]
-        .into_iter()
-        .filter(|&(d, _)| convert::tokenize_listing(data, d, None, false, SegmentMarker::Wire).is_ok())
-        .map(|(_, n)| n)
-        .collect();
+    let fits: Vec<&str> = [
+        (Device::Pc1500, "PC-1500"),
+        (Device::Pc1600, "PC-1600"),
+        (Device::Pc1403, "PC-1403"),
+    ]
+    .into_iter()
+    .filter(|&(d, _)| convert::tokenize_listing(data, d, None, false, SegmentMarker::Wire).is_ok())
+    .map(|(_, n)| n)
+    .collect();
     info.detail(
         "tokenizes for",
-        if fits.is_empty() { "none of PC-1500, PC-1600, PC-1403".into() } else { fits.join(", ") },
+        if fits.is_empty() {
+            "none of PC-1500, PC-1600, PC-1403".into()
+        } else {
+            fits.join(", ")
+        },
     );
 }
 
@@ -736,7 +825,9 @@ fn line_details(info: &mut FileInfo, lines: &[String]) {
         .iter()
         .filter_map(|l| {
             let l = l.trim_start();
-            l[..l.len() - l.trim_start_matches(|c: char| c.is_ascii_digit()).len()].parse().ok()
+            l[..l.len() - l.trim_start_matches(|c: char| c.is_ascii_digit()).len()]
+                .parse()
+                .ok()
         })
         .collect();
     if let (Some(lo), Some(hi)) = (numbers.iter().min(), numbers.iter().max()) {
@@ -765,8 +856,11 @@ fn eol_details(info: &mut FileInfo, data: &[u8]) {
         }
         i += 1;
     }
-    let kinds: Vec<&str> =
-        [(crlf, "CRLF"), (cr, "CR"), (lf, "LF")].into_iter().filter(|&(n, _)| n > 0).map(|(_, k)| k).collect();
+    let kinds: Vec<&str> = [(crlf, "CRLF"), (cr, "CR"), (lf, "LF")]
+        .into_iter()
+        .filter(|&(n, _)| n > 0)
+        .map(|(_, k)| k)
+        .collect();
     info.detail(
         "line endings",
         match kinds.len() {
@@ -931,13 +1025,19 @@ mod tests {
     use super::*;
 
     fn fixture(name: &str) -> Vec<u8> {
-        std::fs::read(format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+        std::fs::read(format!(
+            "{}/tests/fixtures/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
     }
 
     fn get<'a>(info: &'a FileInfo, key: &str) -> &'a str {
-        info.details.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str()).unwrap_or_else(|| {
-            panic!("no {key:?} in {info:?}")
-        })
+        info.details
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or_else(|| panic!("no {key:?} in {info:?}"))
     }
 
     #[test]
@@ -945,9 +1045,15 @@ mod tests {
         let ce = describe(&fixture("depreciation-tokenized-ce158header.bin"));
         assert_eq!(ce.summary, "PC-1500 tokenized BASIC program, CE-158 header");
         let pc = describe(&fixture("depreciation-tokenized-pc1600header.bin"));
-        assert_eq!(pc.summary, "PC-1600 tokenized BASIC program, PC-1600 header");
+        assert_eq!(
+            pc.summary,
+            "PC-1600 tokenized BASIC program, PC-1600 header"
+        );
         assert_eq!(get(&ce, "lines"), get(&pc, "lines"));
-        assert!(ce.warnings.is_empty() && pc.warnings.is_empty(), "{ce:?} {pc:?}");
+        assert!(
+            ce.warnings.is_empty() && pc.warnings.is_empty(),
+            "{ce:?} {pc:?}"
+        );
     }
 
     #[test]
@@ -962,7 +1068,9 @@ mod tests {
 
     #[test]
     fn machine_code_with_header() {
-        let ce = convert::add_machine_header(&[1, 2, 3], Device::Pc1500, Some("PROG"), 0x38C5, None).unwrap();
+        let ce =
+            convert::add_machine_header(&[1, 2, 3], Device::Pc1500, Some("PROG"), 0x38C5, None)
+                .unwrap();
         let i = describe(&ce);
         assert_eq!(i.summary, "LH5801 machine code, CE-158 header");
         assert_eq!(get(&i, "name"), "PROG");
@@ -971,7 +1079,9 @@ mod tests {
         assert_eq!(get(&i, "run address"), "none (0xFFFF, no auto-start)");
         assert_eq!(get(&i, "payload"), "3 bytes");
 
-        let pc = convert::add_machine_header(&[1, 2], Device::Pc1600, None, 0x01_C000, Some(0x01_C000)).unwrap();
+        let pc =
+            convert::add_machine_header(&[1, 2], Device::Pc1600, None, 0x01_C000, Some(0x01_C000))
+                .unwrap();
         let i = describe(&pc);
         assert_eq!(i.summary, "Z80 (SC7852) machine code, PC-1600 header");
         assert_eq!(get(&i, "load address"), "0x01C000 (bank 1)");
@@ -981,18 +1091,28 @@ mod tests {
 
     #[test]
     fn truncated_and_trailing_payloads_warn() {
-        let ce = convert::add_machine_header(&[1, 2, 3], Device::Pc1500, None, 0x4000, None).unwrap();
+        let ce =
+            convert::add_machine_header(&[1, 2, 3], Device::Pc1500, None, 0x4000, None).unwrap();
         let short = describe(&ce[..ce.len() - 1]);
         assert!(short.warnings[0].starts_with("truncated"), "{short:?}");
         let mut long = ce.clone();
         long.extend([0, 0]);
-        assert_eq!(describe(&long).warnings, ["2 trailing bytes after the payload"]);
+        assert_eq!(
+            describe(&long).warnings,
+            ["2 trailing bytes after the payload"]
+        );
         let mut noisy = vec![0, 0];
         noisy.extend(&ce);
-        assert_eq!(describe(&noisy).warnings, ["2 bytes of 00 noise before the header"]);
+        assert_eq!(
+            describe(&noisy).warnings,
+            ["2 bytes of 00 noise before the header"]
+        );
         let cut = describe(&ce[..20]);
         assert_eq!(cut.warnings.len(), 1);
-        assert!(cut.warnings[0].starts_with("starts like a CE-158 header"), "{cut:?}");
+        assert!(
+            cut.warnings[0].starts_with("starts like a CE-158 header"),
+            "{cut:?}"
+        );
     }
 
     #[test]
@@ -1008,7 +1128,10 @@ mod tests {
 
     #[test]
     fn marker_text_formats() {
-        let vars = variables::VarFile { filename: Some("VARS".into()), values: Vec::new() };
+        let vars = variables::VarFile {
+            filename: Some("VARS".into()),
+            values: Vec::new(),
+        };
         let v = describe(variables::to_ascii(&vars).as_bytes());
         assert_eq!(v.summary, "Variables, SDAV text", "{v:?}");
         assert_eq!((get(&v, "name"), get(&v, "variables")), ("VARS", "0"));
@@ -1030,7 +1153,8 @@ mod tests {
         let unique: std::collections::HashSet<_> = tokens.iter().collect();
         assert_eq!(unique.len(), tokens.len());
         assert!(tokens.iter().all(|t| !t.is_empty()
-            && t.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')));
+            && t.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')));
     }
 
     #[test]
@@ -1039,19 +1163,32 @@ mod tests {
         let kind = |data: &[u8]| classify(data).kind;
         assert_eq!(kind(b""), FileKind::Empty);
         assert_eq!(kind(&fixture("depreciation.bas")), FileKind::BasicAscii);
-        assert_eq!(kind(&fixture("depreciation-tokenized-ce158header.bin")), FileKind::BasicPc1500);
-        assert_eq!(kind(&fixture("depreciation-tokenized-pc1600header.bin")), FileKind::BasicPc1600);
-        let ce = convert::add_machine_header(&[1, 2, 3], Device::Pc1500, None, 0x4000, None).unwrap();
+        assert_eq!(
+            kind(&fixture("depreciation-tokenized-ce158header.bin")),
+            FileKind::BasicPc1500
+        );
+        assert_eq!(
+            kind(&fixture("depreciation-tokenized-pc1600header.bin")),
+            FileKind::BasicPc1600
+        );
+        let ce =
+            convert::add_machine_header(&[1, 2, 3], Device::Pc1500, None, 0x4000, None).unwrap();
         assert_eq!(kind(&ce), FileKind::MlLh5801);
-        let pc = convert::add_machine_header(&[1, 2, 3], Device::Pc1600, None, 0x4000, None).unwrap();
+        let pc =
+            convert::add_machine_header(&[1, 2, 3], Device::Pc1600, None, 0x4000, None).unwrap();
         assert_eq!(kind(&pc), FileKind::MlZ80);
         assert_eq!(kind(&LH5801_BLOCK.repeat(8)), FileKind::RawLh5801);
         assert_eq!(kind(&Z80_BLOCK.repeat(8)), FileKind::RawZ80);
         assert_eq!(kind(&pseudo_random(1024, 3)), FileKind::Raw);
-        let layout = reserve::ReserveLayout { filename: None, labels: Default::default(), keys: Default::default() };
+        let layout = reserve::ReserveLayout {
+            filename: None,
+            labels: Default::default(),
+            keys: Default::default(),
+        };
         let sdar = reserve::to_ascii(&layout);
         assert_eq!(kind(sdar.as_bytes()), FileKind::ReserveText);
-        let payload = reserve::encode_payload(&layout, Registry::for_device(Device::Pc1500)).unwrap();
+        let payload =
+            reserve::encode_payload(&layout, Registry::for_device(Device::Pc1500)).unwrap();
         let mut bin = header::build_header(header::BuildHeader {
             device: Device::Pc1500,
             file_type: FileType::Reserve,
@@ -1062,8 +1199,14 @@ mod tests {
         });
         bin.extend(payload);
         assert_eq!(kind(&bin), FileKind::Reserve);
-        let vars = variables::VarFile { filename: None, values: Vec::new() };
-        assert_eq!(kind(variables::to_ascii(&vars).as_bytes()), FileKind::VariablesText);
+        let vars = variables::VarFile {
+            filename: None,
+            values: Vec::new(),
+        };
+        assert_eq!(
+            kind(variables::to_ascii(&vars).as_bytes()),
+            FileKind::VariablesText
+        );
         let mut bin = header::build_header(header::BuildHeader {
             device: Device::Pc1500,
             file_type: FileType::Variables,
@@ -1079,26 +1222,54 @@ mod tests {
 
     #[test]
     fn classify_loader_fields() {
-        let ce = convert::add_machine_header(&[1, 2, 3], Device::Pc1500, Some("PROG"), 0x38C5, Some(0x38C5)).unwrap();
+        let ce = convert::add_machine_header(
+            &[1, 2, 3],
+            Device::Pc1500,
+            Some("PROG"),
+            0x38C5,
+            Some(0x38C5),
+        )
+        .unwrap();
         let s = classify(&ce);
         assert_eq!(
-            (s.problems, s.payload_offset, s.payload_len, s.load_addr, s.run_addr, s.autorun),
+            (
+                s.problems,
+                s.payload_offset,
+                s.payload_len,
+                s.load_addr,
+                s.run_addr,
+                s.autorun
+            ),
             (0, 27, 3, 0x38C5, 0x38C5, true)
         );
         assert_eq!(s.name.as_deref(), Some("PROG"));
 
-        let pc = convert::add_machine_header(&[1, 2], Device::Pc1600, None, 0x01_C000, None).unwrap();
+        let pc =
+            convert::add_machine_header(&[1, 2], Device::Pc1600, None, 0x01_C000, None).unwrap();
         let s = classify(&pc);
-        assert_eq!((s.payload_offset, s.payload_len, s.load_addr, s.run_addr, s.autorun), (16, 2, 0x01_C000, 0x01_FFFF, false));
+        assert_eq!(
+            (
+                s.payload_offset,
+                s.payload_len,
+                s.load_addr,
+                s.run_addr,
+                s.autorun
+            ),
+            (16, 2, 0x01_C000, 0x01_FFFF, false)
+        );
         assert_eq!(s.name, None);
 
         let raw = classify(&[0x42; 40]);
-        assert_eq!((raw.payload_offset, raw.payload_len, raw.load_addr), (0, 40, 0));
+        assert_eq!(
+            (raw.payload_offset, raw.payload_len, raw.load_addr),
+            (0, 40, 0)
+        );
     }
 
     #[test]
     fn classify_problem_flags() {
-        let ce = convert::add_machine_header(&[1, 2, 3], Device::Pc1500, None, 0x4000, None).unwrap();
+        let ce =
+            convert::add_machine_header(&[1, 2, 3], Device::Pc1500, None, 0x4000, None).unwrap();
         let cut = classify(&ce[..ce.len() - 1]);
         assert_eq!((cut.problems, cut.payload_len), (problem::TRUNCATED, 2));
         let mut long = ce.clone();
@@ -1108,7 +1279,10 @@ mod tests {
         noisy.extend(&ce);
         assert_eq!(classify(&noisy).problems, problem::LEADING_NOISE);
         let head = classify(&ce[..20]);
-        assert_eq!((head.kind, head.problems), (FileKind::Raw, problem::HEADER_CUT));
+        assert_eq!(
+            (head.kind, head.problems),
+            (FileKind::Raw, problem::HEADER_CUT)
+        );
         // Tokenized BASIC whose payload is garbage.
         let mut bad = header::build(Device::Pc1500, Some("X"), 4);
         bad.extend([0xFF, 0xFF, 0xFF, 0x00]);

@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-use sharpdx::header;
 use crate::serial::Transport;
+use sharpdx::header;
 
 /// Accumulates bytes and decides when a transfer is complete.
 pub struct Receiver {
@@ -17,7 +17,11 @@ pub struct Receiver {
 
 impl Receiver {
     pub fn new(raw_mode: bool) -> Self {
-        Receiver { buf: Vec::new(), raw_mode, expected_total: None }
+        Receiver {
+            buf: Vec::new(),
+            raw_mode,
+            expected_total: None,
+        }
     }
 
     /// Feed newly-read bytes. Returns `true` once the transfer is known-complete by

@@ -94,7 +94,9 @@ pub(super) struct CycleDemod {
 
 impl CycleDemod {
     pub(super) fn new(short: f64) -> Self {
-        CycleDemod { tr: Tracker::new(short, 2.5) }
+        CycleDemod {
+            tr: Tracker::new(short, 2.5),
+        }
     }
 
     /// The bit a cycle of `c` seconds stands for; `None` for a gap, which ends the stream.
@@ -131,13 +133,20 @@ fn read_blocks(bits: &[(u8, f64)], speed: f64, out: &mut Vec<Block>) {
             p += 9;
         }
         let end = bits[p.min(bits.len() - 1)].1;
-        out.push(Block { t: t0, bytes, speed, end });
+        out.push(Block {
+            t: t0,
+            bytes,
+            speed,
+            end,
+        });
         k = p.max(a);
     }
 }
 
 fn popcount16(b: &[u8]) -> u16 {
-    b.iter().map(|x| x.count_ones() as u16).fold(0u16, u16::wrapping_add)
+    b.iter()
+        .map(|x| x.count_ones() as u16)
+        .fold(0u16, u16::wrapping_add)
 }
 
 fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
@@ -180,7 +189,12 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
         let kind = match kind {
             Some(k @ (TapeKind::Basic | TapeKind::Machine | TapeKind::Reserve)) => k,
             Some(k) => {
-                issue(hb.t, format!("{} files are not supported", k.describe()), false, 0);
+                issue(
+                    hb.t,
+                    format!("{} files are not supported", k.describe()),
+                    false,
+                    0,
+                );
                 continue;
             }
             None => unreachable!(),
@@ -195,7 +209,15 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
         if d.len() < len + 2 {
             let last = i == blocks.len();
             let got = d.len().min(len);
-            issue(db.t, format!("data breaks off after {} of {len} bytes", d.len().saturating_sub(2).min(len)), last, got);
+            issue(
+                db.t,
+                format!(
+                    "data breaks off after {} of {len} bytes",
+                    d.len().saturating_sub(2).min(len)
+                ),
+                last,
+                got,
+            );
             continue;
         }
         if popcount16(&d[..len]) != u16::from_be_bytes([d[len], d[len + 1]]) {
@@ -223,11 +245,18 @@ pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), 
         TapeKind::Basic => (0x02, 0x01),
         TapeKind::Machine => (0x01, 0x00),
         TapeKind::Reserve => (0x02, 0x02),
-        k => return Err(TapeError::Unsupported(format!("writing a {} to tape", k.describe()))),
+        k => {
+            return Err(TapeError::Unsupported(format!(
+                "writing a {} to tape",
+                k.describe()
+            )))
+        }
     };
     let len = f.payload.len() as u32;
     if len >= 0x100_0000 {
-        return Err(TapeError::Unsupported(format!("{len} bytes is too long for a PC-1600 tape")));
+        return Err(TapeError::Unsupported(format!(
+            "{len} bytes is too long for a PC-1600 tape"
+        )));
     }
     let (load, entry) = match f.kind {
         TapeKind::Machine if !crate::transfer::is_autorun(f.entry) => (f.load, 0xFF_FFFF),
@@ -255,7 +284,10 @@ pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), 
         Leader::Rom => (ROM_HEADER_LEADER, ROM_DATA_LEADER),
         Leader::Seconds(secs) => {
             let n = ((secs as f64 * F0).round() as usize).max(1);
-            (n, (n * ROM_DATA_LEADER / ROM_HEADER_LEADER).max(MIN_DATA_LEADER))
+            (
+                n,
+                (n * ROM_DATA_LEADER / ROM_HEADER_LEADER).max(MIN_DATA_LEADER),
+            )
         }
     };
     let mut w = Writer { s };

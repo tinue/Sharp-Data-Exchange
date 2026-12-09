@@ -4,11 +4,11 @@
 
 use anyhow::{bail, Result};
 
-use sharpdx::detect::{self, Content};
-use sharpdx::header::{self, ParsedHeader};
 use crate::pocket_device::PocketDevice;
 use crate::sender;
 use crate::serial;
+use sharpdx::detect::{self, Content};
+use sharpdx::header::{self, ParsedHeader};
 use sharpdx::transfer::{self, PutBytes, PutKind, PutSpec};
 
 pub use sharpdx::transfer::Format;
@@ -47,9 +47,9 @@ pub fn resolve_effective_device(
     };
     match h.device {
         sharpdx::registry::Device::Pc1500 => match explicit {
-            Some(d) if d.is_pc1600_family() => bail!(
-                "file has a PC-1500/CE-158 header, but --device {d} is PC-1600 family"
-            ),
+            Some(d) if d.is_pc1600_family() => {
+                bail!("file has a PC-1500/CE-158 header, but --device {d} is PC-1600 family")
+            }
             Some(d) => Ok(d),
             None => Ok(PocketDevice::Pc1500),
         },
@@ -57,7 +57,9 @@ pub fn resolve_effective_device(
             Some(PocketDevice::Pc1600Emul) => Ok(PocketDevice::Pc1600Emul),
             _ => Ok(PocketDevice::Pc1600),
         },
-        sharpdx::registry::Device::Pc1403 | sharpdx::registry::Device::Pc1401 => unreachable!("header::find never returns a PC-1403 header"),
+        sharpdx::registry::Device::Pc1403 | sharpdx::registry::Device::Pc1401 => {
+            unreachable!("header::find never returns a PC-1403 header")
+        }
     }
 }
 
@@ -96,17 +98,33 @@ pub fn run_put(opts: &PutOptions) -> Result<String> {
     }
 
     let header = header::find(&raw);
-    let content = opts.content.unwrap_or_else(|| detect::detect_from_header(header.as_ref(), &raw));
+    let content = opts
+        .content
+        .unwrap_or_else(|| detect::detect_from_header(header.as_ref(), &raw));
 
     if let Some(h) = &header {
-        crate::verbosity::narrate(opts.verbose, format!("Header already present ({:?}, offset {})", h.file_type, h.offset));
+        crate::verbosity::narrate(
+            opts.verbose,
+            format!(
+                "Header already present ({:?}, offset {})",
+                h.file_type, h.offset
+            ),
+        );
     } else {
-        crate::verbosity::narrate(opts.verbose, format!("No header present; detected content: {}", content.describe()));
+        crate::verbosity::narrate(
+            opts.verbose,
+            format!(
+                "No header present; detected content: {}",
+                content.describe()
+            ),
+        );
     }
 
     let device = resolve_effective_device(opts.device, header.as_ref())?;
     if let Some(explicit) = opts.device.filter(|d| *d != device) {
-        eprintln!("WARNING: file has a PC-1600 header; using --device {device} instead of {explicit}");
+        eprintln!(
+            "WARNING: file has a PC-1600 header; using --device {device} instead of {explicit}"
+        );
     }
     device.check_no_flow_control(opts.no_flow_control)?;
     crate::verbosity::narrate(opts.verbose, format!("Using device {device}"));
@@ -120,8 +138,11 @@ pub fn run_put(opts: &PutOptions) -> Result<String> {
         return run_put_ascii_lines(&raw, opts, device);
     }
 
-    let PutBytes { bytes, header_len, kind } =
-        transfer::build_put(&raw, header.as_ref(), content, &put_spec(opts, device))?;
+    let PutBytes {
+        bytes,
+        header_len,
+        kind,
+    } = transfer::build_put(&raw, header.as_ref(), content, &put_spec(opts, device))?;
 
     match kind {
         PutKind::AsIs => {}
@@ -130,15 +151,32 @@ pub fn run_put(opts: &PutOptions) -> Result<String> {
                 let w = device.addr_hex_width();
                 crate::verbosity::narrate(
                     opts.verbose,
-                    format!("Adding MACHINE header: load=0x{:0w$X} run=0x{:0w$X}", h.start_addr, h.run_addr, w = w),
+                    format!(
+                        "Adding MACHINE header: load=0x{:0w$X} run=0x{:0w$X}",
+                        h.start_addr,
+                        h.run_addr,
+                        w = w
+                    ),
                 );
             }
         }
-        PutKind::Reserve => crate::verbosity::narrate(opts.verbose, "Tokenized Reserve Area input before sending"),
-        PutKind::Variables => crate::verbosity::narrate(opts.verbose, "Tokenized Variables input before sending"),
-        PutKind::TokenizedBasic => crate::verbosity::narrate(opts.verbose, "Tokenized ASCII BASIC input before sending"),
-        PutKind::Text | PutKind::AsciiListing => crate::verbosity::narrate(opts.verbose, "Converted text to CP437 with CRLF line endings"),
-        PutKind::Raw => crate::verbosity::narrate(opts.verbose, "Sending raw bytes unmodified (no header, --raw)"),
+        PutKind::Reserve => {
+            crate::verbosity::narrate(opts.verbose, "Tokenized Reserve Area input before sending")
+        }
+        PutKind::Variables => {
+            crate::verbosity::narrate(opts.verbose, "Tokenized Variables input before sending")
+        }
+        PutKind::TokenizedBasic => {
+            crate::verbosity::narrate(opts.verbose, "Tokenized ASCII BASIC input before sending")
+        }
+        PutKind::Text | PutKind::AsciiListing => crate::verbosity::narrate(
+            opts.verbose,
+            "Converted text to CP437 with CRLF line endings",
+        ),
+        PutKind::Raw => crate::verbosity::narrate(
+            opts.verbose,
+            "Sending raw bytes unmodified (no header, --raw)",
+        ),
     }
 
     let at = loaded_at(&bytes);
@@ -153,15 +191,26 @@ pub fn run_put(opts: &PutOptions) -> Result<String> {
     let port_name = opts.port.clone();
     crate::verbosity::narrate(opts.verbose, format!("Using port {port_name}"));
     let mut transport = serial::open_transport(&port_name, device, opts.no_flow_control)?;
-    sender::send_data(&mut transport, device, header_len, &bytes, opts.no_flow_control)?;
+    sender::send_data(
+        &mut transport,
+        device,
+        header_len,
+        &bytes,
+        opts.no_flow_control,
+    )?;
 
-    Ok(format!("Sent {} bytes to {port_name} ({device}){at}", bytes.len()))
+    Ok(format!(
+        "Sent {} bytes to {port_name} ({device}){at}",
+        bytes.len()
+    ))
 }
 
 /// Where machine code goes, from the header of the bytes sent: `, loaded at &40C5`; empty for anything else.
 pub fn loaded_at(bytes: &[u8]) -> String {
     match header::find(bytes) {
-        Some(h) if h.file_type == header::FileType::Machine => format!(", loaded at {}", address(h.start_addr)),
+        Some(h) if h.file_type == header::FileType::Machine => {
+            format!(", loaded at {}", address(h.start_addr))
+        }
         _ => String::new(),
     }
 }
@@ -177,15 +226,18 @@ pub fn address(a: u32) -> String {
 
 /// Line-by-line ASCII send for headerless ASCII BASIC input, when `--format ascii` is
 /// explicitly given — no tokenization, no header.
-fn run_put_ascii_lines(
-    raw: &[u8],
-    opts: &PutOptions,
-    device: PocketDevice,
-) -> Result<String> {
+fn run_put_ascii_lines(raw: &[u8], opts: &PutOptions, device: PocketDevice) -> Result<String> {
     let text = sharpdx::text::decode_bas_listing(raw);
     sharpdx::text::require_ascii_for_pc1500(&text, device.to_registry_device())?;
-    let lines: Vec<String> = text.lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect();
-    crate::verbosity::narrate(opts.verbose, format!("Sending {} lines as ASCII (no tokenization)", lines.len()));
+    let lines: Vec<String> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(str::to_string)
+        .collect();
+    crate::verbosity::narrate(
+        opts.verbose,
+        format!("Sending {} lines as ASCII (no tokenization)", lines.len()),
+    );
 
     if opts.dry_run {
         return Ok(format!(
@@ -200,7 +252,10 @@ fn run_put_ascii_lines(
     let mut transport = serial::open_transport(&port_name, device, opts.no_flow_control)?;
     sender::send_ascii_lines(&mut transport, device, &lines, opts.no_flow_control)?;
 
-    Ok(format!("Sent {} ASCII lines to {port_name} ({device})", lines.len()))
+    Ok(format!(
+        "Sent {} ASCII lines to {port_name} ({device})",
+        lines.len()
+    ))
 }
 
 #[cfg(test)]
@@ -227,7 +282,10 @@ mod tests {
 
     #[test]
     fn resolve_device_defaults_to_pc1500_without_header_or_flag() {
-        assert_eq!(resolve_effective_device(None, None).unwrap(), PocketDevice::Pc1500);
+        assert_eq!(
+            resolve_effective_device(None, None).unwrap(),
+            PocketDevice::Pc1500
+        );
     }
 
     #[test]
@@ -250,7 +308,10 @@ mod tests {
             run_addr: 0,
             filename: None,
         };
-        assert_eq!(resolve_effective_device(None, Some(&h)).unwrap(), PocketDevice::Pc1600);
+        assert_eq!(
+            resolve_effective_device(None, Some(&h)).unwrap(),
+            PocketDevice::Pc1600
+        );
         // An explicit PC-1500-family device is overridden, not an error.
         assert_eq!(
             resolve_effective_device(Some(PocketDevice::Pc1500), Some(&h)).unwrap(),
@@ -295,9 +356,14 @@ mod tests {
     fn build_put_bytes_sends_existing_header_as_is() {
         let raw = header::build(RegDevice::Pc1500, Some("x"), 4);
         let h = header::find(&raw).unwrap();
-        let (bytes, header_len) =
-            build_put_bytes(&raw, Some(&h), Content::Ce158Basic, &opts("x.bbas"), PocketDevice::Pc1500)
-                .unwrap();
+        let (bytes, header_len) = build_put_bytes(
+            &raw,
+            Some(&h),
+            Content::Ce158Basic,
+            &opts("x.bbas"),
+            PocketDevice::Pc1500,
+        )
+        .unwrap();
         assert_eq!(bytes, raw);
         assert_eq!(header_len, 27);
     }
@@ -305,9 +371,14 @@ mod tests {
     #[test]
     fn build_put_bytes_tokenizes_ascii_basic() {
         let raw = b"10 PRINT \"HI\"\n";
-        let (bytes, header_len) =
-            build_put_bytes(raw, None, Content::AsciiBasic, &opts("prog.bas"), PocketDevice::Pc1500)
-                .unwrap();
+        let (bytes, header_len) = build_put_bytes(
+            raw,
+            None,
+            Content::AsciiBasic,
+            &opts("prog.bas"),
+            PocketDevice::Pc1500,
+        )
+        .unwrap();
         assert_eq!(header_len, 27);
         let h = header::find(&bytes).unwrap();
         assert_eq!(h.file_type, FileType::Basic);
@@ -315,10 +386,18 @@ mod tests {
 
     #[test]
     fn build_put_bytes_tokenizes_reserve_ascii() {
-        let raw = format!("{}1.0 pc1500\n\n[layer 1]\nlabel: MENU\nkey 1: PRINT\n", sharpdx::reserve::MARKER);
-        let (bytes, header_len) =
-            build_put_bytes(raw.as_bytes(), None, Content::Ce158Reserve, &opts("prog.sdar"), PocketDevice::Pc1500)
-                .unwrap();
+        let raw = format!(
+            "{}1.0 pc1500\n\n[layer 1]\nlabel: MENU\nkey 1: PRINT\n",
+            sharpdx::reserve::MARKER
+        );
+        let (bytes, header_len) = build_put_bytes(
+            raw.as_bytes(),
+            None,
+            Content::Ce158Reserve,
+            &opts("prog.sdar"),
+            PocketDevice::Pc1500,
+        )
+        .unwrap();
         let h = header::find(&bytes).unwrap();
         assert_eq!(h.file_type, FileType::Reserve);
         assert_eq!(header_len, h.header_len);
@@ -343,7 +422,12 @@ mod tests {
         assert_eq!(h.file_type, FileType::Variables);
         assert_eq!(header_len, h.header_len);
         let file = sharpdx::variables::decode_payload(&bytes[h.payload_start()..]).unwrap();
-        assert_eq!(file.values, vec![sharpdx::variables::VarValue::NumericScalar("42".to_string())]);
+        assert_eq!(
+            file.values,
+            vec![sharpdx::variables::VarValue::NumericScalar(
+                "42".to_string()
+            )]
+        );
     }
 
     #[test]
@@ -362,8 +446,14 @@ mod tests {
         let mut raw = header_bytes;
         raw.extend_from_slice(&payload);
         let h = header::find(&raw).unwrap();
-        let (bytes, header_len) =
-            build_put_bytes(&raw, Some(&h), Content::Ce158Reserve, &opts("x.sdar"), PocketDevice::Pc1500).unwrap();
+        let (bytes, header_len) = build_put_bytes(
+            &raw,
+            Some(&h),
+            Content::Ce158Reserve,
+            &opts("x.sdar"),
+            PocketDevice::Pc1500,
+        )
+        .unwrap();
         assert_eq!(bytes, raw);
         assert_eq!(header_len, h.header_len);
     }
@@ -398,7 +488,8 @@ mod tests {
     fn build_put_bytes_errors_without_header_start_address_or_raw() {
         let raw = [0xAAu8, 0xBB];
         let o = opts("prog.bin");
-        let err = build_put_bytes(&raw, None, Content::Unknown, &o, PocketDevice::Pc1500).unwrap_err();
+        let err =
+            build_put_bytes(&raw, None, Content::Unknown, &o, PocketDevice::Pc1500).unwrap_err();
         assert!(err.to_string().contains("--start-address"));
     }
 
@@ -407,8 +498,8 @@ mod tests {
         let mut o = opts("prog.bas");
         o.format = Some(Format::Ascii);
         o.dry_run = true;
-        let msg = run_put_ascii_lines(b"10 PRINT \"HI\"\n20 END\n", &o, PocketDevice::Pc1500)
-            .unwrap();
+        let msg =
+            run_put_ascii_lines(b"10 PRINT \"HI\"\n20 END\n", &o, PocketDevice::Pc1500).unwrap();
         assert!(msg.contains("2 ASCII lines"));
     }
 
@@ -421,6 +512,9 @@ mod tests {
         o.dry_run = true;
         let msg = run_put(&o).unwrap();
         std::fs::remove_file(&dir).ok();
-        assert!(msg.contains("ASCII lines"), "expected ascii-lines dry-run message, got: {msg}");
+        assert!(
+            msg.contains("ASCII lines"),
+            "expected ascii-lines dry-run message, got: {msg}"
+        );
     }
 }

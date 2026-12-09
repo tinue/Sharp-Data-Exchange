@@ -46,7 +46,9 @@ enum Section {
 pub fn source_path(crate_dir: &Path) -> PathBuf {
     match std::env::var_os("SHARP_BASIC_REF") {
         Some(dir) => PathBuf::from(dir).join(FILE_NAME),
-        None => crate_dir.join("../../external/Sharp-BASIC-Ref").join(FILE_NAME),
+        None => crate_dir
+            .join("../../external/Sharp-BASIC-Ref")
+            .join(FILE_NAME),
     }
 }
 
@@ -229,7 +231,10 @@ fn parse(text: &str) -> Result<(Vec<Table>, Vec<Set>), Errors> {
                         if let Some(prev) = seen_codes[idx].insert((row.len, row.code), line_no) {
                             errors.push((
                                 line_no,
-                                format!("code {} already on line {prev}", hex_code(row.code, row.len)),
+                                format!(
+                                    "code {} already on line {prev}",
+                                    hex_code(row.code, row.len)
+                                ),
                             ));
                         }
                         tables[idx].rows.push(row);
