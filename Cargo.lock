@@ -972,7 +972,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "sde"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1063,14 +1063,14 @@ dependencies = [
 
 [[package]]
 name = "sharpdx"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "anyhow",
 ]
 
 [[package]]
 name = "sharpdx-ffi"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "anyhow",
  "cbindgen",
