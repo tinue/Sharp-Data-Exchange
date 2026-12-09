@@ -45,7 +45,11 @@ impl IsaStats {
 }
 
 fn ratio(a: usize, b: usize) -> f64 {
-    if b == 0 { 0.0 } else { a as f64 / b as f64 }
+    if b == 0 {
+        0.0
+    } else {
+        a as f64 / b as f64
+    }
 }
 
 /// The guess plus the numbers it was made from.
@@ -71,14 +75,27 @@ pub fn guess_cpu(code: &[u8]) -> CpuGuess {
     let lh5801 = sweep(code, lh5801_decode);
     let z80 = sweep(code, z80_decode);
     if code.len() < MIN_LEN {
-        return CpuGuess { cpu: None, lh5801, z80, votes: (0, 0, 0) };
+        return CpuGuess {
+            cpu: None,
+            lh5801,
+            z80,
+            votes: (0, 0, 0),
+        };
     }
     let windows: Vec<&[u8]> = if code.len() < 2 * WINDOW {
         vec![code]
     } else {
         // Fold a short tail into the last window.
         let n = code.len() / WINDOW;
-        (0..n).map(|i| &code[i * WINDOW..if i + 1 == n { code.len() } else { (i + 1) * WINDOW }]).collect()
+        (0..n)
+            .map(|i| {
+                &code[i * WINDOW..if i + 1 == n {
+                    code.len()
+                } else {
+                    (i + 1) * WINDOW
+                }]
+            })
+            .collect()
     };
     let mut votes = (0, 0, 0);
     for w in &windows {
@@ -99,7 +116,12 @@ pub fn guess_cpu(code: &[u8]) -> CpuGuess {
     } else {
         None
     };
-    CpuGuess { cpu, lh5801, z80, votes }
+    CpuGuess {
+        cpu,
+        lh5801,
+        z80,
+        votes,
+    }
 }
 
 // Baselines for uniformly random bytes, measured over 4 KB samples, and calibrated
@@ -120,14 +142,24 @@ fn judge(lh: &IsaStats, z: &IsaStats) -> Option<Cpu> {
         && lh.invalid_rate() <= 0.05
         && below_baseline(lh.invalid, lh.instructions, RANDOM_LH_INVALID, LH_SIGMAS)
         && lh.branch_hit_rate() >= 0.85
-        && above_baseline(lh.branch_hits, lh.branches, RANDOM_LH_BRANCH_HITS, LH_SIGMAS);
+        && above_baseline(
+            lh.branch_hits,
+            lh.branches,
+            RANDOM_LH_BRANCH_HITS,
+            LH_SIGMAS,
+        );
     if lh_like {
         return Some(Cpu::Lh5801);
     }
     let z80_like = z.invalid_rate() <= 0.01
         && lh.invalid_rate() >= 0.06
         && z.signature_rate() >= 0.30
-        && above_baseline(z.signatures, z.instructions, RANDOM_Z80_SIGNATURES, Z80_SIGMAS);
+        && above_baseline(
+            z.signatures,
+            z.instructions,
+            RANDOM_Z80_SIGNATURES,
+            Z80_SIGMAS,
+        );
     z80_like.then_some(Cpu::Z80)
 }
 
@@ -248,7 +280,7 @@ const fn lh_main() -> [u8; 256] {
     t[0xAA] = 3; // ldi s,nn
     t[0xBA] = 3; // jmp
     t[0xBE] = 3; // sjp
-    // relative branches, lop, vector calls
+                 // relative branches, lop, vector calls
     let two = [
         0x8E, 0x9E, 0x81, 0x91, 0x83, 0x93, 0x85, 0x95, 0x87, 0x97, 0x89, 0x99, 0x8B, 0x9B, 0x8D,
         0x9D, 0x8F, 0x9F, 0x88, 0xCD, 0xC1, 0xC3, 0xC5, 0xC7, 0xC9, 0xCB, 0xCF,
@@ -271,7 +303,10 @@ const fn lh_fd() -> [u8; 256] {
     let mut k = 0;
     while k < 3 {
         let b = k << 4;
-        let two = [0x01, 0x03, 0x05, 0x07, 0x09, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x8C, 0x0A, 0x40, 0x42, 0x88, 0xCA];
+        let two = [
+            0x01, 0x03, 0x05, 0x07, 0x09, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x8C, 0x0A, 0x40, 0x42,
+            0x88, 0xCA,
+        ];
         let mut i = 0;
         while i < two.len() {
             t[b + two[i]] = 2;
@@ -313,15 +348,30 @@ fn lh5801_decode(code: &[u8]) -> Insn {
         let op2 = byte(code, 1);
         let len = LH_FD[op2 as usize] as usize;
         return if len == 0 {
-            Insn { len: 2, invalid: true, signature: false, branch: None }
+            Insn {
+                len: 2,
+                invalid: true,
+                signature: false,
+                branch: None,
+            }
         } else {
             // Any valid FD form is typical LH5801 (ME1 access, psh/pop, stack moves).
-            Insn { len, invalid: false, signature: true, branch: None }
+            Insn {
+                len,
+                invalid: false,
+                signature: true,
+                branch: None,
+            }
         };
     }
     let len = LH_MAIN[op as usize] as usize;
     if len == 0 {
-        return Insn { len: 1, invalid: true, signature: false, branch: None };
+        return Insn {
+            len: 1,
+            invalid: true,
+            signature: false,
+            branch: None,
+        };
     }
     let e = byte(code, 1) as isize;
     let branch = match op {
@@ -335,7 +385,12 @@ fn lh5801_decode(code: &[u8]) -> Insn {
         op,
         0x9A | 0xBE | 0xBA | 0xCD | 0xB5 | 0x48 | 0x4A | 0x58 | 0x5A | 0x68 | 0x6A | 0xA5 | 0xAE
     );
-    Insn { len, invalid: false, signature, branch }
+    Insn {
+        len,
+        invalid: false,
+        signature,
+        branch,
+    }
 }
 
 // ---- Z80 ----
@@ -347,7 +402,12 @@ fn z80_decode(code: &[u8]) -> Insn {
     if op == 0xDD || op == 0xFD {
         let next = byte(code, 1);
         if next == 0xDD || next == 0xFD {
-            return Insn { len: 1, invalid: true, signature: false, branch: None };
+            return Insn {
+                len: 1,
+                invalid: true,
+                signature: false,
+                branch: None,
+            };
         }
         pre = 1;
         index = next != 0xED;
@@ -364,10 +424,20 @@ fn z80_decode(code: &[u8]) -> Insn {
         let len = pre + if x == 1 && z == 3 { 4 } else { 2 };
         // ld rr,(nn) / (nn),rr and the block moves are typical Z80.
         let signature = valid && ((x == 1 && z == 3) || x == 2);
-        return Insn { len, invalid: !valid, signature, branch: None };
+        return Insn {
+            len,
+            invalid: !valid,
+            signature,
+            branch: None,
+        };
     }
     if op == 0xCB {
-        return Insn { len: pre + if index { 3 } else { 2 }, invalid: false, signature: false, branch: None };
+        return Insn {
+            len: pre + if index { 3 } else { 2 },
+            invalid: false,
+            signature: false,
+            branch: None,
+        };
     }
     let (x, y, z, q, p) = (op >> 6, (op >> 3) & 7, op & 7, (op >> 3) & 1, op >> 4 & 3);
     let disp = |uses_mem: bool| usize::from(index && uses_mem);
@@ -385,39 +455,52 @@ fn z80_decode(code: &[u8]) -> Insn {
             6 => (2 + disp(y == 6), None, y == 7), // ld r,n; ld a,n
             _ => (1, None, false),
         },
-        1 => (1 + disp((y == 6 || z == 6) && !(y == 6 && z == 6)), None, false),
+        1 => (
+            1 + disp((y == 6 || z == 6) && !(y == 6 && z == 6)),
+            None,
+            false,
+        ),
         2 => (1 + disp(z == 6), None, false),
         _ => match z {
-            0 => (1, None, true), // ret cc
+            0 => (1, None, true),           // ret cc
             1 if q == 0 => (1, None, true), // pop
-            1 => (1, None, p == 0), // ret, exx, jp (hl), ld sp,hl
-            2 => (3, None, true), // jp cc,nn
+            1 => (1, None, p == 0),         // ret, exx, jp (hl), ld sp,hl
+            2 => (3, None, true),           // jp cc,nn
             3 => match y {
-                0 => (3, None, true), // jp nn
+                0 => (3, None, true),      // jp nn
                 2 | 3 => (2, None, false), // out (n),a / in a,(n)
-                _ => (1, None, y == 5), // ex de,hl
+                _ => (1, None, y == 5),    // ex de,hl
             },
-            4 => (3, None, true), // call cc,nn
+            4 => (3, None, true),           // call cc,nn
             5 if q == 0 => (1, None, true), // push
-            5 => (3, None, true), // call nn (p != 0 are prefixes, handled above)
+            5 => (3, None, true),           // call nn (p != 0 are prefixes, handled above)
             6 => (2, None, false),
             _ => (1, None, false), // rst
         },
     };
     let branch = branch.map(|b| b + pre as isize);
-    Insn { len: pre + len, invalid: false, signature, branch }
+    Insn {
+        len: pre + len,
+        invalid: false,
+        signature,
+        branch,
+    }
 }
 
 /// Hand-assembled code for tests (here and in `info`).
 #[cfg(test)]
 pub(crate) mod samples {
     /// ldi xh/xl/ul; loop: lda (x); sin x; lop ul,loop; cpi a,0D; bzs +1; inc a; rtn
-    pub const LH5801_BLOCK: [u8; 16] =
-        [0x48, 0x76, 0x4A, 0x00, 0x6A, 0x04, 0x05, 0x41, 0x88, 0x04, 0xB7, 0x0D, 0x8B, 0x01, 0xDD, 0x9A];
+    pub const LH5801_BLOCK: [u8; 16] = [
+        0x48, 0x76, 0x4A, 0x00, 0x6A, 0x04, 0x05, 0x41, 0x88, 0x04, 0xB7, 0x0D, 0x8B, 0x01, 0xDD,
+        0x9A,
+    ];
     /// ld hl,8000; ld b,10; loop: ld a,(hl); cp 20; jr z,+1; inc hl; djnz loop;
     /// call 1000; ret
-    pub const Z80_BLOCK: [u8; 17] =
-        [0x21, 0x00, 0x80, 0x06, 0x10, 0x7E, 0xFE, 0x20, 0x28, 0x01, 0x23, 0x10, 0xF8, 0xCD, 0x00, 0x10, 0xC9];
+    pub const Z80_BLOCK: [u8; 17] = [
+        0x21, 0x00, 0x80, 0x06, 0x10, 0x7E, 0xFE, 0x20, 0x28, 0x01, 0x23, 0x10, 0xF8, 0xCD, 0x00,
+        0x10, 0xC9,
+    ];
 
     pub fn pseudo_random(len: usize, mut seed: u32) -> Vec<u8> {
         (0..len)
@@ -440,7 +523,10 @@ mod tests {
         let code = LH5801_BLOCK.repeat(8);
         let g = guess_cpu(&code);
         assert_eq!(g.cpu, Some(Cpu::Lh5801), "{g:?}");
-        assert_eq!((g.lh5801.invalid, g.lh5801.branches, g.lh5801.branch_hits), (0, 16, 16));
+        assert_eq!(
+            (g.lh5801.invalid, g.lh5801.branches, g.lh5801.branch_hits),
+            (0, 16, 16)
+        );
     }
 
     #[test]
@@ -457,20 +543,37 @@ mod tests {
         let mut data = Vec::new();
         for i in 0..12 {
             if i % 4 == 0 {
-                data.extend(Z80_BLOCK.repeat(WINDOW / Z80_BLOCK.len() + 1).into_iter().take(WINDOW));
+                data.extend(
+                    Z80_BLOCK
+                        .repeat(WINDOW / Z80_BLOCK.len() + 1)
+                        .into_iter()
+                        .take(WINDOW),
+                );
             } else {
                 data.extend(pseudo_random(WINDOW, i));
             }
         }
         let g = guess_cpu(&data);
-        assert_eq!((g.cpu, g.votes.0, g.votes.1), (Some(Cpu::Z80), 0, 3), "{g:?}");
+        assert_eq!(
+            (g.cpu, g.votes.0, g.votes.1),
+            (Some(Cpu::Z80), 0, 3),
+            "{g:?}"
+        );
     }
 
     #[test]
     fn random_bytes_and_padding_are_not_guessed() {
         for seed in 1..20 {
-            assert_eq!(guess_cpu(&pseudo_random(4096, seed)).cpu, None, "seed {seed}");
-            assert_eq!(guess_cpu(&pseudo_random(128, seed)).cpu, None, "seed {seed}");
+            assert_eq!(
+                guess_cpu(&pseudo_random(4096, seed)).cpu,
+                None,
+                "seed {seed}"
+            );
+            assert_eq!(
+                guess_cpu(&pseudo_random(128, seed)).cpu,
+                None,
+                "seed {seed}"
+            );
         }
         assert_eq!(guess_cpu(&[0u8; 600]).cpu, None);
         assert_eq!(guess_cpu(&[0xFFu8; 600]).cpu, None);
@@ -488,9 +591,18 @@ mod tests {
         let main_holes = LH_MAIN.iter().filter(|&&l| l == 0).count() as f64;
         let fd_holes = LH_FD.iter().filter(|&&l| l == 0).count() as f64;
         let p = (main_holes + fd_holes / 256.0) / 256.0;
-        assert!((p - RANDOM_LH_INVALID).abs() < 0.03, "LH5801 hole share {p:.3}");
+        assert!(
+            (p - RANDOM_LH_INVALID).abs() < 0.03,
+            "LH5801 hole share {p:.3}"
+        );
         let g = guess_cpu(&pseudo_random(1 << 16, 7));
-        assert!((g.z80.signature_rate() - RANDOM_Z80_SIGNATURES).abs() < 0.03, "{g:?}");
-        assert!((g.lh5801.branch_hit_rate() - RANDOM_LH_BRANCH_HITS).abs() < 0.05, "{g:?}");
+        assert!(
+            (g.z80.signature_rate() - RANDOM_Z80_SIGNATURES).abs() < 0.03,
+            "{g:?}"
+        );
+        assert!(
+            (g.lh5801.branch_hit_rate() - RANDOM_LH_BRANCH_HITS).abs() < 0.05,
+            "{g:?}"
+        );
     }
 }

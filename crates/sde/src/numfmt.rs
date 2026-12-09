@@ -6,7 +6,10 @@ use std::sync::OnceLock;
 /// plain digits where the platform names none.
 pub fn thousands(n: u64) -> String {
     static SEP: OnceLock<String> = OnceLock::new();
-    group(n, SEP.get_or_init(|| platform_separator().unwrap_or_default()))
+    group(
+        n,
+        SEP.get_or_init(|| platform_separator().unwrap_or_default()),
+    )
 }
 
 fn group(n: u64, sep: &str) -> String {
@@ -45,7 +48,8 @@ fn platform_separator() -> Option<String> {
         }
         let value = CFLocaleGetValue(locale, kCFLocaleGroupingSeparator);
         let mut buf = [0 as c_char; 16];
-        let ok = !value.is_null() && CFStringGetCString(value, buf.as_mut_ptr(), buf.len() as isize, UTF8) != 0;
+        let ok = !value.is_null()
+            && CFStringGetCString(value, buf.as_mut_ptr(), buf.len() as isize, UTF8) != 0;
         CFRelease(locale);
         ok.then(|| CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned())
     }
@@ -62,7 +66,8 @@ fn platform_separator() -> Option<String> {
             return None;
         }
         let p = libc::nl_langinfo_l(libc::THOUSEP, loc);
-        let sep = (!p.is_null()).then(|| std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned());
+        let sep =
+            (!p.is_null()).then(|| std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned());
         libc::freelocale(loc);
         sep
     }
@@ -78,7 +83,14 @@ fn platform_separator() -> Option<String> {
     const LOCALE_STHOUSAND: u32 = 0x0F;
     let mut buf = [0u16; 8];
     // SAFETY: a null name is LOCALE_NAME_USER_DEFAULT; the buffer length is passed.
-    let n = unsafe { GetLocaleInfoEx(std::ptr::null(), LOCALE_STHOUSAND, buf.as_mut_ptr(), buf.len() as i32) };
+    let n = unsafe {
+        GetLocaleInfoEx(
+            std::ptr::null(),
+            LOCALE_STHOUSAND,
+            buf.as_mut_ptr(),
+            buf.len() as i32,
+        )
+    };
     (n > 0).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
 }
 

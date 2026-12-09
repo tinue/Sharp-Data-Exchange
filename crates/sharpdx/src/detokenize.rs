@@ -29,7 +29,11 @@ pub fn detokenize(payload: &[u8], reg: &Registry) -> Result<Vec<String>> {
         // touching PRO/scroll after loading corrupts the program. "#SEGMENT" is the
         // reserved round-trippable marker line for this byte sequence (see
         // `scanner::tokenize`'s handling of it).
-        if payload[pos] == 0xFF && pos + 2 < payload.len() && payload[pos + 1] == 0 && payload[pos + 2] == 0 {
+        if payload[pos] == 0xFF
+            && pos + 2 < payload.len()
+            && payload[pos + 1] == 0
+            && payload[pos + 2] == 0
+        {
             lines.push("#SEGMENT".to_string());
             pos += 3;
             continue;
@@ -41,7 +45,10 @@ pub fn detokenize(payload: &[u8], reg: &Registry) -> Result<Vec<String>> {
         let length = payload[pos + 2] as usize;
         pos += 3;
         if length == 0 {
-            bail!("malformed payload: zero length byte for line {line_no} at offset {}", pos - 1);
+            bail!(
+                "malformed payload: zero length byte for line {line_no} at offset {}",
+                pos - 1
+            );
         }
         let content_end = pos + length - 1; // index of the trailing 0x0D
         if content_end >= payload.len() {
@@ -173,7 +180,9 @@ mod tests {
 
     #[test]
     fn simple_line() {
-        let payload = [0x00u8, 0x0A, 0x0A, 0x22, 0x41, 0x22, 0x3A, 0xF1, 0x87, 0x3A, 0xF1, 0xB3, 0x0D];
+        let payload = [
+            0x00u8, 0x0A, 0x0A, 0x22, 0x41, 0x22, 0x3A, 0xF1, 0x87, 0x3A, 0xF1, 0xB3, 0x0D,
+        ];
         let lines = detokenize(&payload, registry::pc1500()).unwrap();
         assert_eq!(lines, vec!["10 \"A\":CLEAR :WAIT"]);
     }
@@ -200,9 +209,18 @@ mod tests {
     fn line_ending_override() {
         let payload = [0x00u8, 0x0A, 0x01, 0x0D, 0x00, 0x14, 0x01, 0x0D];
         let reg = registry::pc1500();
-        assert_eq!(detokenize_to_text(&payload, reg, LineEnding::Lf).unwrap(), "10\n20\n");
-        assert_eq!(detokenize_to_text(&payload, reg, LineEnding::CrLf).unwrap(), "10\r\n20\r\n");
-        assert_eq!(detokenize_to_text(&payload, reg, LineEnding::Cr).unwrap(), "10\r20\r");
+        assert_eq!(
+            detokenize_to_text(&payload, reg, LineEnding::Lf).unwrap(),
+            "10\n20\n"
+        );
+        assert_eq!(
+            detokenize_to_text(&payload, reg, LineEnding::CrLf).unwrap(),
+            "10\r\n20\r\n"
+        );
+        assert_eq!(
+            detokenize_to_text(&payload, reg, LineEnding::Cr).unwrap(),
+            "10\r20\r"
+        );
     }
 
     #[test]

@@ -76,7 +76,9 @@ pub unsafe extern "C" fn sde_file_kind(
     out_kind: *mut *const c_char,
 ) -> i32 {
     guard(|| {
-        let Some(data) = slice(input, in_len) else { return SDE_ERR_ARGS };
+        let Some(data) = slice(input, in_len) else {
+            return SDE_ERR_ARGS;
+        };
         if out_kind.is_null() {
             return SDE_ERR_ARGS;
         }
@@ -96,9 +98,15 @@ pub unsafe extern "C" fn sde_file_kind(
 /// # Safety
 /// `in`/`in_len` describe a readable buffer; `out` is a writable `SdeFileInfo`.
 #[no_mangle]
-pub unsafe extern "C" fn sde_file_info(input: *const u8, in_len: usize, out: *mut SdeFileInfo) -> i32 {
+pub unsafe extern "C" fn sde_file_info(
+    input: *const u8,
+    in_len: usize,
+    out: *mut SdeFileInfo,
+) -> i32 {
     guard(|| {
-        let Some(data) = slice(input, in_len) else { return SDE_ERR_ARGS };
+        let Some(data) = slice(input, in_len) else {
+            return SDE_ERR_ARGS;
+        };
         if out.is_null() {
             return SDE_ERR_ARGS;
         }
@@ -147,7 +155,9 @@ pub unsafe extern "C" fn sde_payload(
     out_len: *mut usize,
 ) -> i32 {
     guard(|| {
-        let Some(data) = slice(input, in_len) else { return SDE_ERR_ARGS };
+        let Some(data) = slice(input, in_len) else {
+            return SDE_ERR_ARGS;
+        };
         finish_bytes(info::payload(data), out, out_len)
     })
 }
@@ -182,9 +192,15 @@ pub struct SdeTapeImage {
 /// # Safety
 /// `in`/`in_len` describe a readable buffer; `out` is a writable `SdeTapeImage`.
 #[no_mangle]
-pub unsafe extern "C" fn sde_tape_image_info(input: *const u8, in_len: usize, out: *mut SdeTapeImage) -> i32 {
+pub unsafe extern "C" fn sde_tape_image_info(
+    input: *const u8,
+    in_len: usize,
+    out: *mut SdeTapeImage,
+) -> i32 {
     guard(|| {
-        let Some(data) = slice(input, in_len) else { return SDE_ERR_ARGS };
+        let Some(data) = slice(input, in_len) else {
+            return SDE_ERR_ARGS;
+        };
         if out.is_null() {
             return SDE_ERR_ARGS;
         }

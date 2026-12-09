@@ -12,10 +12,16 @@ use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 /// marked `true`.
 pub fn device_names(inputs: bool) -> Result<Vec<(String, bool)>> {
     let host = cpal::default_host();
-    let default = if inputs { host.default_input_device() } else { host.default_output_device() };
+    let default = if inputs {
+        host.default_input_device()
+    } else {
+        host.default_output_device()
+    };
     let default = default.as_ref().and_then(device_name);
     let names = devices(&host, inputs)?.filter_map(|d| device_name(&d));
-    Ok(names.map(|n| (n.clone(), Some(&n) == default.as_ref())).collect())
+    Ok(names
+        .map(|n| (n.clone(), Some(&n) == default.as_ref()))
+        .collect())
 }
 
 /// A device's name, as [`device_names`] lists it.
@@ -33,9 +39,15 @@ pub(crate) fn find_device(inputs: bool, name: &str) -> Result<cpal::Device> {
 
 fn devices(host: &cpal::Host, inputs: bool) -> Result<Box<dyn Iterator<Item = cpal::Device>>> {
     Ok(if inputs {
-        Box::new(host.input_devices().context("cannot list the audio inputs")?)
+        Box::new(
+            host.input_devices()
+                .context("cannot list the audio inputs")?,
+        )
     } else {
-        Box::new(host.output_devices().context("cannot list the audio outputs")?)
+        Box::new(
+            host.output_devices()
+                .context("cannot list the audio outputs")?,
+        )
     })
 }
 
@@ -48,9 +60,13 @@ pub struct Output {
 impl Output {
     /// The output named `name` (as [`device_names`] lists it), or the default output.
     pub fn open(name: Option<&str>) -> Result<Self> {
-        let Some(name) = name else { return Self::open_default() };
+        let Some(name) = name else {
+            return Self::open_default();
+        };
         let device = find_device(false, name)?;
-        let config = device.default_output_config().context("cannot query the audio output")?;
+        let config = device
+            .default_output_config()
+            .context("cannot query the audio output")?;
         Ok(Output { device, config })
     }
 
@@ -59,7 +75,9 @@ impl Output {
         let device = host.default_output_device().ok_or_else(|| {
             anyhow!("no audio output device found (write a WAV file with `sde convert <file> -f wav` instead)")
         })?;
-        let config = device.default_output_config().context("cannot query the audio output")?;
+        let config = device
+            .default_output_config()
+            .context("cannot query the audio output")?;
         Ok(Output { device, config })
     }
 
@@ -89,7 +107,12 @@ impl Output {
         }
     }
 
-    fn run<T>(&self, config: StreamConfig, samples: Vec<f32>, mut progress: impl FnMut(f64)) -> Result<Duration>
+    fn run<T>(
+        &self,
+        config: StreamConfig,
+        samples: Vec<f32>,
+        mut progress: impl FnMut(f64),
+    ) -> Result<Duration>
     where
         T: SizedSample + FromSample<f32>,
     {

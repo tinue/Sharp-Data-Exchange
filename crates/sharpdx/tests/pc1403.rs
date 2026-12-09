@@ -7,19 +7,31 @@ use sharpdx::pc1403::basic::{detokenize_to_text, tokenize};
 use sharpdx::LineEnding;
 
 fn fixture(name: &str) -> Vec<u8> {
-    std::fs::read(format!("{}/tests/fixtures/pc1403/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    std::fs::read(format!(
+        "{}/tests/fixtures/pc1403/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
 }
 
 /// The program lines of a fixture's program area, without the `FF` markers.
 fn ram_lines(stem: &str) -> Vec<u8> {
     let ram = fixture(&format!("{stem}.ram.bin"));
-    assert_eq!((ram[0], ram[ram.len() - 1]), (0xFF, 0xFF), "{stem}: markers");
+    assert_eq!(
+        (ram[0], ram[ram.len() - 1]),
+        (0xFF, 0xFF),
+        "{stem}: markers"
+    );
     ram[1..ram.len() - 1].to_vec()
 }
 
 fn assert_same(stem: &str, got: &[u8], want: &[u8]) {
     if got != want {
-        let at = got.iter().zip(want).position(|(a, b)| a != b).unwrap_or(got.len().min(want.len()));
+        let at = got
+            .iter()
+            .zip(want)
+            .position(|(a, b)| a != b)
+            .unwrap_or(got.len().min(want.len()));
         let from = at.saturating_sub(8);
         panic!(
             "{stem}: sde differs from the ROM at byte {at}\n  sde: {:02X?}\n  ROM: {:02X?}",
@@ -40,7 +52,11 @@ fn tokenize_matches_the_rom() {
         let bas = String::from_utf8(fixture(&format!("{stem}.bas"))).unwrap();
         assert_same(stem, &tokenize(&bas).unwrap(), &ram_lines(stem));
     }
-    assert_same("lowercase", &tokenize(LOWERCASE).unwrap(), &ram_lines("lowercase"));
+    assert_same(
+        "lowercase",
+        &tokenize(LOWERCASE).unwrap(),
+        &ram_lines("lowercase"),
+    );
 }
 
 #[test]
@@ -65,18 +81,33 @@ fn every_keyword_and_abbreviation_of_the_table() {
         let mut want = Vec::new();
         kw.write_to(&mut want);
         assert_eq!(one(kw.name), want, "{}", kw.name);
-        assert_eq!(one(&kw.name.to_ascii_lowercase()), want, "{} in lower case", kw.name);
+        assert_eq!(
+            one(&kw.name.to_ascii_lowercase()),
+            want,
+            "{} in lower case",
+            kw.name
+        );
         if kw.abbrev != kw.name {
             // The table's abbreviation gives the keyword; one letter less gives another.
             assert_eq!(one(&format!("{}.", kw.abbrev)), want, "{}.", kw.abbrev);
             let shorter = &kw.abbrev[..kw.abbrev.len() - 1];
             if !shorter.is_empty() {
-                assert_ne!(one(&format!("{shorter}.")), want, "{shorter}. should not be {}", kw.name);
+                assert_ne!(
+                    one(&format!("{shorter}.")),
+                    want,
+                    "{shorter}. should not be {}",
+                    kw.name
+                );
             }
         } else if kw.name.len() > 1 {
             // No abbreviation: no prefix with a dot gives this keyword.
             for l in 1..kw.name.len() {
-                assert_ne!(one(&format!("{}.", &kw.name[..l])), want, "{}.", &kw.name[..l]);
+                assert_ne!(
+                    one(&format!("{}.", &kw.name[..l])),
+                    want,
+                    "{}.",
+                    &kw.name[..l]
+                );
             }
         }
     }
@@ -94,10 +125,18 @@ fn real_tap_files() {
         // The listing it was made from, except that the PC tool that wrote these drops
         // the space after REM, which the ROM keeps (`50 REM PRINT  X` in quirks.bas).
         let bas = String::from_utf8(fixture(&format!("tap/{stem}.bas"))).unwrap();
-        assert_same(stem, &tokenize(&bas.replace("REM ", "REM")).unwrap(), &f.payload);
+        assert_same(
+            stem,
+            &tokenize(&bas.replace("REM ", "REM")).unwrap(),
+            &f.payload,
+        );
         assert_ne!(tokenize(&bas).unwrap(), f.payload);
         // Written back byte for byte.
-        assert_eq!(build(TapeType::Basic, &f.name, None, None, &f.payload).unwrap(), img, "{stem}");
+        assert_eq!(
+            build(TapeType::Basic, &f.name, None, None, &f.payload).unwrap(),
+            img,
+            "{stem}"
+        );
     }
     assert_eq!(parse(&fixture("tap/CHRONO.tap")).unwrap().name, "CHRONO");
 }
@@ -128,9 +167,16 @@ fn rom_recordings_decode_to_the_rom_bytes() {
         }
         let r = decode(&std::fs::read(&p).unwrap()).unwrap();
         assert!(r.issues.is_empty(), "{p:?}: {:?}", r.issues);
-        assert!(r.files.iter().all(|f| f.format == TapeFormat::Pc1403Ce126p), "{p:?}");
+        assert!(
+            r.files.iter().all(|f| f.format == TapeFormat::Pc1403Ce126p),
+            "{p:?}"
+        );
         let got: Vec<Vec<u8>> = r.files.iter().map(|f| to_image(f).unwrap()).collect();
-        assert_eq!(got, split_taps(&std::fs::read(p.with_extension("tap")).unwrap()), "{p:?}");
+        assert_eq!(
+            got,
+            split_taps(&std::fs::read(p.with_extension("tap")).unwrap()),
+            "{p:?}"
+        );
         seen += 1;
     }
     assert!(seen >= 12);
@@ -143,7 +189,10 @@ fn real_recording_decodes() {
     assert!(r.issues.is_empty(), "{:?}", r.issues);
     assert_eq!(r.files.len(), 1);
     let f = &r.files[0];
-    assert_eq!((f.name.as_str(), f.kind), ("CAL", sharpdx::wav::TapeKind::Basic));
+    assert_eq!(
+        (f.name.as_str(), f.kind),
+        ("CAL", sharpdx::wav::TapeKind::Basic)
+    );
     let text = detokenize_to_text(&f.payload, LineEnding::Lf).unwrap();
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 20);
@@ -157,7 +206,8 @@ fn real_recording_decodes() {
 #[ignore]
 fn write_encoded_fixture_tapes() {
     use sharpdx::wav::{encode, from_image, EncodeOptions};
-    let out = std::path::PathBuf::from(std::env::var("SDE_PC1403_ENCODED").expect("SDE_PC1403_ENCODED"));
+    let out =
+        std::path::PathBuf::from(std::env::var("SDE_PC1403_ENCODED").expect("SDE_PC1403_ENCODED"));
     std::fs::create_dir_all(&out).unwrap();
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pc1403/wav");
     for e in std::fs::read_dir(dir).unwrap() {
@@ -165,8 +215,10 @@ fn write_encoded_fixture_tapes() {
         if p.extension().and_then(|x| x.to_str()) != Some("tap") {
             continue;
         }
-        let files: Vec<_> =
-            split_taps(&std::fs::read(&p).unwrap()).iter().map(|t| from_image(t, None).unwrap()).collect();
+        let files: Vec<_> = split_taps(&std::fs::read(&p).unwrap())
+            .iter()
+            .map(|t| from_image(t, None).unwrap())
+            .collect();
         let wav = encode(&files, &EncodeOptions::default()).unwrap();
         std::fs::write(out.join(p.with_extension("wav").file_name().unwrap()), wav).unwrap();
     }

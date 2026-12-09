@@ -9,13 +9,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
+use crate::verbosity::narrate;
 use sharpdx::detokenize::LineEnding;
 use sharpdx::diskfs::{DirEntry, DiskError, DosTimestamp, FileName, Pattern, Volume};
 use sharpdx::floppy_image::{self, FloppyImage, Side, FILE_SUFFIX};
 use sharpdx::header::{self, FileType};
 use sharpdx::registry::Device;
 use sharpdx::transfer::{self, DiskFileKind, Endpoint, Format, GetSpec, PutKind, PutSpec};
-use crate::verbosity::narrate;
 
 /// A parsed `<image>[:<side>[:<name>]]` argument.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,7 +28,12 @@ pub struct ImageAddr {
 
 impl ImageAddr {
     fn require_side(&self, arg: &str) -> Result<Side> {
-        self.side.ok_or_else(|| anyhow::anyhow!("{arg}: give the disk side, e.g. {}:A:", self.image.display()))
+        self.side.ok_or_else(|| {
+            anyhow::anyhow!(
+                "{arg}: give the disk side, e.g. {}:A:",
+                self.image.display()
+            )
+        })
     }
 }
 
@@ -45,7 +50,11 @@ pub fn parse_image_addr(arg: &str) -> Result<Option<ImageAddr>> {
     let end = at + FILE_SUFFIX.len();
     let (image, rest) = arg.split_at(end);
     if rest.is_empty() {
-        return Ok(Some(ImageAddr { image: image.into(), side: None, name: None }));
+        return Ok(Some(ImageAddr {
+            image: image.into(),
+            side: None,
+            name: None,
+        }));
     }
     let Some(rest) = rest.strip_prefix(':') else {
         return Ok(None); // e.g. "x.floppy.yaml.bak"
@@ -57,7 +66,11 @@ pub fn parse_image_addr(arg: &str) -> Result<Option<ImageAddr>> {
     let side = Side::from_str_ci(side)
         .ok_or_else(|| anyhow::anyhow!("{arg}: disk side must be A or B, got {side:?}"))?;
     let name = (!name.is_empty()).then(|| name.to_string());
-    Ok(Some(ImageAddr { image: image.into(), side: Some(side), name }))
+    Ok(Some(ImageAddr {
+        image: image.into(),
+        side: Some(side),
+        name,
+    }))
 }
 
 fn load(image: &Path) -> Result<FloppyImage> {
@@ -72,8 +85,9 @@ fn save(image: &Path, img: &FloppyImage) -> Result<()> {
 
 /// `sde dir <image>[:<side>[:<pattern>]]`
 pub fn run_dir(target: &str) -> Result<String> {
-    let addr = parse_image_addr(target)?
-        .ok_or_else(|| anyhow::anyhow!("{target}: not a disk image (expected <file>{FILE_SUFFIX}[:A|:B])"))?;
+    let addr = parse_image_addr(target)?.ok_or_else(|| {
+        anyhow::anyhow!("{target}: not a disk image (expected <file>{FILE_SUFFIX}[:A|:B])")
+    })?;
     let img = load(&addr.image)?;
     let pattern = addr.name.as_deref().map(Pattern::parse).transpose()?;
     let sides: Vec<Side> = match addr.side {
@@ -85,7 +99,11 @@ pub fn run_dir(target: &str) -> Result<String> {
         if i > 0 {
             out.push('\n');
         }
-        out.push_str(&format!("Disk \"{}\" ({}), side {side}\n", img.disk_name, addr.image.display()));
+        out.push_str(&format!(
+            "Disk \"{}\" ({}), side {side}\n",
+            img.disk_name,
+            addr.image.display()
+        ));
         let vol = match Volume::open_floppy_side(img.side(side)) {
             Ok(v) => v,
             Err(DiskError::NotFormatted) => {
@@ -155,10 +173,18 @@ pub struct DiskGetOptions {
 }
 
 /// `sde get <image>:<side>:<name|pattern> [output]`
-pub fn run_get_disk(arg: &str, addr: &ImageAddr, output: Option<&str>, o: &DiskGetOptions) -> Result<String> {
+pub fn run_get_disk(
+    arg: &str,
+    addr: &ImageAddr,
+    output: Option<&str>,
+    o: &DiskGetOptions,
+) -> Result<String> {
     let side = addr.require_side(arg)?;
     let Some(name) = addr.name.as_deref() else {
-        bail!("{arg}: give the file to get, e.g. {}:{side}:PROG.BAS", addr.image.display());
+        bail!(
+            "{arg}: give the file to get, e.g. {}:{side}:PROG.BAS",
+            addr.image.display()
+        );
     };
     let img = load(&addr.image)?;
     let vol = Volume::open_floppy_side(img.side(side))?;
@@ -177,19 +203,33 @@ pub fn run_get_disk(arg: &str, addr: &ImageAddr, output: Option<&str>, o: &DiskG
 /// last `:` is an existing folder.
 pub fn parse_dir_addr(arg: &str) -> Option<(PathBuf, String)> {
     let (dir, name) = arg.rsplit_once(':')?;
-    let dir = if dir.is_empty() { Path::new(".") } else { Path::new(dir) };
-    (dir.is_dir() && !name.is_empty() && !name.contains(['/', '\\'])).then(|| (dir.to_path_buf(), name.to_string()))
+    let dir = if dir.is_empty() {
+        Path::new(".")
+    } else {
+        Path::new(dir)
+    };
+    (dir.is_dir() && !name.is_empty() && !name.contains(['/', '\\']))
+        .then(|| (dir.to_path_buf(), name.to_string()))
 }
 
 /// `sde get <folder>:<name|pattern> [output]`: files off a host drive. Only 8.3 names are
 /// seen, as the emulator's drive sees them; case is ignored.
-pub fn run_get_dir(dir: &Path, name: &str, output: Option<&str>, o: &DiskGetOptions) -> Result<String> {
+pub fn run_get_dir(
+    dir: &Path,
+    name: &str,
+    output: Option<&str>,
+    o: &DiskGetOptions,
+) -> Result<String> {
     let pattern = Pattern::parse(name)?;
     let mut found: Vec<(FileName, PathBuf)> = Vec::new();
     for entry in std::fs::read_dir(dir).with_context(|| format!("cannot read {}", dir.display()))? {
         let entry = entry?;
-        let Some(host) = entry.file_name().to_str().map(str::to_string) else { continue };
-        let Ok(n) = FileName::parse(&host) else { continue };
+        let Some(host) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        let Ok(n) = FileName::parse(&host) else {
+            continue;
+        };
         if pattern.matches(&n) && entry.file_type()?.is_file() {
             found.push((n, entry.path()));
         }
@@ -201,8 +241,12 @@ pub fn run_get_dir(dir: &Path, name: &str, output: Option<&str>, o: &DiskGetOpti
     let out_dir = get_out_dir(output, Pattern::is_wildcard(name))?;
     let mut msgs = Vec::new();
     for (n, path) in &found {
-        let stored = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-        narrate(o.verbose, format!("{n}: {} bytes on the host drive", stored.len()));
+        let stored =
+            std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+        narrate(
+            o.verbose,
+            format!("{n}: {} bytes on the host drive", stored.len()),
+        );
         msgs.push(get_one(n, &stored, out_dir.as_deref(), output, o)?);
     }
     Ok(msgs.join("\n"))
@@ -212,7 +256,9 @@ pub fn run_get_dir(dir: &Path, name: &str, output: Option<&str>, o: &DiskGetOpti
 fn get_out_dir(output: Option<&str>, wildcard: bool) -> Result<Option<PathBuf>> {
     Ok(match output {
         Some(p) if Path::new(p).is_dir() => Some(PathBuf::from(p)),
-        Some(p) if wildcard => bail!("{p}: with a wildcard the output must be an existing directory"),
+        Some(p) if wildcard => {
+            bail!("{p}: with a wildcard the output must be an existing directory")
+        }
         Some(_) => None,
         None => Some(PathBuf::from(".")),
     })
@@ -223,7 +269,9 @@ fn disk_file_device(stored: &[u8]) -> Option<Device> {
     if sharpdx::pc1403::disk::is_disk_file(stored) {
         return Some(Device::Pc1403);
     }
-    header::find(stored).filter(|h| h.offset == 0).map(|h| h.device)
+    header::find(stored)
+        .filter(|h| h.offset == 0)
+        .map(|h| h.device)
 }
 
 /// One file got off a disk or host drive, written to `out_dir` or `output`.
@@ -252,7 +300,11 @@ fn get_one(
     } else if device == Some(Device::Pc1403) && stored_device.is_none() {
         pc1403_text(name, stored, o)?
     } else {
-        let spec = GetSpec { format: o.format, skip_header: o.skip_header, eol: o.eol };
+        let spec = GetSpec {
+            format: o.format,
+            skip_header: o.skip_header,
+            eol: o.eol,
+        };
         let x = transfer::extract(stored, &spec).with_context(|| name.to_string())?;
         for note in &x.notes {
             eprintln!("WARNING: {name}: {note}");
@@ -268,14 +320,35 @@ fn get_one(
 }
 
 /// A PC-1403 text file (`SAVE …,A`, `PRINT#`) in host characters; `-f binary` keeps it.
-fn pc1403_text(name: &FileName, stored: &[u8], o: &DiskGetOptions) -> Result<(Vec<u8>, String, String)> {
+fn pc1403_text(
+    name: &FileName,
+    stored: &[u8],
+    o: &DiskGetOptions,
+) -> Result<(Vec<u8>, String, String)> {
     if o.format == Some(Format::Binary) {
-        return Ok((stored.to_vec(), name.to_string(), "PC-1403 text, unchanged".into()));
+        return Ok((
+            stored.to_vec(),
+            name.to_string(),
+            "PC-1403 text, unchanged".into(),
+        ));
     }
-    let text = sharpdx::pc1403::disk::text_to_host(stored, o.eol.as_str()).with_context(|| name.to_string())?;
+    let text = sharpdx::pc1403::disk::text_to_host(stored, o.eol.as_str())
+        .with_context(|| name.to_string())?;
     let listing = sharpdx::detect::detect(text.as_bytes()) == sharpdx::detect::Content::AsciiBasic;
-    let host = if listing && name.ext() == "BAS" { format!("{}.bas", name.stem()) } else { name.to_string() };
-    Ok((text.into_bytes(), host, if listing { "PC-1403 listing".into() } else { "PC-1403 text".into() }))
+    let host = if listing && name.ext() == "BAS" {
+        format!("{}.bas", name.stem())
+    } else {
+        name.to_string()
+    };
+    Ok((
+        text.into_bytes(),
+        host,
+        if listing {
+            "PC-1403 listing".into()
+        } else {
+            "PC-1403 text".into()
+        },
+    ))
 }
 
 /// Host file name for a file got from the disk: the stored stem, and for BASIC the host
@@ -286,10 +359,14 @@ fn host_name_for(name: &FileName, x: &transfer::Extracted) -> String {
     let file_type = x.header.as_ref().map(|h| h.file_type);
     let ext = match file_type {
         _ if x.content == sharpdx::detect::Content::Pc1403Basic => x.ext.to_string(),
-        _ if x.content == sharpdx::detect::Content::Pc1403Machine && name.ext().is_empty() => x.ext.to_string(),
+        _ if x.content == sharpdx::detect::Content::Pc1403Machine && name.ext().is_empty() => {
+            x.ext.to_string()
+        }
         Some(FileType::Basic) => x.ext.to_string(),
         None if x.content == sharpdx::detect::Content::AsciiBasic => x.ext.to_string(),
-        Some(FileType::Machine) if name.ext().is_empty() => sharpdx::filename::MACHINE_EXT.to_string(),
+        Some(FileType::Machine) if name.ext().is_empty() => {
+            sharpdx::filename::MACHINE_EXT.to_string()
+        }
         _ => name.ext(),
     };
     if ext.is_empty() {
@@ -341,18 +418,29 @@ pub fn run_put_disk(
     let mut msgs = Vec::new();
     for p in &puts {
         // The CE-140F has no clock: the PC-1403's files carry no time stamp.
-        let ts = if p.device == Some(Device::Pc1403) { DosTimestamp::default() } else { ts };
+        let ts = if p.device == Some(Device::Pc1403) {
+            DosTimestamp::default()
+        } else {
+            ts
+        };
         vol.write(&p.name, &p.out.bytes, ts, o.force)?;
         msgs.push(p.report());
     }
     let free = vol.free_bytes();
 
     if o.dry_run {
-        return Ok(format!("{}\nDry run: {} not changed", msgs.join("\n"), addr.image.display()));
+        return Ok(format!(
+            "{}\nDry run: {} not changed",
+            msgs.join("\n"),
+            addr.image.display()
+        ));
     }
     *img.side_mut(side) = side_bytes;
     save(&addr.image, &img)?;
-    msgs.push(format!("{} side {side}: {free} bytes free", addr.image.display()));
+    msgs.push(format!(
+        "{} side {side}: {free} bytes free",
+        addr.image.display()
+    ));
     Ok(msgs.join("\n"))
 }
 
@@ -367,16 +455,25 @@ pub fn run_put_dir(
     config: &sharpdx::config::Config,
 ) -> Result<String> {
     let target = format!("host drive {}", dir.display());
-    let puts = prepare_disk_puts(inputs, None, "rename it to an 8.3 name (NAME.EXT) first", o, config, &target)?;
+    let puts = prepare_disk_puts(
+        inputs,
+        None,
+        "rename it to an 8.3 name (NAME.EXT) first",
+        o,
+        config,
+        &target,
+    )?;
     let mut msgs = Vec::new();
     for p in &puts {
         let path = host_disk_path(dir, &p.name, o.force)?;
         if !o.dry_run {
             if path.exists() {
                 // --force replaces a write-protected file too, as on a floppy.
-                std::fs::remove_file(&path).with_context(|| format!("cannot replace {}", path.display()))?;
+                std::fs::remove_file(&path)
+                    .with_context(|| format!("cannot replace {}", path.display()))?;
             }
-            std::fs::write(&path, &p.out.bytes).with_context(|| format!("cannot write {}", path.display()))?;
+            std::fs::write(&path, &p.out.bytes)
+                .with_context(|| format!("cannot write {}", path.display()))?;
         }
         msgs.push(p.report());
     }
@@ -394,7 +491,9 @@ fn host_disk_path(dir: &Path, name: &FileName, force: bool) -> Result<PathBuf> {
     for entry in std::fs::read_dir(dir).with_context(|| format!("cannot read {}", dir.display()))? {
         let entry = entry?;
         let file_name = entry.file_name();
-        let Some(n) = file_name.to_str() else { continue };
+        let Some(n) = file_name.to_str() else {
+            continue;
+        };
         if n.eq_ignore_ascii_case(&wanted) && entry.file_type()?.is_file() {
             // The exact upper-case spelling wins, as on Calc-U-1600's host drive.
             if existing.is_none() || n == wanted {
@@ -402,10 +501,16 @@ fn host_disk_path(dir: &Path, name: &FileName, force: bool) -> Result<PathBuf> {
             }
         }
     }
-    let Some(path) = existing else { return Ok(dir.join(wanted)) };
+    let Some(path) = existing else {
+        return Ok(dir.join(wanted));
+    };
     if !force {
         let protected = std::fs::metadata(&path)?.permissions().readonly();
-        let e = if protected { DiskError::Protected(wanted) } else { DiskError::Exists(wanted) };
+        let e = if protected {
+            DiskError::Protected(wanted)
+        } else {
+            DiskError::Exists(wanted)
+        };
         return Err(anyhow::Error::from(e).context(path.display().to_string()));
     }
     Ok(path)
@@ -422,7 +527,13 @@ struct DiskPut {
 
 impl DiskPut {
     fn report(&self) -> String {
-        format!("{} -> {} ({}, {} bytes)", self.input, self.name, describe_put(self.out.kind), self.out.bytes.len())
+        format!(
+            "{} -> {} ({}, {} bytes)",
+            self.input,
+            self.name,
+            describe_put(self.out.kind),
+            self.out.bytes.len()
+        )
     }
 }
 
@@ -453,14 +564,22 @@ fn prepare_disk_puts(
         let decision = if o.raw {
             None
         } else {
-            let d = sharpdx::decide::decide_device(&kind, &raw, o.device, None, &DISK_COMPUTERS, &[], config)
-                .map_err(|e| {
-                    if kind.certain_device() == Some(Device::Pc1500) {
-                        anyhow::anyhow!("{input}: a PC-1500 file; the PC-1500 has no disk drive")
-                    } else {
-                        e.context(input.clone())
-                    }
-                })?;
+            let d = sharpdx::decide::decide_device(
+                &kind,
+                &raw,
+                o.device,
+                None,
+                &DISK_COMPUTERS,
+                &[],
+                config,
+            )
+            .map_err(|e| {
+                if kind.certain_device() == Some(Device::Pc1500) {
+                    anyhow::anyhow!("{input}: a PC-1500 file; the PC-1500 has no disk drive")
+                } else {
+                    e.context(input.clone())
+                }
+            })?;
             eprintln!("{input}: {} → {} → {target}", kind.describe(), d.describe());
             for line in &d.detail {
                 narrate(o.verbose, format!("  {line}"));
@@ -476,7 +595,8 @@ fn prepare_disk_puts(
             raw: o.raw,
             endpoint: Endpoint::Disk,
         };
-        let out = transfer::build_put(&raw, h.as_ref(), kind.content, &spec).with_context(|| input.clone())?;
+        let out = transfer::build_put(&raw, h.as_ref(), kind.content, &spec)
+            .with_context(|| input.clone())?;
         let name = match name {
             Some(n) => FileName::parse(n)?,
             None => default_disk_name(&input, out.kind, &out.bytes, name_hint)?,
@@ -486,13 +606,24 @@ fn prepare_disk_puts(
         }
         let tokenized_basic = match out.kind {
             PutKind::TokenizedBasic => true,
-            PutKind::AsIs => matches!(transfer::classify_disk_file(&out.bytes), DiskFileKind::Basic { .. }),
+            PutKind::AsIs => matches!(
+                transfer::classify_disk_file(&out.bytes),
+                DiskFileKind::Basic { .. }
+            ),
             _ => false,
         };
         if tokenized_basic {
-            narrate(o.verbose, format!("{name} holds tokenized BASIC; BASIC is .BAS in both forms"));
+            narrate(
+                o.verbose,
+                format!("{name} holds tokenized BASIC; BASIC is .BAS in both forms"),
+            );
         }
-        puts.push(DiskPut { input, name, out, device: decision });
+        puts.push(DiskPut {
+            input,
+            name,
+            out,
+            device: decision,
+        });
     }
     Ok(puts)
 }
@@ -515,14 +646,24 @@ fn default_disk_name(input: &str, kind: PutKind, bytes: &[u8], hint: &str) -> Re
     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let host_ext = p.extension().and_then(|s| s.to_str());
     let ext = transfer::disk_ext_for(kind, bytes, host_ext);
-    let name = if ext.is_empty() { stem.to_string() } else { format!("{stem}.{ext}") };
+    let name = if ext.is_empty() {
+        stem.to_string()
+    } else {
+        format!("{stem}.{ext}")
+    };
     FileName::parse(&name).map_err(|e| anyhow::anyhow!("{input}: {e}; {hint}"))
 }
 
 fn now_timestamp() -> DosTimestamp {
     use chrono::{Datelike, Timelike};
     let now = chrono::Local::now();
-    DosTimestamp::new(now.month() as u8, now.day() as u8, now.hour() as u8, now.minute() as u8, now.second() as u8)
+    DosTimestamp::new(
+        now.month() as u8,
+        now.day() as u8,
+        now.hour() as u8,
+        now.minute() as u8,
+        now.second() as u8,
+    )
 }
 
 // ── del ─────────────────────────────────────────────────────────────────
@@ -532,11 +673,18 @@ pub fn run_del(targets: &[String], force: bool, dry_run: bool, verbose: bool) ->
     // Group by image (keeping order) so each image is read and written once.
     let mut by_image: BTreeMap<PathBuf, Vec<(String, Side, String)>> = BTreeMap::new();
     for t in targets {
-        let addr = parse_image_addr(t)?
-            .ok_or_else(|| anyhow::anyhow!("{t}: not a disk image address (<file>{FILE_SUFFIX}:A:NAME)"))?;
+        let addr = parse_image_addr(t)?.ok_or_else(|| {
+            anyhow::anyhow!("{t}: not a disk image address (<file>{FILE_SUFFIX}:A:NAME)")
+        })?;
         let side = addr.require_side(t)?;
-        let name = addr.name.clone().ok_or_else(|| anyhow::anyhow!("{t}: give the file(s) to delete"))?;
-        by_image.entry(addr.image).or_default().push((t.clone(), side, name));
+        let name = addr
+            .name
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("{t}: give the file(s) to delete"))?;
+        by_image
+            .entry(addr.image)
+            .or_default()
+            .push((t.clone(), side, name));
     }
 
     let mut msgs = Vec::new();
@@ -552,7 +700,11 @@ pub fn run_del(targets: &[String], force: bool, dry_run: bool, verbose: bool) ->
             for e in &entries {
                 vol.delete(e, force)?;
                 narrate(verbose, format!("{}: freed {} bytes", e.name, e.size));
-                msgs.push(format!("Deleted {} from {} side {side}", e.name, image.display()));
+                msgs.push(format!(
+                    "Deleted {} from {} side {side}",
+                    e.name,
+                    image.display()
+                ));
             }
             *img.side_mut(side) = bytes;
         }
@@ -571,16 +723,29 @@ mod tests {
     use super::*;
 
     fn addr(image: &str, side: Option<Side>, name: Option<&str>) -> Option<ImageAddr> {
-        Some(ImageAddr { image: image.into(), side, name: name.map(str::to_string) })
+        Some(ImageAddr {
+            image: image.into(),
+            side,
+            name: name.map(str::to_string),
+        })
     }
 
     #[test]
     fn image_addresses() {
         let p = |s| parse_image_addr(s).unwrap();
         assert_eq!(p("d.floppy.yaml"), addr("d.floppy.yaml", None, None));
-        assert_eq!(p("d.floppy.yaml:a"), addr("d.floppy.yaml", Some(Side::A), None));
-        assert_eq!(p("d.floppy.yaml:B:"), addr("d.floppy.yaml", Some(Side::B), None));
-        assert_eq!(p("dir/D.Floppy.YAML:A:prog.bas"), addr("dir/D.Floppy.YAML", Some(Side::A), Some("prog.bas")));
+        assert_eq!(
+            p("d.floppy.yaml:a"),
+            addr("d.floppy.yaml", Some(Side::A), None)
+        );
+        assert_eq!(
+            p("d.floppy.yaml:B:"),
+            addr("d.floppy.yaml", Some(Side::B), None)
+        );
+        assert_eq!(
+            p("dir/D.Floppy.YAML:A:prog.bas"),
+            addr("dir/D.Floppy.YAML", Some(Side::A), Some("prog.bas"))
+        );
         assert_eq!(
             p(r"C:\disks\d.floppy.yaml:A:*.BAS"),
             addr(r"C:\disks\d.floppy.yaml", Some(Side::A), Some("*.BAS"))
@@ -595,16 +760,42 @@ mod tests {
     fn host_names() {
         let n = |s| FileName::parse(s).unwrap();
         let x = |bytes: &[u8], format| {
-            transfer::extract(bytes, &GetSpec { format, skip_header: false, eol: LineEnding::Lf }).unwrap()
+            transfer::extract(
+                bytes,
+                &GetSpec {
+                    format,
+                    skip_header: false,
+                    eol: LineEnding::Lf,
+                },
+            )
+            .unwrap()
         };
         let mut basic = header::build(Device::Pc1600, None, 4);
         basic.extend_from_slice(&[0x00, 0x0A, 0x01, 0x0D]);
-        assert_eq!(host_name_for(&n("GLOBUS.BAS"), &x(&basic, None)), "GLOBUS.bas");
-        assert_eq!(host_name_for(&n("GLOBUS.BAS"), &x(&basic, Some(Format::Binary))), "GLOBUS.bbas");
-        assert_eq!(host_name_for(&n("SYS.CFG"), &x(b"A=1\r\n\x1A", None)), "SYS.CFG");
-        assert_eq!(host_name_for(&n("README"), &x(b"hello\r\n\x1A", None)), "README");
-        assert_eq!(host_name_for(&n("OLD"), &x(b"10 PRINT\r\n\x1A", None)), "OLD.bas");
-        assert_eq!(host_name_for(&n("OLD"), &x(b"10 PRINT\r\n\x1A", Some(Format::Binary))), "OLD.bas");
+        assert_eq!(
+            host_name_for(&n("GLOBUS.BAS"), &x(&basic, None)),
+            "GLOBUS.bas"
+        );
+        assert_eq!(
+            host_name_for(&n("GLOBUS.BAS"), &x(&basic, Some(Format::Binary))),
+            "GLOBUS.bbas"
+        );
+        assert_eq!(
+            host_name_for(&n("SYS.CFG"), &x(b"A=1\r\n\x1A", None)),
+            "SYS.CFG"
+        );
+        assert_eq!(
+            host_name_for(&n("README"), &x(b"hello\r\n\x1A", None)),
+            "README"
+        );
+        assert_eq!(
+            host_name_for(&n("OLD"), &x(b"10 PRINT\r\n\x1A", None)),
+            "OLD.bas"
+        );
+        assert_eq!(
+            host_name_for(&n("OLD"), &x(b"10 PRINT\r\n\x1A", Some(Format::Binary))),
+            "OLD.bas"
+        );
     }
 
     #[test]
@@ -628,21 +819,57 @@ mod tests {
         };
 
         // Dry run writes nothing; then a new file is tokenized, upper-case.
-        run_put_dir(&inputs, &s3, &o(None, false, true), &sharpdx::config::Config::from_text("")).unwrap();
+        run_put_dir(
+            &inputs,
+            &s3,
+            &o(None, false, true),
+            &sharpdx::config::Config::from_text(""),
+        )
+        .unwrap();
         assert_eq!(std::fs::read_dir(&s3).unwrap().count(), 0);
-        run_put_dir(&inputs, &s3, &o(None, false, false), &sharpdx::config::Config::from_text("")).unwrap();
+        run_put_dir(
+            &inputs,
+            &s3,
+            &o(None, false, false),
+            &sharpdx::config::Config::from_text(""),
+        )
+        .unwrap();
         let stored = std::fs::read(s3.join("PROG.BAS")).unwrap();
-        assert!(matches!(transfer::classify_disk_file(&stored), DiskFileKind::Basic { .. }));
+        assert!(matches!(
+            transfer::classify_disk_file(&stored),
+            DiskFileKind::Basic { .. }
+        ));
 
         // An existing file (any case) needs --force and keeps its host spelling.
         std::fs::rename(s3.join("PROG.BAS"), s3.join("prog.bas")).unwrap();
-        let e = run_put_dir(&inputs, &s3, &o(None, false, false), &sharpdx::config::Config::from_text("")).unwrap_err();
-        assert!(matches!(e.downcast_ref::<DiskError>(), Some(DiskError::Exists(_))), "{e:#}");
-        run_put_dir(&inputs, &s3, &o(Some(Format::Ascii), true, false), &sharpdx::config::Config::from_text("")).unwrap();
-        let names: Vec<_> = std::fs::read_dir(&s3).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let e = run_put_dir(
+            &inputs,
+            &s3,
+            &o(None, false, false),
+            &sharpdx::config::Config::from_text(""),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(e.downcast_ref::<DiskError>(), Some(DiskError::Exists(_))),
+            "{e:#}"
+        );
+        run_put_dir(
+            &inputs,
+            &s3,
+            &o(Some(Format::Ascii), true, false),
+            &sharpdx::config::Config::from_text(""),
+        )
+        .unwrap();
+        let names: Vec<_> = std::fs::read_dir(&s3)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
         assert_eq!(names, ["prog.bas"]);
         // -f ascii stores the listing (CP437, CRLF, 1A).
-        assert_eq!(std::fs::read(s3.join("prog.bas")).unwrap(), b"10 PRINT \"HI\"\r\n\x1A");
+        assert_eq!(
+            std::fs::read(s3.join("prog.bas")).unwrap(),
+            b"10 PRINT \"HI\"\r\n\x1A"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 }

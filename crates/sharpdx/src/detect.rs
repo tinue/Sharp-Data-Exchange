@@ -82,7 +82,9 @@ pub fn detect_from_header(header: Option<&header::ParsedHeader>, data: &[u8]) ->
                     unreachable!("PC-1600 headers never decode to Reserve/Variables")
                 }
             },
-            Device::Pc1403 | Device::Pc1401 => unreachable!("header::find never returns a PC-1403 header"),
+            Device::Pc1403 | Device::Pc1401 => {
+                unreachable!("header::find never returns a PC-1403 header")
+            }
         };
     }
     if crate::pc1403::disk::is_disk_file(data) {
@@ -100,9 +102,15 @@ pub fn detect_from_header(header: Option<&header::ParsedHeader>, data: &[u8]) ->
         };
     }
     let first_line = first_non_blank_line(data);
-    if first_line.as_deref().is_some_and(|l| l.starts_with(crate::reserve::MARKER)) {
+    if first_line
+        .as_deref()
+        .is_some_and(|l| l.starts_with(crate::reserve::MARKER))
+    {
         Content::Ce158Reserve
-    } else if first_line.as_deref().is_some_and(|l| l.starts_with(crate::variables::MARKER)) {
+    } else if first_line
+        .as_deref()
+        .is_some_and(|l| l.starts_with(crate::variables::MARKER))
+    {
         Content::Ce158Variables
     } else if looks_like_ascii_basic(data) {
         Content::AsciiBasic
@@ -120,12 +128,16 @@ fn first_non_blank_line(data: &[u8]) -> Option<String> {
         return None;
     }
     let text = crate::cp437::decode(data);
-    text.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_string)
+    text.lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(str::to_string)
 }
 
 /// Control bytes other than TAB/LF/CR/SUB, i.e. the data is binary, not text.
 fn has_binary_controls(data: &[u8]) -> bool {
-    data.iter().any(|&b| b < 0x20 && !matches!(b, 0x09 | 0x0A | 0x0D | 0x1A))
+    data.iter()
+        .any(|&b| b < 0x20 && !matches!(b, 0x09 | 0x0A | 0x0D | 0x1A))
 }
 
 fn looks_like_ascii_basic(data: &[u8]) -> bool {
@@ -230,8 +242,14 @@ mod tests {
     #[test]
     fn ascii_listing() {
         assert_eq!(detect(b"10 PRINT \"HI\"\n20 END\n"), Content::AsciiBasic);
-        assert_eq!(detect(b"10 PRINT \"HI\"\r\n20 END\r\n\x1A"), Content::AsciiBasic);
-        assert_eq!(detect(b"   10 \"A\":CLEAR\n  20 GOTO 10\n"), Content::AsciiBasic);
+        assert_eq!(
+            detect(b"10 PRINT \"HI\"\r\n20 END\r\n\x1A"),
+            Content::AsciiBasic
+        );
+        assert_eq!(
+            detect(b"   10 \"A\":CLEAR\n  20 GOTO 10\n"),
+            Content::AsciiBasic
+        );
     }
 
     #[test]
@@ -252,7 +270,10 @@ mod tests {
         assert_eq!(detect(b"    10 PRINT\n"), Content::AsciiBasic);
         assert_eq!(detect(b"10\tPRINT\n"), Content::AsciiBasic);
         // #SEGMENT restarts line numbers; decreasing numbers are fine.
-        assert_eq!(detect(b"10 GOSUB \"A\"\n20 END\n#SEGMENT\n10 \"A\" RETURN\n"), Content::AsciiBasic);
+        assert_eq!(
+            detect(b"10 GOSUB \"A\"\n20 END\n#SEGMENT\n10 \"A\" RETURN\n"),
+            Content::AsciiBasic
+        );
     }
 
     #[test]
@@ -260,15 +281,24 @@ mod tests {
         // Statements lined up in a column (PC-1403 samples bljack.bas, maulwurf.bas).
         let bas = b"10    rem Black Jack\n20    clear :wait 50\n   40    B=1\n100   end\n";
         assert_eq!(detect(bas), Content::AsciiBasic);
-        assert_eq!(detect(b"3140  \",\" clear\n3150  dim A(7)\n"), Content::AsciiBasic);
+        assert_eq!(
+            detect(b"3140  \",\" clear\n3150  dim A(7)\n"),
+            Content::AsciiBasic
+        );
         assert_eq!(detect(b"10  PRINT\n"), Content::AsciiBasic);
         // CP437 (not UTF-8) listing with a padded line: pq.bas.
-        assert_eq!(detect(b"4700  \"L\" input P:print \xFB(P)\r\n"), Content::AsciiBasic);
+        assert_eq!(
+            detect(b"4700  \"L\" input P:print \xFB(P)\r\n"),
+            Content::AsciiBasic
+        );
     }
 
     #[test]
     fn text_detection() {
-        assert_eq!(detect("; Z80 source\n\tLD A,0 ; Grüße\r\n".as_bytes()), Content::Text);
+        assert_eq!(
+            detect("; Z80 source\n\tLD A,0 ; Grüße\r\n".as_bytes()),
+            Content::Text
+        );
         assert_eq!(detect("\u{FEFF}KEY=VALUE\n".as_bytes()), Content::Text);
         // Outside the Sharp character set -> not text.
         assert_eq!(detect("snow \u{2603}\n".as_bytes()), Content::Unknown);
@@ -291,7 +321,10 @@ mod tests {
     #[test]
     fn headerless_tokenized_is_unknown() {
         // LineLengthTest.bin style: starts 00 0A 07 22 ...
-        assert_eq!(detect(&[0x00, 0x0A, 0x07, 0x22, 0x41, 0x22, 0xF1, 0xB3, 0x30, 0x0D]), Content::Unknown);
+        assert_eq!(
+            detect(&[0x00, 0x0A, 0x07, 0x22, 0x41, 0x22, 0xF1, 0xB3, 0x30, 0x0D]),
+            Content::Unknown
+        );
     }
 
     #[test]

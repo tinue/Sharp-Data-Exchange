@@ -5,8 +5,8 @@
 //! by the CLI (the `sde` crate) and the C ABI (the `sharpdx-ffi` crate).
 
 pub mod bcd;
-pub mod cpu_guess;
 pub mod cp437;
+pub mod cpu_guess;
 pub mod decide;
 pub mod detect;
 pub mod detokenize;
@@ -27,16 +27,16 @@ pub mod wav;
 
 mod abbrev;
 pub mod convert;
-/// Host-file ⇄ device-bytes conversion shared by every transfer target.
-pub mod transfer;
 /// File names on the host and on the devices (extensions, synthesized names), shared by
 /// [`transfer`] and `sde`'s `get`/`put`.
 pub mod filename;
+/// Host-file ⇄ device-bytes conversion shared by every transfer target.
+pub mod transfer;
 
-/// Calc-U-1600 `.floppy.yaml` container (two 64 KB sides).
-pub mod floppy_image;
 /// PC-1600 FAT filesystem on a CE-1600F floppy side.
 pub mod diskfs;
+/// Calc-U-1600 `.floppy.yaml` container (two 64 KB sides).
+pub mod floppy_image;
 
 /// Per-user config file (`~/.sderc`): `sde`'s defaults, which also steer the
 /// decisions in [`decide`] and [`info`].

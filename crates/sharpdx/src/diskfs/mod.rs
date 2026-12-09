@@ -97,7 +97,10 @@ pub enum DiskError {
     NotFound(String),
     Exists(String),
     Protected(String),
-    DiskFull { needed: usize, free: usize },
+    DiskFull {
+        needed: usize,
+        free: usize,
+    },
     DirectoryFull,
     BadName(String),
     Corrupt(String),
@@ -147,10 +150,14 @@ impl DirEntry {
 
     /// `P`, `I`, `H` for the protect / unknown / hidden attribute bits, `-` when clear.
     pub fn attr_letters(&self) -> String {
-        [(ATTR_PROTECTED, 'P'), (ATTR_UNKNOWN_I, 'I'), (ATTR_HIDDEN, 'H')]
-            .iter()
-            .map(|&(bit, c)| if self.attr & bit != 0 { c } else { '-' })
-            .collect()
+        [
+            (ATTR_PROTECTED, 'P'),
+            (ATTR_UNKNOWN_I, 'I'),
+            (ATTR_HIDDEN, 'H'),
+        ]
+        .iter()
+        .map(|&(bit, c)| if self.attr & bit != 0 { c } else { '-' })
+        .collect()
     }
 }
 
@@ -229,7 +236,10 @@ impl<B: AsRef<[u8]>> Volume<B> {
     }
 
     pub fn glob(&self, pattern: &Pattern) -> Vec<DirEntry> {
-        self.list().into_iter().filter(|e| pattern.matches(&e.name)).collect()
+        self.list()
+            .into_iter()
+            .filter(|e| pattern.matches(&e.name))
+            .collect()
     }
 
     /// The entries a user-given name or wildcard pattern selects; `NotFound` if none.
@@ -242,7 +252,9 @@ impl<B: AsRef<[u8]>> Volume<B> {
             Ok(found)
         } else {
             let n = FileName::parse(name_or_pattern)?;
-            Ok(vec![self.find(&n).ok_or_else(|| DiskError::NotFound(n.to_string()))?])
+            Ok(vec![self
+                .find(&n)
+                .ok_or_else(|| DiskError::NotFound(n.to_string()))?])
         }
     }
 
@@ -257,10 +269,16 @@ impl<B: AsRef<[u8]>> Volume<B> {
         let mut c = entry.start_cluster;
         loop {
             if c == 0 || c > self.geo.max_cluster {
-                return Err(DiskError::Corrupt(format!("{}: cluster {c:#04X} out of range", entry.name)));
+                return Err(DiskError::Corrupt(format!(
+                    "{}: cluster {c:#04X} out of range",
+                    entry.name
+                )));
             }
             if chain.contains(&c) {
-                return Err(DiskError::Corrupt(format!("{}: cluster chain loops at {c:#04X}", entry.name)));
+                return Err(DiskError::Corrupt(format!(
+                    "{}: cluster chain loops at {c:#04X}",
+                    entry.name
+                )));
             }
             chain.push(c);
             let next = self.fat(c);
@@ -268,7 +286,10 @@ impl<B: AsRef<[u8]>> Volume<B> {
                 break;
             }
             if next == 0 {
-                return Err(DiskError::Corrupt(format!("{}: chain runs into free cluster", entry.name)));
+                return Err(DiskError::Corrupt(format!(
+                    "{}: chain runs into free cluster",
+                    entry.name
+                )));
             }
             c = next;
         }
@@ -299,7 +320,9 @@ impl<B: AsRef<[u8]>> Volume<B> {
     }
 
     pub fn free_clusters(&self) -> usize {
-        (1..=self.geo.max_cluster).filter(|&c| self.fat(c) == 0).count()
+        (1..=self.geo.max_cluster)
+            .filter(|&c| self.fat(c) == 0)
+            .count()
     }
 
     /// Free space in bytes (what `DSKF` reports).
@@ -318,7 +341,11 @@ impl<B: AsRef<[u8]>> Volume<B> {
 pub fn format_floppy_side(buf: &mut [u8]) -> Result<(), DiskError> {
     let geo = Geometry::CE1600F;
     if buf.len() != geo.volume_size() {
-        return Err(DiskError::Corrupt(format!("side is {} bytes, expected {}", buf.len(), geo.volume_size())));
+        return Err(DiskError::Corrupt(format!(
+            "side is {} bytes, expected {}",
+            buf.len(),
+            geo.volume_size()
+        )));
     }
     buf.fill(0);
     buf[geo.fat_offset()] = geo.media_id;
@@ -346,7 +373,10 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Volume<B> {
         }
         let off = self.geo.dir_offset(entry.slot);
         self.bytes_mut()[off..off + 11].copy_from_slice(&to.raw());
-        Ok(DirEntry { name: *to, ..entry.clone() })
+        Ok(DirEntry {
+            name: *to,
+            ..entry.clone()
+        })
     }
 
     /// Set the attribute bits of `set` and clear those of `clear` (`set` wins where both
@@ -355,7 +385,10 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Volume<B> {
         let attr = (entry.attr & !clear) | set;
         let off = self.geo.dir_offset(entry.slot);
         self.bytes_mut()[off + 0x0B] = attr;
-        DirEntry { attr, ..entry.clone() }
+        DirEntry {
+            attr,
+            ..entry.clone()
+        }
     }
 
     fn set_fat(&mut self, cluster: u8, value: u8) {
@@ -396,7 +429,10 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Volume<B> {
         let needed = clusters_for(data.len(), cs).max(1);
         let available = self.free_clusters() + old_chain.len();
         if needed > available {
-            return Err(DiskError::DiskFull { needed: data.len(), free: available * cs });
+            return Err(DiskError::DiskFull {
+                needed: data.len(),
+                free: available * cs,
+            });
         }
         let slot = match &existing {
             Some(e) => e.slot,
@@ -406,13 +442,20 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Volume<B> {
         for &c in &old_chain {
             self.set_fat(c, 0);
         }
-        let clusters: Vec<u8> =
-            (1..=self.geo.max_cluster).filter(|&c| self.fat(c) == 0).take(needed).collect();
+        let clusters: Vec<u8> = (1..=self.geo.max_cluster)
+            .filter(|&c| self.fat(c) == 0)
+            .take(needed)
+            .collect();
         for (i, &c) in clusters.iter().enumerate() {
-            let next = clusters.get(i + 1).copied().unwrap_or(self.geo.end_of_chain);
+            let next = clusters
+                .get(i + 1)
+                .copied()
+                .unwrap_or(self.geo.end_of_chain);
             self.set_fat(c, next);
             let off = self.geo.cluster_offset(c);
-            let chunk = data.get(i * cs..).map_or(&[][..], |d| &d[..d.len().min(cs)]);
+            let chunk = data
+                .get(i * cs..)
+                .map_or(&[][..], |d| &d[..d.len().min(cs)]);
             let dst = &mut self.bytes_mut()[off..off + cs];
             dst.fill(0);
             dst[..chunk.len()].copy_from_slice(chunk);
@@ -465,7 +508,9 @@ mod tests {
     use crate::floppy_image::{self, Side, SIDE_SIZE};
 
     fn side(fixture: &str, side: Side) -> Vec<u8> {
-        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/floppy").join(fixture);
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/floppy")
+            .join(fixture);
         floppy_image::read_path(&p).unwrap().side(side).to_vec()
     }
 
@@ -473,7 +518,14 @@ mod tests {
         FileName::parse(s).unwrap()
     }
 
-    const TS: DosTimestamp = DosTimestamp { year_field: 6, month: 9, day: 22, hour: 13, minute: 45, second: 30 };
+    const TS: DosTimestamp = DosTimestamp {
+        year_field: 6,
+        month: 9,
+        day: 22,
+        hour: 13,
+        minute: 45,
+        second: 30,
+    };
 
     #[test]
     fn dw_listing() {
@@ -481,7 +533,10 @@ mod tests {
         let list = vol.list();
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].name.to_string(), "GLOBUS.BAS");
-        assert_eq!((list[0].size, list[0].start_cluster, list[0].attr), (5967, 1, 0x20));
+        assert_eq!(
+            (list[0].size, list[0].start_cluster, list[0].attr),
+            (5967, 1, 0x20)
+        );
         assert_eq!(list[0].timestamp().to_string(), "01-01 00:02:18");
         assert_eq!(list[1].name.to_string(), "BIO.BAS");
         assert_eq!((list[1].size, list[1].start_cluster), (2059, 13));
@@ -497,8 +552,14 @@ mod tests {
 
     #[test]
     fn blank_side_is_not_formatted() {
-        assert_eq!(Volume::open_floppy_side(side("dw.floppy.yaml", Side::B)).err(), Some(DiskError::NotFormatted));
-        assert!(matches!(Volume::open_floppy_side(vec![0u8; 100]), Err(DiskError::Corrupt(_))));
+        assert_eq!(
+            Volume::open_floppy_side(side("dw.floppy.yaml", Side::B)).err(),
+            Some(DiskError::NotFormatted)
+        );
+        assert!(matches!(
+            Volume::open_floppy_side(vec![0u8; 100]),
+            Err(DiskError::Corrupt(_))
+        ));
     }
 
     #[test]
@@ -527,7 +588,13 @@ mod tests {
             let fat_copy = 0x400 + 18..=0x400 + 20;
             let slot = 0x600 + 2 * 32..0x600 + 3 * 32;
             let clusters = (6 + 17) * 512..(6 + 20) * 512;
-            assert!(fat_head.contains(&i) || fat_copy.contains(&i) || slot.contains(&i) || clusters.contains(&i), "byte {i:#06X} changed");
+            assert!(
+                fat_head.contains(&i)
+                    || fat_copy.contains(&i)
+                    || slot.contains(&i)
+                    || clusters.contains(&i),
+                "byte {i:#06X} changed"
+            );
         }
         // FAT copy follows the FAT; last cluster zero-padded.
         assert_eq!(&after[0x400..0x400 + 123], &after[0x200..0x200 + 123]);
@@ -537,7 +604,10 @@ mod tests {
     #[test]
     fn exists_force_and_protect() {
         let mut vol = Volume::open_floppy_side(side("dw.floppy.yaml", Side::A)).unwrap();
-        assert!(matches!(vol.write(&name("BIO.BAS"), b"x", TS, false), Err(DiskError::Exists(_))));
+        assert!(matches!(
+            vol.write(&name("BIO.BAS"), b"x", TS, false),
+            Err(DiskError::Exists(_))
+        ));
         let free = vol.free_clusters();
         let e = vol.write(&name("BIO.BAS"), b"x", TS, true).unwrap();
         assert_eq!((e.slot, e.size), (1, 1));
@@ -550,8 +620,14 @@ mod tests {
         let mut vol = Volume::open_floppy_side(buf).unwrap();
         let e = vol.find(&name("BIO.BAS")).unwrap();
         assert_eq!(e.attr_letters(), "P--");
-        assert!(matches!(vol.write(&name("BIO.BAS"), b"y", TS, false), Err(DiskError::Protected(_))));
-        assert!(matches!(vol.delete(&e, false), Err(DiskError::Protected(_))));
+        assert!(matches!(
+            vol.write(&name("BIO.BAS"), b"y", TS, false),
+            Err(DiskError::Protected(_))
+        ));
+        assert!(matches!(
+            vol.delete(&e, false),
+            Err(DiskError::Protected(_))
+        ));
         vol.delete(&e, true).unwrap();
         assert!(vol.find(&name("BIO.BAS")).is_none());
     }
@@ -563,7 +639,9 @@ mod tests {
         vol.delete(&globus, false).unwrap();
         assert_eq!(vol.list().len(), 1);
         assert_eq!(vol.free_clusters(), 122 - 5);
-        let e = vol.write(&name("A.TXT"), b"hello\r\n\x1A", TS, false).unwrap();
+        let e = vol
+            .write(&name("A.TXT"), b"hello\r\n\x1A", TS, false)
+            .unwrap();
         assert_eq!((e.slot, e.start_cluster), (0, 1));
         let names: Vec<String> = vol.list().iter().map(|e| e.name.to_string()).collect();
         assert_eq!(names, vec!["A.TXT", "BIO.BAS"]);
@@ -573,9 +651,18 @@ mod tests {
     fn disk_full_and_directory_full_change_nothing() {
         let original = side("formatted.floppy.yaml", Side::A);
         let mut vol = Volume::open_floppy_side(original.clone()).unwrap();
-        let err = vol.write(&name("BIG"), &vec![1u8; 62464 + 1], TS, false).unwrap_err();
-        assert_eq!(err, DiskError::DiskFull { needed: 62465, free: 62464 });
-        vol.write(&name("FITS"), &vec![1u8; 62464], TS, false).unwrap();
+        let err = vol
+            .write(&name("BIG"), &vec![1u8; 62464 + 1], TS, false)
+            .unwrap_err();
+        assert_eq!(
+            err,
+            DiskError::DiskFull {
+                needed: 62465,
+                free: 62464
+            }
+        );
+        vol.write(&name("FITS"), &vec![1u8; 62464], TS, false)
+            .unwrap();
         assert_eq!(vol.free_bytes(), 0);
 
         let mut vol = Volume::open_floppy_side(original.clone()).unwrap();
@@ -584,7 +671,10 @@ mod tests {
         }
         let before = vol.into_inner();
         let mut vol = Volume::open_floppy_side(before.clone()).unwrap();
-        assert_eq!(vol.write(&name("ONEMORE"), b"", TS, false), Err(DiskError::DirectoryFull));
+        assert_eq!(
+            vol.write(&name("ONEMORE"), b"", TS, false),
+            Err(DiskError::DirectoryFull)
+        );
         assert_eq!(vol.into_inner(), before);
     }
 
@@ -592,7 +682,7 @@ mod tests {
     fn corrupt_chains_are_reported() {
         let base = side("dw.floppy.yaml", Side::A);
         let cases: [(usize, u8, &str); 3] = [
-            (0x200 + 5, 3, "loops"),        // 1→…→5→3
+            (0x200 + 5, 3, "loops"), // 1→…→5→3
             (0x200 + 5, 0x7F, "out of range"),
             (0x200 + 5, 0x00, "free cluster"),
         ];
@@ -619,20 +709,37 @@ mod tests {
         let vol = Volume::open_floppy_side(buf).unwrap();
         assert!(vol.list().is_empty());
         assert_eq!(vol.free_bytes(), 62464);
-        assert!(matches!(format_floppy_side(&mut [0u8; 10]), Err(DiskError::Corrupt(_))));
+        assert!(matches!(
+            format_floppy_side(&mut [0u8; 10]),
+            Err(DiskError::Corrupt(_))
+        ));
     }
 
     #[test]
     fn rename_in_place() {
         let mut vol = Volume::open_floppy_side(side("dw.floppy.yaml", Side::A)).unwrap();
         let bio = vol.find(&name("BIO.BAS")).unwrap();
-        assert_eq!(vol.rename(&bio, &name("GLOBUS.BAS")), Err(DiskError::Exists("GLOBUS.BAS".into())));
+        assert_eq!(
+            vol.rename(&bio, &name("GLOBUS.BAS")),
+            Err(DiskError::Exists("GLOBUS.BAS".into()))
+        );
         let renamed = vol.rename(&bio, &name("life.bas")).unwrap();
-        assert_eq!((renamed.slot, renamed.start_cluster, renamed.size), (bio.slot, bio.start_cluster, bio.size));
+        assert_eq!(
+            (renamed.slot, renamed.start_cluster, renamed.size),
+            (bio.slot, bio.start_cluster, bio.size)
+        );
         assert!(vol.find(&name("BIO.BAS")).is_none());
-        assert_eq!(vol.read(&vol.find(&name("LIFE.BAS")).unwrap()).unwrap().len(), 2059);
+        assert_eq!(
+            vol.read(&vol.find(&name("LIFE.BAS")).unwrap())
+                .unwrap()
+                .len(),
+            2059
+        );
         let p = vol.set_attr(&renamed, ATTR_PROTECTED, 0);
-        assert!(matches!(vol.rename(&p, &name("X.BAS")), Err(DiskError::Protected(_))));
+        assert!(matches!(
+            vol.rename(&p, &name("X.BAS")),
+            Err(DiskError::Protected(_))
+        ));
     }
 
     #[test]
@@ -640,7 +747,10 @@ mod tests {
         let mut vol = Volume::open_floppy_side(side("dw.floppy.yaml", Side::A)).unwrap();
         let e = vol.find(&name("BIO.BAS")).unwrap();
         let p = vol.set_attr(&e, ATTR_PROTECTED, 0);
-        assert_eq!((p.attr, vol.find(&name("BIO.BAS")).unwrap().attr), (0x21, 0x21));
+        assert_eq!(
+            (p.attr, vol.find(&name("BIO.BAS")).unwrap().attr),
+            (0x21, 0x21)
+        );
         let q = vol.set_attr(&p, 0, ATTR_PROTECTED);
         assert_eq!(q.attr, 0x20);
     }

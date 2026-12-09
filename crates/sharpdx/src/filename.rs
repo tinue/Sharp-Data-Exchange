@@ -76,7 +76,10 @@ mod tests {
     fn synth_basename_truncates_and_uppercases() {
         assert_eq!(synth_basename("myprogram.bin"), "MYPROGRAM");
         assert_eq!(synth_basename("dir/prog"), "PROG");
-        assert_eq!(synth_basename("a-very-long-file-name.bin"), "A-VERY-LONG-FILE");
+        assert_eq!(
+            synth_basename("a-very-long-file-name.bin"),
+            "A-VERY-LONG-FILE"
+        );
         assert_eq!(synth_basename(""), "");
     }
 }

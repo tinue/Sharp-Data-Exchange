@@ -33,10 +33,14 @@ pub struct Loadable {
 
 /// Whether `path` names an assembly source: the extension `.asm`, in any case.
 pub fn is_source(path: &str) -> bool {
-    Path::new(path).extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("asm"))
+    Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("asm"))
 }
 
-/// The files, read from the disk; the search order is cuasm's.
+/// The files, read from the disk; the search order is cuasm's, its built-in includes last
+/// (`PC1600.inc` and the other machines' ROM names: no `-I` needed for them).
 struct FsResolver {
     include_dirs: Vec<String>,
 }
@@ -53,7 +57,10 @@ impl FsResolver {
 
 impl Resolver for FsResolver {
     fn load(&mut self, from: Option<&str>, path: &str) -> Result<SourceText, String> {
-        let (found, bytes) = self.load_binary(from, path)?;
+        let (found, bytes) = match self.load_binary(from, path) {
+            Ok(found) => found,
+            Err(e) => return from.and_then(|_| cuasm::builtin_include(path)).ok_or(e),
+        };
         let text = String::from_utf8(bytes).map_err(|_| format!("{found} is not UTF-8 text"))?;
         Ok(SourceText { path: found, text })
     }
@@ -83,7 +90,9 @@ pub struct StartInfo {
 /// pointing at the output's `.org`. `nothing` ends the error message (`nothing written`,
 /// `nothing sent`).
 pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Loadable>, StartInfo)> {
-    let mut resolver = FsResolver { include_dirs: o.include_dirs.clone() };
+    let mut resolver = FsResolver {
+        include_dirs: o.include_dirs.clone(),
+    };
     let asm = cuasm::assemble(source, &mut resolver, &Options::default());
     eprint!("{}", asm.render_diagnostics());
     if !asm.ok() {
@@ -106,7 +115,11 @@ pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Load
         outputs: asm
             .outputs
             .iter()
-            .map(|o| sharpdx::loadable::Output { start: o.start, number: o.number, bytes: &o.bytes })
+            .map(|o| sharpdx::loadable::Output {
+                start: o.start,
+                number: o.number,
+                bytes: &o.bytes,
+            })
             .collect(),
     };
     let name = o.name.clone().unwrap_or_else(|| asm.stem());
@@ -121,11 +134,20 @@ pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Load
             }
         };
         if let Some(w) = &l.name_warning {
-            eprint!("{}", Diagnostic::warning(out.origin, w.clone()).render(&asm.sources));
+            eprint!(
+                "{}",
+                Diagnostic::warning(out.origin, w.clone()).render(&asm.sources)
+            );
         }
-        files.push(Loadable { path: with_extension(&file.path, l.extension), bytes: l.bytes });
+        files.push(Loadable {
+            path: with_extension(&file.path, l.extension),
+            bytes: l.bytes,
+        });
     }
-    let start = StartInfo { entry: asm.entry.map(|(a, _)| a), usage: asm.usage.into_iter().map(|(l, _)| l).collect() };
+    let start = StartInfo {
+        entry: asm.entry.map(|(a, _)| a),
+        usage: asm.usage.into_iter().map(|(l, _)| l).collect(),
+    };
     Ok((files, start))
 }
 
@@ -184,7 +206,12 @@ pub fn stand_in(source: &str, o: &AsmOptions) -> Result<(String, StartInfo)> {
         );
     }
     let f = files.remove(0);
-    eprintln!("{source}: assembled by cuasm {} → {} ({} bytes, not written)", cuasm::VERSION, f.path, f.bytes.len());
+    eprintln!(
+        "{source}: assembled by cuasm {} → {} ({} bytes, not written)",
+        cuasm::VERSION,
+        f.path,
+        f.bytes.len()
+    );
     let mut s = STAND_INS.lock().unwrap_or_else(|e| e.into_inner());
     s.retain(|(p, _)| *p != f.path);
     s.push((f.path.clone(), f.bytes));
@@ -215,7 +242,8 @@ mod tests {
         p.to_string_lossy().into_owned()
     }
 
-    const PC1403: &str = ".cpu sc61860\n.machine pc1403\n.include \"x.inc\"\n.org 0x8030\nlia X\nrtn\n";
+    const PC1403: &str =
+        ".cpu sc61860\n.machine pc1403\n.include \"x.inc\"\n.org 0x8030\nlia X\nrtn\n";
 
     #[test]
     fn asm_is_the_extension() {
@@ -235,12 +263,18 @@ mod tests {
         assert!(e.to_string().ends_with("errors; nothing written"), "{e}");
         assert!(!d.join("prog.tap").exists());
 
-        let o = AsmOptions { include_dirs: vec![s(&d.join("inc"))], name: Some("demo".into()) };
+        let o = AsmOptions {
+            include_dirs: vec![s(&d.join("inc"))],
+            name: Some("demo".into()),
+        };
         let msg = run_convert(&src, None, &o).unwrap();
         assert!(msg.contains("prog.tap"), "{msg}");
         let tap = std::fs::read(d.join("prog.tap")).unwrap();
         // The PC-1403 tape of cuasm's plain bytes, named by --name.
-        assert_eq!(tap, sharpdx::pc1403::machine_tape(&[0x02, 0x41, 0x37], Some("DEMO"), 0x8030, None).unwrap());
+        assert_eq!(
+            tap,
+            sharpdx::pc1403::machine_tape(&[0x02, 0x41, 0x37], Some("DEMO"), 0x8030, None).unwrap()
+        );
         let t = sharpdx::pc1403::tape::parse(&tap).unwrap();
         assert_eq!(t.payload, [0x02, 0x41, 0x37]);
 
@@ -271,15 +305,30 @@ mod tests {
         assert_eq!(start, StartInfo::default());
         assert!(!Path::new(&path).exists(), "nothing written");
         let bytes = read(Path::new(&path)).unwrap();
-        assert_eq!(sharpdx::pc1403::tape::parse(&bytes).unwrap().payload, [0x02, 0x41, 0x37]);
+        assert_eq!(
+            sharpdx::pc1403::tape::parse(&bytes).unwrap().payload,
+            [0x02, 0x41, 0x37]
+        );
 
         // `.entry` and `.usage` come back with the path (here a CE-158 file's run address).
         let src = ".cpu lh5801\n.machine pc1500\n.entry GO\n.usage \"CALL &{GO}\"\n.org 0x40C5\nrtn\nGO: rtn\n";
         std::fs::write(d.join("e.asm"), src).unwrap();
-        let start = stand_in(&s(&d.join("e.asm")), &AsmOptions::default()).unwrap().1;
-        assert_eq!(start, StartInfo { entry: Some(0x40C6), usage: vec!["CALL &40C6".into()] });
+        let start = stand_in(&s(&d.join("e.asm")), &AsmOptions::default())
+            .unwrap()
+            .1;
+        assert_eq!(
+            start,
+            StartInfo {
+                entry: Some(0x40C6),
+                usage: vec!["CALL &40C6".into()]
+            }
+        );
 
-        std::fs::write(d.join("bad.asm"), ".cpu sc61860\n.machine pc1403\n.org 0x8030\nlia Y\n").unwrap();
+        std::fs::write(
+            d.join("bad.asm"),
+            ".cpu sc61860\n.machine pc1403\n.org 0x8030\nlia Y\n",
+        )
+        .unwrap();
         let e = stand_in(&s(&d.join("bad.asm")), &AsmOptions::default()).unwrap_err();
         assert!(e.to_string().ends_with("1 error; nothing sent"), "{e}");
     }

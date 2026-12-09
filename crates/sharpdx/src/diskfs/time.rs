@@ -21,7 +21,14 @@ pub struct DosTimestamp {
 impl DosTimestamp {
     /// A timestamp for a new file, with the ROM's year field.
     pub fn new(month: u8, day: u8, hour: u8, minute: u8, second: u8) -> DosTimestamp {
-        DosTimestamp { year_field: NEW_FILE_YEAR_FIELD, month, day, hour, minute, second }
+        DosTimestamp {
+            year_field: NEW_FILE_YEAR_FIELD,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+        }
     }
 
     /// `(time, date)` words.
@@ -43,7 +50,13 @@ impl DosTimestamp {
             .unwrap_or(0);
         let (_, month, day) = crate::floppy_image::civil_from_days(secs.div_euclid(86_400));
         let rem = secs.rem_euclid(86_400);
-        DosTimestamp::new(month as u8, day as u8, (rem / 3600) as u8, (rem % 3600 / 60) as u8, (rem % 60) as u8)
+        DosTimestamp::new(
+            month as u8,
+            day as u8,
+            (rem / 3600) as u8,
+            (rem % 3600 / 60) as u8,
+            (rem % 60) as u8,
+        )
     }
 
     pub fn unpack(time: u16, date: u16) -> DosTimestamp {
@@ -61,7 +74,11 @@ impl DosTimestamp {
 impl std::fmt::Display for DosTimestamp {
     /// `MM-DD HH:MM:SS` (no year: the PC-1600 clock has none).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:02}-{:02} {:02}:{:02}:{:02}", self.month, self.day, self.hour, self.minute, self.second)
+        write!(
+            f,
+            "{:02}-{:02} {:02}:{:02}:{:02}",
+            self.month, self.day, self.hour, self.minute, self.second
+        )
     }
 }
 
@@ -73,7 +90,17 @@ mod tests {
     fn dw_img_entry() {
         // GLOBUS.BAS on dw.img: time 0x0049, date 0x0C21.
         let ts = DosTimestamp::unpack(0x0049, 0x0C21);
-        assert_eq!(ts, DosTimestamp { year_field: 6, month: 1, day: 1, hour: 0, minute: 2, second: 18 });
+        assert_eq!(
+            ts,
+            DosTimestamp {
+                year_field: 6,
+                month: 1,
+                day: 1,
+                hour: 0,
+                minute: 2,
+                second: 18
+            }
+        );
         assert_eq!(ts.pack(), (0x0049, 0x0C21));
         assert_eq!(ts.to_string(), "01-01 00:02:18");
     }

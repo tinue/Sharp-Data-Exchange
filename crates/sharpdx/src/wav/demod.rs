@@ -130,7 +130,10 @@ impl EdgeDetector {
 }
 
 /// One-pole high-pass at 40 Hz: removes DC offset and motor rumble, keeps 1.2 kHz+.
-fn high_pass(samples: impl ExactSizeIterator<Item = f32>, dt: f64) -> impl ExactSizeIterator<Item = f64> {
+fn high_pass(
+    samples: impl ExactSizeIterator<Item = f32>,
+    dt: f64,
+) -> impl ExactSizeIterator<Item = f64> {
     let rc = 1.0 / (2.0 * std::f64::consts::PI * 40.0);
     let a = rc / (rc + dt);
     let mut samples = samples.peekable();
@@ -171,11 +174,17 @@ mod tests {
     #[test]
     fn square_wave_at_two_samples_per_cycle() {
         // 2500 Hz at 5 kHz: +A, -A, +A, ... — every sample is an edge.
-        let s: Vec<f32> = (0..1000).map(|i| if i % 2 == 0 { 0.5 } else { -0.5 }).collect();
+        let s: Vec<f32> = (0..1000)
+            .map(|i| if i % 2 == 0 { 0.5 } else { -0.5 })
+            .collect();
         let e = edges(|| s.iter().copied(), 5000);
         let d: Vec<f64> = e.times.windows(2).map(|w| w[1] - w[0]).collect();
         let mid = &d[100..900];
-        assert!(mid.iter().all(|x| (x - 0.0002).abs() < 1e-6), "{:?}", &mid[..8]);
+        assert!(
+            mid.iter().all(|x| (x - 0.0002).abs() < 1e-6),
+            "{:?}",
+            &mid[..8]
+        );
     }
 
     #[test]
@@ -183,7 +192,9 @@ mod tests {
         let rate = 44100;
         let f = 1234.0;
         let s: Vec<f32> = (0..44100)
-            .map(|i| (0.003 * (2.0 * std::f64::consts::PI * f * i as f64 / rate as f64).sin()) as f32)
+            .map(|i| {
+                (0.003 * (2.0 * std::f64::consts::PI * f * i as f64 / rate as f64).sin()) as f32
+            })
             .collect();
         let e = edges(|| s.iter().copied(), rate);
         let d: Vec<f64> = e.times.windows(2).map(|w| w[1] - w[0]).collect();

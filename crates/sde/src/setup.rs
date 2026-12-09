@@ -9,8 +9,8 @@ use std::io::{BufRead, Write};
 
 use anyhow::{bail, Result};
 
-use sharpdx::config::{normalize, spec_default, Config, Source, DEFAULT_PC1600EMUL_DIR};
 use crate::link::{links_for, port_basename, Link, Probe};
+use sharpdx::config::{normalize, spec_default, Config, Source, DEFAULT_PC1600EMUL_DIR};
 use sharpdx::decide::{computer_from_key, computer_key, computer_name};
 use sharpdx::registry::Device;
 
@@ -41,9 +41,17 @@ pub fn choose(
     many: bool,
     current: Option<&str>,
 ) -> Result<Option<Vec<String>>> {
-    let w = options.iter().map(|o| o.0.chars().count()).max().unwrap_or(0);
+    let w = options
+        .iter()
+        .map(|o| o.0.chars().count())
+        .max()
+        .unwrap_or(0);
     for (i, (v, note)) in options.iter().enumerate() {
-        writeln!(out, "{}", format!("{:>3}  {v:<w$}  {note}", i + 1).trim_end())?;
+        writeln!(
+            out,
+            "{}",
+            format!("{:>3}  {v:<w$}  {note}", i + 1).trim_end()
+        )?;
     }
     let n = options.len();
     let how = match (many, n) {
@@ -51,7 +59,9 @@ pub fn choose(
         (false, 1) => "1".to_string(),
         (false, _) => format!("1–{n}"),
     };
-    let keep = current.map(|c| format!(" [{}]", if c.is_empty() { "(empty)" } else { c })).unwrap_or_default();
+    let keep = current
+        .map(|c| format!(" [{}]", if c.is_empty() { "(empty)" } else { c }))
+        .unwrap_or_default();
     loop {
         write!(out, "{question} ({how}){keep}: ")?;
         out.flush()?;
@@ -65,7 +75,11 @@ pub fn choose(
         }
         let mut picked: Vec<String> = Vec::new();
         let mut bad = None;
-        for t in line.split([',', ' ']).map(str::trim).filter(|t| !t.is_empty()) {
+        for t in line
+            .split([',', ' '])
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
             match t.parse::<usize>() {
                 Ok(i) if (1..=n).contains(&i) && !picked.contains(&options[i - 1].0) => {
                     picked.push(options[i - 1].0.clone())
@@ -103,13 +117,21 @@ impl Setup<'_> {
 
     /// Whether the settings file holds exactly `key`.
     fn in_file(&self, key: &str) -> bool {
-        self.config.lookup(key, None).is_some_and(|(_, s)| s == Source::File(key.to_string()))
+        self.config
+            .lookup(key, None)
+            .is_some_and(|(_, s)| s == Source::File(key.to_string()))
     }
 
     /// Note the answer for `key` (`None`: the built-in default). An answer equal to the
     /// value in effect changes nothing; one equal to `builtin` removes the key instead of
     /// storing it, which keeps the file short.
-    fn record(&mut self, key: &str, current: Option<&str>, new: Option<String>, builtin: Option<&str>) -> Result<()> {
+    fn record(
+        &mut self,
+        key: &str,
+        current: Option<&str>,
+        new: Option<String>,
+        builtin: Option<&str>,
+    ) -> Result<()> {
         let new = match new {
             Some(v) => Some(normalize(key, &v)?),
             None => None,
@@ -122,22 +144,38 @@ impl Setup<'_> {
         if new.is_none() && !self.in_file(key) {
             // The value comes from a broader key (`port` for `pc1600.port`).
             let general = key.split_once('.').map_or(key, |(_, k)| k);
-            writeln!(self.out, "  Note: `{general}` still applies; `sde config unset {general}` removes it.")?;
+            writeln!(
+                self.out,
+                "  Note: `{general}` still applies; `sde config unset {general}` removes it."
+            )?;
             return Ok(());
         }
         self.changes.retain(|c| c.key != key);
-        self.changes.push(Change { key: key.to_string(), value: new });
+        self.changes.push(Change {
+            key: key.to_string(),
+            value: new,
+        });
         Ok(())
     }
 
-    fn ask(&mut self, question: &str, options: &[(String, String)], many: bool, current: &str) -> Result<Option<Vec<String>>> {
+    fn ask(
+        &mut self,
+        question: &str,
+        options: &[(String, String)],
+        many: bool,
+        current: &str,
+    ) -> Result<Option<Vec<String>>> {
         choose(self.input, self.out, question, options, many, Some(current))
     }
 
     /// A yes/no question; Enter keeps `current`.
     fn yes_no(&mut self, question: &str, current: bool) -> Result<bool> {
         loop {
-            write!(self.out, "{question} [{}]: ", if current { "Y/n" } else { "y/N" })?;
+            write!(
+                self.out,
+                "{question} [{}]: ",
+                if current { "Y/n" } else { "y/N" }
+            )?;
             self.out.flush()?;
             match read_answer(self.input)?.to_ascii_lowercase().as_str() {
                 "" => return Ok(current),
@@ -213,17 +251,33 @@ impl Setup<'_> {
             Device::Pc1403 | Device::Pc1401 => &[],
         };
         let links = if options.is_empty() {
-            writeln!(self.out, "Tapes, through the audio output and input (CE-126P).")?;
+            writeln!(
+                self.out,
+                "Tapes, through the audio output and input (CE-126P)."
+            )?;
             links_for(d, self.config)
         } else {
-            let options: Vec<(String, String)> = options.iter().map(|(k, n)| (k.to_string(), n.to_string())).collect();
+            let options: Vec<(String, String)> = options
+                .iter()
+                .map(|(k, n)| (k.to_string(), n.to_string()))
+                .collect();
             let builtin = keys(&links_for(d, &Config::from_text("")));
             let current = self.current("link", Some(key));
             let shown = keys(&links_for(d, self.config));
-            match self.ask("How is it connected? Preferred first", &options, true, &shown)? {
+            match self.ask(
+                "How is it connected? Preferred first",
+                &options,
+                true,
+                &shown,
+            )? {
                 Some(picked) => {
                     let v = picked.join(", ");
-                    self.record(&format!("{key}.link"), current.as_deref(), Some(v.clone()), Some(&builtin))?;
+                    self.record(
+                        &format!("{key}.link"),
+                        current.as_deref(),
+                        Some(v.clone()),
+                        Some(&builtin),
+                    )?;
                     v.split(", ").filter_map(Link::from_key).collect()
                 }
                 None => links_for(d, self.config),
@@ -233,9 +287,15 @@ impl Setup<'_> {
             self.serial_port(key, name)?;
             if d == Device::Pc1600 {
                 let has = !self.config.flag("no-flowcontrol", Some(key));
-                let now = self.yes_no("Does the cable have working RTS/CTS handshake lines?", has)?;
+                let now =
+                    self.yes_no("Does the cable have working RTS/CTS handshake lines?", has)?;
                 let current = self.current("no-flowcontrol", Some(key));
-                self.record(&format!("{key}.no-flowcontrol"), current.as_deref(), Some((!now).to_string()), Some("false"))?;
+                self.record(
+                    &format!("{key}.no-flowcontrol"),
+                    current.as_deref(),
+                    Some((!now).to_string()),
+                    Some("false"),
+                )?;
             }
         }
         if links.contains(&Link::Emulator) && !self.asked_emulator_dir {
@@ -243,7 +303,12 @@ impl Setup<'_> {
             let current = self.current("emulator.dir", None);
             let shown = self.config.emulator_dir().to_string();
             if let Some(dir) = self.text("Folder of Calc-U-1600's serial sockets", &shown)? {
-                self.record("emulator.dir", current.as_deref(), Some(dir), Some(DEFAULT_PC1600EMUL_DIR))?;
+                self.record(
+                    "emulator.dir",
+                    current.as_deref(),
+                    Some(dir),
+                    Some(DEFAULT_PC1600EMUL_DIR),
+                )?;
             }
         }
         Ok(links)
@@ -261,11 +326,18 @@ impl Setup<'_> {
             )?;
             return Ok(());
         }
-        let mut options: Vec<(String, String)> =
-            ports.iter().map(|p| (port_basename(p).to_string(), String::new())).collect();
+        let mut options: Vec<(String, String)> = ports
+            .iter()
+            .map(|p| (port_basename(p).to_string(), String::new()))
+            .collect();
         options.push(("automatic".into(), "the only port plugged in".into()));
         let shown = current.clone().unwrap_or_else(|| "automatic".into());
-        if let Some(picked) = self.ask(&format!("Serial port of the {name}"), &options, false, &shown)? {
+        if let Some(picked) = self.ask(
+            &format!("Serial port of the {name}"),
+            &options,
+            false,
+            &shown,
+        )? {
             let new = Some(picked[0].clone()).filter(|p| p != "automatic");
             self.record(&format!("{key}.port"), current.as_deref(), new, None)?;
         }
@@ -277,12 +349,27 @@ impl Setup<'_> {
         let key = if input { "audio.input" } else { "audio.output" };
         let devices = match self.probe.audio_devices(input) {
             Ok(d) if !d.is_empty() => d,
-            Ok(_) => return Ok(writeln!(self.out, "No audio {} found.", if input { "input" } else { "output" })?),
+            Ok(_) => {
+                return Ok(writeln!(
+                    self.out,
+                    "No audio {} found.",
+                    if input { "input" } else { "output" }
+                )?)
+            }
             Err(e) => return Ok(writeln!(self.out, "Cannot list the audio devices: {e:#}")?),
         };
         let mut options: Vec<(String, String)> = devices
             .into_iter()
-            .map(|(n, d)| (n, if d { "(system default now)".to_string() } else { String::new() }))
+            .map(|(n, d)| {
+                (
+                    n,
+                    if d {
+                        "(system default now)".to_string()
+                    } else {
+                        String::new()
+                    },
+                )
+            })
             .collect();
         options.push(("system default".into(), "whichever the system uses".into()));
         let current = self.current(key, None);
@@ -314,9 +401,18 @@ impl Setup<'_> {
     fn general(&mut self) -> Result<()> {
         self.heading("Files and messages")?;
         let options = vec![
-            ("built-in".to_string(), "put tokenizes listings, get saves listings as text".to_string()),
-            ("ascii".to_string(), "put sends listings as text, too".to_string()),
-            ("binary".to_string(), "get keeps received programs tokenized, too".to_string()),
+            (
+                "built-in".to_string(),
+                "put tokenizes listings, get saves listings as text".to_string(),
+            ),
+            (
+                "ascii".to_string(),
+                "put sends listings as text, too".to_string(),
+            ),
+            (
+                "binary".to_string(),
+                "get keeps received programs tokenized, too".to_string(),
+            ),
         ];
         let current = self.current("format", None);
         let shown = current.clone().unwrap_or_else(|| "built-in".into());
@@ -324,9 +420,17 @@ impl Setup<'_> {
             let new = Some(picked[0].clone()).filter(|p| p != "built-in");
             self.record("format", current.as_deref(), new, None)?;
         }
-        let now = self.yes_no("Explain every decision, as with -v?", self.config.verbose().unwrap_or(false))?;
+        let now = self.yes_no(
+            "Explain every decision, as with -v?",
+            self.config.verbose().unwrap_or(false),
+        )?;
         let current = self.current("verbose", None);
-        self.record("verbose", current.as_deref(), Some(now.to_string()), Some("false"))
+        self.record(
+            "verbose",
+            current.as_deref(),
+            Some(now.to_string()),
+            Some("false"),
+        )
     }
 
     /// ⑤ The changes, and whether to write them.
@@ -340,10 +444,16 @@ impl Setup<'_> {
         for c in &self.changes {
             match &c.value {
                 Some(v) => writeln!(self.out, "  {:<w$} = {v}", c.key)?,
-                None => writeln!(self.out, "  {:<w$}   (removed: the built-in default applies)", c.key)?,
+                None => writeln!(
+                    self.out,
+                    "  {:<w$}   (removed: the built-in default applies)",
+                    c.key
+                )?,
             }
         }
-        let path = Config::path().map(|p| p.display().to_string()).unwrap_or_else(|_| "~/.sderc".into());
+        let path = Config::path()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| "~/.sderc".into());
         let yes = self.yes_no(&format!("Write to {path}?"), true)?;
         if !yes {
             writeln!(self.out, "Nothing written.")?;
@@ -359,16 +469,40 @@ fn keys(links: &[Link]) -> String {
 
 /// Ask the questions; returns the changes to write (none if nothing changed or the user
 /// said no). Writing them is the caller's business.
-pub fn run(config: &Config, probe: &dyn Probe, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<Vec<Change>> {
-    writeln!(out, "sde setup: the settings most setups need. The value in [brackets] is the current one;")?;
-    writeln!(out, "Enter keeps it. Nothing is written before the summary at the end.")?;
+pub fn run(
+    config: &Config,
+    probe: &dyn Probe,
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+) -> Result<Vec<Change>> {
+    writeln!(
+        out,
+        "sde setup: the settings most setups need. The value in [brackets] is the current one;"
+    )?;
+    writeln!(
+        out,
+        "Enter keeps it. Nothing is written before the summary at the end."
+    )?;
     writeln!(out)?;
-    writeln!(out, "First connect everything you use with your pocket computers: the USB serial cables, the")?;
-    writeln!(out, "audio interface, and turn on the CE-158. sde can only list what is connected now.")?;
+    writeln!(
+        out,
+        "First connect everything you use with your pocket computers: the USB serial cables, the"
+    )?;
+    writeln!(
+        out,
+        "audio interface, and turn on the CE-158. sde can only list what is connected now."
+    )?;
     write!(out, "Press Enter to start (Ctrl-C quits): ")?;
     out.flush()?;
     read_answer(input)?;
-    let mut s = Setup { config, probe, input, out, changes: Vec::new(), asked_emulator_dir: false };
+    let mut s = Setup {
+        config,
+        probe,
+        input,
+        out,
+        changes: Vec::new(),
+        asked_emulator_dir: false,
+    };
     let devices = s.computers()?;
     let mut audio = false;
     for d in devices {
@@ -408,14 +542,22 @@ mod tests {
     }
 
     fn fake() -> Fake {
-        Fake { ports: vec!["/dev/cu.usbserial-AAA".into(), "/dev/cu.usbserial-BBB".into()] }
+        Fake {
+            ports: vec![
+                "/dev/cu.usbserial-AAA".into(),
+                "/dev/cu.usbserial-BBB".into(),
+            ],
+        }
     }
 
     /// Run the setup on `rc` with `answers` (one per line); the changes and the output.
     fn setup(rc: &str, answers: &[&str]) -> (Result<Vec<Change>>, String) {
         let config = Config::from_text(rc);
         // The first Enter starts the setup.
-        let text: String = std::iter::once(&"").chain(answers).map(|a| format!("{a}\n")).collect();
+        let text: String = std::iter::once(&"")
+            .chain(answers)
+            .map(|a| format!("{a}\n"))
+            .collect();
         let mut input = text.as_bytes();
         let mut out = Vec::new();
         let r = run(&config, &fake(), &mut input, &mut out);
@@ -423,7 +565,10 @@ mod tests {
     }
 
     fn change(k: &str, v: Option<&str>) -> Change {
-        Change { key: k.into(), value: v.map(String::from) }
+        Change {
+            key: k.into(),
+            value: v.map(String::from),
+        }
     }
 
     #[test]
@@ -478,7 +623,10 @@ mod tests {
         // device back to the built-in order; PC-1500 link, port, emulator folder; PC-1600
         // link, port, RTS; output system default; input; format; verbose; write.
         let (r, out) = setup(rc, &["1,2,3", "", "", "", "", "", "", "3", "", "", "", ""]);
-        assert!(out.contains("[pc1403]"), "the current value is shown: {out}");
+        assert!(
+            out.contains("[pc1403]"),
+            "the current value is shown: {out}"
+        );
         assert!(out.contains("[TS4 Out]"), "{out}");
         assert_eq!(
             r.unwrap(),

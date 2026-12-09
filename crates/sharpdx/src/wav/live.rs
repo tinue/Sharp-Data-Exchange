@@ -84,7 +84,11 @@ pub struct Progress {
 /// The bit pipeline of one segment (a stretch of tape signal from a leader to a gap).
 enum Pipe {
     /// PC-1500 and PC-1403: half periods by run length.
-    Runs { demod: RunDemod, bits: Vec<Bit>, prev: f64 },
+    Runs {
+        demod: RunDemod,
+        bits: Vec<Bit>,
+        prev: f64,
+    },
     /// PC-1600: whole cycles, edge to edge of the same direction, in both polarities.
     Cycles { phases: [Phase; 2] },
 }
@@ -250,7 +254,8 @@ impl LiveDecoder {
             self.recent.pop_front();
         }
         let now = self.now();
-        self.recent.push_back((now, rms, self.win_peak, self.win_raw_peak));
+        self.recent
+            .push_back((now, rms, self.win_peak, self.win_raw_peak));
         (self.win_n, self.win_sq, self.win_peak, self.win_raw_peak) = (0, 0.0, 0.0, 0.0);
         if self.lock_due.is_some_and(|(due, _)| now >= due) {
             self.measure_lock();
@@ -334,11 +339,19 @@ impl LiveDecoder {
     fn start_segment(&mut self, start: usize, short: f64, t: &[f64], first: u64) {
         let pipe = match self.format {
             TapeFormat::Pc1600Ce1600p => Pipe::Cycles {
-                phases: [0, 1].map(|_| Phase { demod: CycleDemod::new(short), bits: Vec::new(), prev: None }),
+                phases: [0, 1].map(|_| Phase {
+                    demod: CycleDemod::new(short),
+                    bits: Vec::new(),
+                    prev: None,
+                }),
             },
             f => {
                 let bit_secs = f.runs().expect("a run-length format").bit_secs;
-                Pipe::Runs { demod: RunDemod::new(short, bit_secs), bits: Vec::new(), prev: t[start] }
+                Pipe::Runs {
+                    demod: RunDemod::new(short, bit_secs),
+                    bits: Vec::new(),
+                    prev: t[start],
+                }
             }
         };
         let now = self.now();
@@ -349,7 +362,12 @@ impl LiveDecoder {
         }
         self.resume_until = None;
         self.signal_since = None;
-        self.seg = Some(Segment { pipe, short, start: t[start], last_parse: now });
+        self.seg = Some(Segment {
+            pipe,
+            short,
+            start: t[start],
+            last_parse: now,
+        });
         self.edges.clear();
         let begin = match self.format {
             TapeFormat::Pc1600Ce1600p => start,
@@ -363,8 +381,14 @@ impl LiveDecoder {
     /// The leader's level, from the windows since the lock. From then on hiss is no edge:
     /// the gate goes to 2 % of the leader's peak, as in a file.
     fn measure_lock(&mut self) {
-        let (Some((_, speed)), Some(seg)) = (self.lock_due.take(), &self.seg) else { return };
-        let w: Vec<_> = self.recent.iter().filter(|w| w.0 > seg.start + WINDOW_SECS).collect();
+        let (Some((_, speed)), Some(seg)) = (self.lock_due.take(), &self.seg) else {
+            return;
+        };
+        let w: Vec<_> = self
+            .recent
+            .iter()
+            .filter(|w| w.0 > seg.start + WINDOW_SECS)
+            .collect();
         if w.is_empty() {
             return;
         }
@@ -422,9 +446,13 @@ impl LiveDecoder {
             } else if now - seg.last_parse >= (0.01 * (now - seg.start)).max(0.2) {
                 self.seg.as_mut().unwrap().last_parse = now;
                 match self.verdict() {
-                    Verdict::File(f) if !self.waits_for_end(&f) => self.outcome = Some(Outcome::Done(f)),
+                    Verdict::File(f) if !self.waits_for_end(&f) => {
+                        self.outcome = Some(Outcome::Done(f))
+                    }
                     // A PC-1403 data file: `header` is its whole tape image so far.
-                    Verdict::File(f) => self.note(Some(f.name.clone()), Some(f.kind), f.header.len()),
+                    Verdict::File(f) => {
+                        self.note(Some(f.name.clone()), Some(f.kind), f.header.len())
+                    }
                     Verdict::Final(i) => self.outcome = Some(Outcome::Failed(issue_text(&i))),
                     Verdict::Pending(i) => self.note(i.name, i.kind, i.bytes),
                     Verdict::Nothing => {}
@@ -440,7 +468,9 @@ impl LiveDecoder {
             self.outcome = Some(match judge_blocks(&blocks) {
                 Verdict::File(f) => Outcome::Done(f),
                 Verdict::Final(i) | Verdict::Pending(i) => Outcome::Failed(issue_text(&i)),
-                Verdict::Nothing => Outcome::Failed("the tape signal ended before a file could be read".into()),
+                Verdict::Nothing => {
+                    Outcome::Failed("the tape signal ended before a file could be read".into())
+                }
             });
             return;
         }
@@ -537,7 +567,9 @@ impl LiveDecoder {
             Some(l) => format!(
                 "; leader level {:.0} dBFS{}",
                 l.level_dbfs,
-                l.snr_db.map(|s| format!(", {s:.0} dB above the noise")).unwrap_or_default()
+                l.snr_db
+                    .map(|s| format!(", {s:.0} dB above the noise"))
+                    .unwrap_or_default()
             ),
             None => String::new(),
         }
@@ -545,7 +577,9 @@ impl LiveDecoder {
 
     /// What the bits of the current segment say.
     fn verdict(&self) -> Verdict {
-        let Some(seg) = &self.seg else { return Verdict::Nothing };
+        let Some(seg) = &self.seg else {
+            return Verdict::Nothing;
+        };
         match &seg.pipe {
             Pipe::Runs { demod, bits, .. } => {
                 // The run in progress, as far as it goes (never more bits than it will have).

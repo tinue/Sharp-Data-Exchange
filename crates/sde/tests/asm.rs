@@ -12,7 +12,11 @@ fn scratch(test: &str) -> PathBuf {
     std::fs::create_dir_all(dir.join("inc")).unwrap();
     std::fs::write(dir.join("inc/rom.inc"), "VAL = 0x41\n").unwrap();
     std::fs::write(dir.join("prog.asm"), PC1500).unwrap();
-    std::fs::write(dir.join("bad.asm"), ".cpu sc61860\n.machine pc1403\n.org 0x8030\nlia UNDEFINED\n").unwrap();
+    std::fs::write(
+        dir.join("bad.asm"),
+        ".cpu sc61860\n.machine pc1403\n.org 0x8030\nlia UNDEFINED\n",
+    )
+    .unwrap();
     dir
 }
 
@@ -26,7 +30,11 @@ fn sde(dir: &Path, args: &[&str]) -> (bool, String, String) {
         .env("USERPROFILE", dir)
         .output()
         .unwrap();
-    (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
 }
 
 /// The CE-158 file of `prog.asm`: cuasm's plain bytes of its one output behind the header
@@ -36,15 +44,30 @@ fn ce158_of_prog(dir: &Path, name: &str) -> Vec<u8> {
     struct Disk(PathBuf);
     impl cuasm::Resolver for Disk {
         fn load(&mut self, _: Option<&str>, path: &str) -> Result<cuasm::SourceText, String> {
-            let p = if path.ends_with(".inc") { self.0.join("inc").join(path) } else { self.0.join(path) };
+            let p = if path.ends_with(".inc") {
+                self.0.join("inc").join(path)
+            } else {
+                self.0.join(path)
+            };
             let text = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
-            Ok(cuasm::SourceText { path: path.to_string(), text })
+            Ok(cuasm::SourceText {
+                path: path.to_string(),
+                text,
+            })
         }
-        fn load_binary(&mut self, _: Option<&str>, path: &str) -> Result<(String, Vec<u8>), String> {
+        fn load_binary(
+            &mut self,
+            _: Option<&str>,
+            path: &str,
+        ) -> Result<(String, Vec<u8>), String> {
             Err(format!("{path}: no binaries here"))
         }
     }
-    let asm = cuasm::assemble("prog.asm", &mut Disk(dir.to_path_buf()), &cuasm::Options::default());
+    let asm = cuasm::assemble(
+        "prog.asm",
+        &mut Disk(dir.to_path_buf()),
+        &cuasm::Options::default(),
+    );
     assert!(asm.ok(), "{}", asm.render_diagnostics());
     let code = &asm.outputs[0].bytes;
     let mut bytes = sharpdx::header::build_header(sharpdx::header::BuildHeader {
@@ -62,7 +85,10 @@ fn ce158_of_prog(dir: &Path, name: &str) -> Vec<u8> {
 #[test]
 fn convert_writes_cuasms_loadable_file() {
     let dir = scratch("convert");
-    let (ok, out, err) = sde(&dir, &["convert", "-I", "inc", "--name", "demo", "prog.asm"]);
+    let (ok, out, err) = sde(
+        &dir,
+        &["convert", "-I", "inc", "--name", "demo", "prog.asm"],
+    );
     assert!(ok, "{err}");
     assert!(out.contains("prog.ce158.bin"), "{out}");
     let bytes = std::fs::read(dir.join("prog.ce158.bin")).unwrap();
@@ -73,7 +99,10 @@ fn convert_writes_cuasms_loadable_file() {
     // An output file of its own.
     let (ok, _, err) = sde(&dir, &["convert", "-I", "inc", "prog.asm", "out.bin"]);
     assert!(ok, "{err}");
-    assert_eq!(std::fs::read(dir.join("out.bin")).unwrap(), ce158_of_prog(&dir, "PROG"));
+    assert_eq!(
+        std::fs::read(dir.join("out.bin")).unwrap(),
+        ce158_of_prog(&dir, "PROG")
+    );
 }
 
 #[test]
@@ -81,8 +110,14 @@ fn convert_errors_print_cuasms_diagnostics_and_write_nothing() {
     let dir = scratch("errors");
     let (ok, _, err) = sde(&dir, &["convert", "bad.asm"]);
     assert!(!ok);
-    assert!(err.starts_with("bad.asm:4:5: error: undefined symbol `UNDEFINED`"), "{err}");
-    assert!(err.ends_with("error: bad.asm: 1 error; nothing written\n"), "{err}");
+    assert!(
+        err.starts_with("bad.asm:4:5: error: undefined symbol `UNDEFINED`"),
+        "{err}"
+    );
+    assert!(
+        err.ends_with("error: bad.asm: 1 error; nothing written\n"),
+        "{err}"
+    );
     assert!(!dir.join("bad.tap").exists());
 
     // The include not found without -I.
@@ -92,7 +127,10 @@ fn convert_errors_print_cuasms_diagnostics_and_write_nothing() {
 
     // Options that do not apply.
     let (ok, _, err) = sde(&dir, &["convert", "-d", "pc1600", "-I", "inc", "prog.asm"]);
-    assert!(!ok && err.contains("do not apply to an assembly source"), "{err}");
+    assert!(
+        !ok && err.contains("do not apply to an assembly source"),
+        "{err}"
+    );
     let (ok, _, err) = sde(&dir, &["convert", "-I", "inc", "x.bas"]);
     assert!(!ok && err.contains("-I only applies"), "{err}");
 }
@@ -100,17 +138,34 @@ fn convert_errors_print_cuasms_diagnostics_and_write_nothing() {
 #[test]
 fn put_sends_the_loadable_file_from_memory() {
     let dir = scratch("put");
-    let (ok, out, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1500emul", "-I", "inc", "prog.asm"]);
+    let (ok, out, err) = sde(
+        &dir,
+        &[
+            "put",
+            "--dry-run",
+            "-d",
+            "pc1500emul",
+            "-I",
+            "inc",
+            "prog.asm",
+        ],
+    );
     assert!(ok, "{err}");
     assert!(err.contains("prog.asm: assembled by cuasm"), "{err}");
-    assert!(err.contains("prog.ce158.bin: machine code, CE-158 header → PC-1500"), "{err}");
+    assert!(
+        err.contains("prog.ce158.bin: machine code, CE-158 header → PC-1500"),
+        "{err}"
+    );
     let n = ce158_of_prog(&dir, "PROG").len();
     assert!(out.contains(&format!("would send {n} bytes")), "{out}");
     assert!(!dir.join("prog.ce158.bin").exists(), "put writes no file");
 
     let (ok, out, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1500emul", "bad.asm"]);
     assert!(!ok && out.is_empty(), "{out}");
-    assert!(err.contains("bad.asm:4:5: error:") && err.ends_with("1 error; nothing sent\n"), "{err}");
+    assert!(
+        err.contains("bad.asm:4:5: error:") && err.ends_with("1 error; nothing sent\n"),
+        "{err}"
+    );
 }
 
 /// `sde put X.asm` for a PC-1403: the source's `.entry` names the start in the hint; the
@@ -119,11 +174,45 @@ fn put_sends_the_loadable_file_from_memory() {
 fn put_pc1403_source_with_entry_gives_the_call_hint() {
     let dir = scratch("put1403");
     let body = ".org 0x8030\nlia 0x41\nGO: rtn\n";
-    std::fs::write(dir.join("a.asm"), format!(".cpu sc61860\n.machine pc1403\n{body}")).unwrap();
-    std::fs::write(dir.join("b.asm"), format!(".cpu sc61860\n.machine pc1403\n.entry GO\n{body}")).unwrap();
-    let (ok, without, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1403", "-f", "wav", "--name", "p", "a.asm"]);
+    std::fs::write(
+        dir.join("a.asm"),
+        format!(".cpu sc61860\n.machine pc1403\n{body}"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("b.asm"),
+        format!(".cpu sc61860\n.machine pc1403\n.entry GO\n{body}"),
+    )
+    .unwrap();
+    let (ok, without, err) = sde(
+        &dir,
+        &[
+            "put",
+            "--dry-run",
+            "-d",
+            "pc1403",
+            "-f",
+            "wav",
+            "--name",
+            "p",
+            "a.asm",
+        ],
+    );
     assert!(ok && !err.contains("CALL"), "{err}");
-    let (ok, with, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1403", "-f", "wav", "--name", "p", "b.asm"]);
+    let (ok, with, err) = sde(
+        &dir,
+        &[
+            "put",
+            "--dry-run",
+            "-d",
+            "pc1403",
+            "-f",
+            "wav",
+            "--name",
+            "p",
+            "b.asm",
+        ],
+    );
     assert!(ok, "{err}");
     assert!(err.contains("To start it, type CALL &8032"), "{err}");
     assert_eq!(with.replace("b.tap", "a.tap"), without, "the same tape");
@@ -140,15 +229,55 @@ fn put_shows_the_usage_and_the_load_address() {
     let (ok, out, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1500emul", "u.asm"]);
     assert!(ok, "{err}");
     assert!(out.contains(", loaded at &40C5;"), "{out}");
-    assert!(err.ends_with("To start it:\n  X=[number of passes]: CALL &40C5,X\n"), "{err}");
-    let (ok, _, err) = sde(&dir, &["put", "--dry-run", "--no-hints", "-d", "pc1500emul", "u.asm"]);
+    assert!(
+        err.ends_with("To start it:\n  X=[number of passes]: CALL &40C5,X\n"),
+        "{err}"
+    );
+    let (ok, _, err) = sde(
+        &dir,
+        &[
+            "put",
+            "--dry-run",
+            "--no-hints",
+            "-d",
+            "pc1500emul",
+            "u.asm",
+        ],
+    );
     assert!(ok && !err.contains("To start it"), "{err}");
 
     let src = ".cpu sc61860\n.machine pc1403\n.entry GO\n.usage \"CALL &{GO}, then press DEF A\"\n\
                .org 0x8030\nlia 0x41\nGO: rtn\n";
     std::fs::write(dir.join("t.asm"), src).unwrap();
-    let (ok, out, err) = sde(&dir, &["put", "--dry-run", "-d", "pc1403", "-f", "wav", "--name", "p", "t.asm"]);
+    let (ok, out, err) = sde(
+        &dir,
+        &[
+            "put",
+            "--dry-run",
+            "-d",
+            "pc1403",
+            "-f",
+            "wav",
+            "--name",
+            "p",
+            "t.asm",
+        ],
+    );
     assert!(ok, "{err}");
     assert!(out.contains("machine code, 3 bytes, at &8030"), "{out}");
-    assert!(err.contains("To start it:\n  CALL &8032, then press DEF A") && !err.contains("type CALL"), "{err}");
+    assert!(
+        err.contains("To start it:\n  CALL &8032, then press DEF A") && !err.contains("type CALL"),
+        "{err}"
+    );
+}
+
+#[test]
+fn convert_takes_cuasms_built_in_include() {
+    let dir = scratch("builtin");
+    let src = ".cpu z80\n.machine pc1600\n.include \"PC1600.inc\"\n.org 0xC0C5\n.entry GO\nGO: call CLS\nret\n";
+    std::fs::write(dir.join("p.asm"), src).unwrap();
+    let (ok, out, err) = sde(&dir, &["convert", "p.asm", "p.bin"]);
+    assert!(ok, "{out}{err}");
+    let file = std::fs::read(dir.join("p.bin")).unwrap();
+    assert!(file.ends_with(&[0xCD, 0x12, 0x01, 0xC9]), "{file:02X?}"); // call CLS (0112H), ret
 }

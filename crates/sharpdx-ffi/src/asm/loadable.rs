@@ -54,7 +54,9 @@ pub(super) fn run(request: &str, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) 
     };
     let debug = req.get("debug").and_then(Value::as_bool).unwrap_or(false);
     let answer = cuasm::request::run(&Value::Object(req).to_string(), read);
-    let Ok(mut a) = serde_json::from_str::<Value>(&answer) else { return answer };
+    let Ok(mut a) = serde_json::from_str::<Value>(&answer) else {
+        return answer;
+    };
     if a["exit"] != 0 || a["program"].is_null() {
         return answer;
     }
@@ -68,7 +70,10 @@ pub(super) fn run(request: &str, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) 
             a["ok"] = json!(false);
             a["exit"] = json!(1);
             a["files"] = json!([]);
-            a["rendered"] = json!(format!("{}{rendered}", a["rendered"].as_str().unwrap_or("")));
+            a["rendered"] = json!(format!(
+                "{}{rendered}",
+                a["rendered"].as_str().unwrap_or("")
+            ));
             push_diagnostic(&mut a, "error", &e);
             a.to_string()
         }
@@ -88,13 +93,20 @@ enum Refusal {
 
 fn push_diagnostic(a: &mut Value, severity: &str, message: &str) {
     if let Some(d) = a["diagnostics"].as_array_mut() {
-        d.push(json!({"severity": severity, "file": null, "line": null, "col": null, "len": null,
-                      "message": message, "notes": []}));
+        d.push(
+            json!({"severity": severity, "file": null, "line": null, "col": null, "len": null,
+                      "message": message, "notes": []}),
+        );
     }
 }
 
 /// Adds the loadable files to the answer; false when there are none (the answer is cuasm's).
-fn add_loadables(a: &mut Value, formats: Formats, name: Option<&str>, debug: bool) -> Result<bool, Refusal> {
+fn add_loadables(
+    a: &mut Value,
+    formats: Formats,
+    name: Option<&str>,
+    debug: bool,
+) -> Result<bool, Refusal> {
     let program = a["program"].clone();
     let machine = program["machine"].as_str();
     let cpu = program["cpu"].as_str().unwrap_or("");
@@ -109,10 +121,14 @@ fn add_loadables(a: &mut Value, formats: Formats, name: Option<&str>, debug: boo
     let mut plain: Vec<(String, Vec<u8>)> = Vec::new();
     for o in &outputs {
         let path = o["path"].as_str().unwrap_or("").to_string();
-        let f = files.iter().find(|f| f["path"] == path.as_str()).ok_or_else(|| {
-            Refusal::BadRequest(format!("cuasm's answer has no file {path} for an output"))
-        })?;
-        let bytes = base64_decode(f["base64"].as_str().unwrap_or("")).map_err(Refusal::BadRequest)?;
+        let f = files
+            .iter()
+            .find(|f| f["path"] == path.as_str())
+            .ok_or_else(|| {
+                Refusal::BadRequest(format!("cuasm's answer has no file {path} for an output"))
+            })?;
+        let bytes =
+            base64_decode(f["base64"].as_str().unwrap_or("")).map_err(Refusal::BadRequest)?;
         plain.push((path, bytes));
     }
     let p = sharpdx::loadable::Program {
@@ -130,7 +146,9 @@ fn add_loadables(a: &mut Value, formats: Formats, name: Option<&str>, debug: boo
             })
             .collect(),
     };
-    let name = name.map(str::to_string).unwrap_or_else(|| program["stem"].as_str().unwrap_or("").to_string());
+    let name = name
+        .map(str::to_string)
+        .unwrap_or_else(|| program["stem"].as_str().unwrap_or("").to_string());
 
     let mut out = Vec::new();
     let mut records: Vec<Option<Value>> = Vec::new();
@@ -151,16 +169,26 @@ fn add_loadables(a: &mut Value, formats: Formats, name: Option<&str>, debug: boo
                     "out: {path} is the loadable file's name; give the plain file another extension"
                 )));
             }
-            record = Some(json!({"format": l.format, "header_len": l.header_len, "ext": l.extension}));
+            record =
+                Some(json!({"format": l.format, "header_len": l.header_len, "ext": l.extension}));
             out.push(json!({"path": lpath, "base64": base64_encode(&l.bytes)}));
         }
         if bin || debug {
-            out.push(files.iter().find(|f| f["path"] == path.as_str()).cloned().unwrap_or(Value::Null));
+            out.push(
+                files
+                    .iter()
+                    .find(|f| f["path"] == path.as_str())
+                    .cloned()
+                    .unwrap_or(Value::Null),
+            );
         }
         records.push(record);
     }
     // The side files (listing, symbols, debug info) after the outputs, as cuasm orders them.
-    for f in files.iter().filter(|f| !plain.iter().any(|(p, _)| f["path"] == p.as_str())) {
+    for f in files
+        .iter()
+        .filter(|f| !plain.iter().any(|(p, _)| f["path"] == p.as_str()))
+    {
         let mut f = f.clone();
         if debug && f["path"].as_str().is_some_and(|p| p.ends_with(".dbg.json")) {
             f = with_loadable_records(&f, &records)?;
@@ -173,7 +201,11 @@ fn add_loadables(a: &mut Value, formats: Formats, name: Option<&str>, debug: boo
     a["files"] = Value::Array(out);
     for w in &warnings {
         let d = cuasm::Diagnostic::warning(None, w.clone());
-        a["rendered"] = json!(format!("{}{}", a["rendered"].as_str().unwrap_or(""), d.render(&[])));
+        a["rendered"] = json!(format!(
+            "{}{}",
+            a["rendered"].as_str().unwrap_or(""),
+            d.render(&[])
+        ));
         push_diagnostic(a, "warning", w);
     }
     Ok(true)
@@ -187,8 +219,12 @@ fn with_loadable_records(f: &Value, records: &[Option<Value>]) -> Result<Value, 
     if let Some(outs) = dbg["outputs"].as_array_mut() {
         for (o, r) in outs.iter_mut().zip(records) {
             if let Some(r) = r {
-                let file = with_extension(o["file"].as_str().unwrap_or(""), r["ext"].as_str().unwrap_or(""));
-                o["loadable"] = json!({"file": file, "format": r["format"], "header_len": r["header_len"]});
+                let file = with_extension(
+                    o["file"].as_str().unwrap_or(""),
+                    r["ext"].as_str().unwrap_or(""),
+                );
+                o["loadable"] =
+                    json!({"file": file, "format": r["format"], "header_len": r["header_len"]});
             }
         }
     }
@@ -221,7 +257,9 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 fn base64_encode(data: &[u8]) -> String {
     let mut s = String::with_capacity(data.len().div_ceil(3) * 4);
     for c in data.chunks(3) {
-        let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
         for k in 0..4 {
             if k <= c.len() {
                 s.push(B64[(n >> (18 - 6 * k) & 63) as usize] as char);
@@ -237,7 +275,10 @@ fn base64_decode(s: &str) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(s.len() / 4 * 3);
     let (mut acc, mut bits) = (0u32, 0);
     for ch in s.bytes().filter(|&b| b != b'=') {
-        let v = B64.iter().position(|&b| b == ch).ok_or("cuasm's answer has a file that is not base64")? as u32;
+        let v = B64
+            .iter()
+            .position(|&b| b == ch)
+            .ok_or("cuasm's answer has a file that is not base64")? as u32;
         acc = (acc << 6) | v;
         bits += 6;
         if bits >= 8 {

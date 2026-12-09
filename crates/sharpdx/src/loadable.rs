@@ -72,9 +72,15 @@ impl Program<'_> {
     /// address (`.entry`) goes into the only output, or else into the output that holds it
     /// (and, when the `.entry` symbol has a bank, whose `number=` is that bank).
     pub fn loadable(&self, output: usize, name: &str) -> Result<Loadable, String> {
-        let o = self.outputs.get(output).ok_or_else(|| format!("there is no output {output}"))?;
+        let o = self
+            .outputs
+            .get(output)
+            .ok_or_else(|| format!("there is no output {output}"))?;
         let Some((extension, format)) = format_of(self.machine, self.cpu) else {
-            return Err(format!("no loadable file for machine {} with cpu {}", self.machine, self.cpu));
+            return Err(format!(
+                "no loadable file for machine {} with cpu {}",
+                self.machine, self.cpu
+            ));
         };
         let holds = |a: u32| {
             a >= o.start
@@ -97,9 +103,17 @@ fn pc1403_tape(o: &Output, wanted: &str) -> Result<Loadable, String> {
     let header_name = crate::pc1403::tape_name(Some(wanted));
     let bytes = crate::pc1403::machine_tape(o.bytes, Some(&header_name), o.start, None)
         .map_err(|e| format!("cannot write the PC-1403 tape: {e}"))?;
-    let name_warning = (header_name != wanted.to_uppercase())
-        .then(|| format!("the tape name is `{header_name}`: a PC-1403 tape name has at most 7 characters"));
-    Ok(Loadable { bytes, extension: "", format: "", header_len: None, name: header_name, name_warning })
+    let name_warning = (header_name != wanted.to_uppercase()).then(|| {
+        format!("the tape name is `{header_name}`: a PC-1403 tape name has at most 7 characters")
+    });
+    Ok(Loadable {
+        bytes,
+        extension: "",
+        format: "",
+        header_len: None,
+        name: header_name,
+        name_warning,
+    })
 }
 
 /// The output's length, for a header's 16-bit fields (`file` names the format, `past` says
@@ -107,7 +121,9 @@ fn pc1403_tape(o: &Output, wanted: &str) -> Result<Loadable, String> {
 fn payload_len(o: &Output, file: &str, past: &str) -> Result<usize, String> {
     let len = o.bytes.len();
     if len == 0 {
-        return Err(format!("the output is empty: {file} needs at least one byte"));
+        return Err(format!(
+            "the output is empty: {file} needs at least one byte"
+        ));
     }
     if o.start as usize + len > 0x10000 {
         return Err(format!(
@@ -142,7 +158,14 @@ fn ce158(o: &Output, wanted: &str, run: Option<u32>) -> Result<Loadable, String>
     bytes.extend_from_slice(o.bytes);
     let name_warning = (header_name != upper)
         .then(|| format!("the file name is `{header_name}`: a CE-158 file name has at most {NAME_LEN} characters"));
-    Ok(Loadable { bytes, extension: "", format: "", header_len: Some(HEADER_LEN), name: header_name, name_warning })
+    Ok(Loadable {
+        bytes,
+        extension: "",
+        format: "",
+        header_len: Some(HEADER_LEN),
+        name: header_name,
+        name_warning,
+    })
 }
 
 /// Addresses of 24 bits, the bank in the top byte: the load bank is the output's `number=`
@@ -151,13 +174,21 @@ fn ce158(o: &Output, wanted: &str, run: Option<u32>) -> Result<Loadable, String>
 /// writes it.
 fn pc1600(o: &Output, run: Option<u32>, entry_bank: Option<i64>) -> Result<Loadable, String> {
     const HEADER_LEN: usize = 16;
-    let len = payload_len(o, "a PC-1600 file", "a PC-1600 file's addresses are 16 bits in a bank")?;
+    let len = payload_len(
+        o,
+        "a PC-1600 file",
+        "a PC-1600 file's addresses are 16 bits in a bank",
+    )?;
     let bank = |b: i64, what: &str| {
-        u8::try_from(b).map(u32::from).map_err(|_| format!("{what} {b} does not fit the PC-1600 file's bank byte (0..255)"))
+        u8::try_from(b)
+            .map(u32::from)
+            .map_err(|_| format!("{what} {b} does not fit the PC-1600 file's bank byte (0..255)"))
     };
     let load_bank = bank(o.number.unwrap_or(0), "bank number")?;
     let run_addr = match run {
-        Some(addr) => (entry_bank.map_or(Ok(load_bank), |b| bank(b, "the `.entry` bank"))? << 16) | addr,
+        Some(addr) => {
+            (entry_bank.map_or(Ok(load_bank), |b| bank(b, "the `.entry` bank"))? << 16) | addr
+        }
         None => (load_bank << 16) | crate::transfer::PC1600_NO_AUTORUN,
     };
     let mut bytes = build_header(BuildHeader {
@@ -170,7 +201,14 @@ fn pc1600(o: &Output, run: Option<u32>, entry_bank: Option<i64>) -> Result<Loada
     });
     debug_assert_eq!(bytes.len(), HEADER_LEN);
     bytes.extend_from_slice(o.bytes);
-    Ok(Loadable { bytes, extension: "", format: "", header_len: Some(HEADER_LEN), name: String::new(), name_warning: None })
+    Ok(Loadable {
+        bytes,
+        extension: "",
+        format: "",
+        header_len: Some(HEADER_LEN),
+        name: String::new(),
+        name_warning: None,
+    })
 }
 
 #[cfg(test)]
@@ -178,17 +216,37 @@ mod tests {
     use super::*;
 
     fn program<'a>(machine: &'a str, cpu: &'a str, outputs: Vec<Output<'a>>) -> Program<'a> {
-        Program { machine, cpu, entry: None, entry_bank: None, outputs }
+        Program {
+            machine,
+            cpu,
+            entry: None,
+            entry_bank: None,
+            outputs,
+        }
     }
 
     #[test]
     fn pc1403_tape_round_trip() {
         let code = [0x02, 0x41, 0x37];
-        let p = program("pc1403", "sc61860", vec![Output { start: 0x8030, number: None, bytes: &code }]);
+        let p = program(
+            "pc1403",
+            "sc61860",
+            vec![Output {
+                start: 0x8030,
+                number: None,
+                bytes: &code,
+            }],
+        );
         let l = p.loadable(0, "count").unwrap();
-        assert_eq!((l.extension, l.format, l.name.as_str(), l.header_len), ("tap", "pc1403-tap", "COUNT", None));
+        assert_eq!(
+            (l.extension, l.format, l.name.as_str(), l.header_len),
+            ("tap", "pc1403-tap", "COUNT", None)
+        );
         let t = crate::pc1403::tape::read(&l.bytes).unwrap();
-        assert_eq!((t.name.as_str(), t.machine.unwrap().start), ("COUNT", 0x8030));
+        assert_eq!(
+            (t.name.as_str(), t.machine.unwrap().start),
+            ("COUNT", 0x8030)
+        );
         let l = p.loadable(0, "toolongname").unwrap();
         assert_eq!(l.name, "TOOLONG");
         assert!(l.name_warning.unwrap().contains("at most 7 characters"));
@@ -197,17 +255,35 @@ mod tests {
     #[test]
     fn ce158_header_and_entry() {
         let code = [0xA5, 0x9A];
-        let mut p = program("pc1500", "lh5801", vec![Output { start: 0x40C5, number: None, bytes: &code }]);
+        let mut p = program(
+            "pc1500",
+            "lh5801",
+            vec![Output {
+                start: 0x40C5,
+                number: None,
+                bytes: &code,
+            }],
+        );
         let l = p.loadable(0, "demo").unwrap();
-        assert_eq!((l.extension, l.format, l.header_len), ("ce158.bin", "ce158", Some(27)));
+        assert_eq!(
+            (l.extension, l.format, l.header_len),
+            ("ce158.bin", "ce158", Some(27))
+        );
         assert_eq!(&l.bytes[27..], code);
         let h = crate::header::find(&l.bytes).unwrap();
         assert_eq!((h.start_addr, h.run_addr), (0x40C5, 0xFFFF));
         p.entry = Some(0x40C6);
         let h = crate::header::find(&p.loadable(0, "demo").unwrap().bytes).unwrap();
         assert_eq!(h.run_addr, 0x40C6);
-        assert!(p.loadable(0, "é").unwrap_err().contains("not printable ASCII"));
-        assert!(p.loadable(0, "a-name-of-twenty-chars").unwrap().name_warning.is_some());
+        assert!(p
+            .loadable(0, "é")
+            .unwrap_err()
+            .contains("not printable ASCII"));
+        assert!(p
+            .loadable(0, "a-name-of-twenty-chars")
+            .unwrap()
+            .name_warning
+            .is_some());
         // The PC-1600's LH5803 side loads the same file.
         p.machine = "pc1600";
         p.cpu = "lh5803";
@@ -223,8 +299,16 @@ mod tests {
             entry: Some(0xC000),
             entry_bank: Some(2),
             outputs: vec![
-                Output { start: 0x8000, number: None, bytes: &a },
-                Output { start: 0xC000, number: Some(2), bytes: &b },
+                Output {
+                    start: 0x8000,
+                    number: None,
+                    bytes: &a,
+                },
+                Output {
+                    start: 0xC000,
+                    number: Some(2),
+                    bytes: &b,
+                },
             ],
         };
         let main = p.loadable(0, "p").unwrap();
@@ -234,16 +318,35 @@ mod tests {
         let bank = p.loadable(1, "p").unwrap();
         let h = crate::header::find(&bank.bytes).unwrap();
         assert_eq!((h.start_addr, h.run_addr), (0x2_C000, 0x2_C000));
-        assert_eq!((bank.extension, bank.header_len, &bank.bytes[16..]), ("pc1600.bin", Some(16), &b[..]));
+        assert_eq!(
+            (bank.extension, bank.header_len, &bank.bytes[16..]),
+            ("pc1600.bin", Some(16), &b[..])
+        );
     }
 
     #[test]
     fn refusals() {
         let empty: [u8; 0] = [];
-        let p = program("pc1500", "lh5801", vec![Output { start: 0, number: None, bytes: &empty }]);
+        let p = program(
+            "pc1500",
+            "lh5801",
+            vec![Output {
+                start: 0,
+                number: None,
+                bytes: &empty,
+            }],
+        );
         assert!(p.loadable(0, "x").unwrap_err().contains("empty"));
         let one = [0];
-        let p = program("pc1600", "z80", vec![Output { start: 0, number: Some(300), bytes: &one }]);
+        let p = program(
+            "pc1600",
+            "z80",
+            vec![Output {
+                start: 0,
+                number: Some(300),
+                bytes: &one,
+            }],
+        );
         assert!(p.loadable(0, "x").unwrap_err().contains("bank byte"));
         assert!(program("pc1500", "z80", vec![]).loadable(0, "x").is_err());
         assert_eq!(format_of("pc1600", "z80u"), Some(("pc1600.bin", "pc1600")));

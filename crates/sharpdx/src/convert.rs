@@ -42,7 +42,14 @@ pub fn convert(
     name: Option<&str>,
     with_header: bool,
 ) -> Result<ConvertOutcome> {
-    convert_with(input, device, name, with_header, LineEnding::Platform, SegmentMarker::Wire)
+    convert_with(
+        input,
+        device,
+        name,
+        with_header,
+        LineEnding::Platform,
+        SegmentMarker::Wire,
+    )
 }
 
 /// Tokenize `input` as an ASCII BASIC listing without first detecting its content --
@@ -152,7 +159,9 @@ pub fn add_machine_header(
     }
     // (address limit, its description, run address for "no auto-start", length limit)
     let (max, what, no_autorun, max_len) = match device {
-        Device::Pc1403 | Device::Pc1401 => return pc1403::machine_tape(payload, name, start_addr, run_addr),
+        Device::Pc1403 | Device::Pc1401 => {
+            return pc1403::machine_tape(payload, name, start_addr, run_addr)
+        }
         Device::Pc1500 => (0xFFFF, "16 bits (PC-1500 address)", 0xFFFF, 0x1_0000),
         Device::Pc1600 => (
             0xFF_FFFF,
@@ -169,7 +178,10 @@ pub fn add_machine_header(
         bail!("run address {run_addr:#X} does not fit in {what}");
     }
     if payload.len() > max_len {
-        bail!("machine-language payload of {} bytes is too large for a {device:?} header", payload.len());
+        bail!(
+            "machine-language payload of {} bytes is too large for a {device:?} header",
+            payload.len()
+        );
     }
     let mut out = header::build_header(header::BuildHeader {
         device,
@@ -200,7 +212,10 @@ pub fn strip_machine_header(input: &[u8]) -> Result<StrippedMachine<'_>> {
         bail!("no CE-158 or PC-1600 header found");
     };
     if h.file_type != header::FileType::Machine {
-        bail!("header is not a machine-language header ({:?})", h.file_type);
+        bail!(
+            "header is not a machine-language header ({:?})",
+            h.file_type
+        );
     }
     let start = h.payload_start();
     let end = start + h.length;
@@ -211,7 +226,11 @@ pub fn strip_machine_header(input: &[u8]) -> Result<StrippedMachine<'_>> {
             input.len() - start.min(input.len())
         );
     }
-    Ok(StrippedMachine { payload: &input[start..end], trailing: input.len() - end, header: h })
+    Ok(StrippedMachine {
+        payload: &input[start..end],
+        trailing: input.len() - end,
+        header: h,
+    })
 }
 
 fn expand_all(listing: &str, reg: &Registry) -> String {
@@ -236,31 +255,76 @@ mod tests {
         assert_eq!(out.content, Content::AsciiBasic);
         assert_eq!(&out.bytes[0..5], &[0x01, 0x40, b'C', b'O', b'M']);
 
-        let back =
-            convert_with(&out.bytes, Device::Pc1500, None, true, LineEnding::Lf, SegmentMarker::Wire)
-                .unwrap();
+        let back = convert_with(
+            &out.bytes,
+            Device::Pc1500,
+            None,
+            true,
+            LineEnding::Lf,
+            SegmentMarker::Wire,
+        )
+        .unwrap();
         assert_eq!(back.content, Content::Ce158Basic);
         assert_eq!(back.bytes, b"10 \"A\":CLEAR :WAIT\n20 GOTO 10\n");
     }
 
     #[test]
     fn tokenize_accepts_cr_and_crlf_input_on_any_platform() {
-        let lf = convert(b"10 \"A\":WAIT\n20 GOTO 10\n", Device::Pc1500, Some("t"), true).unwrap();
-        let crlf = convert(b"10 \"A\":WAIT\r\n20 GOTO 10\r\n", Device::Pc1500, Some("t"), true).unwrap();
-        let cr = convert(b"10 \"A\":WAIT\r20 GOTO 10\r", Device::Pc1500, Some("t"), true).unwrap();
-        assert_eq!(lf.bytes, crlf.bytes, "CRLF input must tokenize identically to LF");
-        assert_eq!(lf.bytes, cr.bytes, "bare-CR input must tokenize identically to LF");
+        let lf = convert(
+            b"10 \"A\":WAIT\n20 GOTO 10\n",
+            Device::Pc1500,
+            Some("t"),
+            true,
+        )
+        .unwrap();
+        let crlf = convert(
+            b"10 \"A\":WAIT\r\n20 GOTO 10\r\n",
+            Device::Pc1500,
+            Some("t"),
+            true,
+        )
+        .unwrap();
+        let cr = convert(
+            b"10 \"A\":WAIT\r20 GOTO 10\r",
+            Device::Pc1500,
+            Some("t"),
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            lf.bytes, crlf.bytes,
+            "CRLF input must tokenize identically to LF"
+        );
+        assert_eq!(
+            lf.bytes, cr.bytes,
+            "bare-CR input must tokenize identically to LF"
+        );
     }
 
     #[test]
     fn detokenize_line_ending_is_overridable() {
-        let bbin = convert(b"10 GOTO 10\n20 END\n", Device::Pc1500, Some("t"), true).unwrap().bytes;
-        let crlf =
-            convert_with(&bbin, Device::Pc1500, None, true, LineEnding::CrLf, SegmentMarker::Wire)
-                .unwrap();
+        let bbin = convert(b"10 GOTO 10\n20 END\n", Device::Pc1500, Some("t"), true)
+            .unwrap()
+            .bytes;
+        let crlf = convert_with(
+            &bbin,
+            Device::Pc1500,
+            None,
+            true,
+            LineEnding::CrLf,
+            SegmentMarker::Wire,
+        )
+        .unwrap();
         assert_eq!(crlf.bytes, b"10 GOTO 10\r\n20 END\r\n");
-        let cr = convert_with(&bbin, Device::Pc1500, None, true, LineEnding::Cr, SegmentMarker::Wire)
-            .unwrap();
+        let cr = convert_with(
+            &bbin,
+            Device::Pc1500,
+            None,
+            true,
+            LineEnding::Cr,
+            SegmentMarker::Wire,
+        )
+        .unwrap();
         assert_eq!(cr.bytes, b"10 GOTO 10\r20 END\r");
     }
 
@@ -272,10 +336,24 @@ mod tests {
     #[test]
     fn segment_marker_style_is_threaded_through() {
         let src = b"5 \"A\"\n10 END\n#SEGMENT\n5 \"B\"\n10 END\n";
-        let wire = convert_with(src, Device::Pc1600, None, false, LineEnding::Platform, SegmentMarker::Wire)
-            .unwrap();
-        let mem = convert_with(src, Device::Pc1600, None, false, LineEnding::Platform, SegmentMarker::Memory)
-            .unwrap();
+        let wire = convert_with(
+            src,
+            Device::Pc1600,
+            None,
+            false,
+            LineEnding::Platform,
+            SegmentMarker::Wire,
+        )
+        .unwrap();
+        let mem = convert_with(
+            src,
+            Device::Pc1600,
+            None,
+            false,
+            LineEnding::Platform,
+            SegmentMarker::Memory,
+        )
+        .unwrap();
         assert_eq!(wire.bytes.len(), mem.bytes.len() + 2);
         assert!(wire.bytes.windows(3).any(|w| w == [0xFF, 0x00, 0x00]));
         assert!(!mem.bytes.windows(3).any(|w| w == [0xFF, 0x00, 0x00]));
@@ -283,10 +361,22 @@ mod tests {
 
     #[test]
     fn pc1500_rejects_non_ascii() {
-        let e = convert("10 PRINT \"\u{00dc}\"\n".as_bytes(), Device::Pc1500, None, true).unwrap_err();
+        let e = convert(
+            "10 PRINT \"\u{00dc}\"\n".as_bytes(),
+            Device::Pc1500,
+            None,
+            true,
+        )
+        .unwrap_err();
         assert!(e.to_string().contains("7-bit"));
         // PC-1600 accepts it
-        assert!(convert("10 PRINT \"\u{00dc}\"\n".as_bytes(), Device::Pc1600, None, true).is_ok());
+        assert!(convert(
+            "10 PRINT \"\u{00dc}\"\n".as_bytes(),
+            Device::Pc1600,
+            None,
+            true
+        )
+        .is_ok());
     }
 
     #[test]
@@ -303,7 +393,10 @@ mod tests {
         pc.push(0x1A);
         let s = strip_machine_header(&pc).unwrap();
         assert_eq!((s.payload, s.trailing), (&code[..], 1));
-        assert_eq!((s.header.start_addr, s.header.run_addr), (0x01_C000, 0x01_FFFF));
+        assert_eq!(
+            (s.header.start_addr, s.header.run_addr),
+            (0x01_C000, 0x01_FFFF)
+        );
 
         assert!(add_machine_header(&code, Device::Pc1500, None, 0x1_0000, None).is_err());
         assert!(add_machine_header(&code, Device::Pc1600, None, 0x100_0000, None).is_err());
@@ -311,7 +404,9 @@ mod tests {
         assert!(add_machine_header(&[], Device::Pc1500, None, 0x1000, None).is_err());
         assert!(strip_machine_header(&code).is_err());
         assert!(strip_machine_header(&ce[..ce.len() - 1]).is_err());
-        let basic = convert(b"10 END\n", Device::Pc1500, None, true).unwrap().bytes;
+        let basic = convert(b"10 END\n", Device::Pc1500, None, true)
+            .unwrap()
+            .bytes;
         assert!(strip_machine_header(&basic).is_err());
     }
 }

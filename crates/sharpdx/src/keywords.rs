@@ -73,7 +73,10 @@ mod tests {
     fn code_lengths() {
         assert!(PC1500_SET.iter().chain(PC1600_SET).all(|k| k.len == 2));
         assert_eq!(PC1403_SET.iter().filter(|k| k.len == 1).count(), 97);
-        assert!(PC1403_SET.iter().filter(|k| k.len == 2).all(|k| k.code >> 8 == 0xEF));
+        assert!(PC1403_SET
+            .iter()
+            .filter(|k| k.len == 2)
+            .all(|k| k.code >> 8 == 0xEF));
         let print = by_name(PC1403_SET, "PRINT").unwrap();
         let mut b = Vec::new();
         print.write_to(&mut b);

@@ -85,7 +85,10 @@ impl Dialect {
             Dialect::Pc1401 => match c {
                 '¥' | '\\' => Some(YEN),
                 ' '..='_' => Some(c as u8),
-                _ => PC1401_HIGH_CHARS.iter().find(|&&(_, ch)| ch == c).map(|&(b, _)| b),
+                _ => PC1401_HIGH_CHARS
+                    .iter()
+                    .find(|&&(_, ch)| ch == c)
+                    .map(|&(b, _)| b),
             },
         }
     }
@@ -97,7 +100,10 @@ impl Dialect {
             Dialect::Pc1401 => match b {
                 YEN => Some('¥'),
                 0x20..=0x5F => Some(b as char),
-                _ => PC1401_HIGH_CHARS.iter().find(|&&(x, _)| x == b).map(|&(_, c)| c),
+                _ => PC1401_HIGH_CHARS
+                    .iter()
+                    .find(|&&(x, _)| x == b)
+                    .map(|&(_, c)| c),
             },
         }
     }
@@ -117,8 +123,16 @@ const CR: u8 = 0x0D;
 const MAX_BODY: usize = 254;
 
 /// The PC-1403 characters above 7E (F5–FC).
-const HIGH_CHARS: [(u8, char); 8] =
-    [(0xF5, '♠'), (0xF6, '♥'), (0xF7, '♦'), (0xF8, '♣'), (0xF9, '■'), (0xFA, '□'), (0xFB, 'π'), (0xFC, '√')];
+const HIGH_CHARS: [(u8, char); 8] = [
+    (0xF5, '♠'),
+    (0xF6, '♥'),
+    (0xF7, '♦'),
+    (0xF8, '♣'),
+    (0xF9, '■'),
+    (0xFA, '□'),
+    (0xFB, 'π'),
+    (0xFC, '√'),
+];
 
 /// The PC-1401's characters above 5F: π and √.
 const PC1401_HIGH_CHARS: [(u8, char); 2] = [(0xFB, 'π'), (0xFC, '√')];
@@ -160,18 +174,32 @@ fn tables(dialect: Dialect) -> &'static Tables {
         Dialect::Pc1401 => &PC1401,
     };
     cell.get_or_init(|| {
-        let mut t = Tables { by_letter: Default::default(), main: [None; 256], ef: [None; 256] };
+        let mut t = Tables {
+            by_letter: Default::default(),
+            main: [None; 256],
+            ef: [None; 256],
+        };
         // The set lists the main table first, then the EF table (PC-1403 only), each in
         // ROM order.
         for kw in dialect.keywords() {
             let first = kw.name.as_bytes()[0];
-            assert!(first.is_ascii_uppercase(), "{} keyword {} must start with a letter", dialect.name(), kw.name);
+            assert!(
+                first.is_ascii_uppercase(),
+                "{} keyword {} must start with a letter",
+                dialect.name(),
+                kw.name
+            );
             t.by_letter[(first - b'A') as usize].push(kw);
             let [hi, lo] = kw.code.to_be_bytes();
             match (kw.len, hi) {
                 (1, _) => t.main[lo as usize] = Some(kw),
                 (2, EF_PREFIX) => t.ef[lo as usize] = Some(kw),
-                _ => panic!("{} keyword {} has code {:04X}, not 80–FF or EF xx", dialect.name(), kw.name, kw.code),
+                _ => panic!(
+                    "{} keyword {} has code {:04X}, not 80–FF or EF xx",
+                    dialect.name(),
+                    kw.name,
+                    kw.code
+                ),
             }
         }
         t
@@ -195,7 +223,9 @@ fn match_keyword(dialect: Dialect, text: &[char]) -> Option<(&'static Keyword, u
             while text.get(j).is_some_and(|c| is_blank(*c)) {
                 j += 1;
             }
-            let Some(&c) = text.get(j) else { continue 'entries };
+            let Some(&c) = text.get(j) else {
+                continue 'entries;
+            };
             if c.to_ascii_uppercase() as u32 == name[k] as u32 {
                 k += 1;
                 j += 1;
@@ -237,14 +267,26 @@ pub fn tokenize_as(dialect: Dialect, listing: &str) -> Result<Vec<u8>> {
         }
         let (number, body_start) = line_number(&chars);
         if !(1..=MAX_LINE_NUMBER).contains(&number) {
-            let digits: String = chars[..body_start].iter().filter(|c| c.is_ascii_digit()).collect();
+            let digits: String = chars[..body_start]
+                .iter()
+                .filter(|c| c.is_ascii_digit())
+                .collect();
             bail!("line {src_line}: line number {digits} is outside 1–{MAX_LINE_NUMBER} (the {} gives ERROR 4)", dialect.name());
         }
         let number = number as u16;
-        let body = scan_body(dialect, &chars[body_start..])
-            .map_err(|(col, c)| bad_char(dialect, src_line, body_start + col + 1 + (raw.len() - line.len()), c))?;
+        let body = scan_body(dialect, &chars[body_start..]).map_err(|(col, c)| {
+            bad_char(
+                dialect,
+                src_line,
+                body_start + col + 1 + (raw.len() - line.len()),
+                c,
+            )
+        })?;
         if body.len() > MAX_BODY {
-            bail!("line {number} is too long: {} tokenized bytes (max {MAX_BODY})", body.len());
+            bail!(
+                "line {number} is too long: {} tokenized bytes (max {MAX_BODY})",
+                body.len()
+            );
         }
         if body.is_empty() {
             // Typing a line number alone deletes that line.
@@ -264,7 +306,11 @@ pub fn tokenize_as(dialect: Dialect, listing: &str) -> Result<Vec<u8>> {
 }
 
 fn bad_char(dialect: Dialect, line: usize, col: usize, c: char) -> anyhow::Error {
-    anyhow::anyhow!("line {line}, column {col}: U+{:04X} '{c}' is not in the {} character set", c as u32, dialect.name())
+    anyhow::anyhow!(
+        "line {line}, column {col}: U+{:04X} '{c}' is not in the {} character set",
+        c as u32,
+        dialect.name()
+    )
 }
 
 /// The line number (digits, spaces between them skipped) and where the body starts (after
@@ -274,7 +320,11 @@ fn line_number(chars: &[char]) -> (u32, usize) {
     let mut i = 0;
     while i < chars.len() {
         match chars[i] {
-            c @ '0'..='9' => number = number.saturating_mul(10).saturating_add(c as u32 - '0' as u32),
+            c @ '0'..='9' => {
+                number = number
+                    .saturating_mul(10)
+                    .saturating_add(c as u32 - '0' as u32)
+            }
             c if is_blank(c) => {}
             _ => break,
         }
@@ -400,12 +450,14 @@ pub fn detokenize(payload: &[u8]) -> Result<Vec<Line>> {
 /// [`detokenize`] for the given machine's BASIC: a token or character it does not have
 /// is an error.
 pub fn detokenize_as(dialect: Dialect, payload: &[u8]) -> Result<Vec<Line>> {
-    let start = usize::from(payload.len() > 1 && payload[0] == END_MARKER && payload[1] != END_MARKER);
+    let start =
+        usize::from(payload.len() > 1 && payload[0] == END_MARKER && payload[1] != END_MARKER);
     let (lines, _) = split_lines(payload, start)?;
     lines
         .into_iter()
         .map(|(number, body)| {
-            let text = detokenize_body(dialect, body).map_err(|e| anyhow::anyhow!("line {number}: {e}"))?;
+            let text = detokenize_body(dialect, body)
+                .map_err(|e| anyhow::anyhow!("line {number}: {e}"))?;
             Ok(Line { number, text })
         })
         .collect()
@@ -417,7 +469,9 @@ pub fn detokenize_as(dialect: Dialect, payload: &[u8]) -> Result<Vec<Line>> {
 /// is the one of every new-series Sharp and of the PC-1500, so this does not tell which
 /// machine the program is for: the caller has to say.
 pub fn is_bare_program(data: &[u8]) -> bool {
-    let Ok((lines, pos)) = split_lines(data, 0) else { return false };
+    let Ok((lines, pos)) = split_lines(data, 0) else {
+        return false;
+    };
     let tail = &data[pos..];
     !lines.is_empty() && tail.len() <= 2 && tail.iter().all(|&b| b == END_MARKER)
 }
@@ -428,7 +482,11 @@ pub fn detokenize_to_text(payload: &[u8], eol: crate::LineEnding) -> Result<Stri
 }
 
 /// [`detokenize_to_text`] for the given machine's BASIC.
-pub fn detokenize_to_text_as(dialect: Dialect, payload: &[u8], eol: crate::LineEnding) -> Result<String> {
+pub fn detokenize_to_text_as(
+    dialect: Dialect,
+    payload: &[u8],
+    eol: crate::LineEnding,
+) -> Result<String> {
     let mut s = String::new();
     for line in detokenize_as(dialect, payload)? {
         write!(s, "{line}{}", eol.as_str()).expect("writing to a String");
@@ -440,12 +498,18 @@ fn detokenize_body(dialect: Dialect, body: &[u8]) -> Result<String> {
     let t = tables(dialect);
     let byte_to_char = |b| dialect.byte_to_char(b);
     let no_char = |b: u8, at: usize| {
-        anyhow::anyhow!("byte {b:02X} at offset {at} is neither a {} token nor a character", dialect.name())
+        anyhow::anyhow!(
+            "byte {b:02X} at offset {at} is neither a {} token nor a character",
+            dialect.name()
+        )
     };
     let mut s = String::new();
     // A body starting with a digit or `:` would be read as part of the line number or
     // lose its colon; the ROM drops one `:` after the number, so write one more.
-    if body.first().is_some_and(|b| b.is_ascii_digit() || *b == b':') {
+    if body
+        .first()
+        .is_some_and(|b| b.is_ascii_digit() || *b == b':')
+    {
         s.push(':');
     }
     let mut i = 0;
@@ -459,10 +523,14 @@ fn detokenize_body(dialect: Dialect, body: &[u8]) -> Result<String> {
             continue;
         }
         let (kw, used) = match b {
-            EF_PREFIX if dialect == Dialect::Pc1403 => match body.get(i + 1).and_then(|&lo| t.ef[lo as usize]) {
-                Some(kw) => (kw, 2),
-                None => bail!("byte EF at offset {i} is not followed by a known second-table token"),
-            },
+            EF_PREFIX if dialect == Dialect::Pc1403 => {
+                match body.get(i + 1).and_then(|&lo| t.ef[lo as usize]) {
+                    Some(kw) => (kw, 2),
+                    None => {
+                        bail!("byte EF at offset {i} is not followed by a known second-table token")
+                    }
+                }
+            }
             _ => match t.main[b as usize] {
                 Some(kw) => (kw, 1),
                 None => {
@@ -473,7 +541,10 @@ fn detokenize_body(dialect: Dialect, body: &[u8]) -> Result<String> {
                 }
             },
         };
-        if s.chars().last().is_some_and(|c| c.is_ascii_alphanumeric() || "$\").".contains(c)) {
+        if s.chars()
+            .last()
+            .is_some_and(|c| c.is_ascii_alphanumeric() || "$\").".contains(c))
+        {
             s.push(' ');
         }
         s.push_str(kw.name);
@@ -515,9 +586,9 @@ mod tests {
         assert_eq!(
             tok(src),
             [
-                0x00, 0x0A, 0x05, 0xDF, 0x41, 0x2C, 0x42, 0x0D, 0x00, 0x14, 0x0D, 0x43, 0x3D, 0xFC, 0x28, 0x41, 0x2A,
-                0x41, 0x2B, 0x42, 0x2A, 0x42, 0x29, 0x0D, 0x00, 0x1E, 0x03, 0xDE, 0x43, 0x0D, 0x00, 0x28, 0x02, 0xD8,
-                0x0D
+                0x00, 0x0A, 0x05, 0xDF, 0x41, 0x2C, 0x42, 0x0D, 0x00, 0x14, 0x0D, 0x43, 0x3D, 0xFC,
+                0x28, 0x41, 0x2A, 0x41, 0x2B, 0x42, 0x2A, 0x42, 0x29, 0x0D, 0x00, 0x1E, 0x03, 0xDE,
+                0x43, 0x0D, 0x00, 0x28, 0x02, 0xD8, 0x0D
             ]
         );
     }
@@ -531,18 +602,30 @@ mod tests {
         assert_eq!(body("PX."), [b'P', 0xEF, 0xA1]);
         assert_eq!(body("PI."), [0xAE, b'.']);
         assert_eq!(body("LOF."), [0xEF, 0x82, b'.']);
-        assert_eq!(body("REN.:P.:X.:MD."), [0xEF, 0xA8, b':', 0xDE, b':', 0xEF, 0xA1, b':', 0x80]);
+        assert_eq!(
+            body("REN.:P.:X.:MD."),
+            [0xEF, 0xA8, b':', 0xDE, b':', 0xEF, 0xA1, b':', 0x80]
+        );
         assert_eq!(body("print a"), [0xDE, b'A']);
         assert_eq!(body("A = 5"), [b'A', b'=', b'5']);
     }
 
     #[test]
     fn strings_rem_data() {
-        assert_eq!(body("PRINT \"a PRINT\""), [0xDE, b'"', b'a', b' ', b'P', b'R', b'I', b'N', b'T', b'"']);
+        assert_eq!(
+            body("PRINT \"a PRINT\""),
+            [0xDE, b'"', b'a', b' ', b'P', b'R', b'I', b'N', b'T', b'"']
+        );
         assert_eq!(body("A$=\"X"), [b'A', b'$', b'=', b'"', b'X']);
-        assert_eq!(body("REM PRINT  ab"), [0xD7, b' ', b'P', b'R', b'I', b'N', b'T', b' ', b' ', b'a', b'b']);
+        assert_eq!(
+            body("REM PRINT  ab"),
+            [0xD7, b' ', b'P', b'R', b'I', b'N', b'T', b' ', b' ', b'a', b'b']
+        );
         assert_eq!(body("REMARK"), [0xD7, b'A', b'R', b'K']);
-        assert_eq!(body("DATA PRINT, \"X\" ,C D"), [0xDC, 0xDE, b',', b'"', b'X', b'"', b',', b'C', b'D']);
+        assert_eq!(
+            body("DATA PRINT, \"X\" ,C D"),
+            [0xDC, 0xDE, b',', b'"', b'X', b'"', b',', b'C', b'D']
+        );
     }
 
     #[test]
@@ -551,7 +634,10 @@ mod tests {
         assert_eq!(tok("20 :A\n"), [0x00, 0x14, 0x02, b'A', 0x0D]);
         assert_eq!(tok("20 ::\n"), [0x00, 0x14, 0x02, b':', 0x0D]);
         assert_eq!(tok("20 :\n"), [] as [u8; 0]);
-        assert_eq!(tok("30 C\n10 A\n20 B\n10 X\n30\n"), [0, 10, 2, b'X', 13, 0, 20, 2, b'B', 13]);
+        assert_eq!(
+            tok("30 C\n10 A\n20 B\n10 X\n30\n"),
+            [0, 10, 2, b'X', 13, 0, 20, 2, b'B', 13]
+        );
         assert_eq!(tok("65279 END\n"), [0xFE, 0xFF, 0x02, 0xD8, 0x0D]);
         assert!(tokenize("0 A\n").is_err());
         assert!(tokenize("65280 A\n").is_err());
@@ -566,13 +652,19 @@ mod tests {
             [b'A', b'$', b'=', b'"', 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0x5C, 0x7E, b'"']
         );
         let e = tokenize("10 PRINT \"ü\"\n").unwrap_err().to_string();
-        assert!(e.contains("line 1, column 11") && e.contains("U+00FC"), "{e}");
+        assert!(
+            e.contains("line 1, column 11") && e.contains("U+00FC"),
+            "{e}"
+        );
     }
 
     #[test]
     fn detokenize_lines() {
         let src = "10 INPUT A,B\n20 C=√(A*A+B*B)\n30 PRINT C\n40 END\n";
-        assert_eq!(detokenize_to_text(&tok(src), crate::LineEnding::Lf).unwrap(), src);
+        assert_eq!(
+            detokenize_to_text(&tok(src), crate::LineEnding::Lf).unwrap(),
+            src
+        );
         let lines = detokenize(&tok("10 IFA=1THEN10:PRINT\"A\";B:REM  x\n")).unwrap();
         assert_eq!(lines[0].text, "IF A=1 THEN 10:PRINT \"A\";B:REM  x");
         let lines = detokenize(&tok("10 FORI=1TO9STEP2:A=B AND C:PI.\n")).unwrap();

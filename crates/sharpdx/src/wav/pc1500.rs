@@ -58,7 +58,12 @@ pub(super) struct RunFormat {
     pub parse_bits: fn(&[Bit], f64) -> Parsed,
 }
 
-pub(super) const RUNS: RunFormat = RunFormat { bit_secs: BIT_SECS, leader_ok, nominal_speed, parse_bits };
+pub(super) const RUNS: RunFormat = RunFormat {
+    bit_secs: BIT_SECS,
+    leader_ok,
+    nominal_speed,
+    parse_bits,
+};
 
 pub(super) fn decode(edges: &[f64]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
     decode_runs(edges, &RUNS)
@@ -104,7 +109,10 @@ pub(super) fn parse_bits(bits: &[Bit], short: f64) -> (Vec<TapeFile>, Vec<TapeIs
 /// The index after the steady tone of half period `short` that starts at `start`: where
 /// a decoder resumes after a leader that isn't its own.
 pub(super) fn skip_tone(d: &[f64], start: usize, short: f64) -> usize {
-    let end = d[start..].iter().position(|&x| (x - short).abs() > short * 0.5).map_or(d.len(), |p| start + p);
+    let end = d[start..]
+        .iter()
+        .position(|&x| (x - short).abs() > short * 0.5)
+        .map_or(d.len(), |p| start + p);
     end.max(start + 1)
 }
 
@@ -112,7 +120,13 @@ pub(super) fn skip_tone(d: &[f64], start: usize, short: f64) -> usize {
 /// n short halves n/16 "1" bits — independent of speed, and a glitch inside a run
 /// rounds away. Stops at a gap (silence or dropout). `bit_secs` (the nominal length of
 /// a bit) only times the bits. The PC-1403 uses the same scheme at 4000 / 2000 Hz.
-pub(super) fn demodulate(d: &[f64], edges: &[f64], start: usize, short: f64, bit_secs: f64) -> (Vec<Bit>, usize) {
+pub(super) fn demodulate(
+    d: &[f64],
+    edges: &[f64],
+    start: usize,
+    short: f64,
+    bit_secs: f64,
+) -> (Vec<Bit>, usize) {
     let mut demod = RunDemod::new(short, bit_secs);
     let mut bits = Vec::new();
     let mut i = start;
@@ -135,7 +149,13 @@ pub(super) struct RunDemod {
 
 impl RunDemod {
     pub(super) fn new(short: f64, bit_secs: f64) -> Self {
-        RunDemod { tr: Tracker::new(short, 2.0), run_long: false, run_len: 0, run_t: 0.0, bit_secs }
+        RunDemod {
+            tr: Tracker::new(short, 2.0),
+            run_long: false,
+            run_len: 0,
+            run_t: 0.0,
+            bit_secs,
+        }
     }
 
     /// Feed the half period `d` that starts at `t`, completed runs going to `bits`.
@@ -168,7 +188,10 @@ impl RunDemod {
         let count = (self.run_len as f64 / per).round() as usize;
         // `bit_secs` only times the bits (error positions).
         for k in 0..count {
-            bits.push(Bit { v, t: self.run_t + k as f64 * self.bit_secs });
+            bits.push(Bit {
+                v,
+                t: self.run_t + k as f64 * self.bit_secs,
+            });
         }
         self.run_len = 0;
     }
@@ -181,7 +204,9 @@ struct Reader<'a> {
 
 impl Reader<'_> {
     fn time(&self) -> f64 {
-        self.bits.get(self.k.min(self.bits.len().saturating_sub(1))).map_or(0.0, |b| b.t)
+        self.bits
+            .get(self.k.min(self.bits.len().saturating_sub(1)))
+            .map_or(0.0, |b| b.t)
     }
 
     /// Next nibble frame: skip stop "1"s (at least `min_stop`), start "0", 4 data bits.
@@ -287,17 +312,26 @@ fn parse_stream(bits: &[Bit], speed: f64, files: &mut Vec<TapeFile>, issues: &mu
             let block: Vec<u8> = std::iter::from_fn(|| r.byte()).take(n).collect();
             if block.len() < n {
                 // Count the bytes of the broken-off block too: they show how far the tape got.
-                bad = Some((format!("tape ends after {} of {len} bytes", body.len()), body.len() + block.len()));
+                bad = Some((
+                    format!("tape ends after {} of {len} bytes", body.len()),
+                    body.len() + block.len(),
+                ));
                 break;
             }
             match r.checksum() {
                 Some(c) if c == sum16(&block) => body.extend_from_slice(&block),
                 Some(_) => {
-                    bad = Some((format!("checksum error in bytes {}..{}", body.len(), body.len() + n), body.len()));
+                    bad = Some((
+                        format!("checksum error in bytes {}..{}", body.len(), body.len() + n),
+                        body.len(),
+                    ));
                     break;
                 }
                 None => {
-                    bad = Some((format!("tape ends after {} of {len} bytes", body.len() + n), body.len() + n));
+                    bad = Some((
+                        format!("tape ends after {} of {len} bytes", body.len() + n),
+                        body.len() + n,
+                    ));
                     break;
                 }
             }
@@ -313,7 +347,11 @@ fn parse_stream(bits: &[Bit], speed: f64, files: &mut Vec<TapeFile>, issues: &mu
         }
         if kind == TapeKind::Basic {
             if body.last() != Some(&0xFF) {
-                issue(&r, "BASIC program without its FF end mark".into(), body.len());
+                issue(
+                    &r,
+                    "BASIC program without its FF end mark".into(),
+                    body.len(),
+                );
                 continue;
             }
             body.pop();
@@ -352,14 +390,24 @@ pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), 
         }
         TapeKind::Machine => (0x00, f.payload.clone(), f.load & 0xFFFF, f.entry & 0xFFFF),
         TapeKind::Reserve => (0x02, f.payload.clone(), f.load & 0xFFFF, 0),
-        k => return Err(TapeError::Unsupported(format!("writing a {} to tape", k.describe()))),
+        k => {
+            return Err(TapeError::Unsupported(format!(
+                "writing a {} to tape",
+                k.describe()
+            )))
+        }
     };
     if body.is_empty() {
         // The length field stores count - 1, so it can't express an empty file.
-        return Err(TapeError::Unsupported("an empty file can't be written to a PC-1500 tape".into()));
+        return Err(TapeError::Unsupported(
+            "an empty file can't be written to a PC-1500 tape".into(),
+        ));
     }
     if body.len() > 0x1_0000 {
-        return Err(TapeError::Unsupported(format!("{} bytes is too long for a PC-1500 tape", body.len())));
+        return Err(TapeError::Unsupported(format!(
+            "{} bytes is too long for a PC-1500 tape",
+            body.len()
+        )));
     }
     let mut hdr = vec![0u8; HEADER_LEN];
     hdr[..8].copy_from_slice(&[0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17]);

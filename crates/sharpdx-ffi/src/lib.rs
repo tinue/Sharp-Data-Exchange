@@ -211,7 +211,11 @@ unsafe fn write_buf(bytes: Vec<u8>, out: *mut *mut u8, out_len: *mut usize) -> R
     Ok(())
 }
 
-unsafe fn finish_bytes(result: anyhow::Result<Vec<u8>>, out: *mut *mut u8, out_len: *mut usize) -> i32 {
+unsafe fn finish_bytes(
+    result: anyhow::Result<Vec<u8>>,
+    out: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
     match result {
         Ok(bytes) => match write_buf(bytes, out, out_len) {
             Ok(()) => SDE_OK,
@@ -248,7 +252,9 @@ pub unsafe extern "C" fn sde_detect(
     out_kind: *mut SdeContent,
 ) -> i32 {
     guard(|| {
-        let Some(data) = slice(input, in_len) else { return SDE_ERR_ARGS };
+        let Some(data) = slice(input, in_len) else {
+            return SDE_ERR_ARGS;
+        };
         if out_kind.is_null() {
             return SDE_ERR_ARGS;
         }
@@ -277,7 +283,9 @@ pub unsafe extern "C" fn sde_tokenize(
     out_len: *mut usize,
 ) -> i32 {
     guard(|| {
-        let Some(data) = slice(input, in_len) else { return SDE_ERR_ARGS };
+        let Some(data) = slice(input, in_len) else {
+            return SDE_ERR_ARGS;
+        };
         let nm = opt_str(name);
         match sharpdx::convert::convert_with(
             data,
@@ -287,7 +295,9 @@ pub unsafe extern "C" fn sde_tokenize(
             LineEnding::Platform,
             segment_marker.into(),
         ) {
-            Ok(o) if matches!(o.content, Content::AsciiBasic) => finish_bytes(Ok(o.bytes), out, out_len),
+            Ok(o) if matches!(o.content, Content::AsciiBasic) => {
+                finish_bytes(Ok(o.bytes), out, out_len)
+            }
             Ok(_) => {
                 set_error("input is not ASCII BASIC");
                 SDE_ERR
@@ -315,16 +325,26 @@ pub unsafe extern "C" fn sde_detokenize(
     out_len: *mut usize,
 ) -> i32 {
     guard(|| {
-        let Some(data) = slice(input, in_len) else { return SDE_ERR_ARGS };
+        let Some(data) = slice(input, in_len) else {
+            return SDE_ERR_ARGS;
+        };
         let eol: LineEnding = line_ending.into();
 
         let result = match sharpdx::detect::detect(data) {
             Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic => {
-                sharpdx::convert::convert_with(data, device.into(), None, true, eol, SegmentMarker::Wire)
-                    .map(|o| o.bytes)
+                sharpdx::convert::convert_with(
+                    data,
+                    device.into(),
+                    None,
+                    true,
+                    eol,
+                    SegmentMarker::Wire,
+                )
+                .map(|o| o.bytes)
             }
             // Treat as a headerless payload with the caller's device.
-            _ => sharpdx::convert::detokenize_payload(data, device.into(), eol).map(String::into_bytes),
+            _ => sharpdx::convert::detokenize_payload(data, device.into(), eol)
+                .map(String::into_bytes),
         };
         finish_bytes(result, out, out_len)
     })
@@ -349,7 +369,9 @@ pub unsafe extern "C" fn sde_convert(
     out_kind: *mut SdeContent,
 ) -> i32 {
     guard(|| {
-        let Some(data) = slice(input, in_len) else { return SDE_ERR_ARGS };
+        let Some(data) = slice(input, in_len) else {
+            return SDE_ERR_ARGS;
+        };
         let nm = opt_str(name);
         match sharpdx::convert::convert_with(
             data,

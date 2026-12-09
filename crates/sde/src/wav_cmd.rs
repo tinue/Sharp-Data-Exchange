@@ -8,12 +8,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
+use crate::verbosity::narrate;
 use sharpdx::detokenize::LineEnding;
 use sharpdx::filename;
 use sharpdx::header;
 use sharpdx::registry::Device;
 use sharpdx::transfer::{self, Endpoint, Format, GetSpec, PutKind, PutSpec};
-use crate::verbosity::narrate;
 use sharpdx::wav::{self, EncodeOptions, Leader, TapeFile};
 
 /// `--name`, `--sample-rate`, `--leader`: how a tape is written.
@@ -34,7 +34,9 @@ pub fn parse_leader(s: &str) -> Result<Leader, String> {
         "default" => Ok(Leader::Default),
         v => match v.trim_end_matches('s').parse::<f32>() {
             Ok(x) if x > 0.0 && x <= 600.0 => Ok(Leader::Seconds(x)),
-            _ => Err(format!("{s:?}: give seconds (e.g. 5 or 0.5, at most 600), `default` or `rom`")),
+            _ => Err(format!(
+                "{s:?}: give seconds (e.g. 5 or 0.5, at most 600), `default` or `rom`"
+            )),
         },
     }
 }
@@ -50,36 +52,61 @@ pub struct WavSource {
 /// content, not by extension). `None` for anything else.
 pub fn wav_source(arg: &str) -> Option<WavSource> {
     if is_wav_file(Path::new(arg)) {
-        return Some(WavSource { path: arg.into(), name: None });
+        return Some(WavSource {
+            path: arg.into(),
+            name: None,
+        });
     }
     let (path, name) = arg.rsplit_once(':')?;
-    (!name.is_empty() && is_wav_file(Path::new(path)))
-        .then(|| WavSource { path: path.into(), name: Some(name.to_string()) })
+    (!name.is_empty() && is_wav_file(Path::new(path))).then(|| WavSource {
+        path: path.into(),
+        name: Some(name.to_string()),
+    })
 }
 
 /// Whether `p` is a WAV file, from its first 12 bytes.
 pub fn is_wav_file(p: &Path) -> bool {
     use std::io::Read;
     let mut head = [0u8; 12];
-    p.is_file() && std::fs::File::open(p).and_then(|mut f| f.read_exact(&mut head)).is_ok() && wav::is_wav(&head)
+    p.is_file()
+        && std::fs::File::open(p)
+            .and_then(|mut f| f.read_exact(&mut head))
+            .is_ok()
+        && wav::is_wav(&head)
 }
 
 /// One-line description of a tape file.
 pub fn describe(f: &TapeFile) -> String {
-    let name = if f.name.is_empty() { "(no name)".to_string() } else { format!("\"{}\"", f.name) };
+    let name = if f.name.is_empty() {
+        "(no name)".to_string()
+    } else {
+        format!("\"{}\"", f.name)
+    };
     if f.format == wav::TapeFormat::Pc1403Ce126p && f.kind == wav::TapeKind::Data {
         // A PRINT# file has blocks (one per variable or array), no payload.
         let blocks = sharpdx::pc1403::tape::parse(&f.header).map_or(0, |t| t.blocks.len());
-        return format!("{name} (PRINT# data, {blocks} block{})", if blocks == 1 { "" } else { "s" });
+        return format!(
+            "{name} (PRINT# data, {blocks} block{})",
+            if blocks == 1 { "" } else { "s" }
+        );
     }
-    let at = if f.kind == wav::TapeKind::Machine { format!(", at {}", crate::put_cmd::address(f.load)) } else { String::new() };
-    format!("{name} ({}, {} bytes{at})", f.kind.describe(), f.payload.len())
+    let at = if f.kind == wav::TapeKind::Machine {
+        format!(", at {}", crate::put_cmd::address(f.load))
+    } else {
+        String::new()
+    };
+    format!(
+        "{name} ({}, {} bytes{at})",
+        f.kind.describe(),
+        f.payload.len()
+    )
 }
 
 /// Decode a WAV source: every safely decoded file, or the one `:NAME` picks. Files that
 /// failed their checks are reported on stderr.
 pub fn decode_source(src: &WavSource, verbose: bool) -> Result<Vec<TapeFile>> {
-    let data = std::fs::read(&src.path).with_context(|| format!("cannot read {}", src.path.display()))?;
+    let data =
+        std::fs::read(&src.path).with_context(|| format!("cannot read {}", src.path.display()))?;
     let r = wav::decode(&data).with_context(|| src.path.display().to_string())?;
     narrate(
         verbose,
@@ -111,7 +138,11 @@ pub fn decode_source(src: &WavSource, verbose: bool) -> Result<Vec<TapeFile>> {
         let names: Vec<String> = files.iter().map(|f| f.name.clone()).collect();
         files.retain(|f| f.name.eq_ignore_ascii_case(want));
         if files.is_empty() {
-            bail!("{}: no file {want:?} on the tape (it holds: {})", src.path.display(), names.join(", "));
+            bail!(
+                "{}: no file {want:?} on the tape (it holds: {})",
+                src.path.display(),
+                names.join(", ")
+            );
         }
     }
     for f in &files {
@@ -134,17 +165,39 @@ pub fn decode_source(src: &WavSource, verbose: bool) -> Result<Vec<TapeFile>> {
 /// unchanged.
 pub fn read_put_input(arg: &str, verbose: bool) -> Result<(Vec<u8>, Option<String>)> {
     let Some(src) = wav_source(arg) else {
-        return Ok((crate::asm::read(Path::new(arg)).with_context(|| format!("cannot read {arg}"))?, None));
+        return Ok((
+            crate::asm::read(Path::new(arg)).with_context(|| format!("cannot read {arg}"))?,
+            None,
+        ));
     };
     let files = decode_source(&src, verbose)?;
     if files.len() > 1 {
         let names: Vec<String> = files.iter().map(|f| f.name.clone()).collect();
-        bail!("{arg} holds {} files; pick one with {}:NAME ({})", files.len(), src.path.display(), names.join(", "));
+        bail!(
+            "{arg} holds {} files; pick one with {}:NAME ({})",
+            files.len(),
+            src.path.display(),
+            names.join(", ")
+        );
     }
     let f = &files[0];
     let image = wav::to_image(f).with_context(|| format!("{arg}: {}", describe(f)))?;
-    narrate(verbose, format!("{arg}: using {} as a {} image", describe(f), f.format.device().header_name()));
-    Ok((image, Some(if f.name.is_empty() { "UNNAMED".into() } else { f.name.clone() })))
+    narrate(
+        verbose,
+        format!(
+            "{arg}: using {} as a {} image",
+            describe(f),
+            f.format.device().header_name()
+        ),
+    );
+    Ok((
+        image,
+        Some(if f.name.is_empty() {
+            "UNNAMED".into()
+        } else {
+            f.name.clone()
+        }),
+    ))
 }
 
 /// What goes on a tape for `raw`: the files of a WAV, or the one file `put` would send
@@ -214,21 +267,31 @@ fn pc1403_tape_file(
     opts: &TapeOptions,
 ) -> Result<TapeFile> {
     if let Some(h) = header::find(raw) {
-        bail!("{source_name} has a {} header: it is not a PC-1403 file", h.device.header_name());
+        bail!(
+            "{source_name} has a {} header: it is not a PC-1403 file",
+            h.device.header_name()
+        );
     }
-    let name = opts.name.clone().unwrap_or_else(|| sharpdx::filename::synth_basename(source_name));
+    let name = opts
+        .name
+        .clone()
+        .unwrap_or_else(|| sharpdx::filename::synth_basename(source_name));
     let content = sharpdx::detect::detect(raw);
     let tap = match start {
         Some(start) => sharpdx::pc1403::machine_tape(raw, Some(&name), start, run)?,
         None if run.is_some() => bail!("--run-address needs --start-address"),
-        None if content == sharpdx::detect::Content::AsciiBasic => sharpdx::convert::tokenize_listing(
-            raw,
-            Device::Pc1403,
-            Some(&name),
-            true,
-            sharpdx::scanner::SegmentMarker::Wire,
-        )?,
-        None if sharpdx::pc1403::basic::is_bare_program(raw) => sharpdx::pc1403::basic_tape(raw, Some(&name))?,
+        None if content == sharpdx::detect::Content::AsciiBasic => {
+            sharpdx::convert::tokenize_listing(
+                raw,
+                Device::Pc1403,
+                Some(&name),
+                true,
+                sharpdx::scanner::SegmentMarker::Wire,
+            )?
+        }
+        None if sharpdx::pc1403::basic::is_bare_program(raw) => {
+            sharpdx::pc1403::basic_tape(raw, Some(&name))?
+        }
         None => bail!(
             "{source_name}: {} can't be put on a PC-1403 tape (machine code needs --start-address)",
             content.describe()
@@ -238,20 +301,42 @@ fn pc1403_tape_file(
 }
 
 /// Encode `files` and write them as one WAV.
-pub fn write_tape(files: &[TapeFile], out: &Path, opts: &TapeOptions, dry_run: bool, verbose: bool) -> Result<String> {
-    let bytes = wav::encode(files, &EncodeOptions { sample_rate: opts.sample_rate, leader: opts.leader })?;
+pub fn write_tape(
+    files: &[TapeFile],
+    out: &Path,
+    opts: &TapeOptions,
+    dry_run: bool,
+    verbose: bool,
+) -> Result<String> {
+    let bytes = wav::encode(
+        files,
+        &EncodeOptions {
+            sample_rate: opts.sample_rate,
+            leader: opts.leader,
+        },
+    )?;
     // 16-bit mono behind a 44-byte header.
     let secs = (bytes.len() - 44) as f64 / 2.0 / opts.sample_rate as f64;
     let what = files.iter().map(describe).collect::<Vec<_>>().join(", ");
-    let fmt = files.first().map(|f| f.format.describe()).unwrap_or_default();
+    let fmt = files
+        .first()
+        .map(|f| f.format.describe())
+        .unwrap_or_default();
     for f in files {
         narrate(verbose, format!("Encoding {} as a {fmt} tape", describe(f)));
     }
     if dry_run {
-        return Ok(format!("Dry run: would write {what} to {} ({fmt} tape, {secs:.1} s)", out.display()));
+        return Ok(format!(
+            "Dry run: would write {what} to {} ({fmt} tape, {secs:.1} s)",
+            out.display()
+        ));
     }
     std::fs::write(out, &bytes).with_context(|| format!("cannot write {}", out.display()))?;
-    Ok(format!("{what} -> {} ({fmt} tape, {secs:.1} s, {} Hz)", out.display(), opts.sample_rate))
+    Ok(format!(
+        "{what} -> {} ({fmt} tape, {secs:.1} s, {} Hz)",
+        out.display(),
+        opts.sample_rate
+    ))
 }
 
 /// Output path for a WAV: the given one (`.wav` appended if it has no extension), else
@@ -276,9 +361,20 @@ pub struct WavGetOptions {
 /// `sde get <tape.wav>[:NAME] [output]` and `sde convert <tape.wav> [output]`: each
 /// file on the tape, written as `get` writes a received file. Without `output` the
 /// files go to `default_dir`, named after the tape file.
-pub fn run_get_wav(src: &WavSource, output: Option<&str>, default_dir: &Path, o: &WavGetOptions) -> Result<String> {
+pub fn run_get_wav(
+    src: &WavSource,
+    output: Option<&str>,
+    default_dir: &Path,
+    o: &WavGetOptions,
+) -> Result<String> {
     let files = decode_source(src, o.verbose)?;
-    write_tape_files(&files, &src.path.display().to_string(), output, default_dir, o)
+    write_tape_files(
+        &files,
+        &src.path.display().to_string(),
+        output,
+        default_dir,
+        o,
+    )
 }
 
 /// Tape files written as `get` writes received files: into `output` (a file, or an
@@ -294,7 +390,10 @@ pub fn write_tape_files(
     let out_dir = match output {
         Some(p) if Path::new(p).is_dir() => Some(PathBuf::from(p)),
         Some(p) if files.len() > 1 => {
-            bail!("{p}: the tape holds {} files, so the output must be an existing directory", files.len())
+            bail!(
+                "{p}: the tape holds {} files, so the output must be an existing directory",
+                files.len()
+            )
         }
         Some(_) => None,
         None => Some(default_dir.to_path_buf()),
@@ -308,16 +407,29 @@ pub fn write_tape_files(
                 continue;
             }
         };
-        let spec = GetSpec { format: o.format, skip_header: o.skip_header, eol: o.eol };
+        let spec = GetSpec {
+            format: o.format,
+            skip_header: o.skip_header,
+            eol: o.eol,
+        };
         let x = transfer::extract(&image, &spec).with_context(|| describe(f))?;
         for note in &x.notes {
             eprintln!("WARNING: {}: {note}", describe(f));
         }
         let path = match &out_dir {
             Some(dir) => dir.join(host_name(f, &x)),
-            None => PathBuf::from(sharpdx::filename::append_ext_if_missing(output.expect("no dir => file"), x.ext)),
+            None => PathBuf::from(sharpdx::filename::append_ext_if_missing(
+                output.expect("no dir => file"),
+                x.ext,
+            )),
         };
-        msgs.push(crate::paths::write_got_file(&describe(f), &path, &x.bytes, x.content.describe(), o.dry_run)?);
+        msgs.push(crate::paths::write_got_file(
+            &describe(f),
+            &path,
+            &x.bytes,
+            x.content.describe(),
+            o.dry_run,
+        )?);
     }
     if msgs.is_empty() {
         bail!("{source}: nothing on the tape could be converted");
@@ -334,7 +446,10 @@ fn host_name(f: &TapeFile, x: &transfer::Extracted) -> String {
     let stem = file_stem(&f.name);
     match Path::new(&stem).extension().and_then(|e| e.to_str()) {
         Some(e) if e.eq_ignore_ascii_case(ext) => stem,
-        Some(e) if e.eq_ignore_ascii_case(filename::BASIC_ASCII_EXT) && ext == filename::BASIC_BINARY_EXT => {
+        Some(e)
+            if e.eq_ignore_ascii_case(filename::BASIC_ASCII_EXT)
+                && ext == filename::BASIC_BINARY_EXT =>
+        {
             format!("{}.{ext}", &stem[..stem.len() - e.len() - 1])
         }
         _ => format!("{stem}.{ext}"),
@@ -358,21 +473,28 @@ pub fn run_convert_to_wav(
     } else {
         sharpdx::filename::append_ext_if_missing(infile, "bas")
     });
-    let raw = std::fs::read(&in_path).with_context(|| format!("cannot read {}", in_path.display()))?;
+    let raw =
+        std::fs::read(&in_path).with_context(|| format!("cannot read {}", in_path.display()))?;
     if raw.is_empty() {
         bail!("{} is empty", in_path.display());
     }
     let name = in_path.to_string_lossy().to_string();
     let files = tape_files_from(&raw, &name, device, start, run, opts)?;
     let default = if wav::is_wav(&raw) {
-        let stem = in_path.file_stem().and_then(|s| s.to_str()).unwrap_or("tape");
+        let stem = in_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("tape");
         in_path.with_file_name(format!("{stem}-clean.wav"))
     } else {
         in_path.with_extension("wav")
     };
     let out = wav_output(outfile, default);
     if crate::paths::same_file(&in_path, &out) {
-        bail!("output {} would overwrite the input file; give a different output file", out.display());
+        bail!(
+            "output {} would overwrite the input file; give a different output file",
+            out.display()
+        );
     }
     write_tape(&files, &out, opts, false, verbose)
 }
@@ -383,7 +505,11 @@ pub fn run_convert_to_wav(
 /// playing. A PC-1403 tape has no run address (CSAVE M saves only start and length), so
 /// there `--run-address`, else the source's `.entry`, only names where the program starts
 /// ("To start it, type CALL &XXXX"); other computers keep it in their header.
-pub fn run_and_entry(device: Device, run_address: Option<u32>, asm_entry: Option<u32>) -> (Option<u32>, Option<u32>) {
+pub fn run_and_entry(
+    device: Device,
+    run_address: Option<u32>,
+    asm_entry: Option<u32>,
+) -> (Option<u32>, Option<u32>) {
     match device {
         Device::Pc1403 => (None, run_address.or(asm_entry)),
         _ => (run_address, None),
@@ -431,7 +557,8 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
             Err(e) => return Err(e),
         },
         None => {
-            let raw = crate::asm::read(Path::new(input)).with_context(|| format!("cannot read {input}"))?;
+            let raw = crate::asm::read(Path::new(input))
+                .with_context(|| format!("cannot read {input}"))?;
             if raw.is_empty() {
                 bail!("{input} is empty");
             }
@@ -439,33 +566,56 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
             tape_files_from(&raw, input, device, o.start_address, o.run_address, &o.tape)?
         }
     };
-    let names =
-        if files.is_empty() { input.to_string() } else { files.iter().map(describe).collect::<Vec<_>>().join(", ") };
-    let fmt = files.first().map(|f| f.format.describe()).unwrap_or("unknown");
+    let names = if files.is_empty() {
+        input.to_string()
+    } else {
+        files.iter().map(describe).collect::<Vec<_>>().join(", ")
+    };
+    let fmt = files
+        .first()
+        .map(|f| f.format.describe())
+        .unwrap_or("unknown");
     let what = match files.first().map(|f| f.kind) {
         Some(wav::TapeKind::Machine) => crate::hints::What::Machine,
         Some(wav::TapeKind::Data) => crate::hints::What::Data,
         Some(_) => crate::hints::What::Basic,
         None => crate::hints::What::Other,
     };
-    let device = files.first().map(|f| f.format.device()).or(o.device).unwrap_or(Device::Pc1500);
+    let device = files
+        .first()
+        .map(|f| f.format.device())
+        .or(o.device)
+        .unwrap_or(Device::Pc1500);
     let (hints, after) = if o.hints {
         let before = crate::hints::put(device, crate::link::Link::Audio, what, false);
-        (before, crate::hints::after_put(device, what, o.entry, &o.usage))
+        (
+            before,
+            crate::hints::after_put(device, what, o.entry, &o.usage),
+        )
     } else {
         (Vec::new(), Vec::new())
     };
-    let opts = |rate| EncodeOptions { sample_rate: rate, leader: o.tape.leader };
+    let opts = |rate| EncodeOptions {
+        sample_rate: rate,
+        leader: o.tape.leader,
+    };
 
     if o.dry_run {
         let secs = if as_recorded {
-            let (s, r) = wav::read_samples(&std::fs::read(&src.as_ref().expect("as_recorded => WAV").path)?)?;
+            let (s, r) = wav::read_samples(&std::fs::read(
+                &src.as_ref().expect("as_recorded => WAV").path,
+            )?)?;
             wav::duration(&s, r)
         } else {
             let s = wav::encode_samples(&files, &opts(o.tape.sample_rate))?;
             wav::duration(&s, o.tape.sample_rate)
         };
-        let through = o.output.as_ref().map_or("the default audio output".to_string(), |n| format!("\"{n}\""));
+        let through = o
+            .output
+            .as_ref()
+            .map_or("the default audio output".to_string(), |n| {
+                format!("\"{n}\"")
+            });
         crate::hints::show(&hints);
         crate::hints::show(&after);
         return Ok(format!("Dry run: would play {names} ({fmt} tape, {secs:.1} s) through {through}; nothing played"));
@@ -481,7 +631,10 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
         wav::encode_samples(&files, &opts(rate))?
     };
     let secs = wav::duration(&samples, rate);
-    eprintln!("Playing {names}: {fmt} tape, {secs:.1} s, on {}.", out.name());
+    eprintln!(
+        "Playing {names}: {fmt} tape, {secs:.1} s, on {}.",
+        out.name()
+    );
     if o.hints {
         crate::hints::show(&hints);
         crate::hints::wait_for_enter();
@@ -526,9 +679,18 @@ pub fn run_get_audio(o: &AudioGetOptions) -> Result<String> {
     let input = crate::audio_in::Input::open(o.input.as_deref())?;
     let rate = input.sample_rate();
     let computer = sharpdx::decide::computer_name(o.format.device());
-    eprintln!("Waiting for the tape on \"{}\" ({computer}) …", input.name());
+    eprintln!(
+        "Waiting for the tape on \"{}\" ({computer}) …",
+        input.name()
+    );
     crate::hints::show(&o.hints);
-    narrate(o.get.verbose, format!("Recording at {rate} Hz, listening for a {} tape", o.format.describe()));
+    narrate(
+        o.get.verbose,
+        format!(
+            "Recording at {rate} Hz, listening for a {} tape",
+            o.format.describe()
+        ),
+    );
     let tty = std::io::stderr().is_terminal();
     let mut dec = LiveDecoder::new(o.format, rate);
     let mut outcome = None;
@@ -560,13 +722,35 @@ pub fn run_get_audio(o: &AudioGetOptions) -> Result<String> {
         Some(Outcome::Failed(m)) => bail!("{m}"),
         None => bail!("recording stopped before a file was received"),
     };
-    narrate(o.get.verbose, format!("Received {} ({:.1} s of tape)", describe(&f), f.end_time - f.start_time));
+    narrate(
+        o.get.verbose,
+        format!(
+            "Received {} ({:.1} s of tape)",
+            describe(&f),
+            f.end_time - f.start_time
+        ),
+    );
     match &o.tape {
         Some(t) => {
-            let out = wav_output(o.output.as_deref(), PathBuf::from(format!("{}.wav", file_stem(&f.name))));
-            write_tape(std::slice::from_ref(&f), &out, t, o.get.dry_run, o.get.verbose)
+            let out = wav_output(
+                o.output.as_deref(),
+                PathBuf::from(format!("{}.wav", file_stem(&f.name))),
+            );
+            write_tape(
+                std::slice::from_ref(&f),
+                &out,
+                t,
+                o.get.dry_run,
+                o.get.verbose,
+            )
         }
-        None => write_tape_files(std::slice::from_ref(&f), "the tape", o.output.as_deref(), Path::new("."), &o.get),
+        None => write_tape_files(
+            std::slice::from_ref(&f),
+            "the tape",
+            o.output.as_deref(),
+            Path::new("."),
+            &o.get,
+        ),
     }
 }
 
@@ -575,7 +759,10 @@ pub fn run_get_audio(o: &AudioGetOptions) -> Result<String> {
 fn lock_report(l: &wav::live::Lock, verbose: bool) -> Vec<String> {
     let mut out = Vec::new();
     if verbose {
-        let snr = l.snr_db.map(|s| format!(", {s:.0} dB above the noise")).unwrap_or_default();
+        let snr = l
+            .snr_db
+            .map(|s| format!(", {s:.0} dB above the noise"))
+            .unwrap_or_default();
         out.push(format!(
             "Tape found at {:.1} s: level {:.0} dBFS{snr}, speed {:+.1} %",
             l.time,
@@ -584,7 +771,10 @@ fn lock_report(l: &wav::live::Lock, verbose: bool) -> Vec<String> {
         ));
     }
     if l.clipping {
-        out.push("WARNING: the tape signal clips (reaches full scale): turn the input volume down".into());
+        out.push(
+            "WARNING: the tape signal clips (reaches full scale): turn the input volume down"
+                .into(),
+        );
     }
     if l.level_dbfs < -60.0 {
         out.push(format!(
@@ -603,7 +793,11 @@ fn lock_report(l: &wav::live::Lock, verbose: bool) -> Vec<String> {
 
 #[cfg(feature = "audio")]
 fn status_line(p: &wav::live::Progress) -> String {
-    let level = if p.level_dbfs.is_finite() { format!("{:.0} dBFS", p.level_dbfs) } else { "silence".into() };
+    let level = if p.level_dbfs.is_finite() {
+        format!("{:.0} dBFS", p.level_dbfs)
+    } else {
+        "silence".into()
+    };
     if p.lock.is_none() && p.seconds == 0.0 {
         return format!("Listening … (input level {level})");
     }
@@ -613,14 +807,29 @@ fn status_line(p: &wav::live::Progress) -> String {
         (None, Some(k)) => k.describe().to_string(),
         (None, None) => "tape".into(),
     };
-    let bytes = p.bytes.map(|n| format!("{} bytes, ", crate::numfmt::thousands(n as u64))).unwrap_or_default();
-    format!("Receiving {what} … {bytes}{:.1} s (level {level})", p.seconds)
+    let bytes = p
+        .bytes
+        .map(|n| format!("{} bytes, ", crate::numfmt::thousands(n as u64)))
+        .unwrap_or_default();
+    format!(
+        "Receiving {what} … {bytes}{:.1} s (level {level})",
+        p.seconds
+    )
 }
 
 /// A tape name as a file name: characters a file system can't take become `_`.
 fn file_stem(name: &str) -> String {
-    let s: String =
-        name.trim().chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
+    let s: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_control() || "/\\:*?\"<>|".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
     if s.is_empty() || s.chars().all(|c| c == '.') {
         "unnamed".into()
     } else {
@@ -636,12 +845,28 @@ mod tests {
     /// the tape is the one without it. Other computers keep it for their header.
     #[test]
     fn pc1403_run_address_is_the_entry_only() {
-        assert_eq!(run_and_entry(Device::Pc1403, Some(0x8032), Some(0x8031)), (None, Some(0x8032)));
-        assert_eq!(run_and_entry(Device::Pc1403, None, Some(0x8031)), (None, Some(0x8031)));
-        assert_eq!(run_and_entry(Device::Pc1500, Some(0x40C5), None), (Some(0x40C5), None));
-        let o = TapeOptions { name: Some("P".into()), sample_rate: DEFAULT_SAMPLE_RATE, leader: Leader::Default };
+        assert_eq!(
+            run_and_entry(Device::Pc1403, Some(0x8032), Some(0x8031)),
+            (None, Some(0x8032))
+        );
+        assert_eq!(
+            run_and_entry(Device::Pc1403, None, Some(0x8031)),
+            (None, Some(0x8031))
+        );
+        assert_eq!(
+            run_and_entry(Device::Pc1500, Some(0x40C5), None),
+            (Some(0x40C5), None)
+        );
+        let o = TapeOptions {
+            name: Some("P".into()),
+            sample_rate: DEFAULT_SAMPLE_RATE,
+            leader: Leader::Default,
+        };
         let raw = [0x02, 0x41, 0x37];
-        let tape = |run| tape_files_from(&raw, "p.bin", Device::Pc1403, Some(0x8030), run, &o).map(|f| wav::to_image(&f[0]).unwrap());
+        let tape = |run| {
+            tape_files_from(&raw, "p.bin", Device::Pc1403, Some(0x8030), run, &o)
+                .map(|f| wav::to_image(&f[0]).unwrap())
+        };
         let (run, _) = run_and_entry(Device::Pc1403, Some(0x8032), None);
         assert_eq!(tape(run).unwrap(), tape(None).unwrap());
     }
@@ -677,13 +902,30 @@ mod tests {
     fn host_names() {
         let get = |f: &TapeFile, format| {
             let img = wav::to_image(f).unwrap();
-            let x = transfer::extract(&img, &GetSpec { format, skip_header: false, eol: LineEnding::Lf }).unwrap();
+            let x = transfer::extract(
+                &img,
+                &GetSpec {
+                    format,
+                    skip_header: false,
+                    eol: LineEnding::Lf,
+                },
+            )
+            .unwrap();
             host_name(f, &x)
         };
         assert_eq!(get(&tape("LANDER", TapeKind::Basic), None), "LANDER.bas");
-        assert_eq!(get(&tape("SIMPLE.BAS", TapeKind::Basic), None), "SIMPLE.BAS");
-        assert_eq!(get(&tape("SIMPLE.BAS", TapeKind::Basic), Some(Format::Binary)), "SIMPLE.bbas");
-        assert_eq!(get(&tape("LANDER", TapeKind::Basic), Some(Format::Binary)), "LANDER.bbas");
+        assert_eq!(
+            get(&tape("SIMPLE.BAS", TapeKind::Basic), None),
+            "SIMPLE.BAS"
+        );
+        assert_eq!(
+            get(&tape("SIMPLE.BAS", TapeKind::Basic), Some(Format::Binary)),
+            "SIMPLE.bbas"
+        );
+        assert_eq!(
+            get(&tape("LANDER", TapeKind::Basic), Some(Format::Binary)),
+            "LANDER.bbas"
+        );
         assert_eq!(get(&tape("A/B:C", TapeKind::Machine), None), "A_B_C.bin");
         assert_eq!(get(&tape("", TapeKind::Machine), None), "unnamed.bin");
     }

@@ -4,7 +4,11 @@
 use super::*;
 use crate::wav::{decode, encode_samples, riff, EncodeOptions, Leader};
 
-const FIXTURES: &[&str] = &["tests/fixtures/pc1403/wav", "tests/fixtures/pc1403/wav/real", "tests/fixtures/wav"];
+const FIXTURES: &[&str] = &[
+    "tests/fixtures/pc1403/wav",
+    "tests/fixtures/pc1403/wav/real",
+    "tests/fixtures/wav",
+];
 
 fn fixtures() -> Vec<std::path::PathBuf> {
     let mut v: Vec<_> = FIXTURES
@@ -56,11 +60,20 @@ fn noise(n: usize, rms: f32, seed: u32) -> Vec<f32> {
 }
 
 fn same_file(a: &TapeFile, b: &TapeFile) -> bool {
-    (a.format, a.kind, &a.name, a.load, a.entry, &a.payload, &a.header)
-        == (b.format, b.kind, &b.name, b.load, b.entry, &b.payload, &b.header)
+    (
+        a.format, a.kind, &a.name, a.load, a.entry, &a.payload, &a.header,
+    ) == (
+        b.format, b.kind, &b.name, b.load, b.entry, &b.payload, &b.header,
+    )
 }
 
-fn expect_done(p: &std::path::Path, s: &[f32], rate: u32, want: &TapeFile, what: &str) -> (f64, LiveDecoder) {
+fn expect_done(
+    p: &std::path::Path,
+    s: &[f32],
+    rate: u32,
+    want: &TapeFile,
+    what: &str,
+) -> (f64, LiveDecoder) {
     let (o, t, d) = run(want.format, s, rate, 0x9E37_79B9);
     match o {
         Some(Outcome::Done(f)) => assert!(same_file(&f, want), "{p:?} {what}: got {f:?}"),
@@ -78,16 +91,29 @@ fn fixtures_decode_live_like_batch() {
         let (s, rate) = samples(&wav);
         let (t, d) = expect_done(&p, &s, rate, &want, "plain");
         // PC-1403 data files end with the signal (≤ 0.5 s after the tape's end).
-        assert!(t <= want.end_time + 1.0, "{p:?}: done at {t:.2} s, file ends at {:.2} s", want.end_time);
+        assert!(
+            t <= want.end_time + 1.0,
+            "{p:?}: done at {t:.2} s, file ends at {:.2} s",
+            want.end_time
+        );
         if want.kind == TapeKind::Data {
             // No end mark: done only once the signal is gone.
-            let last = s.iter().rposition(|x| x.abs() > peak(&s) * 0.3).unwrap() as f64 / rate as f64;
-            assert!(t > last, "{p:?}: data file done at {t:.2} s, signal until {last:.2} s");
+            let last =
+                s.iter().rposition(|x| x.abs() > peak(&s) * 0.3).unwrap() as f64 / rate as f64;
+            assert!(
+                t > last,
+                "{p:?}: data file done at {t:.2} s, signal until {last:.2} s"
+            );
         }
         let lock = d.progress().lock.expect("lock");
         // Only a recording that reaches −1 dBFS can clip (the 8-bit bin2wav fixtures do).
         assert!(!lock.clipping || peak(&s) >= CLIP, "{p:?}");
-        assert!((lock.speed - want.speed).abs() < 0.05, "{p:?}: speed {} vs {}", lock.speed, want.speed);
+        assert!(
+            (lock.speed - want.speed).abs() < 0.05,
+            "{p:?}: speed {} vs {}",
+            lock.speed,
+            want.speed
+        );
     }
 }
 
@@ -108,7 +134,10 @@ fn any_level_and_noise() {
         let k = 10.0 / peak(&s);
         let loud: Vec<f32> = s.iter().map(|x| (x * k).clamp(-1.0, 1.0)).collect();
         let (_, d) = expect_done(&p, &loud, rate, &want, "clipped");
-        assert!(d.progress().lock.unwrap().clipping, "{p:?}: no clipping reported");
+        assert!(
+            d.progress().lock.unwrap().clipping,
+            "{p:?}: no clipping reported"
+        );
         let lead = (5 * rate) as usize;
         let mut noisy = noise(lead + s.len(), 0.001, 7);
         for (n, x) in noisy[lead..].iter_mut().zip(&s) {
@@ -149,20 +178,32 @@ fn damaged(format: TapeFormat) -> (Vec<f32>, u32, TapeFile) {
                 TapeType::Machine,
                 &a.name,
                 None,
-                Some(MachineHeader { reserved: [0; 4], start: 0x8100, length: payload.len() }),
+                Some(MachineHeader {
+                    reserved: [0; 4],
+                    start: 0x8100,
+                    length: payload.len(),
+                }),
                 &payload,
             )
             .unwrap();
             crate::wav::from_image(&img, None).unwrap()
         }
-        _ => TapeFile { payload, ..a.clone() },
+        _ => TapeFile {
+            payload,
+            ..a.clone()
+        },
     };
-    let opts = EncodeOptions { sample_rate: rate, leader: Leader::Rom };
+    let opts = EncodeOptions {
+        sample_rate: rate,
+        leader: Leader::Rom,
+    };
     let mut sa = encode_samples(std::slice::from_ref(&a), &opts).unwrap();
     let sb = encode_samples(std::slice::from_ref(&b), &opts).unwrap();
     assert_eq!(sa.len(), sb.len());
     let from = sa.iter().zip(&sb).position(|(x, y)| x != y).unwrap();
-    let to = (from..sa.len()).find(|&i| sa[i..(i + 200).min(sa.len())] == sb[i..(i + 200).min(sa.len())]).unwrap();
+    let to = (from..sa.len())
+        .find(|&i| sa[i..(i + 200).min(sa.len())] == sb[i..(i + 200).min(sa.len())])
+        .unwrap();
     sa[from..to].copy_from_slice(&sb[from..to]);
     (sa, rate, a)
 }
@@ -178,17 +219,31 @@ fn checksum_error_ends_reception_early() {
             o => panic!("{format:?}: {o:?}"),
         }
         // The error is in byte 300 of 600: stop well before the end.
-        assert!(t < end - 1.0, "{format:?}: failed at {t:.2} s of {end:.2} s");
+        assert!(
+            t < end - 1.0,
+            "{format:?}: failed at {t:.2} s of {end:.2} s"
+        );
     }
 }
 
 /// The plug pulled mid-file: an error naming the cut, not a file and not silence forever.
 #[test]
 fn cut_tape_fails() {
-    for format in [TapeFormat::Pc1403Ce126p, TapeFormat::Pc1500Ce150, TapeFormat::Pc1600Ce1600p] {
+    for format in [
+        TapeFormat::Pc1403Ce126p,
+        TapeFormat::Pc1500Ce150,
+        TapeFormat::Pc1600Ce1600p,
+    ] {
         let rate = 22_050;
         let f = crate::wav::tests::file(format, TapeKind::Machine, 600);
-        let mut s = encode_samples(&[f], &EncodeOptions { sample_rate: rate, leader: Leader::Rom }).unwrap();
+        let mut s = encode_samples(
+            &[f],
+            &EncodeOptions {
+                sample_rate: rate,
+                leader: Leader::Rom,
+            },
+        )
+        .unwrap();
         let cut = s.len() * 3 / 4;
         s.truncate(cut);
         s.extend(std::iter::repeat_n(0.0, 10 * rate as usize));
@@ -198,7 +253,10 @@ fn cut_tape_fails() {
             o => panic!("{format:?}: {o:?}"),
         }
         let cut = cut as f64 / rate as f64;
-        assert!(t < cut + RESUME_SECS + 1.0, "{format:?}: failed only at {t:.2} s (cut at {cut:.2} s)");
+        assert!(
+            t < cut + RESUME_SECS + 1.0,
+            "{format:?}: failed only at {t:.2} s (cut at {cut:.2} s)"
+        );
     }
 }
 
@@ -214,8 +272,14 @@ fn every_format_and_kind() {
         for &kind in kinds {
             let f = crate::wav::tests::file(format, kind, 300);
             let rate = 16_000;
-            let s = encode_samples(std::slice::from_ref(&f), &EncodeOptions { sample_rate: rate, leader: Leader::Rom })
-                .unwrap();
+            let s = encode_samples(
+                std::slice::from_ref(&f),
+                &EncodeOptions {
+                    sample_rate: rate,
+                    leader: Leader::Rom,
+                },
+            )
+            .unwrap();
             let wav = riff::write_pcm16(&s, rate);
             let want = decode(&wav).unwrap().files.remove(0);
             let (o, _, _) = run(format, &s, rate, 11);
@@ -232,7 +296,14 @@ fn every_format_and_kind() {
 fn wrong_computer() {
     let rate = 22_050;
     let f = crate::wav::tests::file(TapeFormat::Pc1500Ce150, TapeKind::Machine, 4000);
-    let s = encode_samples(&[f], &EncodeOptions { sample_rate: rate, leader: Leader::Rom }).unwrap();
+    let s = encode_samples(
+        &[f],
+        &EncodeOptions {
+            sample_rate: rate,
+            leader: Leader::Rom,
+        },
+    )
+    .unwrap();
     let (o, _, _) = run(TapeFormat::Pc1403Ce126p, &s, rate, 13);
     match o {
         Some(Outcome::Failed(m)) => assert!(m.contains("no PC-1403"), "{m}"),
@@ -259,7 +330,11 @@ fn dropout_never_gives_a_wrong_file() {
             s[at..end].fill(0.0);
             match run(want.format, &s, rate, k as u32).0 {
                 Some(Outcome::Done(f)) => {
-                    assert!(all.iter().any(|w| same_file(&f, w)), "{p:?} dropout at {at}: {} bytes", f.payload.len());
+                    assert!(
+                        all.iter().any(|w| same_file(&f, w)),
+                        "{p:?} dropout at {at}: {} bytes",
+                        f.payload.len()
+                    );
                     done += 1;
                 }
                 Some(Outcome::Failed(_)) => failed += 1,
@@ -290,10 +365,19 @@ fn progress_counts_bytes() {
             }
             seen.extend(d.progress().bytes);
         }
-        assert!(seen.iter().all(|&n| n <= total), "{p:?}: {seen:?} of {total}");
+        assert!(
+            seen.iter().all(|&n| n <= total),
+            "{p:?}: {seen:?} of {total}"
+        );
         if total >= 200 {
-            let (first, last) = (seen.iter().position(|&n| n > 0), seen.last().copied().unwrap_or(0));
-            assert!(first.is_some() && last > total / 2, "{p:?}: {seen:?} of {total}");
+            let (first, last) = (
+                seen.iter().position(|&n| n > 0),
+                seen.last().copied().unwrap_or(0),
+            );
+            assert!(
+                first.is_some() && last > total / 2,
+                "{p:?}: {seen:?} of {total}"
+            );
         }
     }
 }

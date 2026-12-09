@@ -7,14 +7,23 @@ use sharpdx::registry::Device;
 use sharpdx::{convert, convert_with, scanner, LineEnding};
 
 fn fixture(name: &str) -> Vec<u8> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)).unwrap()
+    std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name),
+    )
+    .unwrap()
 }
 
 fn line_numbers(listing: &[u8]) -> Vec<u32> {
     String::from_utf8_lossy(listing)
         .lines()
         .filter_map(|l| {
-            let d: String = l.trim_start().chars().take_while(|c| c.is_ascii_digit()).collect();
+            let d: String = l
+                .trim_start()
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
             d.parse().ok()
         })
         .collect()
@@ -53,20 +62,35 @@ fn roundtrip_contract() {
             "{name}: de-tokenized listing is not a fixed point"
         );
         // Tokenized form is stable too, once normalized.
-        assert_eq!(bbin1[27.min(bbin1.len())..], bbin2[27.min(bbin2.len())..], "{name}: payload not stable");
+        assert_eq!(
+            bbin1[27.min(bbin1.len())..],
+            bbin2[27.min(bbin2.len())..],
+            "{name}: payload not stable"
+        );
     }
 }
 
 #[test]
 fn empty_quote_comment_roundtrips_without_error() {
-    let out = convert(b"10 '\n", Device::Pc1500, None, false).unwrap().bytes;
+    let out = convert(b"10 '\n", Device::Pc1500, None, false)
+        .unwrap()
+        .bytes;
     assert_eq!(out, vec![0x00, 0x0A, 0x02, b'\'', 0x0D]);
 
     // With a header, then back to ASCII (LF forced so the assertion holds on Windows).
-    let bbin = convert(b"10 '\n", Device::Pc1500, Some("t"), true).unwrap().bytes;
-    let ascii = convert_with(&bbin, Device::Pc1500, None, true, LineEnding::Lf, sharpdx::SegmentMarker::Wire)
+    let bbin = convert(b"10 '\n", Device::Pc1500, Some("t"), true)
         .unwrap()
         .bytes;
+    let ascii = convert_with(
+        &bbin,
+        Device::Pc1500,
+        None,
+        true,
+        LineEnding::Lf,
+        sharpdx::SegmentMarker::Wire,
+    )
+    .unwrap()
+    .bytes;
     assert_eq!(ascii, b"10 '\n");
 }
 
@@ -77,7 +101,11 @@ fn line_length_boundary() {
 
     // A synthetic >254-byte tokenized line is rejected.
     let huge = format!("10 {}\n", "\"x\";:".repeat(60));
-    let err =
-        scanner::tokenize(&huge, sharpdx::registry::pc1500(), sharpdx::SegmentMarker::Wire).unwrap_err();
+    let err = scanner::tokenize(
+        &huge,
+        sharpdx::registry::pc1500(),
+        sharpdx::SegmentMarker::Wire,
+    )
+    .unwrap_err();
     assert!(err.to_string().contains("too long"));
 }

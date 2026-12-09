@@ -15,17 +15,31 @@ fn device(name: &str, data: &[u8], config: &str) -> Result<DeviceDecision> {
 }
 
 fn fixture(name: &str) -> Vec<u8> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)).unwrap()
+    std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name),
+    )
+    .unwrap()
 }
 
 /// Machine code behind a CE-158 header.
 fn ce158_machine() -> Vec<u8> {
-    crate::convert::add_machine_header(&[0x9A, 0x00, 0x00], Device::Pc1500, Some("ML"), 0x4000, None).unwrap()
+    crate::convert::add_machine_header(
+        &[0x9A, 0x00, 0x00],
+        Device::Pc1500,
+        Some("ML"),
+        0x4000,
+        None,
+    )
+    .unwrap()
 }
 
 /// PC-1403 program lines without a header, as PocketTools' bas2img writes them.
 fn pc1403_img() -> Vec<u8> {
-    crate::pc1403::tape::parse(&fixture("pc1403/tap/CHRONO.tap")).unwrap().payload
+    crate::pc1403::tape::parse(&fixture("pc1403/tap/CHRONO.tap"))
+        .unwrap()
+        .payload
 }
 
 // ── ① ──
@@ -36,7 +50,10 @@ fn bas_takes_a_relaxed_listing() {
     let loose = b"      10 PRINT 1\n      20 GOTO 10\n";
     assert_eq!(detect::detect(loose), Content::Text);
     let k = kind("x.bas", loose);
-    assert_eq!((k.content, k.ext_ignored.is_none()), (Content::AsciiBasic, true));
+    assert_eq!(
+        (k.content, k.ext_ignored.is_none()),
+        (Content::AsciiBasic, true)
+    );
     assert_eq!(kind("x.dat", loose).content, Content::Text);
 }
 
@@ -47,10 +64,18 @@ fn txt_stays_text() {
     assert_eq!(kind("x", listing).content, Content::AsciiBasic);
     // With the extension table switched off, or `.txt` mapped to `none`, content decides.
     assert_eq!(
-        kind_of(Some(Path::new("x.txt")), listing, &cfg("detect.extension = off\n")).content,
+        kind_of(
+            Some(Path::new("x.txt")),
+            listing,
+            &cfg("detect.extension = off\n")
+        )
+        .content,
         Content::AsciiBasic
     );
-    assert_eq!(kind_of(Some(Path::new("x.txt")), listing, &cfg("ext.txt = none\n")).content, Content::AsciiBasic);
+    assert_eq!(
+        kind_of(Some(Path::new("x.txt")), listing, &cfg("ext.txt = none\n")).content,
+        Content::AsciiBasic
+    );
 }
 
 #[test]
@@ -61,14 +86,22 @@ fn an_extension_that_does_not_fit_is_ignored() {
     assert_eq!(k.ext_ignored, Some(("bas".into(), ExtKind::Basic)));
     assert!(kind("prog.bin", &ml).ext_ignored.is_none());
     // A listing named .bin.
-    assert_eq!(kind("x.bin", b"10 PRINT 1\n20 END\n").ext_ignored.map(|e| e.0), Some("bin".into()));
+    assert_eq!(
+        kind("x.bin", b"10 PRINT 1\n20 END\n")
+            .ext_ignored
+            .map(|e| e.0),
+        Some("bin".into())
+    );
 }
 
 #[test]
 fn extension_table_setting() {
     let c = cfg("ext.b16 = basic\n");
     let loose = b"      10 PRINT 1\n      20 GOTO 10\n";
-    assert_eq!(kind_of(Some(Path::new("x.b16")), loose, &c).content, Content::AsciiBasic);
+    assert_eq!(
+        kind_of(Some(Path::new("x.b16")), loose, &c).content,
+        Content::AsciiBasic
+    );
 }
 
 #[test]
@@ -102,20 +135,42 @@ fn keywords_rule_out() {
     // A keyword the PC-1403 lacks leaves the PC-1500 and PC-1600: the setting decides.
     let d = device("x.bas", b"10 CLS\n20 PRINT 1\n", "").unwrap();
     assert_eq!((d.device, d.how), (Device::Pc1500, How::Setting));
-    let d = device("x.bas", b"10 CLS\n20 PRINT 1\n", "device = pc1403, pc1600\n").unwrap();
+    let d = device(
+        "x.bas",
+        b"10 CLS\n20 PRINT 1\n",
+        "device = pc1403, pc1600\n",
+    )
+    .unwrap();
     assert_eq!(d.device, Device::Pc1600);
     // Strings, REM and DATA don't count, nor lower case.
-    let d = device("x.bas", b"10 PRINT \"PSET\"\n20 REM PSET\n30 DATA PSET\n40 pset\n", "").unwrap();
+    let d = device(
+        "x.bas",
+        b"10 PRINT \"PSET\"\n20 REM PSET\n30 DATA PSET\n40 pset\n",
+        "",
+    )
+    .unwrap();
     assert_eq!(d.how, How::Setting);
 }
 
 #[test]
 fn only_common_keywords_the_setting_decides() {
     let hello = b"10 PRINT \"HELLO\"\n20 GOTO 10\n";
-    assert_eq!(device("hello.bas", hello, "").unwrap().describe(), "PC-1500 (setting device)");
-    assert_eq!(device("hello.bas", hello, "device = pc1600\n").unwrap().device, Device::Pc1600);
+    assert_eq!(
+        device("hello.bas", hello, "").unwrap().describe(),
+        "PC-1500 (setting device)"
+    );
+    assert_eq!(
+        device("hello.bas", hello, "device = pc1600\n")
+            .unwrap()
+            .device,
+        Device::Pc1600
+    );
     let e = device("hello.bas", b"10 CLS\n", "device = pc1403\n").unwrap_err();
-    assert!(e.to_string().contains("several pocket computers fit (pc1500, pc1600)"), "{e}");
+    assert!(
+        e.to_string()
+            .contains("several pocket computers fit (pc1500, pc1600)"),
+        "{e}"
+    );
 }
 
 #[test]
@@ -126,7 +181,12 @@ fn characters_rule_out() {
     let d = device("x.bas", "10 PRINT \"Grüße\"\n20 END\n".as_bytes(), "").unwrap();
     assert_eq!(d.device, Device::Pc1600);
     // Switched off: the setting decides.
-    let d = device("x.bas", "10 PRINT \"√2\"\n".as_bytes(), "detect.device = keywords\n").unwrap();
+    let d = device(
+        "x.bas",
+        "10 PRINT \"√2\"\n".as_bytes(),
+        "detect.device = keywords\n",
+    )
+    .unwrap();
     assert_eq!(d.how, How::Setting);
 }
 
@@ -140,15 +200,25 @@ fn contradicting_clues_stop() {
 fn structure_of_bare_lines() {
     let img = pc1403_img();
     assert!(bare_lines_fit(&img, Device::Pc1403));
-    assert!(!bare_lines_fit(&img, Device::Pc1500), "PC-1403 one-byte tokens are not PC-1500 tokens");
-    assert_eq!(device("CHRONO.img", &img, "").unwrap().describe(), "PC-1403 (structure)");
+    assert!(
+        !bare_lines_fit(&img, Device::Pc1500),
+        "PC-1403 one-byte tokens are not PC-1500 tokens"
+    );
+    assert_eq!(
+        device("CHRONO.img", &img, "").unwrap().describe(),
+        "PC-1403 (structure)"
+    );
     // PC-1500 program lines: the payload of a CE-158 BASIC file.
     let bas = fixture("depreciation-tokenized-ce158header.bin");
     let lines = &bas[27..];
     assert!(bare_lines_fit(lines, Device::Pc1500));
     assert!(!bare_lines_fit(lines, Device::Pc1403));
     let d = device("dep.img", lines, "").unwrap();
-    assert_eq!((d.device, d.how), (Device::Pc1500, How::Setting), "PC-1500 or PC-1600: the setting");
+    assert_eq!(
+        (d.device, d.how),
+        (Device::Pc1500, How::Setting),
+        "PC-1500 or PC-1600: the setting"
+    );
 }
 
 #[test]
@@ -156,15 +226,42 @@ fn outside_clues_and_allowed_targets() {
     let hello = b"10 PRINT 1\n";
     let c = cfg("");
     let k = kind_of(None, hello, &c);
-    let port =
-        Clue { detector: "ports", label: "port".into(), keeps: vec![Device::Pc1600, Device::Pc1403], why: "".into() };
-    let d = decide_device(&k, hello, None, None, &COMPUTERS, std::slice::from_ref(&port), &c).unwrap();
+    let port = Clue {
+        detector: "ports",
+        label: "port".into(),
+        keeps: vec![Device::Pc1600, Device::Pc1403],
+        why: "".into(),
+    };
+    let d = decide_device(
+        &k,
+        hello,
+        None,
+        None,
+        &COMPUTERS,
+        std::slice::from_ref(&port),
+        &c,
+    )
+    .unwrap();
     assert_eq!((d.device, d.how), (Device::Pc1600, How::Setting));
-    let d = decide_device(&k, hello, None, None, &[Device::Pc1600, Device::Pc1403], &[], &c).unwrap();
+    let d = decide_device(
+        &k,
+        hello,
+        None,
+        None,
+        &[Device::Pc1600, Device::Pc1403],
+        &[],
+        &c,
+    )
+    .unwrap();
     assert_eq!(d.device, Device::Pc1600);
     // `ports` switched off: the clue is not used.
     let c = cfg("detect.device = keywords\n");
-    assert_eq!(decide_device(&k, hello, None, None, &COMPUTERS, &[port], &c).unwrap().device, Device::Pc1500);
+    assert_eq!(
+        decide_device(&k, hello, None, None, &COMPUTERS, &[port], &c)
+            .unwrap()
+            .device,
+        Device::Pc1500
+    );
 }
 
 #[test]
@@ -178,7 +275,12 @@ fn a_ports_clue_that_rules_out_everything_is_not_used() {
     let c = cfg("");
     let globe = b"10 PSET (1,2)\n";
     let k = kind_of(None, globe, &c);
-    let port = Clue { detector: "ports", label: "port".into(), keeps: vec![Device::Pc1403], why: "none".into() };
+    let port = Clue {
+        detector: "ports",
+        label: "port".into(),
+        keeps: vec![Device::Pc1403],
+        why: "none".into(),
+    };
     let d = decide_device(&k, globe, None, None, &COMPUTERS, &[port], &c).unwrap();
     assert_eq!(d.device, Device::Pc1600);
 }
