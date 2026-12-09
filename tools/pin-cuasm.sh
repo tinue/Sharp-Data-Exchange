@@ -9,7 +9,26 @@
 # - Cargo.lock then names exactly the mirror's commit for TAG, and the workspace builds.
 #
 # Usage: tools/pin-cuasm.sh TAG [COMMIT]
+#        tools/pin-cuasm.sh --local PATH
+#
+# --local points the builds at the Calc-U-Asm checkout PATH instead, for trying a cuasm change
+# before its release (ReleaseIt's `release train local`, release.yaml's `local`): it writes
+# target/train-local/cuasm-patch.toml, a cargo `[patch]` of the mirror's cuasm with PATH/crates/cuasm,
+# which tools/build-local.sh and Calc-U's tools/sharpdx/refresh.sh --local pass to cargo
+# (`--config`). The pin, the manifests and Cargo.lock stay as they are.
 set -eu
+
+if [ "${1:-}" = --local ]; then
+    path=${2:?usage: tools/pin-cuasm.sh --local PATH}
+    [ -f "$path/crates/cuasm/Cargo.toml" ] || { echo "pin-cuasm: no Calc-U-Asm checkout at $path" >&2; exit 1; }
+    path=$(cd "$path" && pwd)
+    cd "$(git rev-parse --show-toplevel)"
+    mkdir -p target/train-local
+    printf '[patch."https://github.com/tinue/Calc-U-Asm-sha1"]\ncuasm = { path = "%s/crates/cuasm" }\n' "$path" \
+        > target/train-local/cuasm-patch.toml
+    echo "pin-cuasm: local builds use the cuasm of $path (target/train-local/cuasm-patch.toml)"
+    exit 0
+fi
 
 tag=${1:?usage: tools/pin-cuasm.sh TAG [COMMIT]}
 commit=${2:-}
