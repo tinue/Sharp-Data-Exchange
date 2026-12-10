@@ -27,7 +27,11 @@ pins:
     # `release train local`: build against the Calc-U-Asm checkout (a git-ignored cargo patch)
     local: tools/pin-cuasm.sh --local {path}
 
-local_build: [tools/build-local.sh]
+# `release train local`: the workspace against that checkout; its `sde` then goes into ~/.local/bin, where
+# `release` / `--rc` put the published one (release.install)
+local_build:
+  - tools/build-local.sh
+  - mkdir -p ~/.local/bin && install -m 755 target/release/sde ~/.local/bin/sde && echo "Installed ~/.local/bin/sde"
 
 next:
   bump: patch
