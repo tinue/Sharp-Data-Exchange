@@ -1207,7 +1207,8 @@ fn run() -> Result<()> {
                 link::Route::Audio { .. } => unreachable!("handled above"),
             };
             let what = put_what(&kind, format, raw, start_address);
-            if hints.resolve(&s) {
+            let show_hints = hints.resolve(&s);
+            if show_hints {
                 let (via, flow) = serial_link(pocket, no_flow_control);
                 sde::hints::show(&sde::hints::put(d.device, via, what, flow));
                 if !dry_run {
@@ -1229,7 +1230,7 @@ fn run() -> Result<()> {
             };
             let msg = put_cmd::run_put(&opts)?;
             println!("{msg}");
-            if hints.resolve(&s) {
+            if show_hints {
                 sde::hints::show(&sde::hints::after_put(
                     d.device,
                     what,

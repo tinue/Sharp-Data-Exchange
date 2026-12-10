@@ -573,20 +573,7 @@ fn file(a: &serde_json::Value, path: &str) -> Vec<u8> {
         .iter()
         .find(|f| f["path"] == path)
         .unwrap();
-    let s = f["base64"].as_str().unwrap();
-    // The decoder of the tests: the standard alphabet, padding ignored.
-    const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let (mut out, mut acc, mut bits) = (Vec::new(), 0u32, 0);
-    for ch in s.bytes().filter(|&b| b != b'=') {
-        acc = (acc << 6) | B64.iter().position(|&b| b == ch).unwrap() as u32;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((acc >> bits) as u8);
-            acc &= (1 << bits) - 1;
-        }
-    }
-    out
+    super::loadable::base64_decode(f["base64"].as_str().unwrap()).unwrap()
 }
 
 /// cuasm writes the plain bytes; libsharpdx adds the tape, as `cuasm -f load` did up to

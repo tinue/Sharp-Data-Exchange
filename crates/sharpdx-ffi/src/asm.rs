@@ -192,16 +192,6 @@ pub type cuasm_read_fn = Option<
     unsafe extern "C" fn(ctx: *mut c_void, path: *const c_char, len: *mut usize) -> *const u8,
 >;
 
-/// The answer to a request cuasm never saw (NULL, not UTF-8, a panic): the shape of
-/// cuasm's own "bad request" answer, exit 2.
-fn bad_request(msg: &str) -> String {
-    let m = msg.replace('\\', "\\\\").replace('"', "\\\"");
-    format!(
-        "{{\"ok\":false,\"exit\":2,\"error\":\"{m}\",\"diagnostics\":[],\"rendered\":\"cuasm: error: {m}\\n\",\
-         \"sources\":[],\"files\":[],\"program\":null,\"symbols\":[],\"references\":[],\"includes\":[]}}"
-    )
-}
-
 /// Assemble as the `cuasm` program would, by request: `request_json` is a JSON request,
 /// the result its JSON answer (cuasm's `request` module, library.md "Assembler"): the
 /// diagnostics, their rendered text, and the files the program would write (loadable
@@ -263,6 +253,7 @@ pub unsafe extern "C" fn cuasm_free(answer: *mut c_char) {
 }
 
 mod loadable;
+use loadable::bad_request;
 
 #[cfg(test)]
 mod tests;

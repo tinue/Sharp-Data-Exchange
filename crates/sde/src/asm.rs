@@ -107,10 +107,11 @@ pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Load
         Ok(f) => f.files,
         Err(FilesError::Usage(e)) => return Err(anyhow!("{source}: {e}; {nothing}")),
     };
+    let entry = asm.entry.map(|(a, _)| a);
     let program = sharpdx::loadable::Program {
         machine,
         cpu,
-        entry: asm.entry.map(|(a, _)| a),
+        entry,
         entry_bank: asm.entry_bank,
         outputs: asm
             .outputs
@@ -140,26 +141,15 @@ pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Load
             );
         }
         files.push(Loadable {
-            path: with_extension(&file.path, l.extension),
+            path: sharpdx::loadable::with_extension(&file.path, l.extension),
             bytes: l.bytes,
         });
     }
     let start = StartInfo {
-        entry: asm.entry.map(|(a, _)| a),
+        entry,
         usage: asm.usage.into_iter().map(|(l, _)| l).collect(),
     };
     Ok((files, start))
-}
-
-/// `p` with its extension (after the file name's last dot, unless the name starts with it)
-/// replaced by `ext`.
-fn with_extension(p: &str, ext: &str) -> String {
-    let name_at = p.rfind('/').map_or(0, |i| i + 1);
-    let stem = match p[name_at..].rfind('.') {
-        Some(i) if i > 0 => &p[..name_at + i],
-        _ => p,
-    };
-    format!("{stem}.{ext}")
 }
 
 /// `sde convert X.asm [OUT]`: write the loadable files beside the source, or the only one

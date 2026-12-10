@@ -75,7 +75,10 @@ pub fn after_put(device: Device, what: What, entry: Option<u32>, usage: &[String
     }
     match (device, entry) {
         (Device::Pc1403 | Device::Pc1401, Some(e)) => {
-            vec![format!("To start it, type CALL &{e:04X}")]
+            vec![format!(
+                "To start it, type CALL {}",
+                crate::put_cmd::address(e)
+            )]
         }
         _ => Vec::new(),
     }

@@ -18,7 +18,6 @@ if [ ! -f "$patch" ]; then
     echo "build-local: cuasm as pinned (no $patch)"
     exec cargo "$@"
 fi
-mkdir -p target/train-local
 cp Cargo.lock target/train-local/Cargo.lock.saved
 trap 'cp target/train-local/Cargo.lock.saved Cargo.lock' EXIT
 echo "build-local: cuasm from $(sed -n 's/^cuasm = { path = "\(.*\)\/crates\/cuasm" }/\1/p' "$patch")"

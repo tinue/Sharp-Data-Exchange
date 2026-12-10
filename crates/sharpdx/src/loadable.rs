@@ -13,7 +13,7 @@
 //!
 //! The bytes are those cuasm wrote with `-f load` before 0.9.0.
 
-use crate::header::{build_header, BuildHeader, FileType};
+use crate::header::{build_header, BuildHeader, FileType, CE158_LEN, PC1600_LEN};
 use crate::registry::Device;
 
 /// One output of an assembled program.
@@ -56,14 +56,59 @@ pub struct Loadable {
     pub name_warning: Option<String>,
 }
 
-/// The format a machine with a CPU loads: (extension, format), or None when there is none.
-pub fn format_of(machine: &str, cpu: &str) -> Option<(&'static str, &'static str)> {
-    match (machine, cpu) {
-        ("pc1403", "sc61860") => Some(("tap", "pc1403-tap")),
-        ("pc1500", "lh5801") | ("pc1600", "lh5803") => Some(("ce158.bin", "ce158")),
-        ("pc1600", "z80" | "z80u") => Some(("pc1600.bin", "pc1600")),
-        _ => None,
+/// The loadable formats.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Format {
+    Pc1403Tap,
+    Ce158,
+    Pc1600,
+}
+
+impl Format {
+    /// The format a machine with a CPU loads, or None when there is none.
+    fn of(machine: &str, cpu: &str) -> Option<Format> {
+        match (machine, cpu) {
+            ("pc1403", "sc61860") => Some(Format::Pc1403Tap),
+            ("pc1500", "lh5801") | ("pc1600", "lh5803") => Some(Format::Ce158),
+            ("pc1600", "z80" | "z80u") => Some(Format::Pc1600),
+            _ => None,
+        }
     }
+
+    fn extension(self) -> &'static str {
+        match self {
+            Format::Pc1403Tap => "tap",
+            Format::Ce158 => "ce158.bin",
+            Format::Pc1600 => "pc1600.bin",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Format::Pc1403Tap => "pc1403-tap",
+            Format::Ce158 => "ce158",
+            Format::Pc1600 => "pc1600",
+        }
+    }
+}
+
+/// What a format's builder makes: the fields of [`Loadable`] but its extension and format.
+struct Built {
+    bytes: Vec<u8>,
+    header_len: Option<usize>,
+    name: String,
+    name_warning: Option<String>,
+}
+
+/// `p` with its extension (after the file name's last dot, unless the name starts with it)
+/// replaced by `ext`: the loadable file's path beside the plain one.
+pub fn with_extension(p: &str, ext: &str) -> String {
+    let name_at = p.rfind('/').map_or(0, |i| i + 1);
+    let stem = match p[name_at..].rfind('.') {
+        Some(i) if i > 0 => &p[..name_at + i],
+        _ => p,
+    };
+    format!("{stem}.{ext}")
 }
 
 impl Program<'_> {
@@ -76,7 +121,7 @@ impl Program<'_> {
             .outputs
             .get(output)
             .ok_or_else(|| format!("there is no output {output}"))?;
-        let Some((extension, format)) = format_of(self.machine, self.cpu) else {
+        let Some(format) = Format::of(self.machine, self.cpu) else {
             return Err(format!(
                 "no loadable file for machine {} with cpu {}",
                 self.machine, self.cpu
@@ -88,28 +133,31 @@ impl Program<'_> {
                 && self.entry_bank.is_none_or(|b| o.number == Some(b))
         };
         let run = self.entry.filter(|&a| self.outputs.len() == 1 || holds(a));
-        let mut l = match format {
-            "pc1403-tap" => pc1403_tape(o, name)?,
-            "ce158" => ce158(o, name, run)?,
-            _ => pc1600(o, run, self.entry_bank)?,
+        let b = match format {
+            Format::Pc1403Tap => pc1403_tape(o, name)?,
+            Format::Ce158 => ce158(o, name, run)?,
+            Format::Pc1600 => pc1600(o, run, self.entry_bank)?,
         };
-        l.extension = extension;
-        l.format = format;
-        Ok(l)
+        Ok(Loadable {
+            bytes: b.bytes,
+            extension: format.extension(),
+            format: format.name(),
+            header_len: b.header_len,
+            name: b.name,
+            name_warning: b.name_warning,
+        })
     }
 }
 
-fn pc1403_tape(o: &Output, wanted: &str) -> Result<Loadable, String> {
+fn pc1403_tape(o: &Output, wanted: &str) -> Result<Built, String> {
     let header_name = crate::pc1403::tape_name(Some(wanted));
     let bytes = crate::pc1403::machine_tape(o.bytes, Some(&header_name), o.start, None)
         .map_err(|e| format!("cannot write the PC-1403 tape: {e}"))?;
     let name_warning = (header_name != wanted.to_uppercase()).then(|| {
         format!("the tape name is `{header_name}`: a PC-1403 tape name has at most 7 characters")
     });
-    Ok(Loadable {
+    Ok(Built {
         bytes,
-        extension: "",
-        format: "",
         header_len: None,
         name: header_name,
         name_warning,
@@ -135,8 +183,7 @@ fn payload_len(o: &Output, file: &str, past: &str) -> Result<usize, String> {
     Ok(len)
 }
 
-fn ce158(o: &Output, wanted: &str, run: Option<u32>) -> Result<Loadable, String> {
-    const HEADER_LEN: usize = 27;
+fn ce158(o: &Output, wanted: &str, run: Option<u32>) -> Result<Built, String> {
     const NAME_LEN: usize = 16;
     let len = payload_len(o, "a CE-158 file", "a CE-158 file has 16-bit addresses")?;
     let upper = wanted.to_ascii_uppercase();
@@ -154,15 +201,13 @@ fn ce158(o: &Output, wanted: &str, run: Option<u32>) -> Result<Loadable, String>
         start_addr: o.start,
         run_addr: run.unwrap_or(0xFFFF),
     });
-    debug_assert_eq!(bytes.len(), HEADER_LEN);
+    debug_assert_eq!(bytes.len(), CE158_LEN);
     bytes.extend_from_slice(o.bytes);
     let name_warning = (header_name != upper)
         .then(|| format!("the file name is `{header_name}`: a CE-158 file name has at most {NAME_LEN} characters"));
-    Ok(Loadable {
+    Ok(Built {
         bytes,
-        extension: "",
-        format: "",
-        header_len: Some(HEADER_LEN),
+        header_len: Some(CE158_LEN),
         name: header_name,
         name_warning,
     })
@@ -172,8 +217,7 @@ fn ce158(o: &Output, wanted: &str, run: Option<u32>) -> Result<Loadable, String>
 /// (0 without one), the run bank `bank()` of the `.entry` symbol, else the load bank. Without
 /// a run address it is the load bank's `FFFF`, no auto-start, as the PC-1600's `BSAVE`
 /// writes it.
-fn pc1600(o: &Output, run: Option<u32>, entry_bank: Option<i64>) -> Result<Loadable, String> {
-    const HEADER_LEN: usize = 16;
+fn pc1600(o: &Output, run: Option<u32>, entry_bank: Option<i64>) -> Result<Built, String> {
     let len = payload_len(
         o,
         "a PC-1600 file",
@@ -199,13 +243,11 @@ fn pc1600(o: &Output, run: Option<u32>, entry_bank: Option<i64>) -> Result<Loada
         start_addr: (load_bank << 16) | o.start,
         run_addr,
     });
-    debug_assert_eq!(bytes.len(), HEADER_LEN);
+    debug_assert_eq!(bytes.len(), PC1600_LEN);
     bytes.extend_from_slice(o.bytes);
-    Ok(Loadable {
+    Ok(Built {
         bytes,
-        extension: "",
-        format: "",
-        header_len: Some(HEADER_LEN),
+        header_len: Some(PC1600_LEN),
         name: String::new(),
         name_warning: None,
     })
@@ -349,6 +391,8 @@ mod tests {
         );
         assert!(p.loadable(0, "x").unwrap_err().contains("bank byte"));
         assert!(program("pc1500", "z80", vec![]).loadable(0, "x").is_err());
-        assert_eq!(format_of("pc1600", "z80u"), Some(("pc1600.bin", "pc1600")));
+        assert_eq!(Format::of("pc1600", "z80u"), Some(Format::Pc1600));
+        assert_eq!(with_extension("/w/a-B.bin", "tap"), "/w/a-B.tap");
+        assert_eq!(with_extension("x.d/a", "tap"), "x.d/a.tap");
     }
 }
