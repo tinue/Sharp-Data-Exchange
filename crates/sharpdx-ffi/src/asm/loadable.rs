@@ -119,7 +119,15 @@ fn add_loadables(
     name: Option<&str>,
     debug: bool,
 ) -> Result<bool, Refusal> {
-    let machine = a["program"]["machine"].as_str().map(str::to_string);
+    let machines: Vec<String> = a["program"]["machines"]
+        .as_array()
+        .map(|m| {
+            m.iter()
+                .filter_map(|n| n.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let machine = (!machines.is_empty()).then_some(());
     if formats.is_some_and(|(_, load)| load) && machine.is_none() {
         return Err(Refusal::BadRequest(
             "-f load: the source has no `.machine`, so there is no loadable file to write".into(),
@@ -158,7 +166,7 @@ fn add_loadables(
         plain.push((path, bytes, f));
     }
     let p = sharpdx::loadable::Program {
-        machine: machine.as_deref().unwrap_or(""),
+        machines: machines.iter().map(String::as_str).collect(),
         cpu: program["cpu"].as_str().unwrap_or(""),
         entry: program["entry"].as_u64().map(|e| e as u32),
         entry_bank: program["entry_bank"].as_i64(),

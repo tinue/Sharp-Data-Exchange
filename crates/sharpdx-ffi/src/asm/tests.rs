@@ -655,6 +655,31 @@ fn assemble_load_with_debug_names_the_loadable_file() {
     );
 }
 
+/// Several machines and a module: one CE-158 file; the answer and the debug info keep the
+/// names for the loader (Calc-U checks its model against them).
+#[test]
+fn assemble_load_keeps_the_machines_and_modules() {
+    let src = ".cpu lh5801\n.machine pc1500, pc1500a\n.mem ce161\n.org 0x00C5\nrtn\n";
+    let (c, _) = assemble(
+        r#"{"source": "/w/p.asm", "formats": "load", "debug": true}"#,
+        &[("/w/p.asm", src)],
+    );
+    let a = json(&c);
+    assert_eq!(
+        paths(&a),
+        ["/w/p.ce158.bin", "/w/p.bin", "/w/p.dbg.json"],
+        "{a}"
+    );
+    assert_eq!(
+        a["program"]["machines"],
+        serde_json::json!(["pc1500", "pc1500a"])
+    );
+    assert_eq!(a["program"]["mem"], serde_json::json!({"mem": ["ce161"]}));
+    let dbg: serde_json::Value = serde_json::from_slice(&file(&a, "/w/p.dbg.json")).unwrap();
+    assert_eq!(dbg["machines"], serde_json::json!(["pc1500", "pc1500a"]));
+    assert_eq!(dbg["mem"], serde_json::json!({"mem": ["ce161"]}));
+}
+
 /// One file per output; a ROM image (`size=`) stays plain by default; the PC-1600 file
 /// carries the bank.
 #[test]

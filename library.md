@@ -617,11 +617,12 @@ void  cuasm_free(char *answer);
   "references", "includes"}`.
   A `NULL` request, one that is not UTF-8, or a panic caught at the boundary answer
   `"exit": 2` with `"error"` set (`request: NULL`, `request: not UTF-8`).
-- With `.machine pc1403` the loadable file is the `CSAVE M` tape image (`.tap`), with
-  `pc1500` (and `pc1600` with `.cpu lh5803`) the CE-158 file (`.ce158.bin`), with `pc1600`
+- With `.machine pc1401` … `pc1421` the loadable file is the `CSAVE M` tape image (`.tap`), with
+  `pc1500`, `pc1500a` (and `pc1600` with `.cpu lh5801` or `lh5803`) the CE-158 file (`.ce158.bin`), with `pc1600`
   and the Z80 the PC-1600 file (`.pc1600.bin`): the same bytes as `sde convert X.asm`. It comes first among an
   output's files, and the debug info's `outputs[]` name it (`"loadable": {"file",
-  "format", "header_len"}`).
+  "format", "header_len"}`). Several `.machine` names must all load the same file. The answer's `program` keeps
+  cuasm's `machines` and `mem` (the `.mem`, `.mem1`, `.mem2` modules) for the caller.
 
 cuasm's `crates/cuasm/src/request.rs` documents cuasm's fields;
 `crates/sharpdx-ffi/src/asm/loadable.rs` the library's.

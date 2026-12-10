@@ -98,7 +98,7 @@ pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Load
     if !asm.ok() {
         bail!("{source}: {}; {nothing}", errors(asm.error_count()));
     }
-    let (Some(machine), Some(cpu)) = (asm.machine.as_deref(), asm.cpu.as_deref()) else {
+    let (false, Some(cpu)) = (asm.machines.is_empty(), asm.cpu.as_deref()) else {
         bail!("{source}: the source has no `.machine`, so there is no loadable file to write; {nothing}");
     };
     let cwd = std::env::current_dir().context("cannot read the working directory")?;
@@ -109,7 +109,7 @@ pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Load
     };
     let entry = asm.entry.map(|(a, _)| a);
     let program = sharpdx::loadable::Program {
-        machine,
+        machines: asm.machines.iter().map(String::as_str).collect(),
         cpu,
         entry,
         entry_bank: asm.entry_bank,

@@ -703,9 +703,11 @@ file of its `.machine` from them (the `cuasm` program writes no loadable files):
 
 | `.machine` | File |
 |---|---|
-| `pc1403` | `X.tap`: a `CSAVE M` tape image |
-| `pc1500`, or `pc1600` with `.cpu lh5803` | `X.ce158.bin`: CE-158 header + code |
+| `pc1401`, `pc1402`, `pc1403`, `pc1403h`, `pc1421` | `X.tap`: a `CSAVE M` tape image |
+| `pc1500`, `pc1500a`, or `pc1600` with `.cpu lh5801` or `lh5803` | `X.ce158.bin`: CE-158 header + code |
 | `pc1600` with `.cpu z80` | `X.pc1600.bin`: PC-1600 header + code |
+
+A source may name several machines (`.machine pc1500, pc1500a`); they must all load the same file.
 
 ```
 sde convert -I ~/Calc-U-SDK/machines/pc1403/include game.asm   # → game.tap

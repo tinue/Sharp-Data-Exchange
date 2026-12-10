@@ -2,9 +2,12 @@
 //! machine loads, chosen by the source's `.machine` and `.cpu`. cuasm writes the plain bytes
 //! only; `sde convert/put X.asm` and `cuasm_assemble` (libsharpdx) make these files from them.
 //!
-//! - `.machine pc1403`: a `CSAVE M` tape image (`X.tap`), which carries a name (7
-//!   characters) and the start address, and no run address (`.entry` is metadata only there).
-//! - `.machine pc1500`, and `pc1600` with `.cpu lh5803`: the CE-158 file (`X.ce158.bin`), a
+//! The source names one machine or several (`.machine pc1500, pc1500a`); they all load the same file.
+//!
+//! - `.machine pc1401`, `pc1402`, `pc1403`, `pc1403h`, `pc1421`: a `CSAVE M` tape image (`X.tap`), which
+//!   carries a name (7 characters) and the start address, and no run address (`.entry` is metadata only
+//!   there).
+//! - `.machine pc1500`, `pc1500a`, and `pc1600` with `.cpu lh5801` or `lh5803`: the CE-158 file (`X.ce158.bin`), a
 //!   27-byte header (name of 16 characters, start, length, run address from `.entry` or
 //!   `0xFFFF`) in front of the unchanged bytes.
 //! - `.machine pc1600` with `.cpu z80` or `z80u`: the PC-1600 file (`X.pc1600.bin`), a
@@ -30,7 +33,8 @@ pub struct Output<'a> {
 /// its request answer).
 #[derive(Clone, Debug)]
 pub struct Program<'a> {
-    pub machine: &'a str,
+    /// The `.machine` names, at least one.
+    pub machines: Vec<&'a str>,
     pub cpu: &'a str,
     /// `.entry`: the run address.
     pub entry: Option<u32>,
@@ -68,11 +72,32 @@ impl Format {
     /// The format a machine with a CPU loads, or None when there is none.
     fn of(machine: &str, cpu: &str) -> Option<Format> {
         match (machine, cpu) {
-            ("pc1403", "sc61860") => Some(Format::Pc1403Tap),
-            ("pc1500", "lh5801") | ("pc1600", "lh5803") => Some(Format::Ce158),
+            ("pc1401" | "pc1402" | "pc1403" | "pc1403h" | "pc1421", "sc61860") => {
+                Some(Format::Pc1403Tap)
+            }
+            ("pc1500" | "pc1500a" | "pc1600", "lh5801") | ("pc1600", "lh5803") => {
+                Some(Format::Ce158)
+            }
             ("pc1600", "z80" | "z80u") => Some(Format::Pc1600),
             _ => None,
         }
+    }
+
+    /// The one format all `machines` load with `cpu`, or why there is none.
+    fn of_all(machines: &[&str], cpu: &str) -> Result<Format, String> {
+        let mut found = None;
+        for m in machines {
+            let f = Format::of(m, cpu)
+                .ok_or_else(|| format!("no loadable file for machine {m} with cpu {cpu}"))?;
+            if found.is_some_and(|g| g != f) {
+                return Err(format!(
+                    "the machines {} load different files",
+                    machines.join(", ")
+                ));
+            }
+            found = Some(f);
+        }
+        found.ok_or_else(|| "no machine: no loadable file".to_string())
     }
 
     fn extension(self) -> &'static str {
@@ -121,12 +146,7 @@ impl Program<'_> {
             .outputs
             .get(output)
             .ok_or_else(|| format!("there is no output {output}"))?;
-        let Some(format) = Format::of(self.machine, self.cpu) else {
-            return Err(format!(
-                "no loadable file for machine {} with cpu {}",
-                self.machine, self.cpu
-            ));
-        };
+        let format = Format::of_all(&self.machines, self.cpu)?;
         let holds = |a: u32| {
             a >= o.start
                 && ((a - o.start) as usize) < o.bytes.len()
@@ -259,7 +279,7 @@ mod tests {
 
     fn program<'a>(machine: &'a str, cpu: &'a str, outputs: Vec<Output<'a>>) -> Program<'a> {
         Program {
-            machine,
+            machines: machine.split(',').map(str::trim).collect(),
             cpu,
             entry: None,
             entry_bank: None,
@@ -326,17 +346,46 @@ mod tests {
             .unwrap()
             .name_warning
             .is_some());
-        // The PC-1600's LH5803 side loads the same file.
-        p.machine = "pc1600";
+        // The PC-1500A and the PC-1600's PC-1500 side load the same file.
+        p.machines = vec!["pc1500", "pc1500a", "pc1600"];
+        assert_eq!(p.loadable(0, "demo").unwrap().format, "ce158");
+        p.machines = vec!["pc1600"];
         p.cpu = "lh5803";
         assert_eq!(p.loadable(0, "demo").unwrap().format, "ce158");
+    }
+
+    #[test]
+    fn every_machine_of_a_list_loads_the_one_file() {
+        let code = [0x37];
+        let one = |machines: &str, cpu: &str| {
+            program(
+                machines,
+                cpu,
+                vec![Output {
+                    start: 0x8030,
+                    number: None,
+                    bytes: &code,
+                }],
+            )
+            .loadable(0, "x")
+            .map(|l| l.format)
+        };
+        assert_eq!(one("pc1401, pc1402, pc1403h", "sc61860"), Ok("pc1403-tap"));
+        assert_eq!(
+            one("pc1500, pc1403", "lh5801"),
+            Err("no loadable file for machine pc1403 with cpu lh5801".into())
+        );
+        assert_eq!(
+            one("pc1500", "lh5803"),
+            Err("no loadable file for machine pc1500 with cpu lh5803".into())
+        );
     }
 
     #[test]
     fn pc1600_banks() {
         let (a, b) = ([0x00], [0xC9]);
         let p = Program {
-            machine: "pc1600",
+            machines: vec!["pc1600"],
             cpu: "z80",
             entry: Some(0xC000),
             entry_bank: Some(2),
