@@ -6,7 +6,7 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 
 ## [Unreleased]
 
-## [0.9.2] - WIP
+## [0.9.2] - 2026-12-11
 - **Each machine by name:** with cuasm 0.9.2, `.machine` names each model (`pc1401` … `pc1421`, `pc1500a`) and
   takes a list; `sde convert/put X.asm` and `cuasm_assemble` make the one file they all load.
 
