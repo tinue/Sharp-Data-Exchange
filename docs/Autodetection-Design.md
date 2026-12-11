@@ -1,7 +1,7 @@
 # Design: `sde put file.bas` with no options
 
 Status: implemented in sde 0.4.0 (2026-12-04), `get` through the audio input included (§7).
-[Manual.md](Manual.md) is the specification and wins where the two differ; this document keeps
+[manual.md](manual.md) is the specification and wins where the two differ; this document keeps
 the reasoning. Code: `crates/sharpdx/src/config.rs` (settings), `crates/sharpdx/src/decide/`
 (steps ①–②, the decision line), `crates/sde/src/link.rs` (steps ③–④),
 `crates/sharpdx/src/pc1403/disk.rs` (CE-140F files).
@@ -348,7 +348,7 @@ Taken 2026-12-02:
    (and binary forms) = Reserve/Variables, plus `.bbas`, `.tap`, `.img`, `.txt`. Everywhere a
    file is read (`put`, `convert`, `info`, WAV sources): assume the extension, and if the
    content doesn't fit, retry without it. Under `.bas` the listing check is the relaxed one.
-8. **The user manual is the spec**: [Manual.md](Manual.md). Where it and this document differ,
+8. **The user manual is the spec**: [manual.md](manual.md). Where it and this document differ,
    the manual wins.
 
 ## 7. Still open

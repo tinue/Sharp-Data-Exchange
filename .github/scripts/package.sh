@@ -9,7 +9,7 @@
 #   ARCHIVE      output file name (…​.tar.gz or …​.zip)
 #
 # Layout produced:
-#   sharpdx-<matrix name>/{bin,lib,include}/… + LICENSE README.md library.md CHANGELOG.md
+#   sharpdx-<matrix name>/{bin,lib,include}/… + LICENSE README.md library.md CHANGELOG.md docs/manual.md
 
 set -euo pipefail
 
@@ -17,10 +17,11 @@ set -euo pipefail
 
 stage="sharpdx-${MATRIX_NAME}"
 rm -rf "$stage"
-mkdir -p "$stage/bin" "$stage/lib" "$stage/include"
+mkdir -p "$stage/bin" "$stage/lib" "$stage/include" "$stage/docs"
 
 cp include/sharpdx.h include/module.modulemap "$stage/include/"
 cp LICENSE README.md library.md CHANGELOG.md "$stage/"
+cp docs/manual.md "$stage/docs/"
 
 # One target triple per platform.
 primary="${TARGETS%%,*}"

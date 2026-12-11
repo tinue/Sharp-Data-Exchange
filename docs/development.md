@@ -1,0 +1,84 @@
+# Developing Sharp-Data-Exchange
+
+How to build, test and release Sharp-Data-Exchange. The user documentation is the
+[manual](manual.md).
+
+## Building
+
+```
+cargo build --release -p sde
+```
+
+`target/release/sde` is the CLI; it links only the system C library and the system's audio library. On Linux,
+building needs the ALSA development package (`libasound2-dev` on Debian/Ubuntu, `alsa-lib-devel` on Fedora). The C
+library alone (`cargo build --release -p sharpdx-ffi`) needs neither. On macOS, `install.sh` builds the release
+binary and copies it to `~/.local/bin`.
+
+The repository is a Cargo workspace of three crates:
+
+| Crate | Path | Builds |
+|---|---|---|
+| `sharpdx` | `crates/sharpdx` | the Rust library: formats, headers, tokenizer (only dependency `anyhow`) |
+| `sharpdx-ffi` | `crates/sharpdx-ffi` | its C ABI: `libsharpdx.a`, `libsharpdx.dylib`/`.so`/`sharpdx.dll`, `include/sharpdx.h` |
+| `sde` | `crates/sde` | the `sde` program (serial, audio, disk-image and setup code) |
+
+A plain `cargo build --release` builds all three. The C library's feature `asm`
+(`cargo build --release -p sharpdx-ffi --features asm`, as in the release archives) adds the disassembler and the
+assembler of [cuasm](https://github.com/tinue/Calc-U-Asm): see [library.md](../library.md#disassembler-feature-asm).
+
+To build against a cuasm checkout instead of the pinned release (trying a cuasm change before it is released), run
+`tools/pin-cuasm.sh --local ../path/to/Calc-U-Asm` once, then `tools/build-local.sh`. The override is a cargo patch
+in `target/train-local/`. The pin and `Cargo.lock` stay as they are. ReleaseIt's `release train local`, run from
+Calc-U, does both steps for the whole chain.
+
+## Testing
+
+```
+cargo test          # byte-parity, round-trip, unit, and C-ABI tests (whole workspace)
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+```
+
+The tree is not kept rustfmt-clean (CI's `cargo fmt --check` is advisory); format only the code you change, not the
+whole tree.
+
+The byte-parity test compares `convert` output with the Java tool's fixtures. The CE-158 header's filename field is
+the one difference (sde upper-cases it) and is compared as "don't care"; payloads match exactly.
+
+`get`/`put`'s serial transport, config file, and pacing/receive logic are unit tested against an in-memory
+transport double (no real hardware needed to run `cargo test`). Manually verified: real serial transfers against a
+real PC-1600 on macOS, and port auto-detection on macOS. Still untested: real PC-1500/CE-158X transfers, and port
+auto-detection on Windows and Linux. `tools/e2e_floppy.sh` checks the floppy support against the PC-1600 ROM in
+Calc-U-1600's headless harness.
+
+## The keyword table
+
+The BASIC keyword tables come from
+[`Keyword-Tokens.md`](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/Keyword-Tokens.md) in
+[Sharp-BASIC-Ref](https://github.com/tinue/Sharp-BASIC-Ref), included as a git submodule at
+`external/Sharp-BASIC-Ref`. `crates/sharpdx/build.rs` (`build/keywords.rs`) parses it and generates the tables that
+`crates/sharpdx/src/keywords.rs` includes, and the build fails with file:line when a row breaks the format rules
+stated in that file. Clone with the submodule:
+
+```
+git clone --recursive https://github.com/tinue/Sharp-Data-Exchange
+git submodule update --init                 # in an existing clone
+```
+
+- **Edit the table** in Sharp-BASIC-Ref. To build against an unpushed checkout, set
+  `SHARP_BASIC_REF=/path/to/Sharp-BASIC-Ref`.
+- **Take a new table version:** `git -C external/Sharp-BASIC-Ref pull origin main`, run `cargo test`, then commit
+  the new submodule pointer.
+- **Add a BASIC dialect:** add a ``## Table `Id` `` section and a row in its Sets table in Sharp-BASIC-Ref, add a
+  `Device` variant for the new set in `crates/sharpdx/src/registry.rs`, then update the submodule pointer.
+
+## The manual
+
+[`docs/manual.md`](manual.md) is the specification of the CLI's behavior: write it before building a change.
+[`Autodetection-Design.md`](Autodetection-Design.md) records the design of the detection; where it and the manual
+differ, the manual wins. The manual follows the Calc-U documentation style and also builds as a PDF:
+`tools/manual-pdf.sh` (needs pandoc, typst, node and `npm ci` in `tools/manual-pdf/`).
+
+## Releasing
+
+Releases are cut with the `release` command from [ReleaseIt](https://github.com/tinue/ReleaseIt), configured in
+[`release.yaml`](../release.yaml); see also [`CHANGELOG.md`](../CHANGELOG.md).

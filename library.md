@@ -1,6 +1,6 @@
 # Embedding `libsharpdx`
 
-`libsharpdx` is the pure core of [Sharp-Data-Exchange](README.md) with no file I/O,
+`libsharpdx` is the pure core of [Sharp-Data-Exchange](docs/manual.md) with no file I/O,
 packaged for embedding in another application — for example **Calc-U-1600** and
 **Calc-U-1403**. It tokenizes and de-tokenizes Sharp PC-1500 / PC-1600 / PC-1403 / PC-1401 BASIC,
 reads and writes PC-1403 tape images (`.tap`), lists, reads, writes
@@ -43,7 +43,7 @@ The macOS archive is Apple Silicon (`arm64`) only and targets macOS 15.8+
 (`MACOSX_DEPLOYMENT_TARGET=15.8`, set in `.cargo/config.toml`); its `sde` and
 `libsharpdx.dylib` are signed with a Developer ID and notarized (hardened
 runtime). A signed, notarized, stapled `.pkg` installer is published alongside it
-— see the main [README](README.md#on-macos).
+— see the [manual](docs/manual.md#1-install).
 
 The libraries in `lib/` carry no serial or audio code (the C ABI never exposes
 `sde get`/`put`) and are built with the feature `asm`
