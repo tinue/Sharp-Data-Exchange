@@ -7,6 +7,7 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 ## [Unreleased]
 
 ## [0.9.3] - WIP
+- **cuasm from Calc-U-Asm itself:** the Rust crates' cuasm dependency is `https://github.com/tinue/Calc-U-Asm`; the mirror `Calc-U-Asm-sha1` is gone.
 
 ## [0.9.2] - 2026-12-11
 - **Each machine by name:** with cuasm 0.9.2, `.machine` names each model (`pc1401` … `pc1421`, `pc1500a`) and
