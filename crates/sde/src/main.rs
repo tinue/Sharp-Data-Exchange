@@ -420,7 +420,7 @@ impl VerbosityArgs {
     }
 }
 
-/// The settings as seen by one command for one computer (Manual §4.1): an option typed
+/// The settings as seen by one command for one computer: an option typed
 /// on the command line comes first, then `--set`, the computer's key, the key, the
 /// built-in default.
 struct Settings<'a> {
@@ -874,7 +874,7 @@ fn run() -> Result<()> {
                 }
             }
             if let Some(first) = args.first() {
-                // A cassette WAV is converted, not got (Manual §3.3). With -f wav the
+                // A cassette WAV is converted, not got. With -f wav the
                 // first argument is the output file, never a source.
                 if wav_cmd::wav_source(first).is_some() && tape.is_none() {
                     let out = args.get(1).map(|o| format!(" {o}")).unwrap_or_default();
@@ -932,7 +932,7 @@ fn run() -> Result<()> {
             if args.len() > 1 {
                 bail!("serial get takes at most one output file (for a disk image use <image>.floppy.yaml:<side>:<name>)");
             }
-            // Over serial: the port first, then the computer (Manual §3.3).
+            // Over serial: the port first, then the computer.
             let emul =
                 device.filter(|d| matches!(d, DeviceArg::Pc1600emul | DeviceArg::Pc1500emul));
             let (pocket, port) = if let Some(d) = emul {
@@ -1267,7 +1267,7 @@ fn run() -> Result<()> {
     }
 }
 
-/// `sde config …` (Manual §4.2).
+/// `sde config …`.
 fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
     use sharpdx::config::{known_spec, ValueType};
     match action {
@@ -1404,7 +1404,7 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
     Ok(())
 }
 
-/// `sde config` alone: the setup (Manual §4.2), then its changes written.
+/// `sde config` alone: the setup, then its changes written.
 fn run_setup(mut config: Config) -> Result<()> {
     use std::io::IsTerminal;
     if !std::io::stdin().is_terminal() {
@@ -1591,7 +1591,7 @@ mod tests {
         check(&cli_command());
     }
 
-    /// Every option is a setting with the same name (Manual §4.1), except the ones that
+    /// Every option is a setting with the same name, except the ones that
     /// belong to one file, `-q` and `--no-hints` (the opposites of `verbose` and `hints`),
     /// `--set` itself, and hidden ones that only say they are gone.
     #[test]

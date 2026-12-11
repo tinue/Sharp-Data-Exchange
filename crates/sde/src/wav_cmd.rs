@@ -669,7 +669,7 @@ pub struct AudioGetOptions {
 }
 
 /// Record from the audio input and decode the tape as it plays; write the file as soon
-/// as it is complete, stop at the first checksum error (Manual §3.3).
+/// as it is complete, stop at the first checksum error.
 #[cfg(feature = "audio")]
 pub fn run_get_audio(o: &AudioGetOptions) -> Result<String> {
     use std::io::IsTerminal;

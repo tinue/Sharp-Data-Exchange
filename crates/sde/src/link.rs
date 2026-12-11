@@ -1,4 +1,4 @@
-//! Steps ③ and ④ of the decision chain (Manual §2.4): over which link a computer is
+//! Steps ③ and ④ of the decision chain: over which link a computer is
 //! reached, and through which port, socket or audio output.
 //!
 //! What is connected comes from a [`Probe`], so the rules can be tested without hardware.
@@ -214,7 +214,7 @@ fn available(
 }
 
 /// The `ports` clue for `put`: the computers none of whose links is there now are ruled
-/// out (Manual §2.3). `None` when every computer can be reached.
+/// out. `None` when every computer can be reached.
 pub fn ports_clue(typed_port: Option<&str>, config: &Config, probe: &dyn Probe) -> Option<Clue> {
     let plugged = probe.serial_ports();
     let keeps: Vec<Device> = COMPUTERS
@@ -355,7 +355,7 @@ pub fn route(
 
 /// The audio output (`inputs`: input) for `d`: `--port`, else the setting `audio.output`,
 /// else the system default. A name that matches no connected device stops sde with the
-/// list (Manual §2.4): a tape must not play through the wrong speakers.
+/// list: a tape must not play through the wrong speakers.
 pub fn audio_route(
     d: Device,
     typed: Option<&str>,
@@ -411,7 +411,7 @@ pub fn audio_route(
     }
 }
 
-/// `get` over serial (Manual §3.3): the port first, then the computer.
+/// `get` over serial: the port first, then the computer.
 pub fn get_route(
     typed_port: Option<&str>,
     typed: Option<Device>,

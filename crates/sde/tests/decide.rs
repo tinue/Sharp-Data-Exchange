@@ -1,5 +1,5 @@
-//! The decision line of the Manual's examples (§1.3, §2.2, §2.3), each with `--dry-run`
-//! and its own `HOME`. What is plugged in differs from machine to machine, so only the
+//! The decision line for the manual's examples, each with `--dry-run` and its own
+//! `HOME`. What is plugged in differs from machine to machine, so only the
 //! part of the line it doesn't change is compared.
 #![cfg(feature = "cli")]
 
