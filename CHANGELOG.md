@@ -6,7 +6,7 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 
 ## [Unreleased]
 
-## [0.9.3] - WIP
+## [0.9.3] - 2026-12-11
 - **cuasm from Calc-U-Asm itself:** the Rust crates' cuasm dependency is `https://github.com/tinue/Calc-U-Asm`; the mirror `Calc-U-Asm-sha1` is gone.
 
 ## [0.9.2] - 2026-12-11
