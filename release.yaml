@@ -21,7 +21,7 @@ changelog:
 pins:
   - name: cuasm
     repo: tinue/Calc-U-Asm
-    read: { file: crates/sde/Cargo.toml, regex: 'Calc-U-Asm-sha1", tag = "([^"]+)"' }
+    read: { file: crates/sde/Cargo.toml, regex: 'Calc-U-Asm", tag = "([^"]+)"' }
     update: tools/pin-cuasm.sh {tag} {commit}
     files: [crates/sde/Cargo.toml, crates/sharpdx-ffi/Cargo.toml, Cargo.lock]
     # `release train local`: build against the Calc-U-Asm checkout (a git-ignored cargo patch)
