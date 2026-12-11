@@ -98,7 +98,7 @@ pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Load
     if !asm.ok() {
         bail!("{source}: {}; {nothing}", errors(asm.error_count()));
     }
-    let (false, Some(cpu)) = (asm.machines.is_empty(), asm.cpu.as_deref()) else {
+    let Some(cpu) = asm.cpu.as_deref().filter(|_| !asm.machines.is_empty()) else {
         bail!("{source}: the source has no `.machine`, so there is no loadable file to write; {nothing}");
     };
     let cwd = std::env::current_dir().context("cannot read the working directory")?;

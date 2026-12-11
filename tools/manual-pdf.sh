@@ -17,8 +17,10 @@ trap 'rm -f "$src" "$log"' EXIT
 sed "s/^<!-- version -->\$/*Version $version*/" "$repo/docs/manual.md" > "$src"
 grep -q "^\*Version $version\*\$" "$src" || { echo "manual-pdf: docs/manual.md has no <!-- version --> line" >&2; exit 1; }
 
-"$repo/tools/manual-pdf/md2pdf.sh" "$src" "$out" 2>"$log" || { status=$?; cat "$log" >&2; exit "$status"; }
+status=0
+"$repo/tools/manual-pdf/md2pdf.sh" "$src" "$out" 2>"$log" || status=$?
 cat "$log" >&2
+(( status == 0 )) || exit "$status"
 if grep -q "kept as code" "$log"; then
   echo "manual-pdf: a mermaid diagram did not render" >&2
   exit 1

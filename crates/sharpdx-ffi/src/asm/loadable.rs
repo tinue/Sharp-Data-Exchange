@@ -127,8 +127,8 @@ fn add_loadables(
                 .collect()
         })
         .unwrap_or_default();
-    let machine = (!machines.is_empty()).then_some(());
-    if formats.is_some_and(|(_, load)| load) && machine.is_none() {
+    let has_machine = !machines.is_empty();
+    if formats.is_some_and(|(_, load)| load) && !has_machine {
         return Err(Refusal::BadRequest(
             "-f load: the source has no `.machine`, so there is no loadable file to write".into(),
         ));
@@ -140,7 +140,7 @@ fn add_loadables(
         .unwrap_or_default();
     let loads_any = match formats {
         Some((_, load)) => load,
-        None => machine.is_some() && !outputs.iter().all(sized),
+        None => has_machine && !outputs.iter().all(sized),
     };
     if !loads_any || outputs.is_empty() {
         return Ok(false);
@@ -187,7 +187,7 @@ fn add_loadables(
     let mut warnings = Vec::new();
     for (i, (o, (path, _, file))) in outputs.iter().zip(&plain).enumerate() {
         let (bin, load) = formats.unwrap_or_else(|| {
-            let load = machine.is_some() && !sized(o);
+            let load = has_machine && !sized(o);
             (!load, load)
         });
         let mut record = None;
