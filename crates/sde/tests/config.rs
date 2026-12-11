@@ -1,4 +1,4 @@
-//! `sde config` and the settings that commands read (Manual §4), each test with its own
+//! `sde config` and the settings that commands read, each test with its own
 //! `HOME`.
 #![cfg(feature = "cli")]
 

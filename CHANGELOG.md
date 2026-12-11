@@ -6,6 +6,10 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-11
+- **Each machine by name:** with cuasm 0.9.2, `.machine` names each model (`pc1401` … `pc1421`, `pc1500a`) and
+  takes a list; `sde convert/put X.asm` and `cuasm_assemble` make the one file they all load.
+
 ## [0.9.1] - 2026-12-09
 - **Built-in includes:** an `.asm` that includes its machine's ROM names (`.include "PC1600.inc"`, `PC1500.inc`,
   `PC1403.inc`, …) assembles without `-I` and without the SDK: cuasm 0.9.1 holds them; a file of that name beside
@@ -97,7 +101,8 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 ## [0.1.0] - 2026-09-08
 - First version: `sde convert` tokenizes and de-tokenizes PC-1500 / PC-1600 BASIC; the C library `libsharpdx`.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.6...v0.9.0
 [0.4.6]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.4.5...v0.4.6

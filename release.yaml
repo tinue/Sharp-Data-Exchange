@@ -24,6 +24,14 @@ pins:
     read: { file: crates/sde/Cargo.toml, regex: 'Calc-U-Asm-sha1", tag = "([^"]+)"' }
     update: tools/pin-cuasm.sh {tag} {commit}
     files: [crates/sde/Cargo.toml, crates/sharpdx-ffi/Cargo.toml, Cargo.lock]
+    # `release train local`: build against the Calc-U-Asm checkout (a git-ignored cargo patch)
+    local: tools/pin-cuasm.sh --local {path}
+
+# `release train local`: the workspace against that checkout; its `sde` then goes into ~/.local/bin, where
+# `release` / `--rc` put the published one (release.install)
+local_build:
+  - tools/build-local.sh
+  - mkdir -p ~/.local/bin && install -m 755 target/release/sde ~/.local/bin/sde && echo "Installed ~/.local/bin/sde"
 
 next:
   bump: patch

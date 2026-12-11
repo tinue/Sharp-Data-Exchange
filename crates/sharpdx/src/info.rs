@@ -444,7 +444,7 @@ fn finish(a: &mut Analysis) {
 }
 
 /// [`describe`] a file read from `path`, with the steps of the decision chain the file
-/// alone settles (Manual §2.2, §2.3): what its extension said, and for a listing or bare
+/// alone settles: what its extension said, and for a listing or bare
 /// program lines the computer it is for and why.
 pub fn describe_file(
     path: &std::path::Path,

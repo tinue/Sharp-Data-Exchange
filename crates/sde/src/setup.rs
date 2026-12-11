@@ -1,5 +1,5 @@
 //! CLI-only: `sde config` with no action, a one-time walk through the settings most users
-//! change (Manual §4.2). It asks only about the computers chosen first, shows each current
+//! change. It asks only about the computers chosen first, shows each current
 //! value, and Enter keeps it. Nothing is written until the end, after a summary.
 //!
 //! Input, output and what is connected ([`Probe`]) are passed in, so the questions can be

@@ -2,9 +2,12 @@
 //! machine loads, chosen by the source's `.machine` and `.cpu`. cuasm writes the plain bytes
 //! only; `sde convert/put X.asm` and `cuasm_assemble` (libsharpdx) make these files from them.
 //!
-//! - `.machine pc1403`: a `CSAVE M` tape image (`X.tap`), which carries a name (7
-//!   characters) and the start address, and no run address (`.entry` is metadata only there).
-//! - `.machine pc1500`, and `pc1600` with `.cpu lh5803`: the CE-158 file (`X.ce158.bin`), a
+//! The source names one machine or several (`.machine pc1500, pc1500a`); they all load the same file.
+//!
+//! - `.machine pc1401`, `pc1402`, `pc1403`, `pc1403h`, `pc1421`: a `CSAVE M` tape image (`X.tap`), which
+//!   carries a name (7 characters) and the start address, and no run address (`.entry` is metadata only
+//!   there).
+//! - `.machine pc1500`, `pc1500a`, and `pc1600` with `.cpu lh5801` or `lh5803`: the CE-158 file (`X.ce158.bin`), a
 //!   27-byte header (name of 16 characters, start, length, run address from `.entry` or
 //!   `0xFFFF`) in front of the unchanged bytes.
 //! - `.machine pc1600` with `.cpu z80` or `z80u`: the PC-1600 file (`X.pc1600.bin`), a
@@ -13,7 +16,7 @@
 //!
 //! The bytes are those cuasm wrote with `-f load` before 0.9.0.
 
-use crate::header::{build_header, BuildHeader, FileType};
+use crate::header::{build_header, BuildHeader, FileType, CE158_LEN, PC1600_LEN};
 use crate::registry::Device;
 
 /// One output of an assembled program.
@@ -30,7 +33,8 @@ pub struct Output<'a> {
 /// its request answer).
 #[derive(Clone, Debug)]
 pub struct Program<'a> {
-    pub machine: &'a str,
+    /// The `.machine` names, at least one.
+    pub machines: Vec<&'a str>,
     pub cpu: &'a str,
     /// `.entry`: the run address.
     pub entry: Option<u32>,
@@ -56,14 +60,80 @@ pub struct Loadable {
     pub name_warning: Option<String>,
 }
 
-/// The format a machine with a CPU loads: (extension, format), or None when there is none.
-pub fn format_of(machine: &str, cpu: &str) -> Option<(&'static str, &'static str)> {
-    match (machine, cpu) {
-        ("pc1403", "sc61860") => Some(("tap", "pc1403-tap")),
-        ("pc1500", "lh5801") | ("pc1600", "lh5803") => Some(("ce158.bin", "ce158")),
-        ("pc1600", "z80" | "z80u") => Some(("pc1600.bin", "pc1600")),
-        _ => None,
+/// The loadable formats.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Format {
+    Pc1403Tap,
+    Ce158,
+    Pc1600,
+}
+
+impl Format {
+    /// The format a machine with a CPU loads, or None when there is none.
+    fn of(machine: &str, cpu: &str) -> Option<Format> {
+        match (machine, cpu) {
+            ("pc1401" | "pc1402" | "pc1403" | "pc1403h" | "pc1421", "sc61860") => {
+                Some(Format::Pc1403Tap)
+            }
+            ("pc1500" | "pc1500a" | "pc1600", "lh5801") | ("pc1600", "lh5803") => {
+                Some(Format::Ce158)
+            }
+            ("pc1600", "z80" | "z80u") => Some(Format::Pc1600),
+            _ => None,
+        }
     }
+
+    /// The one format all `machines` load with `cpu`, or why there is none.
+    fn of_all(machines: &[&str], cpu: &str) -> Result<Format, String> {
+        let mut found = None;
+        for m in machines {
+            let f = Format::of(m, cpu)
+                .ok_or_else(|| format!("no loadable file for machine {m} with cpu {cpu}"))?;
+            if found.is_some_and(|g| g != f) {
+                return Err(format!(
+                    "the machines {} load different files",
+                    machines.join(", ")
+                ));
+            }
+            found = Some(f);
+        }
+        found.ok_or_else(|| "no machine: no loadable file".to_string())
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            Format::Pc1403Tap => "tap",
+            Format::Ce158 => "ce158.bin",
+            Format::Pc1600 => "pc1600.bin",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Format::Pc1403Tap => "pc1403-tap",
+            Format::Ce158 => "ce158",
+            Format::Pc1600 => "pc1600",
+        }
+    }
+}
+
+/// What a format's builder makes: the fields of [`Loadable`] but its extension and format.
+struct Built {
+    bytes: Vec<u8>,
+    header_len: Option<usize>,
+    name: String,
+    name_warning: Option<String>,
+}
+
+/// `p` with its extension (after the file name's last dot, unless the name starts with it)
+/// replaced by `ext`: the loadable file's path beside the plain one.
+pub fn with_extension(p: &str, ext: &str) -> String {
+    let name_at = p.rfind('/').map_or(0, |i| i + 1);
+    let stem = match p[name_at..].rfind('.') {
+        Some(i) if i > 0 => &p[..name_at + i],
+        _ => p,
+    };
+    format!("{stem}.{ext}")
 }
 
 impl Program<'_> {
@@ -76,40 +146,38 @@ impl Program<'_> {
             .outputs
             .get(output)
             .ok_or_else(|| format!("there is no output {output}"))?;
-        let Some((extension, format)) = format_of(self.machine, self.cpu) else {
-            return Err(format!(
-                "no loadable file for machine {} with cpu {}",
-                self.machine, self.cpu
-            ));
-        };
+        let format = Format::of_all(&self.machines, self.cpu)?;
         let holds = |a: u32| {
             a >= o.start
                 && ((a - o.start) as usize) < o.bytes.len()
                 && self.entry_bank.is_none_or(|b| o.number == Some(b))
         };
         let run = self.entry.filter(|&a| self.outputs.len() == 1 || holds(a));
-        let mut l = match format {
-            "pc1403-tap" => pc1403_tape(o, name)?,
-            "ce158" => ce158(o, name, run)?,
-            _ => pc1600(o, run, self.entry_bank)?,
+        let b = match format {
+            Format::Pc1403Tap => pc1403_tape(o, name)?,
+            Format::Ce158 => ce158(o, name, run)?,
+            Format::Pc1600 => pc1600(o, run, self.entry_bank)?,
         };
-        l.extension = extension;
-        l.format = format;
-        Ok(l)
+        Ok(Loadable {
+            bytes: b.bytes,
+            extension: format.extension(),
+            format: format.name(),
+            header_len: b.header_len,
+            name: b.name,
+            name_warning: b.name_warning,
+        })
     }
 }
 
-fn pc1403_tape(o: &Output, wanted: &str) -> Result<Loadable, String> {
+fn pc1403_tape(o: &Output, wanted: &str) -> Result<Built, String> {
     let header_name = crate::pc1403::tape_name(Some(wanted));
     let bytes = crate::pc1403::machine_tape(o.bytes, Some(&header_name), o.start, None)
         .map_err(|e| format!("cannot write the PC-1403 tape: {e}"))?;
     let name_warning = (header_name != wanted.to_uppercase()).then(|| {
         format!("the tape name is `{header_name}`: a PC-1403 tape name has at most 7 characters")
     });
-    Ok(Loadable {
+    Ok(Built {
         bytes,
-        extension: "",
-        format: "",
         header_len: None,
         name: header_name,
         name_warning,
@@ -135,8 +203,7 @@ fn payload_len(o: &Output, file: &str, past: &str) -> Result<usize, String> {
     Ok(len)
 }
 
-fn ce158(o: &Output, wanted: &str, run: Option<u32>) -> Result<Loadable, String> {
-    const HEADER_LEN: usize = 27;
+fn ce158(o: &Output, wanted: &str, run: Option<u32>) -> Result<Built, String> {
     const NAME_LEN: usize = 16;
     let len = payload_len(o, "a CE-158 file", "a CE-158 file has 16-bit addresses")?;
     let upper = wanted.to_ascii_uppercase();
@@ -154,15 +221,13 @@ fn ce158(o: &Output, wanted: &str, run: Option<u32>) -> Result<Loadable, String>
         start_addr: o.start,
         run_addr: run.unwrap_or(0xFFFF),
     });
-    debug_assert_eq!(bytes.len(), HEADER_LEN);
+    debug_assert_eq!(bytes.len(), CE158_LEN);
     bytes.extend_from_slice(o.bytes);
     let name_warning = (header_name != upper)
         .then(|| format!("the file name is `{header_name}`: a CE-158 file name has at most {NAME_LEN} characters"));
-    Ok(Loadable {
+    Ok(Built {
         bytes,
-        extension: "",
-        format: "",
-        header_len: Some(HEADER_LEN),
+        header_len: Some(CE158_LEN),
         name: header_name,
         name_warning,
     })
@@ -172,8 +237,7 @@ fn ce158(o: &Output, wanted: &str, run: Option<u32>) -> Result<Loadable, String>
 /// (0 without one), the run bank `bank()` of the `.entry` symbol, else the load bank. Without
 /// a run address it is the load bank's `FFFF`, no auto-start, as the PC-1600's `BSAVE`
 /// writes it.
-fn pc1600(o: &Output, run: Option<u32>, entry_bank: Option<i64>) -> Result<Loadable, String> {
-    const HEADER_LEN: usize = 16;
+fn pc1600(o: &Output, run: Option<u32>, entry_bank: Option<i64>) -> Result<Built, String> {
     let len = payload_len(
         o,
         "a PC-1600 file",
@@ -199,13 +263,11 @@ fn pc1600(o: &Output, run: Option<u32>, entry_bank: Option<i64>) -> Result<Loada
         start_addr: (load_bank << 16) | o.start,
         run_addr,
     });
-    debug_assert_eq!(bytes.len(), HEADER_LEN);
+    debug_assert_eq!(bytes.len(), PC1600_LEN);
     bytes.extend_from_slice(o.bytes);
-    Ok(Loadable {
+    Ok(Built {
         bytes,
-        extension: "",
-        format: "",
-        header_len: Some(HEADER_LEN),
+        header_len: Some(PC1600_LEN),
         name: String::new(),
         name_warning: None,
     })
@@ -217,7 +279,7 @@ mod tests {
 
     fn program<'a>(machine: &'a str, cpu: &'a str, outputs: Vec<Output<'a>>) -> Program<'a> {
         Program {
-            machine,
+            machines: machine.split(',').map(str::trim).collect(),
             cpu,
             entry: None,
             entry_bank: None,
@@ -284,17 +346,46 @@ mod tests {
             .unwrap()
             .name_warning
             .is_some());
-        // The PC-1600's LH5803 side loads the same file.
-        p.machine = "pc1600";
+        // The PC-1500A and the PC-1600's PC-1500 side load the same file.
+        p.machines = vec!["pc1500", "pc1500a", "pc1600"];
+        assert_eq!(p.loadable(0, "demo").unwrap().format, "ce158");
+        p.machines = vec!["pc1600"];
         p.cpu = "lh5803";
         assert_eq!(p.loadable(0, "demo").unwrap().format, "ce158");
+    }
+
+    #[test]
+    fn every_machine_of_a_list_loads_the_one_file() {
+        let code = [0x37];
+        let one = |machines: &str, cpu: &str| {
+            program(
+                machines,
+                cpu,
+                vec![Output {
+                    start: 0x8030,
+                    number: None,
+                    bytes: &code,
+                }],
+            )
+            .loadable(0, "x")
+            .map(|l| l.format)
+        };
+        assert_eq!(one("pc1401, pc1402, pc1403h", "sc61860"), Ok("pc1403-tap"));
+        assert_eq!(
+            one("pc1500, pc1403", "lh5801"),
+            Err("no loadable file for machine pc1403 with cpu lh5801".into())
+        );
+        assert_eq!(
+            one("pc1500", "lh5803"),
+            Err("no loadable file for machine pc1500 with cpu lh5803".into())
+        );
     }
 
     #[test]
     fn pc1600_banks() {
         let (a, b) = ([0x00], [0xC9]);
         let p = Program {
-            machine: "pc1600",
+            machines: vec!["pc1600"],
             cpu: "z80",
             entry: Some(0xC000),
             entry_bank: Some(2),
@@ -349,6 +440,8 @@ mod tests {
         );
         assert!(p.loadable(0, "x").unwrap_err().contains("bank byte"));
         assert!(program("pc1500", "z80", vec![]).loadable(0, "x").is_err());
-        assert_eq!(format_of("pc1600", "z80u"), Some(("pc1600.bin", "pc1600")));
+        assert_eq!(Format::of("pc1600", "z80u"), Some(Format::Pc1600));
+        assert_eq!(with_extension("/w/a-B.bin", "tap"), "/w/a-B.tap");
+        assert_eq!(with_extension("x.d/a", "tap"), "x.d/a.tap");
     }
 }

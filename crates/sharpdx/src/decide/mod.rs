@@ -1,5 +1,6 @@
-//! The decision chain (Manual §2): ① what a file is, ② for which pocket computer, and
-//! (in `sde`'s `link` module) ③ over which link and ④ to which port or output.
+//! The decision chain, as the manual's "How Sharp-Data-Exchange decides" specifies it:
+//! ① what a file is, ② for which pocket computer, and (in `sde`'s `link` module) ③ over
+//! which link and ④ to which port or output.
 //!
 //! Each step starts with every answer and rules answers out with evidence. One left: it
 //! is used. Several left: a setting picks one, or sde stops and names the setting that
@@ -54,7 +55,7 @@ pub fn computer_key(d: Device) -> &'static str {
 
 // ── ① What is the file? ───────────────────────────────────────────────────
 
-/// What an extension says a file is (Manual §4.7).
+/// What an extension says a file is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExtKind {
     Basic,
@@ -99,7 +100,7 @@ impl ExtKind {
     }
 }
 
-/// The built-in extension table (Manual §2.2).
+/// The built-in extension table.
 fn builtin_ext(ext: &str) -> Option<ExtKind> {
     Some(match ext {
         "bas" => ExtKind::Basic,
@@ -187,7 +188,7 @@ impl Kind {
 }
 
 /// Step ①: trust the extension of `path` first, check the content, and decide from the
-/// content alone if it doesn't fit (Manual §2.2).
+/// content alone if it doesn't fit.
 pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
     let content = detect::detect(data);
     let wav = crate::wav::is_wav(data);
@@ -259,7 +260,7 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
 
 /// A listing as `.bas` promises it: the first non-blank lines (up to five, at least
 /// three of them or all) start with a line number. Looser than the check without an
-/// extension (Manual §2.2).
+/// extension.
 pub fn looks_like_listing_relaxed(data: &[u8]) -> bool {
     if data
         .iter()

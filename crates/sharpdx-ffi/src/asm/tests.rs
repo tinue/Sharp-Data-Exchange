@@ -573,20 +573,7 @@ fn file(a: &serde_json::Value, path: &str) -> Vec<u8> {
         .iter()
         .find(|f| f["path"] == path)
         .unwrap();
-    let s = f["base64"].as_str().unwrap();
-    // The decoder of the tests: the standard alphabet, padding ignored.
-    const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let (mut out, mut acc, mut bits) = (Vec::new(), 0u32, 0);
-    for ch in s.bytes().filter(|&b| b != b'=') {
-        acc = (acc << 6) | B64.iter().position(|&b| b == ch).unwrap() as u32;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((acc >> bits) as u8);
-            acc &= (1 << bits) - 1;
-        }
-    }
-    out
+    super::loadable::base64_decode(f["base64"].as_str().unwrap()).unwrap()
 }
 
 /// cuasm writes the plain bytes; libsharpdx adds the tape, as `cuasm -f load` did up to
@@ -666,6 +653,31 @@ fn assemble_load_with_debug_names_the_loadable_file() {
         dbg["outputs"][0]["loadable"],
         serde_json::json!({"file": "p.ce158.bin", "format": "ce158", "header_len": 27})
     );
+}
+
+/// Several machines and a module: one CE-158 file; the answer and the debug info keep the
+/// names for the loader (Calc-U checks its model against them).
+#[test]
+fn assemble_load_keeps_the_machines_and_modules() {
+    let src = ".cpu lh5801\n.machine pc1500, pc1500a\n.mem ce161\n.org 0x00C5\nrtn\n";
+    let (c, _) = assemble(
+        r#"{"source": "/w/p.asm", "formats": "load", "debug": true}"#,
+        &[("/w/p.asm", src)],
+    );
+    let a = json(&c);
+    assert_eq!(
+        paths(&a),
+        ["/w/p.ce158.bin", "/w/p.bin", "/w/p.dbg.json"],
+        "{a}"
+    );
+    assert_eq!(
+        a["program"]["machines"],
+        serde_json::json!(["pc1500", "pc1500a"])
+    );
+    assert_eq!(a["program"]["mem"], serde_json::json!({"mem": ["ce161"]}));
+    let dbg: serde_json::Value = serde_json::from_slice(&file(&a, "/w/p.dbg.json")).unwrap();
+    assert_eq!(dbg["machines"], serde_json::json!(["pc1500", "pc1500a"]));
+    assert_eq!(dbg["mem"], serde_json::json!({"mem": ["ce161"]}));
 }
 
 /// One file per output; a ROM image (`size=`) stays plain by default; the PC-1600 file

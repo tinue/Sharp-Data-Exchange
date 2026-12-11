@@ -1,6 +1,6 @@
-//! Settings (Manual §4): every option is a setting with the same name, plus a few that
-//! control detection. They live in `~/.sderc` (`%USERPROFILE%\.sderc` on Windows), one
-//! `key = value` per line, `#` for comments.
+//! Settings, as the manual's Settings chapter specifies them: every option is a setting
+//! with the same name, plus a few that control detection. They live in `~/.sderc`
+//! (`%USERPROFILE%\.sderc` on Windows), one `key = value` per line, `#` for comments.
 //!
 //! A key applies to all computers (`eol`) or to one (`pc1600.eol`). A value is looked up
 //! in this order: `--set` for the computer, `--set`, the file's key for the computer, the
@@ -37,10 +37,10 @@ pub const LEGACY_KEY_YES: &str = "yes";
 /// The computers a key can be scoped to (`pc1600.eol`).
 pub const DEVICES: &[&str] = &["pc1500", "pc1500a", "pc1600", "pc1403"];
 
-/// Options that are not settings: each belongs to one file (Manual §4.5).
+/// Options that are not settings: each belongs to one file.
 pub const NOT_SETTINGS: &[&str] = &["start-address", "run-address", "raw", "force", "name"];
 
-/// The kinds `ext.<extension>` can name (Manual §4.7).
+/// The kinds `ext.<extension>` can name.
 pub const EXT_KINDS: &[&str] = &[
     "basic",
     "basic-tokenized",
@@ -97,7 +97,8 @@ const fn spec(key: &'static str, ty: ValueType, default: &'static str, per_devic
     }
 }
 
-/// Every setting except `ext.<extension>`, in the order of Manual §4.5.
+/// Every setting except `ext.<extension>`, in the order of the manual's table of all
+/// settings.
 pub const SPECS: &[Spec] = &[
     spec(
         "device",

@@ -1,4 +1,4 @@
-//! What to do on the pocket computer for a `put` or `get` (Manual Appendix A): what to
+//! What to do on the pocket computer for a `put` or `get`: what to
 //! set up, what to plug in, what to type, and for machine code how to start it (the
 //! source's `.usage`, or a PC-1403 `CALL` to its start). Shown unless the setting `hints` is off (`--no-hints`); a `put` then
 //! waits for Enter, because the computer has to be ready before sde sends.
@@ -75,7 +75,10 @@ pub fn after_put(device: Device, what: What, entry: Option<u32>, usage: &[String
     }
     match (device, entry) {
         (Device::Pc1403 | Device::Pc1401, Some(e)) => {
-            vec![format!("To start it, type CALL &{e:04X}")]
+            vec![format!(
+                "To start it, type CALL {}",
+                crate::put_cmd::address(e)
+            )]
         }
         _ => Vec::new(),
     }

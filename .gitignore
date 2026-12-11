@@ -5,3 +5,4 @@
 /sharpdx-*.zip
 /SharpDataExchange-*.pkg
 __pycache__/
+/tools/manual-pdf/node_modules/

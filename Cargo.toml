@@ -1,4 +1,4 @@
-# Three crates (see README.md, "Building"):
+# Three crates (see docs/development.md, "Building"):
 #   crates/sharpdx      the library: formats, headers, tokenizer (no I/O transports)
 #   crates/sharpdx-ffi  its C ABI: libsharpdx.a / libsharpdx.{dylib,so,dll}, include/sharpdx.h
 #   crates/sde          the command-line program
@@ -11,7 +11,7 @@ resolver = "2"
 members = ["crates/sharpdx", "crates/sharpdx-ffi", "crates/sde"]
 
 [workspace.package]
-version = "0.9.1"
+version = "0.9.2"
 edition = "2021"
 authors = ["Martin Erzberger <martin@erzberger.ch>"]
 license = "GPL-3.0-or-later"

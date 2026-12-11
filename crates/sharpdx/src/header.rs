@@ -4,8 +4,8 @@
 use crate::cp437;
 use crate::registry::Device;
 
-const CE158_LEN: usize = 27;
-const PC1600_LEN: usize = 16;
+pub(crate) const CE158_LEN: usize = 27;
+pub(crate) const PC1600_LEN: usize = 16;
 
 /// The payload type recorded in a header. `Reserve` and `Variables` are PC-1500/1500A
 /// (CE-158) only — the PC-1600 header format has no equivalent type byte for either
