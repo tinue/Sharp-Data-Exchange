@@ -27,9 +27,7 @@ anyhow.workspace = true
 # request (`cuasm_assemble`, JSON in and out: cuasm's feature `request`). cuasm writes
 # the plain bytes only; the loadable files (`.tap`, CE-158, PC-1600) are sharpdx's
 # (`sharpdx::loadable`), built here from the answer's `program`.
-# Calc-U-Asm is a SHA-256 repository, which cargo cannot fetch: the dependency is its SHA-1
-# mirror (main and the release tags, pushed by Calc-U-Asm's tools/sha1-mirror.sh).
-cuasm = { git = "https://github.com/tinue/Calc-U-Asm-sha1", tag = "v0.9.2", default-features = false, features = ["request"], optional = true }
+cuasm = { git = "https://github.com/tinue/Calc-U-Asm", tag = "v0.9.3", default-features = false, features = ["request"], optional = true }
 # Reads and edits cuasm's answer for the loadable files (only with `asm`).
 serde_json = { version = "1", optional = true }
 
