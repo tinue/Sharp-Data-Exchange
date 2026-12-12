@@ -7,6 +7,7 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 ## [Unreleased]
 
 ## [0.9.4] - WIP
+- **cuasm 0.9.4:** the built-in PC-1600 includes have corrected descriptions of `LWIDTH` and `CGSET80`.
 
 ## [0.9.3] - 2026-12-11
 - **cuasm from Calc-U-Asm itself:** the Rust crates' cuasm dependency is `https://github.com/tinue/Calc-U-Asm`; the mirror `Calc-U-Asm-sha1` is gone.
