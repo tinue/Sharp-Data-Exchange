@@ -6,6 +6,8 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 
 ## [Unreleased]
 
+## [0.9.4] - WIP
+
 ## [0.9.3] - 2026-12-11
 - **cuasm from Calc-U-Asm itself:** the Rust crates' cuasm dependency is `https://github.com/tinue/Calc-U-Asm`; the mirror `Calc-U-Asm-sha1` is gone.
 
@@ -104,7 +106,8 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 ## [0.1.0] - 2026-09-08
 - First version: `sde convert` tokenizes and de-tokenizes PC-1500 / PC-1600 BASIC; the C library `libsharpdx`.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.3...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.4...HEAD
+[0.9.4]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.0...v0.9.1
