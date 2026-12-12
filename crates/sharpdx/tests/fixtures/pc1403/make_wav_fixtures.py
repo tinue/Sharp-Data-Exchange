@@ -119,7 +119,7 @@ def new(c):
 
 
 def listing(c):
-    return c.line("c1403 list-basic")
+    return c.line("list-basic")
 
 
 def peek_sum(c, lo, hi):
