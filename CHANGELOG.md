@@ -6,6 +6,8 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 
 ## [Unreleased]
 
+## [0.9.5] - WIP
+
 ## [0.9.4] - 2026-12-12
 - **cuasm 0.9.4:** the built-in PC-1600 includes have corrected descriptions of `LWIDTH` and `CGSET80`.
 
@@ -107,7 +109,8 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 ## [0.1.0] - 2026-09-08
 - First version: `sde convert` tokenizes and de-tokenizes PC-1500 / PC-1600 BASIC; the C library `libsharpdx`.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.5...HEAD
+[0.9.5]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.1...v0.9.2
