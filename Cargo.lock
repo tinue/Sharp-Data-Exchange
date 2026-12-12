@@ -301,8 +301,8 @@ dependencies = [
 
 [[package]]
 name = "cuasm"
-version = "0.9.3"
-source = "git+https://github.com/tinue/Calc-U-Asm?tag=v0.9.3#892ac431dd11cf0ec9e8fea68f8bbe68440e6b22"
+version = "0.9.4"
+source = "git+https://github.com/tinue/Calc-U-Asm?tag=v0.9.4#2ef137202b28a94c02d7791eece28e0dad403a66"
 dependencies = [
  "serde",
  "serde_json",
