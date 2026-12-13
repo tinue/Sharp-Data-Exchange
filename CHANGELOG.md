@@ -6,7 +6,7 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 
 ## [Unreleased]
 
-## [0.9.5] - WIP
+## [0.9.5] - 2026-12-13
 - **cuasm 0.9.5:** the built-in includes are reviewed and have many more names. **Breaking:** some names are replaced or
   have a corrected address; cuasm's changelog lists them.
 
