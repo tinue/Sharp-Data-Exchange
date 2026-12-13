@@ -7,6 +7,8 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 ## [Unreleased]
 
 ## [0.9.5] - WIP
+- **cuasm 0.9.5:** the built-in includes are reviewed and have many more names. **Breaking:** some names are replaced or
+  have a corrected address; cuasm's changelog lists them.
 
 ## [0.9.4] - 2026-12-12
 - **cuasm 0.9.4:** the built-in PC-1600 includes have corrected descriptions of `LWIDTH` and `CGSET80`.
