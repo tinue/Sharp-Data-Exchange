@@ -6,7 +6,7 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [Unreleased]
 
-## [1.0.0] - WIP
+## [1.0.0] - 2026-12-14
 - **First stable release:** the C ABI and the Rust API stay compatible within a major version (library.md, *Versioning
   and ABI stability*). `sde` and the library themselves are unchanged against 0.9.5.
 - **cuasm 1.0.0:** `&7C` in an `.asm` source gives the error that names the cuasm form, `0x7C`.
