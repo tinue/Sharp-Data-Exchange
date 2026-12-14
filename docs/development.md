@@ -9,8 +9,9 @@ How to build, test and release Sharp-Data-Exchange. The user documentation is th
 cargo build --release -p sde
 ```
 
-`target/release/sde` is the CLI; it links only the system C library and the system's audio library. On Linux,
-building needs the ALSA development package (`libasound2-dev` on Debian/Ubuntu, `alsa-lib-devel` on Fedora). The C
+`target/release/sde` is the CLI; it links only the system C library and the system's audio and serial-port
+libraries. On Linux, building needs the ALSA and libudev development packages (`libasound2-dev` and `libudev-dev` on
+Debian/Ubuntu, `alsa-lib-devel` and `systemd-devel` on Fedora). The C
 library alone (`cargo build --release -p sharpdx-ffi`) needs neither. On macOS, `install.sh` builds the release
 binary and copies it to `~/.local/bin`.
 

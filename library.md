@@ -30,12 +30,16 @@ sharpdx-<platform>/
 ├── lib/
 │   ├── libsharpdx.a        (or sharpdx.lib)      static library
 │   ├── libsharpdx.so       (.dylib / sharpdx.dll) shared library
-│   └── sharpdx.dll.lib                           Windows import library
+│   ├── sharpdx.dll.lib                           Windows import library
+│   └── native-libs-windows.txt                   Windows: libraries a static link also needs
 ├── include/
 │   ├── sharpdx.h
 │   └── module.modulemap
+├── docs/
+│   └── manual.md
 ├── LICENSE
 ├── README.md
+├── CHANGELOG.md
 └── library.md
 ```
 
@@ -91,7 +95,7 @@ de-tokenizing.
 | `SDE_ERR_CORRUPT` | `-10` | disk: broken FAT chain or directory |
 | `SDE_ERR_DIRECTORY_FULL` | `-11` | disk: all 48 directory entries in use |
 | `SDE_ERR_WAV_FORMAT` | `-12` | WAV: not a RIFF/WAVE file, or an encoding that can't be read |
-| `SDE_ERR_WAV_NO_SIGNAL` | `-13` | WAV: no PC-1500 / PC-1600 tape signal on it |
+| `SDE_ERR_WAV_NO_SIGNAL` | `-13` | WAV: no PC-1500 / PC-1600 / PC-1403 tape signal on it |
 | `SDE_ERR_WAV_CORRUPT` | `-14` | WAV: a file was found but failed its checksums |
 | `SDE_ERR_WAV_UNSUPPORTED` | `-15` | WAV: content that can't be taken off / put on a tape |
 
@@ -170,19 +174,20 @@ be added:
 | `ml-lh5801` | machine code behind a CE-158 header |
 | `ml-z80` | machine code behind a PC-1600 header |
 | `ml-sc61860` | SC61860 machine code in a PC-1403 tape image (`.tap`, `CSAVE M`) |
+| `data-pc1403` | variables saved by `PRINT#` in a PC-1403 tape image (`.tap`) |
 | `raw-lh5801` / `raw-z80` | headerless binary whose code looks like that CPU's (a **heuristic guess**) |
 | `raw` | headerless binary, CPU not recognized |
 | `reserve` / `reserve-text` | Reserve Area behind a CE-158 header / as SDAR text |
 | `variables` / `variables-text` | Variables behind a CE-158 header / as SDAV text |
 | `text` | plain text |
 | `empty` | nothing (`in_len == 0`; `in` may then be `NULL`) |
-| `wav-pc1500` / `wav-pc1600` | a cassette WAV with PC-1500 (CE-150) / PC-1600 (CE-1600P) files |
-| `wav` | a WAV file with no decodable PC-1500 / PC-1600 tape on it |
+| `wav-pc1500` / `wav-pc1600` / `wav-pc1403` | a cassette WAV with PC-1500 (CE-150) / PC-1600 (CE-1600P) / PC-1403 (CE-126P) files |
+| `wav` | a WAV file with no decodable tape on it |
 | `damaged` | a file with a fatal problem (below) |
 
 Headers don't record the CPU: a CE-158 header is taken as LH5801 code (PC-1500
 family), a PC-1600 header as Z80 code (the PC-1600's `BSAVE` runs on its Z80). For a
-headerless binary the CPU is guessed from the code (see `sde info` in the README).
+headerless binary the CPU is guessed from the code (see [`sde info`](docs/manual.md#22-sde-info) in the manual).
 
 `sde_file_info` fills an `SdeFileInfo`. Nothing in it needs freeing:
 
@@ -191,7 +196,7 @@ headerless binary the CPU is guessed from the code (see `sde info` in the README
 | `kind` | the token, as above, but never `damaged`: check `problems` |
 | `problems` | `SDE_PROBLEM_*` bits |
 | `payload_offset` | first payload byte in `in`: after the header, `0` if headerless; `0` for a WAV or a PC-1403 tape image (below) |
-| `payload_len` | payload bytes present in `in` (never past its end, even when truncated); for a WAV or a PC-1403 tape image the decoded payload's length |
+| `payload_len` | payload bytes present in `in` (never past its end, even when truncated); for a WAV or a PC-1403 tape image the decoded payload's length (`data-pc1403`: `0`) |
 | `load_addr`, `run_addr` | `ml-*` only: load and run address (PC-1600: bank in bits 16–23); else `0`. `ml-sc61860` has a load address only (`run_addr` `0`, `autorun` `0`) |
 | `autorun` | `ml-*` only: `1` if `run_addr` really starts the program (its low 16 bits are not `FFFF`) |
 | `name` | CE-158 header filename, PC-1403 tape name or the SDAR/SDAV name; UTF-8, NUL-terminated, `""` if none |
@@ -392,7 +397,7 @@ The calls that write change the buffer in place, and only on success. The CE-140
 * **`sde_disk_format`** leaves the side as the CE-1600P's `INIT` does: the FAT and its
   copy with media id `F2`, an empty directory, everything else zero.
 
-These are exactly the rules the `sde` CLI applies (see the README's disk-image table).
+These are exactly the rules the `sde` CLI applies (see [`sde put`](docs/manual.md#19-sde-put) in the manual).
 
 ## Cassette WAV files
 
@@ -407,9 +412,9 @@ int32_t sde_wav_encode(const uint8_t *in, size_t in_len, uint32_t sample_rate,
 ```
 
 A tape file crosses the boundary as its **serial image** — CE-158 or PC-1600 header
-plus payload — the same bytes `sde_file_info`, `sde_detokenize` and a program loader
+plus payload; for a PC-1403 tape the `.tap` tape image — the same bytes `sde_file_info`, `sde_detokenize` and a program loader
 already take. So a loader that handles `.bin` / `.bbas` files handles a WAV with one
-extra call: `sde_file_kind` reports `wav-pc1500` / `wav-pc1600` (with `sde_file_info`
+extra call: `sde_file_kind` reports `wav-pc1500` / `wav-pc1600` / `wav-pc1403` (with `sde_file_info`
 describing the first file on the tape), and `sde_wav_decode` turns the file into an
 image.
 
@@ -427,14 +432,14 @@ flowchart LR
   `SDE_ERR_WAV_NO_SIGNAL` if there is no tape on it at all.
 * **`sde_wav_decode`** — file `index` (0-based, in tape order) as a serial image
   (free with `sde_buf_free`); `SdeWavFile` (may be `NULL`) gives its tape format
-  (`SDE_TAPE_FORMAT_PC1500_CE150` / `…_PC1600_CE1600P`), kind, name, load / run address,
+  (`SDE_TAPE_FORMAT_PC1500_CE150` / `…_PC1600_CE1600P` / `…_PC1403_CE126P`), kind, name, load / run address,
   payload size, position on the tape and measured speed. A tape whose only file is
   damaged fails with `SDE_ERR_WAV_CORRUPT` and says where.
-* **`sde_wav_encode`** — a serial image (BASIC, machine code, or PC-1500 Reserve Area)
+* **`sde_wav_encode`** — a serial image (BASIC, machine code, or PC-1500 Reserve Area) or a PC-1403 tape image
   as a 16-bit mono WAV at `sample_rate` (at least 16000). The tape format follows the header (CE-158 →
-  CE-150, PC-1600 → CE-1600P); `name` (may be `NULL`) overrides the name on the tape.
-  `leader_ms` is the lead-in tone: `SDE_WAV_LEADER_DEFAULT` (about 2 s / 3 s),
-  `SDE_WAV_LEADER_ROM` (the ROMs' own, about 8 s / 3.3 s) or a length in milliseconds.
+  CE-150, PC-1600 → CE-1600P, tape image → CE-126P); `name` (may be `NULL`) overrides the name on the tape.
+  `leader_ms` is the lead-in tone: `SDE_WAV_LEADER_DEFAULT` (about 2 s, PC-1600 3 s),
+  `SDE_WAV_LEADER_ROM` (the ROMs' own, about 8 s, PC-1600 3.3 s) or a length in milliseconds.
 
 Decoding accepts any PCM (8–32 bit) or float WAV from 5 kHz up, mono or stereo, and
 tolerates speed error (±25 %), wow and flutter, low level and noise; it returns a file
@@ -463,13 +468,14 @@ them after the start marker, writes the end marker and sets the pointers itself.
 **Tape images** (`.tap`, the bytes of a `CSAVE` / `CSAVE M` file with all its
 checksums, as PocketTools and SharpManager write them) are the PC-1403's file header:
 `sde_tokenize` with a header writes a `CSAVE` image (ID 70), and `sde_file_kind` reports
-`basic-pc1403` (IDs 70 and 71, with password) and `ml-sc61860` (ID 76). Their body has a
+`basic-pc1403` (IDs 70 and 71, with password), `ml-sc61860` (ID 76) and `data-pc1403` (ID
+74, `PRINT#`, no payload). The body of a program or machine code has a
 checksum after every 120 bytes, so the payload is not one slice of the input: take it
 with `sde_payload`. `sde_tape_image_info` gives the rest of the header:
 
 | `SdeTapeImage` field | meaning |
 |---|---|
-| `tape_id` | `0x70` BASIC, `0x71` BASIC with password, `0x76` machine code |
+| `tape_id` | `0x70` BASIC, `0x71` BASIC with password, `0x74` `PRINT#` data, `0x76` machine code |
 | `name`, `password` | UTF-8, NUL-terminated, `""` if none (`password` only for `0x71`) |
 | `reserved` | `0x76`: the header's first four bytes. Their meaning is not settled (the ROM writes `00`s after a cold boot, real machines other values); sde reads them without insisting on a value and writes `00`s |
 | `start_addr` | `0x76`: the `CSAVE M` start address |
@@ -493,7 +499,7 @@ A **bare** program image (PocketTools' `.img`, or the bytes above) carries no he
 and its line format is shared with the PC-1500 and the other new-series Sharps, so
 `sde_file_kind` reports it as `raw`: the caller decides, by passing `SDE_DEVICE_PC1403`
 to `sde_detokenize`. Raw machine code (`.bin`) has no address either; the caller knows
-where it goes. Cassette WAVs of the PC-1403 are not supported yet. The formats in
+where it goes. [Cassette WAVs](#cassette-wav-files) of the PC-1403 decode to tape images. The formats in
 circulation and why these were chosen: [docs/PC-1403-File-Formats.md](docs/PC-1403-File-Formats.md).
 
 ### PC-1401 and PC-1402
@@ -520,7 +526,7 @@ same bytes. `include/sharpdx.h` always declares its functions: with a library bu
 without the feature, a program that calls them fails to link (`cuasm_decode` undefined).
 
 ```c
-const char *cuasm_version(void);   /* the cuasm crate's version, "0.9.0"; static */
+const char *cuasm_version(void);   /* the cuasm crate's version, "1.0.0"; static */
 
 typedef const char *(*cuasm_name_fn)(void *ctx, uint16_t addr);
 
@@ -595,8 +601,8 @@ void  cuasm_free(char *answer);
 ```
 
 - **The request** mirrors the command line: `{"source": "/abs/main.asm"}` is enough;
-  further keys are `cwd`, `cpu`, `defines` (`["NAME=1"]`), `include_dirs`,
-  `max_errors`, `warn_size`, `warn_cross_bank`, `out`, `bank_outs`, `list`, `sym`,
+  further keys are `cwd`, `cpu`, `machine`, `mem`, `mem1`, `mem2`, `defines` (`["NAME=1"]`), `include_dirs`,
+  `max_errors`, `warn_cross_bank`, `out`, `bank_outs`, `list`, `sym`,
   `debug`, and `files` (`false`: only assemble, for diagnostics); the library's own are
   `formats` (`"bin"`, `"load"`, `"bin,load"`; default: the loadable file with a
   `.machine`, else the plain file) and `name` (the name in the header; default: the
@@ -636,16 +642,17 @@ the failing call.
 
 ## Versioning and ABI stability
 
-This project may contain breaking changes in every release, major or minor, until
-version 1.0.0 is reached — that includes the C ABI (`sde_*` symbol set, `Sde*`
-enum values) and the Rust API. Additions keep what exists: new functions, new enum
-values at the end (`SDE_DEVICE_PC1403 = 2`, `SDE_DEVICE_PC1401 = 3`, `SDE_CONTENT_PC1403_BASIC = 5`), new
-`sde_file_kind` tokens (whose list says new ones may be added) and new structs leave
-every existing symbol, value and struct layout as it was. A caller compiled against an
-older header keeps working; one that `switch`es over `SdeContent` should expect values
-it does not know. `sde_version()` reports the build you linked; pin
-an exact release. Once the project reaches `1.0.0` it follows semver and the
-`sde_*` ABI becomes stable.
+The library follows [semantic versioning](https://semver.org): within a major version, the C ABI (`sde_*` symbol
+set, `Sde*` enum values, struct layouts) and the Rust API stay compatible. A breaking change raises the major
+version. Releases before 1.0.0 gave no such promise: a program built against one of them needs a look at the
+[changelog](https://github.com/tinue/Sharp-Data-Exchange/blob/main/CHANGELOG.md), and a rebuild against the current
+header.
+
+Additions come with minor versions and keep what exists: new functions, new enum values at the end
+(`SDE_DEVICE_PC1403 = 2`, `SDE_DEVICE_PC1401 = 3`, `SDE_CONTENT_PC1403_BASIC = 5`), new `sde_file_kind` tokens (whose
+list says new ones may be added) and new structs leave every existing symbol, value and struct layout as it was. A
+caller compiled against an older 1.x header keeps working; one that `switch`es over `SdeContent` should expect values
+it does not know. `sde_version()` reports the build you linked.
 
 ## License
 

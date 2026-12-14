@@ -1,12 +1,14 @@
 # Changelog
 
-One or two lines per release; the Manual, README and library.md describe the current version. Breaking changes are
-possible in every release until 1.0.0 (C ABI and Rust API included). The `release` command
+One or two lines per release; the Manual, README and library.md describe the current version. From 1.0.0 on, a breaking
+change (C ABI and Rust API included) raises the major version. The `release` command
 ([ReleaseIt](https://github.com/tinue/ReleaseIt)) uses a version's section as its GitHub release notes.
 
 ## [Unreleased]
 
 ## [1.0.0] - WIP
+- **First stable release:** the C ABI and the Rust API stay compatible within a major version (library.md, *Versioning
+  and ABI stability*). Nothing in `sde` or the library changes against 0.9.5.
 
 ## [0.9.5] - 2026-12-13
 - **cuasm 0.9.5:** the built-in includes are reviewed and have many more names. **Breaking:** some names are replaced or
