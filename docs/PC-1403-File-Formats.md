@@ -11,15 +11,15 @@ and which of them sde supports. Machine facts (the tape format, the line format)
 | Format | What it is | Written by | Found for the PC-1403 | sde |
 |---|---|---|---|---|
 | BASIC listing (`.bas`, `.txt`) | text | everyone | nearly everything on the web: Pühringer's archive, qsl.net, ffxx68/sharp-pc-software, SharpManager-Updated | read, write |
-| `.tap` | the tape bytes of one file, checksums included, no leader | PT `bin2wav --tap`, `wav2bin --type=tap`; SharpTools `sharp_tap.py wrap`; SharpManager-Updated (through PT); made for Olivier De Smet's Android emulators | yes: SharpManager-Updated's examples (Apache 2.0), PT's `HELLO.tap` | **read** 70, 71, 76; **write** 70, 76 |
-| `.img` | the bare program lines as in RAM, no header, no end mark by default (`bas2img -e` adds one `FF`) | PT `bas2img`, `wav2bin --type=img` | no free sample (every `.tap` holds one) | **read** (with `--device pc1403`), **write** (`-f img`) |
-| `.bin` (SharpTools) | the same lines plus the `FF` end mark | SharpTools `sharp_tok.py`, `sharp_tap.py strip` | — | read, as `.img` |
+| `.tap` | the tape bytes of one file, checksums included, no leader | PT `bin2wav --tap`, `wav2bin --type=tap`; SharpTools `sharp_tap.py wrap`; SharpManager-Updated (through PT); made for Olivier De Smet's Android emulators | yes: SharpManager-Updated's examples (Apache 2.0), PT's `HELLO.tap` | **read** 70, 71, 76, and 74 as data (`info`, WAV); **write** 70, 76, and 74 from a WAV |
+| `.img` | the bare program lines as in RAM, no header, no end mark by default (`bas2img -e` adds one `FF`) | PT `bas2img`, `wav2bin --type=img` | no free sample (every `.tap` holds one) | **read**, **write** (`-f img`) |
+| `.bin` (SharpTools) | the same lines plus the `FF` end mark | SharpTools `sharp_tok.py`, `sharp_tap.py strip` | — | read when named `.img` |
 | `.bin` | raw machine code, no address | PT `wav2bin --type=bin`, pasm, SharpTools `sharp_b2ml.py` | — | with `--start-address` |
 | `.ADR`, `.CFG` | side files with the load address (`0xFF3F`; `startaddr=`) | PT scripts, SharpTools; `wav2bin -m` | rare | no |
 | `.shc` | Transfile PC plus: the `.tap` bytes without checksums, end marks cut | Transfile (DOS); PT | none found; layout known only from PT's code | no |
 | `.sha`, `.khx`, data/reserve images | Transfile text, DSave-30 hex, PRINT#/reserve images | Transfile, PT | none for the PC-1403 | no |
 | Intel HEX, `.dmp`, `.hex` | addressed machine code as text | pokecom-go-plus, sc61box | in those projects | no |
-| WAV | audio | the machines, PT, emulators | yes | not yet (PC-1500/1600 only) |
+| WAV | audio | the machines, PT, emulators | yes | **read**, **write** (`-f wav`) |
 
 PockEmul loads only WAVs for these machines; MAME's pocketc drivers have no cassette or quickload, only NVRAM.
 `.typ` in the PT manual is a placeholder ("the extension of the chosen type"), not a format.
@@ -53,7 +53,7 @@ which end `FF FF cs` with no block checksum. sde's `crates/sharpdx/src/pc1403/ta
 after a cold boot in the emulator; a real PC-1403H wrote `33 32 32 34` and `33 34 30 35` (PC-1403-Ref). sde reads
 them without insisting on a value, reports them (`sde info`, `SdeTapeImage::reserved`) and writes `00 00 00 00`.
 
-**Recognition:** ID 70, 71 or 76, byte 8 = `5F`, and a matching name checksum. A bare program would need a line
+**Recognition:** ID 70, 71, 74 or 76, byte 8 = `5F`, and a matching name checksum. A bare program would need a line
 number of 28672 or more and both of the other matches; sde then walks the body and checks every checksum.
 
 **Samples:** SharpManager-Updated `examples/` (`CHRONO.tap`, two `TEST.tap`; Apache 2.0, in `crates/sharpdx/tests/fixtures/pc1403/tap/`);
@@ -68,9 +68,11 @@ failed to `CLOAD` while a nameless one loaded (inference, not tested). sde write
 
 The program lines `[line hi][line lo][length][body][0D]…` as in RAM, without the start marker; no end mark by default
 (PT `bas2img`; `-e` appends one `FF`; SharpTools' variant ends in `FF`). Nothing in it says which machine it is for: the
-line format is that of every new-series Sharp and of the PC-1500, and the tokens overlap. So sde does not guess. `sde
-info` notes "bare tokenized program lines" for such a file, and `convert --device pc1403` reads it (0–2 trailing
-`FF`); the C ABI's `sde_detokenize` takes it with `SDE_DEVICE_PC1403`.
+line format is that of every new-series Sharp and of the PC-1500, and the tokens overlap. For a file named `.img`,
+sde rules out the machines whose token format the lines don't follow (the `structure` clue, see the
+[manual](manual.md#273-which-pocket-computer)), and `--device` names the machine; 0–2 trailing `FF` are accepted.
+Under another extension `sde info` only notes "bare tokenized program lines". The C ABI's
+`sde_detokenize` takes it with `SDE_DEVICE_PC1403`.
 
 ## Model differences
 
@@ -81,8 +83,9 @@ info` notes "bare tokenized program lines" for such a file, and `convert --devic
 | PC-1360, 1475, 1280 | 72 / 76 | checksum every 120 | `FF FF` cs | always `FE xx` |
 
 A PC-1401/1402 `.tap` has the same layout as a PC-1403 one, and sde reads it, but its tokens are the PC-1401's: the
-PC-1401 has no `EF` table, and a few codes differ (Sharp-BASIC-Ref has no PC-1401 table yet). PT's default load
-addresses for a `76` file without `-a`: PC-1403 E030, PC-1401 3800 (old ROM) / 2000, PC-1350 2030.
+PC-1401 has no `EF` table and lacks a few keywords. The `sde` program reads it with the PC-1403's keywords, the
+library with the PC-1401's when it gets `SDE_DEVICE_PC1401`. PT's default load addresses for a `76` file
+without `-a`: PC-1403 E030, PC-1401 3800 (old ROM) / 2000, PC-1350 2030.
 
 ## Checked against PocketTools
 

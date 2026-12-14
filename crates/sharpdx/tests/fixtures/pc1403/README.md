@@ -71,5 +71,5 @@ What the real PC-1403H ROM wrote with its own disk commands onto Calc-U-1403's h
 `make_disk_fixtures.py` (needs Calc-U built): `CAL.BAS` (`SAVE`: 16-byte header type 21, the program area with its
 `FF` markers), `CALA.BAS` (`SAVE …,A`: the ROM's listing, CR LF, `1A`), `AE.BIN` (`SAVE M` with an entry address:
 header type 10, length, start, entry), `D.TXT` (`PRINT#` of `"AB"+CHR$ 252` and `12`). The program is the one of
-`wav/csave.tap`. `tests/disk_image.rs` checks that sde reads them and writes the same bytes. `--check FOLDER` runs the
+`wav/csave.tap`. `crates/sde/tests/disk_image.rs` checks that sde reads them and writes the same bytes. `--check FOLDER` runs the
 other direction: the ROM loads (and runs) what sde stored in FOLDER.

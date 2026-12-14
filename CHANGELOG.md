@@ -1,10 +1,15 @@
 # Changelog
 
-One or two lines per release; the Manual, README and library.md describe the current version. Breaking changes are
-possible in every release until 1.0.0 (C ABI and Rust API included). The `release` command
+One or two lines per release; the Manual, README and library.md describe the current version. From 1.0.0 on, a breaking
+change (C ABI and Rust API included) raises the major version. The `release` command
 ([ReleaseIt](https://github.com/tinue/ReleaseIt)) uses a version's section as its GitHub release notes.
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-14
+- **First stable release:** the C ABI and the Rust API stay compatible within a major version (library.md, *Versioning
+  and ABI stability*). `sde` and the library themselves are unchanged against 0.9.5.
+- **cuasm 1.0.0:** `&7C` in an `.asm` source gives the error that names the cuasm form, `0x7C`.
 
 ## [0.9.5] - 2026-12-13
 - **cuasm 0.9.5:** the built-in includes are reviewed and have many more names. **Breaking:** some names are replaced or
@@ -111,7 +116,8 @@ possible in every release until 1.0.0 (C ABI and Rust API included). The `releas
 ## [0.1.0] - 2026-09-08
 - First version: `sde convert` tokenizes and de-tokenizes PC-1500 / PC-1600 BASIC; the C library `libsharpdx`.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.5...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.5...v1.0.0
 [0.9.5]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.2...v0.9.3
