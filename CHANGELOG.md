@@ -8,7 +8,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [1.0.0] - WIP
 - **First stable release:** the C ABI and the Rust API stay compatible within a major version (library.md, *Versioning
-  and ABI stability*). Nothing in `sde` or the library changes against 0.9.5.
+  and ABI stability*). `sde` and the library themselves are unchanged against 0.9.5.
+- **cuasm 1.0.0:** `&7C` in an `.asm` source gives the error that names the cuasm form, `0x7C`.
 
 ## [0.9.5] - 2026-12-13
 - **cuasm 0.9.5:** the built-in includes are reviewed and have many more names. **Breaking:** some names are replaced or
