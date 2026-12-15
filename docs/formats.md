@@ -406,15 +406,15 @@ every machine:
 
 | Machine | One file byte holds | The image |
 |---|---|---|
-| PC-1500 | one nibble, `00`–`0F`, in recording order | `A`, the header ([4.1](#41-tape-ce-150)) and its checksum, the data with its checksums, `55` |
+| PC-1500 | one nibble as `F0`–`FF` (`F0` + the nibble), in recording order | `A`, the header ([4.1](#41-tape-ce-150)) and its checksum, the data with its checksums, `55` |
 | PC-1600 | one byte | the header ([3.1](#31-tape-ce-1600p-mode-0)) and its checksum, the data and its checksum |
 | PC-1403 | one byte, the nibble recorded first in the high half | the ID, the name, the password or address block, the data with its checksums, `FF FF` and the last checksum |
 
 The image of the PC-1500's `CSAVE "TEST"` in [4.1](#41-tape-ce-150), 135 bytes, begins and ends:
 
 ```text
-0A 00 01 01 01 02 01 03 01 04 01 05 01 06 01 07 01 01 00 04 05 ...
-... 00 03 0D 00 0F 0F 06 00 09 06 05 05
+FA F0 F1 F1 F1 F2 F1 F3 F1 F4 F1 F5 F1 F6 F1 F7 F1 F1 F0 F4 F5 ...
+... F0 F3 FD F0 FF FF F6 F0 F9 F6 F5 F5
 ```
 
 The PC-1600's in [3.1](#31-tape-ce-1600p-mode-0), 75 bytes, is the two blocks shown there, one after the other.
