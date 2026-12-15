@@ -6,6 +6,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [Unreleased]
 
+## [1.1.0] - WIP
+
 ## [1.0.0] - 2026-12-14
 - **First stable release:** the C ABI and the Rust API stay compatible within a major version (library.md, *Versioning
   and ABI stability*). `sde` and the library themselves are unchanged against 0.9.5.
@@ -116,7 +118,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [0.1.0] - 2026-09-08
 - First version: `sde convert` tokenizes and de-tokenizes PC-1500 / PC-1600 BASIC; the C library `libsharpdx`.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.5...v1.0.0
 [0.9.5]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.3...v0.9.4
