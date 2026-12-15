@@ -452,7 +452,7 @@ pub fn describe_file(
     config: &crate::config::Config,
 ) -> FileInfo {
     use crate::decide;
-    if data.is_empty() || wav::is_wav(data) {
+    if data.is_empty() || wav::is_recording(data) {
         return describe(data);
     }
     let kind = decide::kind_of(Some(path), data, config);
@@ -496,6 +496,9 @@ pub fn describe_file(
 pub fn describe(data: &[u8]) -> FileInfo {
     if wav::is_wav(data) {
         return describe_wav(data);
+    }
+    if wav::is_recording(data) {
+        return describe_tap(data);
     }
     describe_as(data, None)
 }
@@ -957,7 +960,10 @@ fn describe_wav(data: &[u8]) -> FileInfo {
         (Some(fmt), files) => format!("{fmt} cassette WAV, {} files", files.len()),
     };
     match r.files.as_slice() {
-        [f] => tape_file_details(&mut info, f),
+        [f] => {
+            info.detail("tape speed", format!("{:+.1} %", f.speed_percent()));
+            tape_file_details(&mut info, f)
+        }
         files => {
             for (i, f) in files.iter().enumerate() {
                 info.detail(
@@ -989,10 +995,35 @@ fn file_line(f: &TapeFile) -> String {
     format!("{}{name}, {} bytes", f.kind.describe(), f.payload.len())
 }
 
+/// A PC-1500 or PC-1600 tape image: its files, as a cassette WAV's are shown.
+fn describe_tap(data: &[u8]) -> FileInfo {
+    let mut info = FileInfo::default();
+    let fmt = wav::tap_format(data).map_or("", TapeFormat::describe);
+    info.detail("file size", format!("{} bytes", data.len()));
+    match wav::decode_tap(data, None) {
+        Err(e) => {
+            info.summary = format!("{fmt} tape image, not readable");
+            info.warnings.push(e.to_string());
+        }
+        Ok(files) => match files.as_slice() {
+            [f] => {
+                info.summary = format!("{fmt} tape image: {}", file_line(f));
+                tape_file_details(&mut info, f);
+            }
+            files => {
+                info.summary = format!("{fmt} tape image, {} files", files.len());
+                for (i, f) in files.iter().enumerate() {
+                    info.detail(&format!("file {}", i + 1), file_line(f));
+                }
+            }
+        },
+    }
+    info
+}
+
 /// A single tape file's details: tape facts, then what its payload is (the same details
 /// `sde info` shows for the serial image).
 fn tape_file_details(info: &mut FileInfo, f: &TapeFile) {
-    info.detail("tape speed", format!("{:+.1} %", f.speed_percent()));
     if f.format == TapeFormat::Pc1600Ce1600p && f.header.len() >= 0x1D {
         let d = &f.header[0x19..0x1D];
         info.detail(

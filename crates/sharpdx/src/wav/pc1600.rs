@@ -240,7 +240,8 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
     (files, issues)
 }
 
-pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), TapeError> {
+/// The 48-byte tape header of `f`, as the CE-1600P's `CSAVE` fills it.
+fn header(f: &TapeFile) -> Result<Vec<u8>, TapeError> {
     let (t1, t2) = match f.kind {
         TapeKind::Basic => (0x02, 0x01),
         TapeKind::Machine => (0x01, 0x00),
@@ -278,7 +279,51 @@ pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), 
     h[0x1D] = l[2];
     h[0x1E] = a[2];
     h[0x1F] = e[2];
+    Ok(h)
+}
 
+/// The bytes of `f` on a PC-1600 tape: the header and its checksum, the data and its
+/// checksum. A tape image holds exactly these.
+pub(super) fn tape_bytes(f: &TapeFile) -> Result<Vec<u8>, TapeError> {
+    let h = header(f)?;
+    let mut out = Vec::with_capacity(HEADER_LEN + f.payload.len() + 4);
+    for part in [&h[..], &f.payload[..]] {
+        out.extend_from_slice(part);
+        out.extend_from_slice(&popcount16(part).to_be_bytes());
+    }
+    Ok(out)
+}
+
+/// The files of a PC-1600 tape image, read as the blocks a recording would give: a header
+/// block of 48 + 2 bytes, then a data block as long as that header says, plus 2.
+pub(super) fn parse_image(raw: &[u8]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
+    let mut blocks = Vec::new();
+    let mut rest = raw;
+    while !rest.is_empty() {
+        let n = if blocks.len() % 2 == 0 {
+            HEADER_LEN + 2
+        } else {
+            let h = &blocks.last().map_or(&[][..], |b: &Block| &b.bytes[..]);
+            u32::from_le_bytes([h[0x12], h[0x13], h[0x1D], 0]) as usize + 2
+        };
+        let (block, tail) = rest.split_at(n.min(rest.len()));
+        blocks.push(Block {
+            t: 0.0,
+            bytes: block.to_vec(),
+            speed: 1.0,
+            end: 0.0,
+        });
+        // A header too short to give a length ends the image.
+        if blocks.len() % 2 == 1 && block.len() < HEADER_LEN + 2 {
+            break;
+        }
+        rest = tail;
+    }
+    interpret(&blocks)
+}
+
+pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), TapeError> {
+    let h = header(f)?;
     let (lead_h, lead_d) = match leader {
         Leader::Default => ((DEFAULT_LEADER_SECS * F0) as usize, DEFAULT_DATA_LEADER),
         Leader::Rom => (ROM_HEADER_LEADER, ROM_DATA_LEADER),

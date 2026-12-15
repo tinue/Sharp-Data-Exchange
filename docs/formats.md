@@ -419,6 +419,10 @@ FA F0 F1 F1 F1 F2 F1 F3 F1 F4 F1 F5 F1 F6 F1 F7 F1 F1 F0 F4 F5 ...
 
 The PC-1600's in [3.1](#31-tape-ce-1600p-mode-0), 75 bytes, is the two blocks shown there, one after the other.
 
+Sharp-Data-Exchange reads and writes the images of all three machines. It reads a PC-1500 or PC-1600 image the way
+it reads the recording: every checksum must match, and several files may follow one another. It writes one image
+per file (`convert -f tap`).
+
 On the PC-1403 the program bytes and checksums read as their values, and the name and the address block read
 nibble-swapped. A `.tap` that Sharp-Data-Exchange writes from a listing has the same data bytes as the ROM's own
 `CSAVE`:
@@ -483,7 +487,7 @@ The full list:
 | any program | `convert -f wav` | a cassette `.wav` |
 | any program, a `.wav` | `put <image>:<side>:` or `put <folder>` | the machine's disk file |
 
-A WAV's files come out as follows:
+The files of a WAV, or of a PC-1500 or PC-1600 tape image, come out as follows:
 
 | On the tape | Written as |
 |---|---|
@@ -527,6 +531,23 @@ $ sde convert -d pc1600 --start-address 8000 p.bin p-pc1600
 Converted p.bin -> p-pc1600.bin (PC-1600 header added, load=0x008000)
 $ sde convert -d pc1403 --start-address 8000 p.bin p-pc1403
 Converted p.bin -> p-pc1403.tap (PC-1403 tape image, start=0x8000)
+```
+
+A recording becomes a tape image, and the image converts as the recording does:
+
+```text
+$ sde convert hello.wav -f tap
+"TEST" (BASIC program, 21 bytes) -> hello.tap (PC-1500 (CE-150) tape image, 135 bytes)
+$ sde info hello.tap
+PC-1500 (CE-150) tape image: BASIC program "TEST", 21 bytes
+  file size:    135 bytes
+  content:      PC-1500 tokenized BASIC program
+  name:         TEST
+  payload:      21 bytes
+  lines:        2
+  line numbers: 10–20
+$ sde convert hello.tap
+"TEST" (BASIC program, 21 bytes) -> TEST.bas (tokenized BASIC (CE-158 header), 28 bytes)
 ```
 
 A PC-1500 file can't go onto a disk:

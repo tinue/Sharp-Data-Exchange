@@ -381,7 +381,19 @@ pub(super) fn trim_name(raw: &[u8]) -> String {
     crate::cp437::decode(&raw[..end]).trim_end().to_string()
 }
 
-pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), TapeError> {
+/// One step of a PC-1500 tape, in order: what [`encode`] sounds and a tape image holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Step {
+    /// The ident nibble `A`, alone in its frame.
+    Nibble(u8),
+    /// A byte: its low nibble, then its high nibble.
+    Byte(u8),
+    /// A run of stop "1"s; it carries no nibble, so a tape image leaves it out.
+    Pause,
+}
+
+/// Every step of `f` on a PC-1500 tape, from the ident nibble to the `55` end byte.
+pub(super) fn steps(f: &TapeFile) -> Result<Vec<Step>, TapeError> {
     let (sub, body, start, entry) = match f.kind {
         TapeKind::Basic => {
             let mut b = f.payload.clone();
@@ -419,29 +431,54 @@ pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), 
     hdr[36..38].copy_from_slice(&((body.len() - 1) as u16).to_be_bytes());
     hdr[38..40].copy_from_slice(&(entry as u16).to_be_bytes());
 
+    let mut out = vec![Step::Nibble(0xA)];
+    let checksummed = |out: &mut Vec<Step>, data: &[u8]| {
+        out.extend(data.iter().map(|&b| Step::Byte(b)));
+        out.extend(sum16(data).to_be_bytes().map(Step::Byte));
+    };
+    checksummed(&mut out, &hdr);
+    out.push(Step::Pause);
+    for block in body.chunks(BLOCK) {
+        checksummed(&mut out, block);
+    }
+    out.extend([Step::Pause, Step::Byte(0x55), Step::Pause]);
+    Ok(out)
+}
+
+pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), TapeError> {
+    let steps = steps(f)?;
     let leader_bits = leader.bits(DEFAULT_LEADER_SECS, ROM_LEADER_BITS, BIT_SECS);
     let mut w = Writer { s };
     w.s.silence(0.5);
     for _ in 0..leader_bits {
         w.bit(1);
     }
-    w.nibble(0xA);
-    for &b in &hdr {
-        w.byte(b);
-    }
-    w.word(sum16(&hdr));
-    w.pause();
-    for block in body.chunks(BLOCK) {
-        for &b in block {
-            w.byte(b);
+    for step in steps {
+        match step {
+            Step::Nibble(n) => w.nibble(n),
+            Step::Byte(b) => w.byte(b),
+            Step::Pause => w.pause(),
         }
-        w.word(sum16(block));
     }
-    w.pause();
-    w.byte(0x55);
-    w.pause();
     w.s.silence(0.5);
     Ok(())
+}
+
+/// The files of a PC-1500 tape image: each nibble the frame it stands for, behind
+/// enough stop bits to pass for a leader, so the tape's own reader checks it.
+pub(super) fn parse_nibbles(nibbles: &[u8]) -> Parsed {
+    let mut bits = Vec::with_capacity(nibbles.len() * 25);
+    for &n in nibbles {
+        bits.extend(std::iter::repeat_n(Bit { v: 1, t: 0.0 }, 20));
+        bits.push(Bit { v: 0, t: 0.0 });
+        bits.extend((0..4).map(|i| Bit {
+            v: n >> i & 1,
+            t: 0.0,
+        }));
+    }
+    let (mut files, mut issues) = (Vec::new(), Vec::new());
+    parse_stream(&bits, 1.0, &mut files, &mut issues);
+    (files, issues)
 }
 
 struct Writer<'a> {
@@ -470,11 +507,6 @@ impl Writer<'_> {
     fn byte(&mut self, b: u8) {
         self.nibble(b & 0x0F);
         self.nibble(b >> 4);
-    }
-
-    fn word(&mut self, w: u16) {
-        self.byte((w >> 8) as u8);
-        self.byte(w as u8);
     }
 
     fn pause(&mut self) {

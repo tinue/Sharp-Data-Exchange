@@ -531,4 +531,98 @@ mod cli {
         ])
         .contains("Type:"));
     }
+
+    /// PC-1500 and PC-1600 tape images: `-f tap` writes the bytes the tape carries, and an
+    /// image is read like the recording it stands for.
+    #[test]
+    fn pc1500_and_pc1600_tape_images() {
+        let d = scratch("tap");
+        for f in [
+            "ml1-1500-rom.wav",
+            "ml1-1600-rom.wav",
+            "simple-1600-bin2wav.wav",
+        ] {
+            std::fs::copy(fixture_dir().join("wav").join(f), d.join(f)).unwrap();
+        }
+        // Of a ROM recording: its bytes, without the sound. PC-1500: one nibble per byte,
+        // F0 + the nibble, low nibble first, from the ident nibble A to the end byte 55.
+        ok(&d, &["convert", "ml1-1500-rom.wav", "-f", "tap"]);
+        let image = std::fs::read(d.join("ml1-1500-rom.tap")).unwrap();
+        assert_eq!(image[..5], [0xFA, 0xF0, 0xF1, 0xF1, 0xF1]);
+        assert_eq!(
+            image[image.len() - 8..],
+            [0xFB, 0xF0, 0xF0, 0xF0, 0xFB, 0xF0, 0xF5, 0xF5]
+        );
+        assert_eq!(image.len(), 1 + 2 * (40 + 2 + 1 + 2 + 1));
+        ok(&d, &["convert", "ml1-1600-rom.wav", "-f", "tap"]);
+        let image = std::fs::read(d.join("ml1-1600-rom.tap")).unwrap();
+        assert_eq!(image.len(), 48 + 2 + 1 + 2);
+        assert_eq!(image[48..], [0x00, 0x2C, 0x0B, 0x00, 0x03]);
+
+        // An image converts like the recording: machine code with its header.
+        let out = ok(&d, &["convert", "ml1-1600-rom.tap"]);
+        assert!(out.contains("ML1.bin"), "{out}");
+        let bin = std::fs::read(d.join("ML1.bin")).unwrap();
+        assert_eq!(bin[..5], [0xFF, 0x10, 0x00, 0x00, 0x10]);
+        assert_eq!(bin[16..], [0x0B]);
+        let info = ok(&d, &["info", "ml1-1500-rom.tap"]);
+        assert!(
+            info.starts_with("PC-1500 (CE-150) tape image: machine code \"ML1\", 1 bytes"),
+            "{info}"
+        );
+
+        // BASIC: a listing becomes an image, the image a listing and a tape again.
+        ok(
+            &d,
+            &[
+                "convert",
+                "depreciation.bas",
+                "dep.tap",
+                "-f",
+                "tap",
+                "-d",
+                "pc1600",
+            ],
+        );
+        ok(&d, &["convert", "dep.tap", "back.bas", "--eol", "lf"]);
+        let listing = std::fs::read_to_string(d.join("back.bas")).unwrap();
+        assert!(listing.contains("INPUT \"COST?\";A"), "{listing}");
+        ok(&d, &["convert", "dep.tap", "-f", "wav", "--leader", "0.5"]);
+        let f = &wav::decode_files(&std::fs::read(d.join("dep.wav")).unwrap()).unwrap()[0];
+        assert_eq!(
+            (f.format, f.name.as_str()),
+            (TapeFormat::Pc1600Ce1600p, "DEPRECIATION")
+        );
+        ok(&d, &["convert", "dep.wav", "again.tap", "-f", "tap"]);
+        assert_eq!(
+            std::fs::read(d.join("again.tap")).unwrap(),
+            std::fs::read(d.join("dep.tap")).unwrap()
+        );
+        // The same image again does not overwrite its input.
+        ok(&d, &["convert", "dep.tap", "-f", "tap"]);
+        assert!(d.join("dep-clean.tap").exists());
+
+        // Of a PocketTools recording too.
+        ok(
+            &d,
+            &["convert", "simple-1600-bin2wav.wav", "s.tap", "-f", "tap"],
+        );
+        let f = &wav::decode_tap(&std::fs::read(d.join("s.tap")).unwrap(), None).unwrap()[0];
+        assert_eq!(
+            (f.name.as_str(), &f.payload[..]),
+            ("SIMPLE.BAS", &SIMPLE[..])
+        );
+
+        // `get` points to convert; a PC-1600 image is stored on a disk as SAVE writes it.
+        assert!(fails(&d, &["get", "dep.tap"]).contains("sde convert dep.tap"));
+        ok(&d, &["put", "dep.tap", "f.floppy.yaml:A:DEP.BAS"]);
+        let dir = ok(&d, &["dir", "f.floppy.yaml:A:"]);
+        assert!(dir.contains("DEP") && dir.contains("BAS"), "{dir}");
+        // -f tap is a convert output; the sound options don't apply to it.
+        assert!(fails(&d, &["put", "dep.tap", "-f", "tap"]).contains("only applies to convert"));
+        assert!(
+            fails(&d, &["convert", "dep.wav", "-f", "tap", "--leader", "1"])
+                .contains("only apply with -f wav")
+        );
+    }
 }

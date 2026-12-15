@@ -41,24 +41,25 @@ pub fn parse_leader(s: &str) -> Result<Leader, String> {
     }
 }
 
-/// A WAV file named on the command line, optionally with `:NAME` picking one file on it.
+/// A recording named on the command line, optionally with `:NAME` picking one file on
+/// it: a cassette WAV, or a PC-1500 or PC-1600 tape image ([`wav::is_recording`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WavSource {
+pub struct TapeSource {
     pub path: PathBuf,
     pub name: Option<String>,
 }
 
-/// `<file>` or `<file>:<NAME>` where `<file>` exists and is a RIFF/WAVE file (by
-/// content, not by extension). `None` for anything else.
-pub fn wav_source(arg: &str) -> Option<WavSource> {
-    if is_wav_file(Path::new(arg)) {
-        return Some(WavSource {
+/// `<file>` or `<file>:<NAME>` where `<file>` exists and is a recording (by content, not
+/// by extension). `None` for anything else.
+pub fn tape_source(arg: &str) -> Option<TapeSource> {
+    if is_recording_file(Path::new(arg)) {
+        return Some(TapeSource {
             path: arg.into(),
             name: None,
         });
     }
     let (path, name) = arg.rsplit_once(':')?;
-    (!name.is_empty() && is_wav_file(Path::new(path))).then(|| WavSource {
+    (!name.is_empty() && is_recording_file(Path::new(path))).then(|| TapeSource {
         path: path.into(),
         name: Some(name.to_string()),
     })
@@ -73,6 +74,15 @@ pub fn is_wav_file(p: &Path) -> bool {
             .and_then(|mut f| f.read_exact(&mut head))
             .is_ok()
         && wav::is_wav(&head)
+}
+
+/// Whether `p` is a recording: a WAV file, or a tape image (read whole only when it is
+/// small enough to be one; a tape holds at most a few hundred KB).
+pub fn is_recording_file(p: &Path) -> bool {
+    const MAX_IMAGE: u64 = 4 << 20;
+    is_wav_file(p)
+        || (std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() <= MAX_IMAGE)
+            && std::fs::read(p).is_ok_and(|d| wav::is_recording(&d)))
 }
 
 /// One-line description of a tape file.
@@ -102,11 +112,28 @@ pub fn describe(f: &TapeFile) -> String {
     )
 }
 
-/// Decode a WAV source: every safely decoded file, or the one `:NAME` picks. Files that
-/// failed their checks are reported on stderr.
-pub fn decode_source(src: &WavSource, verbose: bool) -> Result<Vec<TapeFile>> {
+/// Decode a recording: every safely decoded file, or the one `:NAME` picks. Files of a
+/// WAV that failed their checks are reported on stderr; a tape image must pass whole.
+pub fn decode_source(src: &TapeSource, verbose: bool) -> Result<Vec<TapeFile>> {
     let data =
         std::fs::read(&src.path).with_context(|| format!("cannot read {}", src.path.display()))?;
+    if !wav::is_wav(&data) {
+        let files = wav::decode_tap(&data, None).with_context(|| src.path.display().to_string())?;
+        narrate(
+            verbose,
+            format!(
+                "{}: {} tape image, {} file(s)",
+                src.path.display(),
+                files[0].format.describe(),
+                files.len()
+            ),
+        );
+        let files = pick(src, files)?;
+        for f in &files {
+            narrate(verbose, format!("  {}", describe(f)));
+        }
+        return Ok(files);
+    }
     let r = wav::decode(&data).with_context(|| src.path.display().to_string())?;
     narrate(
         verbose,
@@ -122,8 +149,7 @@ pub fn decode_source(src: &WavSource, verbose: bool) -> Result<Vec<TapeFile>> {
     for i in &r.issues {
         eprintln!("WARNING: {}: {}", src.path.display(), wav::issue_text(i));
     }
-    let mut files = r.files;
-    if files.is_empty() {
+    if r.files.is_empty() {
         bail!(
             "{}: {}",
             src.path.display(),
@@ -134,17 +160,7 @@ pub fn decode_source(src: &WavSource, verbose: bool) -> Result<Vec<TapeFile>> {
             }
         );
     }
-    if let Some(want) = &src.name {
-        let names: Vec<String> = files.iter().map(|f| f.name.clone()).collect();
-        files.retain(|f| f.name.eq_ignore_ascii_case(want));
-        if files.is_empty() {
-            bail!(
-                "{}: no file {want:?} on the tape (it holds: {})",
-                src.path.display(),
-                names.join(", ")
-            );
-        }
-    }
+    let files = pick(src, r.files)?;
     for f in &files {
         narrate(
             verbose,
@@ -160,11 +176,27 @@ pub fn decode_source(src: &WavSource, verbose: bool) -> Result<Vec<TapeFile>> {
     Ok(files)
 }
 
+/// The files of `src`, or the one its `:NAME` picks.
+fn pick(src: &TapeSource, mut files: Vec<TapeFile>) -> Result<Vec<TapeFile>> {
+    if let Some(want) = &src.name {
+        let names: Vec<String> = files.iter().map(|f| f.name.clone()).collect();
+        files.retain(|f| f.name.eq_ignore_ascii_case(want));
+        if files.is_empty() {
+            bail!(
+                "{}: no file {want:?} on the tape (it holds: {})",
+                src.path.display(),
+                names.join(", ")
+            );
+        }
+    }
+    Ok(files)
+}
+
 /// Read a `put` input. A WAV (`tape.wav` or `tape.wav:NAME`) becomes the serial image
 /// of its one file, plus the tape name to use as the source name; anything else is read
 /// unchanged.
 pub fn read_put_input(arg: &str, verbose: bool) -> Result<(Vec<u8>, Option<String>)> {
-    let Some(src) = wav_source(arg) else {
+    let Some(src) = tape_source(arg) else {
         return Ok((
             crate::asm::read(Path::new(arg)).with_context(|| format!("cannot read {arg}"))?,
             None,
@@ -211,8 +243,8 @@ pub fn tape_files_from(
     run: Option<u32>,
     opts: &TapeOptions,
 ) -> Result<Vec<TapeFile>> {
-    if wav::is_wav(raw) {
-        let mut files = wav::decode_files(raw)?;
+    if wav::is_recording(raw) {
+        let mut files = wav::recorded_files(raw)?;
         if let (Some(n), [f]) = (&opts.name, files.as_mut_slice()) {
             if f.format == wav::TapeFormat::Pc1403Ce126p {
                 // The name is part of the PC-1403 tape image: rebuild it.
@@ -362,7 +394,7 @@ pub struct WavGetOptions {
 /// file on the tape, written as `get` writes a received file. Without `output` the
 /// files go to `default_dir`, named after the tape file.
 pub fn run_get_wav(
-    src: &WavSource,
+    src: &TapeSource,
     output: Option<&str>,
     default_dir: &Path,
     o: &WavGetOptions,
@@ -468,18 +500,7 @@ pub fn run_convert_to_wav(
     opts: &TapeOptions,
     verbose: bool,
 ) -> Result<String> {
-    let in_path = PathBuf::from(if Path::new(infile).exists() {
-        infile.to_string()
-    } else {
-        sharpdx::filename::append_ext_if_missing(infile, "bas")
-    });
-    let raw =
-        std::fs::read(&in_path).with_context(|| format!("cannot read {}", in_path.display()))?;
-    if raw.is_empty() {
-        bail!("{} is empty", in_path.display());
-    }
-    let name = in_path.to_string_lossy().to_string();
-    let files = tape_files_from(&raw, &name, device, start, run, opts)?;
+    let (in_path, raw, files) = convert_input(infile, device, start, run, opts)?;
     let default = if wav::is_wav(&raw) {
         let stem = in_path
             .file_stem()
@@ -498,6 +519,95 @@ pub fn run_convert_to_wav(
     }
     write_tape(&files, &out, opts, false, verbose)
 }
+
+/// The input of `convert -f wav` / `-f tap`: its path, its bytes, and the files that go on
+/// the tape (an input name without an extension is read as `NAME.bas`).
+fn convert_input(
+    infile: &str,
+    device: Device,
+    start: Option<u32>,
+    run: Option<u32>,
+    opts: &TapeOptions,
+) -> Result<(PathBuf, Vec<u8>, Vec<TapeFile>)> {
+    let in_path = PathBuf::from(if Path::new(infile).exists() {
+        infile.to_string()
+    } else {
+        sharpdx::filename::append_ext_if_missing(infile, "bas")
+    });
+    let raw =
+        std::fs::read(&in_path).with_context(|| format!("cannot read {}", in_path.display()))?;
+    if raw.is_empty() {
+        bail!("{} is empty", in_path.display());
+    }
+    let name = in_path.to_string_lossy().to_string();
+    let files = tape_files_from(&raw, &name, device, start, run, opts)?;
+    Ok((in_path, raw, files))
+}
+
+/// `sde convert <input> [output] -f tap`: the tape image of each file that `-f wav` would
+/// record. One file goes to `output` or next to the input as `.tap`; several go into
+/// `output` (an existing directory) or next to the input, named after their tape names.
+pub fn run_convert_to_tap(
+    infile: &str,
+    outfile: Option<&str>,
+    device: Device,
+    start: Option<u32>,
+    run: Option<u32>,
+    opts: &TapeOptions,
+    verbose: bool,
+) -> Result<String> {
+    let (in_path, _, files) = convert_input(infile, device, start, run, opts)?;
+    let dir = match outfile {
+        Some(p) if Path::new(p).is_dir() => Some(PathBuf::from(p)),
+        Some(p) if files.len() > 1 => bail!(
+            "{p}: {} holds {} files, so the output must be an existing directory",
+            in_path.display(),
+            files.len()
+        ),
+        Some(_) => None,
+        None if files.len() > 1 => {
+            Some(in_path.parent().map(Path::to_path_buf).unwrap_or_default())
+        }
+        None => None,
+    };
+    let mut msgs = Vec::new();
+    for f in &files {
+        let image = wav::to_tap(f).with_context(|| describe(f))?;
+        let mut out = match (&dir, outfile) {
+            (Some(d), _) => d.join(format!("{}.{TAP_EXT}", file_stem(&f.name))),
+            (None, Some(o)) => PathBuf::from(filename::append_ext_if_missing(o, TAP_EXT)),
+            (None, None) => in_path.with_extension(TAP_EXT),
+        };
+        if crate::paths::same_file(&in_path, &out) {
+            if outfile.is_some() {
+                bail!(
+                    "output {} would overwrite the input file; give a different output file",
+                    out.display()
+                );
+            }
+            let stem = out.file_stem().and_then(|s| s.to_str()).unwrap_or("tape");
+            out = out.with_file_name(format!("{stem}-clean.{TAP_EXT}"));
+        }
+        narrate(
+            verbose,
+            format!(
+                "Writing {} as a {} tape image",
+                describe(f),
+                f.format.describe()
+            ),
+        );
+        msgs.push(crate::paths::write_got_file(
+            &describe(f),
+            &out,
+            &image,
+            &format!("{} tape image", f.format.describe()),
+            false,
+        )?);
+    }
+    Ok(msgs.join("\n"))
+}
+
+const TAP_EXT: &str = "tap";
 
 // ── put -f wav: play through the audio output ─────────────────────────────
 
@@ -544,9 +654,10 @@ pub struct PlayOptions {
 pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
     use std::io::Write;
 
-    // What to play: a WAV as recorded (unless --clean), else a fresh tape.
-    let src = wav_source(input);
-    let as_recorded = src.is_some() && !o.clean;
+    // What to play: a WAV as recorded (unless --clean), else a fresh tape (a tape image
+    // has no sound of its own).
+    let src = tape_source(input);
+    let as_recorded = src.as_ref().is_some_and(|s| is_wav_file(&s.path)) && !o.clean;
     let files = match &src {
         Some(src) => match decode_source(src, o.verbose) {
             Ok(f) => f,

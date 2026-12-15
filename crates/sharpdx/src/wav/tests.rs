@@ -460,3 +460,171 @@ fn image_round_trip() {
     );
     assert_eq!(to_image(&f).unwrap(), raw);
 }
+
+fn hex(s: &str) -> Vec<u8> {
+    let s: String = s.split_whitespace().collect();
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+/// A PC-1500 tape image of these tape bytes: `A`, then each byte low nibble first.
+fn pc1500_image(bytes: &[u8]) -> Vec<u8> {
+    let mut out = vec![0xFA];
+    for b in bytes {
+        out.extend([0xF0 | b & 0x0F, 0xF0 | b >> 4]);
+    }
+    out
+}
+
+// The tape bytes of ROM-made recordings, read off the sound by a decoder of its own (not
+// this crate's): header and checksum, the blocks and their checksums, the end byte.
+const ML1_1500: &str =
+    "10 11 12 13 14 15 16 17 00 4D 4C 31 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+    00 00 00 00 00 00 00 00 7C 01 00 00 FF FF 03 E1  0B 00 0B  55";
+const ML1_1600: &str =
+    "01 4D 4C 31 00 00 00 00 00 00 00 00 00 00 00 00 00 0D 01 00 00 D0 FF FF 00 01
+    01 00 00 00 00 FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 2C  0B 00 03";
+// Calc-U `CSAVE "TEST"` of `10 PRINT "HELLO"` / `20 GOTO 10`, and the same program as the
+// ROM sends it over serial (CE-158; PC-1600 `SAVE "COM1:"`).
+const BAS_1500: &str =
+    "10 11 12 13 14 15 16 17 01 54 45 53 54 00 00 00 00 00 00 00 00 00 00 00 00 00
+    00 00 00 00 00 00 00 00 40 C5 00 15 00 00 02 F7  00 0A 0A F0 97 22 48 45 4C 4C 4F 22 0D 00
+    14 05 F1 92 31 30 0D FF 06 69  55";
+const BAS_1500_SERIAL: &str = "01 40 43 4F 4D 54 45 53 54 00 00 00 00 00 00 00 00 00 00 00 00 40 C5
+    00 14 40 DA 00 0A 0A F0 97 22 48 45 4C 4C 4F 22 0D 00 14 05 F1 92 31 30 0D";
+const BAS_1600: &str =
+    "02 54 45 53 54 00 00 00 00 00 00 00 00 00 00 00 00 0D 17 00 00 00 00 00 01 01
+    01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 18  00 0A 0A F0 97 22
+    48 45 4C 4C 4F 22 0D 00 14 07 F1 92 1F 00 0A 00 0D 00 3B";
+const BAS_1600_SERIAL: &str = "FF 10 00 00 21 17 00 00 00 00 00 00 00 00 00 0F 00 0A 0A F0 97 22 48
+    45 4C 4C 4F 22 0D 00 14 07 F1 92 1F 00 0A 00 0D";
+
+fn rom_wav(name: &str) -> Vec<u8> {
+    std::fs::read(format!(
+        "{}/tests/fixtures/wav/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+}
+
+#[test]
+fn tape_image_is_the_recordings_bytes() {
+    for (wav, image) in [
+        ("ml1-1500-rom.wav", pc1500_image(&hex(ML1_1500))),
+        ("ml1-1600-rom.wav", hex(ML1_1600)),
+    ] {
+        let files = decode_files(&rom_wav(wav)).unwrap();
+        assert_eq!(to_tap(&files[0]).unwrap(), image, "{wav}");
+        let back = decode_tap(&image, None).unwrap();
+        assert_eq!(
+            (
+                back[0].kind,
+                &back[0].name,
+                back[0].load,
+                back[0].entry,
+                &back[0].payload
+            ),
+            (
+                files[0].kind,
+                &files[0].name,
+                files[0].load,
+                files[0].entry,
+                &files[0].payload
+            ),
+            "{wav}"
+        );
+    }
+}
+
+#[test]
+fn tape_image_of_what_the_rom_sends_over_serial() {
+    for (serial, image) in [
+        (BAS_1500_SERIAL, pc1500_image(&hex(BAS_1500))),
+        (BAS_1600_SERIAL, hex(BAS_1600)),
+    ] {
+        // The PC-1600 serial header has no name: the tape's comes from elsewhere.
+        let f = from_image(&hex(serial), Some("TEST")).unwrap();
+        assert_eq!(to_tap(&f).unwrap(), image);
+        let back = decode_tap(&image, None).unwrap();
+        assert_eq!(to_image(&back[0]).unwrap(), to_image(&f).unwrap());
+    }
+}
+
+#[test]
+fn tape_image_formats_are_told_apart() {
+    let p1500 = pc1500_image(&hex(BAS_1500));
+    let p1600 = hex(BAS_1600);
+    let p1403 = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/pc1403/wav/csave.tap"
+    ))
+    .unwrap();
+    assert_eq!(tap_format(&p1500), Some(TapeFormat::Pc1500Ce150));
+    assert_eq!(tap_format(&p1600), Some(TapeFormat::Pc1600Ce1600p));
+    assert_eq!(tap_format(&p1403), Some(TapeFormat::Pc1403Ce126p));
+    // Serial images, bare nibbles and a WAV are no tape images.
+    for other in [
+        hex(BAS_1500_SERIAL),
+        hex(BAS_1600_SERIAL),
+        pc1500_image(&hex(BAS_1500))
+            .iter()
+            .map(|b| b & 0x0F)
+            .collect(),
+        rom_wav("ml1-1600-rom.wav"),
+    ] {
+        assert_eq!(tap_format(&other), None);
+    }
+}
+
+#[test]
+fn tape_image_with_a_bad_checksum_is_refused() {
+    let mut p1500 = pc1500_image(&hex(BAS_1500));
+    p1500[90] ^= 0x01;
+    let mut p1600 = hex(BAS_1600);
+    p1600[55] ^= 0x10;
+    for bad in [p1500, p1600] {
+        let e = decode_tap(&bad, None).unwrap_err().to_string();
+        assert!(e.contains("checksum"), "{e}");
+    }
+    // Cut short: the data breaks off.
+    let short = &hex(BAS_1600)[..60];
+    assert!(decode_tap(short, None).is_err());
+    let short = &pc1500_image(&hex(BAS_1500))[..120];
+    assert!(decode_tap(short, None).is_err());
+}
+
+#[test]
+fn tape_image_round_trip_all_formats_and_several_files() {
+    for format in ALL {
+        for (kind, len) in [(TapeKind::Basic, 200), (TapeKind::Machine, 81)] {
+            let f = file(format, kind, len);
+            let back = decode_tap(&to_tap(&f).unwrap(), Some("NEW")).unwrap();
+            assert_eq!(back.len(), 1);
+            assert_eq!(
+                (back[0].kind, &back[0].payload),
+                (kind, &f.payload),
+                "{format:?}"
+            );
+            assert_eq!(back[0].name, "NEW");
+        }
+    }
+    // The PC-1500 and PC-1600 images take files one after the other, as a tape does.
+    for format in [TapeFormat::Pc1500Ce150, TapeFormat::Pc1600Ce1600p] {
+        let (a, b) = (
+            file(format, TapeKind::Basic, 100),
+            file(format, TapeKind::Machine, 5),
+        );
+        let mut image = to_tap(&a).unwrap();
+        image.extend(to_tap(&b).unwrap());
+        let back = decode_tap(&image, None).unwrap();
+        assert_eq!(
+            back.iter()
+                .map(|f| (f.kind, f.payload.clone()))
+                .collect::<Vec<_>>(),
+            [(a.kind, a.payload), (b.kind, b.payload)],
+            "{format:?}"
+        );
+    }
+}

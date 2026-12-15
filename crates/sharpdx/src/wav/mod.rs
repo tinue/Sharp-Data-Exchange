@@ -12,6 +12,8 @@
 //!   *serial image* (header + payload) the rest of the crate already handles, so
 //!   `info`, de-tokenizing, `put` and disk images work on tape files unchanged. For the
 //!   PC-1403, which has no serial header, the image is the `.tap` tape image.
+//! * [`to_tap`] / [`decode_tap`] write and read tape images (`.tap`) of all three formats:
+//!   the bytes on the tape, without the sound.
 //!
 //! Formats, as verified against ROM-made recordings (Calc-U-1600 `CSAVE`) and the
 //! CE-150 / CE-1600P ROMs, are documented in `PC-1600-Ref`
@@ -26,6 +28,7 @@ pub mod pc1403;
 pub mod pc1500;
 pub mod pc1600;
 mod riff;
+mod tap;
 
 use std::fmt;
 
@@ -33,6 +36,7 @@ use crate::header::{self, BuildHeader, FileType};
 use crate::registry::Device;
 
 pub use riff::is_wav;
+pub use tap::{decode_tap, is_recording, recorded_files, tap_format, to_tap};
 
 /// Which machine / interface wrote (or will read) the tape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

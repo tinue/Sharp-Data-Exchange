@@ -75,8 +75,9 @@ enum Command {
         eol: Option<EolArg>,
         /// `wav`: write a cassette WAV file instead (a listing is tokenized first; `-d`
         /// picks the PC-1500 or PC-1600 tape format for input without a header). `img`:
-        /// tokenize a listing into bare program lines, no header (`.img`). Otherwise the
-        /// direction is detected from content.
+        /// tokenize a listing into bare program lines, no header (`.img`). `tap`: write
+        /// the tape image (`.tap`) of what `wav` would record. Otherwise the direction is
+        /// detected from content.
         #[arg(short = 'f', long, value_enum)]
         format: Option<FormatArg>,
         #[command(flatten)]
@@ -336,10 +337,12 @@ impl From<DeviceArg> for Device {
     }
 }
 
-/// `-f img` is a convert output, not one of `get` / `put`.
+/// `-f img` and `-f tap` are convert outputs, not ones of `get` / `put`.
 fn reject_convert_only(format: Option<FormatArg>) -> Result<()> {
-    if format == Some(FormatArg::Img) {
-        bail!("-f img only applies to convert");
+    match format {
+        Some(FormatArg::Img) => bail!("-f img only applies to convert"),
+        Some(FormatArg::Tap) => bail!("-f tap only applies to convert"),
+        _ => {}
     }
     Ok(())
 }
@@ -366,6 +369,9 @@ enum FormatArg {
     /// `convert` only: the bare tokenized program lines, no header (`.img`, as
     /// PocketTools' bas2img writes them).
     Img,
+    /// `convert` only: a tape image (`.tap`), the bytes a tape carries without the sound,
+    /// as PocketTools' bin2wav and wav2bin write them.
+    Tap,
 }
 
 /// The host-file format of `-f`, `None` for `wav` (which is handled separately).
@@ -373,7 +379,7 @@ fn host_format(f: Option<FormatArg>) -> Option<Format> {
     match f? {
         FormatArg::Ascii => Some(Format::Ascii),
         FormatArg::Binary => Some(Format::Binary),
-        FormatArg::Wav | FormatArg::Img => None,
+        FormatArg::Wav | FormatArg::Img | FormatArg::Tap => None,
     }
 }
 
@@ -491,9 +497,16 @@ impl TapeArgs {
         }
     }
 
-    /// The options for `-f wav`; an error if they're given without it.
+    /// The options for `-f wav` (`-f tap`: only `--name`); an error if they're given
+    /// without it.
     fn for_format(&self, format: Option<FormatArg>, s: &Settings) -> Result<Option<TapeOptions>> {
         if format == Some(FormatArg::Wav) {
+            return Ok(Some(self.options(s)));
+        }
+        if format == Some(FormatArg::Tap) {
+            if self.sample_rate.is_some() || self.leader.is_some() {
+                bail!("--sample-rate and --leader only apply with -f wav");
+            }
             return Ok(Some(self.options(s)));
         }
         if self.name.is_some() || self.sample_rate.is_some() || self.leader.is_some() {
@@ -679,7 +692,7 @@ fn run() -> Result<()> {
             if let Some(p) = &infile {
                 let path = sde::paths::append_bas_if_missing(p);
                 // A WAV is not read here: it can be long, and it names its own computer.
-                let data = if wav_cmd::is_wav_file(&path) {
+                let data = if wav_cmd::is_recording_file(&path) {
                     None
                 } else {
                     std::fs::read(&path).ok()
@@ -715,7 +728,7 @@ fn run() -> Result<()> {
             };
             let eol = s.eol(eol);
             if matches!(format, Some(FormatArg::Ascii | FormatArg::Binary)) {
-                bail!("convert takes only -f wav or -f img (otherwise the direction is detected from file content)");
+                bail!("convert takes only -f wav, -f tap or -f img (otherwise the direction is detected from file content)");
             }
             let bare = format == Some(FormatArg::Img);
             if bare && (infile.is_none() || start_address.is_some()) {
@@ -724,12 +737,17 @@ fn run() -> Result<()> {
             let tape = tape.for_format(format.filter(|&f| f != FormatArg::Img), &s)?;
             // A cassette WAV converts to the files on it (`tape.wav:NAME`: that one).
             let wav_src = match (&infile, &tape) {
-                (Some(path), None) => wav_cmd::wav_source(path),
+                (Some(path), None) => wav_cmd::tape_source(path),
                 _ => None,
             };
             match (infile, tape, wav_src) {
                 (Some(path), Some(t), _) => {
-                    let msg = wav_cmd::run_convert_to_wav(
+                    let run = if format == Some(FormatArg::Tap) {
+                        wav_cmd::run_convert_to_tap
+                    } else {
+                        wav_cmd::run_convert_to_wav
+                    };
+                    let msg = run(
                         &path,
                         outfile.as_deref(),
                         device,
@@ -774,7 +792,7 @@ fn run() -> Result<()> {
                     let msg = sde::paths::run_convert(&path, outfile.as_deref(), &opts)?;
                     println!("{msg}");
                 }
-                (None, Some(_), _) => bail!("-f wav needs an input file"),
+                (None, Some(_), _) => bail!("-f wav and -f tap need an input file"),
                 (None, None, _) if start_address.is_some() => {
                     bail!("--start-address needs an input file (stdin mode only tokenizes BASIC)")
                 }
@@ -876,7 +894,7 @@ fn run() -> Result<()> {
             if let Some(first) = args.first() {
                 // A cassette WAV is converted, not got. With -f wav the
                 // first argument is the output file, never a source.
-                if wav_cmd::wav_source(first).is_some() && tape.is_none() {
+                if wav_cmd::tape_source(first).is_some() && tape.is_none() {
                     let out = args.get(1).map(|o| format!(" {o}")).unwrap_or_default();
                     bail!("{first} is a tape recording: `get` moves files from the pocket computer. To take the files off the tape: sde convert {first}{out}");
                 }
@@ -1087,6 +1105,7 @@ fn run() -> Result<()> {
 
             // ① and ②: the file, and its computer.
             let (kind, data, certain) = put_input(&input, &config)?;
+            let recording = sharpdx::wav::is_recording(&data);
             let typed: Option<Device> = device.map(Into::into);
             let forced = if wav_format {
                 Some(Link::Audio)
@@ -1153,7 +1172,7 @@ fn run() -> Result<()> {
             let no_flow_control = no_flowcontrol
                 || (pocket == PocketDevice::Pc1600 && s.flag(false, "no-flowcontrol"));
             let audio = route.link() == Link::Audio;
-            let mut line = format!("{input}: {}", kind.describe());
+            let mut line = format!("{input}: {}", describe_kind(&kind, &data));
             if let Some((ext, _)) = &kind.ext_ignored {
                 line.push_str(&format!(" (extension .{ext} ignored)"));
             }
@@ -1206,7 +1225,7 @@ fn run() -> Result<()> {
                 link::Route::Emulator { socket } => socket,
                 link::Route::Audio { .. } => unreachable!("handled above"),
             };
-            let what = put_what(&kind, format, raw, start_address);
+            let what = put_what(&kind, recording, format, raw, start_address);
             let show_hints = hints.resolve(&s);
             if show_hints {
                 let (via, flow) = serial_link(pocket, no_flow_control);
@@ -1226,7 +1245,7 @@ fn run() -> Result<()> {
                 verbose: verbosity,
                 no_flow_control,
                 input_file: input,
-                content: (!kind.wav).then_some(kind.content),
+                content: (!recording).then_some(kind.content),
             };
             let msg = put_cmd::run_put(&opts)?;
             println!("{msg}");
@@ -1453,10 +1472,10 @@ fn check_disk_options(
     Ok(())
 }
 
-/// Read a `put` input for steps ① and ②: the file, what it is, and the computer a tape
-/// WAV is for (`tape.wav[:NAME]`).
+/// Read a `put` input for steps ① and ②: the file, what it is, and the computer a
+/// recording is for (`tape.wav[:NAME]`, a tape image).
 fn put_input(arg: &str, config: &Config) -> Result<(decide::Kind, Vec<u8>, Option<Device>)> {
-    let src = wav_cmd::wav_source(arg);
+    let src = wav_cmd::tape_source(arg);
     let path = src
         .as_ref()
         .map_or_else(|| std::path::PathBuf::from(arg), |s| s.path.clone());
@@ -1465,9 +1484,9 @@ fn put_input(arg: &str, config: &Config) -> Result<(decide::Kind, Vec<u8>, Optio
         bail!("{} is empty", path.display());
     }
     let kind = decide::kind_of(Some(&path), &data, config);
-    let certain = if kind.wav {
+    let certain = if sharpdx::wav::is_recording(&data) {
         let want = src.and_then(|s| s.name);
-        sharpdx::wav::decode_files(&data).ok().and_then(|files| {
+        sharpdx::wav::recorded_files(&data).ok().and_then(|files| {
             files
                 .iter()
                 .find(|f| want.as_ref().is_none_or(|n| f.name.eq_ignore_ascii_case(n)))
@@ -1492,13 +1511,14 @@ fn serial_link(pocket: PocketDevice, no_flow_control: bool) -> (Link, bool) {
 /// What a serial `put` sends, for the command that loads it.
 fn put_what(
     kind: &decide::Kind,
+    recording: bool,
     format: Option<FormatArg>,
     raw: bool,
     start_address: Option<u32>,
 ) -> sde::hints::What {
     use sde::hints::What;
     use sharpdx::detect::Content;
-    if raw || kind.wav {
+    if raw || recording {
         return What::Other;
     }
     if start_address.is_some() {
@@ -1516,6 +1536,16 @@ fn put_what(
         Content::Ce158Reserve => What::Reserve,
         Content::Ce158Variables | Content::Pc1403Data => What::Data,
         _ => What::Other,
+    }
+}
+
+/// For the decision line: what step ① found, a tape image named as one.
+fn describe_kind(kind: &decide::Kind, data: &[u8]) -> String {
+    match sharpdx::wav::tap_format(data) {
+        Some(f) if !kind.wav && sharpdx::wav::is_recording(data) => {
+            format!("{} tape image", f.describe())
+        }
+        _ => kind.describe(),
     }
 }
 

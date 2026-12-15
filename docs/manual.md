@@ -933,7 +933,7 @@ What `put` sends, by what the file holds:
 | machine code without a header | with a header made from `--start-address`; without it, an error, unless `--raw` |
 | PC-1500 Reserve Area or Variables, as text or binary | tokenized, with the CE-158 header |
 | text | in the Sharp character set, CR LF line ends and a final `1A`; to the PC-1600 only |
-| a cassette WAV (`<tape.wav>[:NAME]`) | the file on the tape; with several files, name one (as a tape, the whole recording is played) |
+| a cassette WAV (`<tape.wav>[:NAME]`), a PC-1500 or PC-1600 tape image | the file on the tape; with several files, name one (as a tape, a WAV is played as recorded, an image freshly encoded) |
 | an assembly source (`.asm`) | its loadable file ([Assembly sources](#214-assembly-sources)) |
 
 Over the audio link, the PC-1403's or with `-f wav`, the file is played as a tape. A WAV file is played as
@@ -975,7 +975,8 @@ sde get [options] <folder>:<NAME|pattern> [<file or folder>]
 ```
 
 `get` receives one file from the pocket computer and writes it, or copies files off a floppy image or a host drive.
-To take the files off a cassette WAV, use `convert`: `sde get tape.wav` stops with an error that says so.
+To take the files off a cassette WAV or a PC-1500 or PC-1600 tape image, use `convert`: `sde get tape.wav` stops
+with an error that says so.
 
 **From the pocket computer over serial**, the order is reversed from `put`, because there is no file to look at
 yet:
@@ -1156,6 +1157,7 @@ sde info [-v] <file>
 | `Plain text` | lines, line endings, `1A` end mark |
 | `probably LH5801 machine code, no header (heuristic)`, `probably Z80 (SC7852) machine code, no header (heuristic)`, `binary data, no header; CPU not recognized` | size |
 | `PC-1500 (CE-150) cassette WAV: …`, `PC-1600 (CE-1600P, MODE 0) cassette WAV: …`, `PC-1403 (CE-126P) cassette WAV: …` | sample rate, bits, channels, length, level; for one file, the tape speed, the save date (PC-1600) and the details of its content; for several, one line per file |
+| `PC-1500 (CE-150) tape image: …`, `PC-1600 (CE-1600P, MODE 0) tape image: …` | size; for one file, the save date (PC-1600) and the details of its content; for several, one line per file |
 | `WAV file, no PC-1500 / PC-1600 tape signal found` (no PC-1403 signal either), `… cassette WAV, no file decoded safely` | the audio facts |
 | `WAV file, not readable` | the reason, as a `warning:` |
 
@@ -1337,7 +1339,8 @@ about 8 s and 3.3 s. Seconds may go up to 600. Default: `default`. Setting: `lea
 
 #### 25.10 `--name`
 
-`--name <NAME>`, whenever a tape is written or played: the file name on the tape, at most 16 characters.
+`--name <NAME>`, whenever a tape or a tape image is written or played: the file name on the tape, at most 16
+characters (PC-1403: 7).
 `CLOAD "NAME"` looks for it. For an `.asm` source: the name in its loadable file's header. Default: the name in the
 header, else the input's file name in upper case. Not a setting.
 

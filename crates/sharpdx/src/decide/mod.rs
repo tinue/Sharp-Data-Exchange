@@ -192,7 +192,9 @@ impl Kind {
 pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
     let content = detect::detect(data);
     let wav = crate::wav::is_wav(data);
-    let bare = !wav
+    // A WAV or a PC-1500 / PC-1600 tape image: the files on the tape are the input.
+    let recording = crate::wav::is_recording(data);
+    let bare = !recording
         && matches!(content, Content::Unknown | Content::Text)
         && crate::pc1403::basic::is_bare_program(data);
     let from_content = |ext_ignored| Kind {
@@ -226,7 +228,7 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
         }
         ExtKind::BasicTokenized if header_basic => Some(fit(content, false)),
         ExtKind::Machine
-            if !wav
+            if !recording
                 && matches!(
                     content,
                     Content::Ce158Machine
@@ -238,10 +240,11 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
             Some(fit(content, false))
         }
         ExtKind::TapeImage
-            if matches!(
-                content,
-                Content::Pc1403Basic | Content::Pc1403Machine | Content::Pc1403Data
-            ) =>
+            if (recording && !wav)
+                || matches!(
+                    content,
+                    Content::Pc1403Basic | Content::Pc1403Machine | Content::Pc1403Data
+                ) =>
         {
             Some(fit(content, false))
         }
@@ -416,7 +419,10 @@ pub fn decide_device(
     if kind.bare_basic && enabled.contains("structure") {
         found.extend(structure_clue(data));
     }
-    if kind.content == Content::Unknown && !kind.bare_basic && !kind.wav && enabled.contains("cpu")
+    if kind.content == Content::Unknown
+        && !kind.bare_basic
+        && !crate::wav::is_recording(data)
+        && enabled.contains("cpu")
     {
         found.extend(cpu_clue(data));
     }
