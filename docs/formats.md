@@ -21,7 +21,7 @@ emulators, unless the text says otherwise. The commands that use these formats a
   [6 The files Sharp-Data-Exchange reads and writes](#6-the-files-sharp-data-exchange-reads-and-writes) ·
   [7 How Sharp-Data-Exchange converts](#7-how-sharp-data-exchange-converts)
 - Part III: Explanation.
-  [8 Why the PC-1403 has a tape image](#8-why-the-pc-1403-has-a-tape-image) ·
+  [8 Why there are tape images](#8-why-there-are-tape-images) ·
   [9 Why only the tape carries checksums](#9-why-only-the-tape-carries-checksums)
 - Appendices.
   [A Sources](#a-sources) ·
@@ -296,7 +296,7 @@ data checksum. The last 1 to 120 data bytes get no checksum of their own: they a
 after the end code.
 
 `CSAVE "TEST"`, each byte written with its first nibble in the high half (the `.tap` convention,
-[6.2](#62-the-pc-1403-tape-image-tap)):
+[6.2](#62-tape-images-tap)):
 
 ```text
 70  00 00 00 45 35 54 45 5F  37
@@ -369,13 +369,21 @@ first) and the program bytes, without a checksum.
 | `.bbas` | tokenized BASIC with a CE-158 or PC-1600 header | PC-1500, PC-1600 |
 | `.bin`, `.ce158.bin`, `.pc1600.bin` | machine code with a CE-158 or PC-1600 header | PC-1500, PC-1600 |
 | `.pure.bin` | machine code without a header | all |
-| `.tap` | a tape image: BASIC, machine code or `PRINT#` data | PC-1403 |
+| `.tap` | a tape image: BASIC, machine code or `PRINT#` data | all |
 | `.img` | tokenized lines without a header or end marks | all; `-d` names the machine |
 | PC-1403 disk file | the CE-140F file of [5.2](#52-floppy-ce-140f) | PC-1403 |
 | `.wav` | a cassette recording | all |
 | `.sdar`, `.bsdar` | the Reserve Area, as text or behind a CE-158 header | PC-1500 |
 | `.sdav`, `.bsdav` | variables, as text or behind a CE-158 header | PC-1500 |
 | `.floppy.yaml`, a folder | a Calc-U floppy image or host drive | PC-1600, PC-1403 |
+
+The files with a header and the tape images are complete programs: each holds what a machine needs to load it, and
+they are equivalent. `.pure.bin` and `.img` are bare payloads, which need the machine and the address from you. A
+`.bas` may be a listing or, copied off a disk, tokenized BASIC behind a header. The Sharp-Data-Exchange manual
+groups the files in
+[29 File formats](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/manual.md#29-file-formats) and says
+why the name can't tell them apart in
+[37](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/manual.md#37-why-the-extension-doesnt-say-what-a-file-holds).
 
 Sharp-Data-Exchange recognizes each kind by its content, not its name. `sde info` names what a file is:
 
@@ -389,13 +397,31 @@ PC-1403 tokenized BASIC program, disk file (SAVE)
   lines:        2
 ```
 
-#### 6.2 The PC-1403 tape image (.tap)
+#### 6.2 Tape images (.tap)
 
-A `.tap` holds the bytes of one tape file without the lead-in, checksums included: the ID, the name block, the
-password or address block and the data with its end code. Each byte is stored with its first nibble on tape in the
-high half, so program bytes and checksums read as their values, and the name and the address block read
-nibble-swapped. It is the format of PocketTools' `bin2wav --tap` and of SharpManager. A `.tap` that
-Sharp-Data-Exchange writes from a listing has the same data bytes as the ROM's own `CSAVE`:
+A tape image holds a cassette's content as bytes instead of sound: the bytes of one file in the order they are
+recorded, with the ID or header, the name, the end mark and every checksum. The lead-in, the pauses and the single
+bits around a block are left out. It is the format PocketTools defines (`bin2wav --tap`, `wav2bin --type=tap`), for
+every machine:
+
+| Machine | One file byte holds | The image |
+|---|---|---|
+| PC-1500 | one nibble, `00`–`0F`, in recording order | `A`, the header ([4.1](#41-tape-ce-150)) and its checksum, the data with its checksums, `55` |
+| PC-1600 | one byte | the header ([3.1](#31-tape-ce-1600p-mode-0)) and its checksum, the data and its checksum |
+| PC-1403 | one byte, the nibble recorded first in the high half | the ID, the name, the password or address block, the data with its checksums, `FF FF` and the last checksum |
+
+The image of the PC-1500's `CSAVE "TEST"` in [4.1](#41-tape-ce-150), 135 bytes, begins and ends:
+
+```text
+0A 00 01 01 01 02 01 03 01 04 01 05 01 06 01 07 01 01 00 04 05 ...
+... 00 03 0D 00 0F 0F 06 00 09 06 05 05
+```
+
+The PC-1600's in [3.1](#31-tape-ce-1600p-mode-0), 75 bytes, is the two blocks shown there, one after the other.
+
+On the PC-1403 the program bytes and checksums read as their values, and the name and the address block read
+nibble-swapped. A `.tap` that Sharp-Data-Exchange writes from a listing has the same data bytes as the ROM's own
+`CSAVE`:
 
 ```text
 $ sde convert -d pc1403 hello.bas
@@ -448,8 +474,10 @@ The full list:
 |---|---|---|
 | a listing | `convert` | `.bbas` (PC-1500, PC-1600) or `.tap` (PC-1403) |
 | a listing | `convert -f img` | `.img` |
-| `.bbas`, `.tap`, `.img`, a PC-1403 disk file | `convert` | a listing `.bas` |
-| machine code with a header: `.bin`, `.tap`, a PC-1403 disk file | `convert` | `.pure.bin`; the addresses are printed |
+| any program, a cassette `.wav` | `convert -f tap` | a tape image `.tap` per file |
+| `.bbas`, `.tap` with BASIC, `.img`, a PC-1403 disk file | `convert` | a listing `.bas` |
+| a PC-1500 or PC-1600 `.tap` with machine code | `convert` | `.bin` with the machine's header |
+| machine code with a header: `.bin`, a PC-1403 `.tap`, a PC-1403 disk file | `convert` | `.pure.bin`; the addresses are printed |
 | `.pure.bin` | `convert --start-address` | `.ce158.bin`, `.pc1600.bin` or `.tap`, by `-d` |
 | a cassette `.wav` | `convert` | each file on the tape (below) |
 | any program | `convert -f wav` | a cassette `.wav` |
@@ -510,21 +538,24 @@ error: pc1500/hello.bbas: a PC-1500 file; the PC-1500 has no disk drive
 
 ## Part III: Explanation
 
-### 8 Why the PC-1403 has a tape image
+### 8 Why there are tape images
 
-The PC-1500 and the PC-1600 each have a file with a header that their own ROM writes: the CE-158 file and the
-PC-1600 file. Sharp-Data-Exchange keeps a program in that form, and the tape and the disk are other ways to carry
-it.
+A tape image is the cassette in bytes. It exists for every machine, but it means something different on each.
 
-The PC-1401 and PC-1402 have no such file. Their only way out is the cassette: no serial port, and no port for the
+The PC-1401 and PC-1402 have no other file. Their only way out is the cassette: no serial port, and no port for the
 CE-140F. The only bytes the ROM ever writes as a whole are the tape's, with the ID, the reversed name and the
-checksums. So whoever wanted to keep such a program as a file kept the tape bytes, and that is the `.tap`
-PocketTools defined. It is the native file of these machines because there is no other.
+checksums. Whoever wanted to keep such a program as a file kept the tape bytes, and that is the `.tap` PocketTools
+defined. For these machines it is the native file, because there is no other.
 
 The PC-1403 is a PC-1401 with the CE-140F's port. Its ROM writes a file with a 16-byte header to disk, laid out
-like the PC-1600's. For the PC-1403 the `.tap` is a choice, not a necessity: the disk file would serve as its
-binary form the way the PC-1600 file does. Sharp-Data-Exchange writes `.tap` for the PC-1403 because it also
+like the PC-1600's. For the PC-1403 the `.tap` is a choice, not a necessity: the disk file serves as its binary
+form the way the PC-1600 file does. Sharp-Data-Exchange writes `.tap` for the PC-1403 by default because it also
 serves the PC-1401 and PC-1402, and because the programs in circulation come as `.tap`.
+
+The PC-1500 and the PC-1600 each have a file with a header that their own ROM writes: the CE-158 file and the
+PC-1600 file. A tape image adds nothing that loading needs; it is equivalent to that file. What it keeps is the
+rest of what the tape carried: the name the PC-1600 header lacks, and the checksums, which show where a damaged
+recording went wrong. It is also the form PocketTools and the emulators that take its files exchange.
 
 ### 9 Why only the tape carries checksums
 

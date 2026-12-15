@@ -70,7 +70,8 @@ This manual covers the `sde` program. Related material lives elsewhere:
   [33 Why Sharp-Data-Exchange needs no options](#33-why-sharp-data-exchange-needs-no-options) ·
   [34 Why some options are not settings](#34-why-some-options-are-not-settings) ·
   [35 Why put and get move files and convert converts](#35-why-put-and-get-move-files-and-convert-converts) ·
-  [36 Why the PC-1600 transfer waits for RTS/CTS](#36-why-the-pc-1600-transfer-waits-for-rtscts)
+  [36 Why the PC-1600 transfer waits for RTS/CTS](#36-why-the-pc-1600-transfer-waits-for-rtscts) ·
+  [37 Why the extension doesn't say what a file holds](#37-why-the-extension-doesnt-say-what-a-file-holds)
 - Appendices.
   [A Troubleshooting](#a-troubleshooting) ·
   [B Coming from another tool](#b-coming-from-another-tool) ·
@@ -927,7 +928,7 @@ What `put` sends, by what the file holds:
 | The file is | `put` sends |
 |---|---|
 | a BASIC listing | the tokenized program with the machine's header; `-f ascii`: the listing as text |
-| tokenized BASIC with a header, a PC-1403 tape image | as it is |
+| tokenized BASIC with a header, a tape image | the program it holds, with the link's header; as a tape, a PC-1403 image as it is |
 | machine code with a header | as it is; the result line adds `loaded at &XXXX` |
 | machine code without a header | with a header made from `--start-address`; without it, an error, unless `--raw` |
 | PC-1500 Reserve Area or Variables, as text or binary | tokenized, with the CE-158 header |
@@ -947,7 +948,7 @@ file (the PC-1600 or the PC-1403; the PC-1500 has no disk drive):
 | text (`.ASM`, `.CFG`, …) | in the Sharp character set, CR LF line ends and a final `1A`; the name kept |
 | a file with a PC-1600 header | unchanged |
 | machine code without a header | with a header from `--start-address` and `--run-address`, as `SAVE M` (PC-1403) or `BSAVE` (PC-1600) writes it |
-| a PC-1403 tape image | the matching disk file |
+| a tape image | the matching disk file (PC-1600, PC-1403) |
 | a PC-1500 file, Reserve Area, Variables | an error; `--raw` stores the bytes anyway |
 | an `.asm` source | text |
 
@@ -1047,7 +1048,9 @@ holds.
 |---|---|
 | a BASIC listing | the tokenized program for the machine Sharp-Data-Exchange decides on: `.bbas` with a CE-158 or PC-1600 header, or a PC-1403 tape image `.tap` |
 | a BASIC listing, with `-f img` | the bare program lines without a header, `.img` |
-| tokenized BASIC with a header, a `.tap`, a PC-1403 disk file, bare lines (`.img`) | the listing, `.bas` |
+| any program or a cassette WAV, with `-f tap` | a tape image `.tap` for each file, for the machine Sharp-Data-Exchange decides on |
+| tokenized BASIC with a header, a `.tap` with BASIC, a PC-1403 disk file, bare lines (`.img`) | the listing, `.bas` |
+| a PC-1500 or PC-1600 `.tap` with machine code | the machine code with its header, `.bin` |
 | machine code with a header | the bare bytes, `NAME.pure.bin`; the load and run addresses are printed |
 | bytes without a header, with `--start-address` | machine code with a header: `NAME.ce158.bin`, `NAME.pc1600.bin` or `NAME.tap` |
 | a cassette WAV | every file on the tape, as `get` writes a received file |
@@ -1128,7 +1131,7 @@ emulator:
 
 The PC-1500 tokenizer expands the dotted abbreviations the PC-1500 accepts (`P.` for `PRINT`, `GOS.` for `GOSUB`).
 
-**Options:** [`-d`](#252---device), [`-f`](#256---format) (`wav`, `img`), [`--eol`](#254---eol),
+**Options:** [`-d`](#252---device), [`-f`](#256---format) (`wav`, `img`, `tap`), [`--eol`](#254---eol),
 [`--start-address`](#2518---start-address), [`--run-address`](#2514---run-address), [`-I`](#258--i),
 [`--name`](#2510---name), [`--leader`](#259---leader), [`--sample-rate`](#2515---sample-rate),
 [`-v`, `-q`](#2519---verbose---quiet). `convert` has no `--dry-run`.
@@ -1299,7 +1302,7 @@ one; `del` deletes a write-protected file. Default: off. Not a setting.
 
 #### 25.6 `--format`
 
-`-f`, `--format ascii|binary|wav|img`.
+`-f`, `--format ascii|binary|wav|img|tap`.
 
 - `put`: `binary` (the default) tokenizes a listing; `ascii` sends or stores it as text. On a file found to be
   text, `binary` tokenizes it as a listing anyway, and fails if it has no numbered lines. `wav` plays the file as a
@@ -1307,8 +1310,9 @@ one; `del` deletes a write-protected file. Default: off. Not a setting.
 - `get`: `ascii` writes BASIC, Reserve Area and Variables as text (the default; machine code is always binary, and
   `-f ascii` on it is an error); `binary` keeps everything as received; `wav` writes what was received as a tape
   WAV.
-- `convert`: `wav` writes a tape WAV; `img` tokenizes a listing into bare program lines without a header. Other
-  values are errors, because `convert` takes the direction from the file.
+- `convert`: `wav` writes a tape WAV; `tap` writes a tape image ([Tape images](#293-tape-images)): of each file on a
+  WAV its recorded bytes, of anything else the bytes `-f wav` would record; `img` tokenizes a listing into bare
+  program lines without a header. Other values are errors, because `convert` takes the direction from the file.
 
 Setting: `format`, with `ascii` or `binary`. Its built-in value is `binary` for `put` and `ascii` for `get`, so
 `format = binary` makes `get` keep tokenized files without changing `put`, and `format = ascii` makes `put` send
@@ -1552,7 +1556,7 @@ What counts, strongest first:
 
 1. **What you type**: an option such as `-d pc1600`. It always wins, but if it contradicts certain evidence, such
    as a PC-1500 header with `-d pc1600`, Sharp-Data-Exchange stops with an error.
-2. **Certain evidence**: a header, a PC-1403 tape image, a tape signal in a WAV, a floppy image or host drive as the
+2. **Certain evidence**: a header, a tape image, a tape signal in a WAV, a floppy image or host drive as the
    target.
 3. **Clues**: the extension, the keywords and characters in a listing, the structure of bare program lines, the
    ports connected. Clues only rule answers out.
@@ -1570,7 +1574,7 @@ from a disk.
 | `.bas` | BASIC | listing, or tokenized with or without header | it has a machine-code header, is text without line numbers, or is binary but not tokenized BASIC |
 | `.bbas` | tokenized BASIC | which header, or none | it is a listing, text or machine code |
 | `.bin` | machine code | with or without header | it is a listing or text, or has a BASIC header |
-| `.tap` | PC-1403 tape image | BASIC, machine code or `PRINT#` data | it has no valid tape header |
+| `.tap` | tape image | the machine; BASIC, machine code or `PRINT#` data | it has no valid tape header or checksum |
 | `.img` | bare tokenized lines | which dialect | the lines don't parse in any dialect |
 | `.wav` | cassette recording | the tape format and its files | it isn't a WAV file |
 | `.sdar`, `.bsdar` | Reserve Area | text or binary | no marker line and no Reserve header |
@@ -1683,8 +1687,8 @@ When Sharp-Data-Exchange names a file it writes, it uses one convention everywhe
 | Variables | `.sdav` | `.bsdav` |
 | machine code | — | `.bin` |
 | machine code, header added or stripped by `convert` | — | `.ce158.bin`, `.pc1600.bin`, `.pure.bin` |
-| PC-1403 tape image: BASIC, machine code or `PRINT#` data | — | `.tap` |
-| PC-1403 bare program lines | — | `.img` |
+| tape image: BASIC, machine code or `PRINT#` data | — | `.tap` |
+| bare program lines | — | `.img` |
 | text | `.txt` | — |
 | data that isn't recognized | — | `.bin` |
 | a cassette recording | — | `.wav` |
@@ -1694,9 +1698,20 @@ PC-1403 save it. Names there are 8.3 and upper case.
 
 ### 29 File formats
 
-How each machine writes a program to tape, serial and floppy, byte by byte, and how the formats convert into one
-another is in the
-[Formats Manual](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/formats.md).
+A file falls into one of five groups, whatever its extension:
+
+| Group | Files | Holds |
+|---|---|---|
+| a complete program | tokenized BASIC or machine code with a header, a tape image, a disk file | everything a machine needs to load it: the kind, the length and, for machine code, the addresses |
+| a bare payload | machine code without a header, bare program lines (`.img`) | only the bytes; you give the machine and the address |
+| text | a listing, an assembly source, any text | characters, tokenized or assembled first |
+| a recording | a cassette WAV | the sound of one or more files |
+| a container | a floppy image, a host drive | files of any of the groups above |
+
+The complete programs hold the same program in different wrappers, and Sharp-Data-Exchange turns one into another
+without loss. Why the extension doesn't decide the group: [Why the extension doesn't say what a file
+holds](#37-why-the-extension-doesnt-say-what-a-file-holds). How each machine writes a program to tape, serial and
+floppy, byte by byte: the [Formats Manual](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/formats.md).
 
 #### 29.1 BASIC listings
 
@@ -1706,26 +1721,50 @@ up when a `#SEGMENT` line restarts them.
 
 #### 29.2 Headers
 
-A program the PC-1500 or PC-1600 sends over serial starts with a header:
+A program the PC-1500 or PC-1600 sends over serial, and a file on a PC-1600 or PC-1403 disk, starts with a
+header:
 
 - **CE-158 header**, 27 bytes, PC-1500 and PC-1500A. It holds the type (BASIC, machine code, Reserve Area,
   Variables), a name of up to 16 characters, the payload length and, for machine code, the load and run addresses.
 - **PC-1600 header**, 16 bytes. It holds the type (BASIC or machine code), the payload length and, for machine code,
   the load and run addresses with their bank. It has no name.
 
-`get` keeps the header in a binary file, so the file can be sent back unchanged.
-
-#### 29.3 PC-1403 files
-
-- **Tape image (`.tap`)**: the bytes of a `CSAVE` or `CSAVE M` file with all checksums, as PocketTools'
-  `bin2wav --tap` and SharpManager write them. Sharp-Data-Exchange reads BASIC (with or without a password),
-  machine code and `PRINT#` data, and writes BASIC, machine code and the `PRINT#` data of a tape.
-- **Bare program lines (`.img`)**: the tokenized lines without a header, as PocketTools' `bas2img` writes them.
-- **Disk files**: as the PC-1403's ROM saves them on the CE-140F, checked byte for byte against the ROM in
-  Calc-U-1403. `SAVE` writes a 16-byte header `FF 20 …` and the tokenized program; `SAVE …,A` the listing with
+- **PC-1403 disk header**, 16 bytes, as the PC-1403's ROM saves a file on the CE-140F (checked byte for byte
+  against the ROM in Calc-U-1403). `SAVE` writes `FF 20 …` and the tokenized program; `SAVE …,A` the listing with
   CR LF and a final `1A`; `SAVE M` the machine code with its header.
 
-The formats in circulation are compared in
+`get` keeps the header in a binary file, so the file can be sent back unchanged. A PC-1600 file on a disk is the
+file the serial port sends, header included.
+
+Two forms have no header:
+
+- **Machine code without a header** (`.pure.bin`): the bytes alone. `--start-address` gives the address.
+- **Bare program lines** (`.img`): the tokenized lines without a header or end mark, as PocketTools' `bas2img`
+  writes them. `-d` gives the machine when the lines fit several.
+
+#### 29.3 Tape images
+
+A tape image (`.tap`) holds what a cassette holds, as bytes instead of sound: the bytes of one file in the order
+they are recorded, from the file's first byte to its last, with the ID or header, the name, the end mark and every
+checksum. The lead-in, the pauses and the single bits that mark a block's start and end are left out. It is the
+format PocketTools defines (`bin2wav --tap`, `wav2bin --type=tap`), for all three machines:
+
+| Machine | One file byte holds | The image |
+|---|---|---|
+| PC-1500 | one nibble, `00`–`0F`, as recorded: the low nibble of a byte first | the ID nibble `A`, the 40-byte header and its checksum, the data with its checksums, the end byte `55` |
+| PC-1600 | one byte | the 48-byte header and its checksum, then the data and its checksum |
+| PC-1403 | one byte, the nibble recorded first in the high half | the ID, the name, the password or address block, the data with its checksums, `FF FF` and the last checksum |
+
+A tape image is a complete program: it holds a header like the other files, and its checksums besides.
+Sharp-Data-Exchange reads BASIC and machine code from every machine's image, and the PC-1403's `PRINT#` data;
+`convert -f tap` writes one. `CSAVE "TEST"` of `10 PRINT "HELLO"` / `20 GOTO 10` on a PC-1500 begins and ends:
+
+```text
+0A 00 01 01 01 02 01 03 01 04 01 05 01 06 01 07 01 01 00 04 05 ...
+... 00 03 0D 00 0F 0F 06 00 09 06 05 05
+```
+
+The PC-1403 formats in circulation are compared in
 [PC-1403 file formats](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/PC-1403-File-Formats.md).
 
 #### 29.4 Text files
@@ -1996,6 +2035,36 @@ A cable without RTS and CTS wires, or the emulator's socket, which has no handsh
 `--no-flowcontrol` paces the bytes so that the PC-1600 keeps up without help. That is slower. The PC-1500 is
 always paced.
 
+### 37 Why the extension doesn't say what a file holds
+
+A cassette has no extension. One tape can hold a BASIC program, then machine code, then a Reserve Area, and the
+label on the box says nothing reliable about any of them. A Sharp floppy is no different: `SAVE "X:GAME.BAS"`
+writes a tokenized program, `SAVE "X:GAME.BAS",A` a listing, and `BSAVE` puts machine code under any name you like.
+The pocket computer doesn't care. `LOAD` reads the file's first byte: `FF` starts a header, and the header says
+what follows; anything else is text.
+
+Files on your computer inherit this. The same program travels under different names, and the same name covers
+different contents:
+
+- **A complete program** carries everything a machine needs to load it: what it is, how long it is and, for machine
+  code, where it goes. Tokenized BASIC with a header (`.bbas`), machine code with a header (`.bin`), a tape image
+  (`.tap`) and a disk file are such programs. They are equivalent: each wraps the same payload, and
+  Sharp-Data-Exchange turns one into another without loss. The tape image adds the name and the checksums the tape
+  carried.
+- **A bare payload** carries only the bytes. A `.bin` without a header may be machine code, a font, a ROM dump or a
+  table of numbers; only you know which, and where it goes. That is why `--start-address` exists.
+- **`.bas` is two things.** A listing is text, and a PC-1600 or PC-1403 disk saves tokenized BASIC as `NAME.BAS`
+  too, so a `.bas` copied off a disk is a complete program behind a header, not text.
+
+So the extension is a guess, and the content decides. Sharp-Data-Exchange reads every file the way the pocket
+computer does: it looks for a header, a tape signal or numbered lines, and takes the extension only as the first
+thing to check ([What the file is](#272-what-the-file-is)). When the content contradicts the name, the content
+wins, and the decision line says so. A tool that trusted the extension would tokenize a tokenized program, or send
+a listing as machine code; the pocket computer would load it without complaint and crash.
+
+When Sharp-Data-Exchange names a file itself, it uses one extension per group ([File names](#28-file-names)), so
+that the files it writes say what they hold. It can't make the files you bring do the same.
+
 ---
 
 ## Appendices
@@ -2051,11 +2120,11 @@ same bytes as the Java tool on its test files, except the CE-158 header's name f
 writes in upper case. Sharp-Data-Exchange finds the machine and the port by itself; `-d` and `--port` remain for
 when it can't. Its settings are in `~/.sderc`.
 
-**PocketTools.** For the PC-1403, Sharp-Data-Exchange's tape image (`.tap`) holds the same bytes as
-`bin2wav --tap`, and its bare program lines (`.img`) are what `bas2img` writes. The tokenizer differs in places:
+**PocketTools.** Sharp-Data-Exchange's tape image (`.tap`) holds the same bytes as `bin2wav --tap`, and its bare
+program lines (`.img`) are what `bas2img` writes. The tokenizer differs in places:
 Sharp-Data-Exchange follows the PC-1403's ROM, while `bas2img` has its own abbreviation table and drops the space
 after `REM`. `sde convert -f wav` takes the place of `bin2wav`, and
-`sde convert tape.wav` the place of `wav2bin`.
+`sde convert tape.wav` the place of `wav2bin` (`sde convert -f tap tape.wav` of `wav2bin --type=tap`).
 
 ### C Words used in this manual
 
@@ -2080,5 +2149,5 @@ after `REM`. `sde convert -f wav` takes the place of `bin2wav`, and
 | listing | a BASIC program as text, one numbered line per line |
 | loadable file | the file a machine loads: the program's bytes with the header or tape framing of its `.machine` |
 | Reserve Area | the PC-1500's programmable keys and their labels (SDAR) |
-| tape image | a PC-1403 file in the form the PC-1403 writes it to tape, with its checksums (`.tap`) |
+| tape image | a file's bytes as the machine records them on tape, checksums included, without the sound (`.tap`) |
 | tokenize | turn a listing into the form the machine stores: keywords as one- or two-byte tokens |
