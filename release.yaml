@@ -34,7 +34,7 @@ local_build:
   - mkdir -p ~/.local/bin && install -m 755 target/release/sde ~/.local/bin/sde && echo "Installed ~/.local/bin/sde"
 
 next:
-  bump: patch
+  bump: minor
   after_bump: ["cargo check --workspace --quiet"]   # refreshes Cargo.lock
   extra_files: [Cargo.lock]
 
