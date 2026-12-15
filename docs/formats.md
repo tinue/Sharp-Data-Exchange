@@ -1,0 +1,565 @@
+# Sharp-Data-Exchange Formats Manual
+
+A Sharp pocket computer gets a program out in three ways: on cassette tape, over a serial cable and onto a floppy
+disk. Each way writes the bytes differently: with or without a header, with or without checksums. This manual
+lays out those formats for the PC-1500, PC-1500A, PC-1600, PC-1403 and PC-1403H, then lists the files
+Sharp-Data-Exchange reads and writes and how it converts one into another.
+
+Every byte dump below was produced by the machines' own ROMs, running in the Calc-U-1600 and Calc-U-1403
+emulators, unless the text says otherwise. The commands that use these formats are in the
+[Sharp-Data-Exchange manual](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/manual.md).
+
+## Contents
+
+- Part I: The machines' formats.
+  [1 At a glance](#1-at-a-glance) ·
+  [2 The program in memory](#2-the-program-in-memory) ·
+  [3 PC-1600](#3-pc-1600) ·
+  [4 PC-1500 and PC-1500A](#4-pc-1500-and-pc-1500a) ·
+  [5 PC-1403 and PC-1403H](#5-pc-1403-and-pc-1403h)
+- Part II: Sharp-Data-Exchange's files.
+  [6 The files Sharp-Data-Exchange reads and writes](#6-the-files-sharp-data-exchange-reads-and-writes) ·
+  [7 How Sharp-Data-Exchange converts](#7-how-sharp-data-exchange-converts)
+- Part III: Explanation.
+  [8 Why the PC-1403 has a tape image](#8-why-the-pc-1403-has-a-tape-image) ·
+  [9 Why only the tape carries checksums](#9-why-only-the-tape-carries-checksums)
+- Appendices.
+  [A Sources](#a-sources) ·
+  [B Words used in this manual](#b-words-used-in-this-manual)
+
+---
+
+## Part I: The machines' formats
+
+### 1 At a glance
+
+| Machine | Tape (WAV) | Serial | Floppy |
+|---|---|---|---|
+| PC-1600 | 48-byte header; 2 checksums | 16-byte header; none | the serial file, byte for byte |
+| PC-1500, PC-1500A | 40-byte header; 1 checksum per 80 bytes | 27-byte header; none | no drive exists |
+| PC-1403, PC-1403H | ID, name and address blocks; 1 checksum per 120 bytes | none from BASIC | 16-byte header; none |
+| PC-1401, PC-1402 | as the PC-1403 | none | none: the CE-140F needs a newer port |
+
+Three rules hold for every machine:
+
+- **Every channel has a header.** It says what the file is (BASIC or machine code), how long it is and, for
+  machine code, where it goes.
+- **Only the tape carries checksums in the stream.** The serial and floppy files are the header and the payload,
+  with nothing after it.
+- **The payload is the program as it stands in memory**, give or take the end mark
+  ([2.2 End marks](#22-end-marks)).
+
+This diagram shows which channel each machine has:
+
+```mermaid
+flowchart LR
+    p16["PC-1600"] --> t16["tape: CE-1600P"]
+    p16 --> s16["serial: COM1:"]
+    p16 --> f16["floppy: CE-1600F"]
+    p15["PC-1500"] --> t15["tape: CE-150"]
+    p15 --> s15["serial: CE-158"]
+    p14["PC-1403"] --> t14["tape: CE-126P"]
+    p14 --> f14["floppy: CE-140F"]
+    p141["PC-1401"] --> t14
+```
+
+### 2 The program in memory
+
+#### 2.1 Lines
+
+All three machines store a BASIC line the same way:
+
+```text
+[line number, 2 bytes, high first] [length, 1 byte] [tokens ...] [0D]
+```
+
+The length counts the bytes after it, the `0D` included. The tokens differ:
+
+| Machine | Keyword codes | A line number after `GOTO`, `GOSUB`, `THEN` |
+|---|---|---|
+| PC-1500 | two bytes: `F0 xx`, `F1 xx`; peripherals `E6 xx` (CE-150), `E8 xx` (CE-158) | ASCII digits |
+| PC-1600, `MODE 0` | as the PC-1500, plus `F2 xx` | binary: `1F hi lo 00` |
+| PC-1600, `MODE 1` | as the PC-1500 | ASCII digits |
+| PC-1403 | one byte `80`–`EF`, two bytes `EF xx` | ASCII digits |
+
+The program `10 PRINT "HELLO"` / `20 GOTO 10` in memory:
+
+```text
+PC-1500  00 0A 0A F0 97 22 48 45 4C 4C 4F 22 0D   00 14 05 F1 92 31 30 0D
+PC-1600  00 0A 0A F0 97 22 48 45 4C 4C 4F 22 0D   00 14 07 F1 92 1F 00 0A 00 0D
+PC-1403  00 0A 09 DE 22 48 45 4C 4C 4F 22 0D      00 14 04 C6 31 30 0D
+```
+
+The token values are listed in
+[Keyword-Tokens.md](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/Keyword-Tokens.md).
+
+#### 2.2 End marks
+
+In memory a program ends in `FF`; the PC-1403 also starts it with `FF`. The channels treat the marks differently:
+
+| Machine | Tape | Serial | Floppy |
+|---|---|---|---|
+| PC-1600 | none | none | none |
+| PC-1500 | `FF` at the end, counted in the length | none | — |
+| PC-1403 | `FF FF` and a checksum at the end; no start mark | — | `FF` at the start and at the end |
+
+Machine code has no end mark anywhere. It is the bytes from the start address to the end address.
+
+### 3 PC-1600
+
+#### 3.1 Tape (CE-1600P, MODE 0)
+
+`CSAVE` and `CSAVE M` write a header block and a data block, each behind its own lead-in:
+
+```text
+lead-in | header: 48 bytes | checksum: 2 bytes | "1"
+lead-in | data: n bytes    | checksum: 2 bytes | "1"
+```
+
+**Signal.** Each bit is one cycle: `0` is a short cycle (about 3 kHz), `1` a long one (about 1.2 kHz). A byte is a
+start bit `1` and the 8 data bits, most significant first; there is no stop bit. The header's lead-in is 10 000 `0`,
+40 `1`, 40 `0` and one `1`; the data block's is 11 000, 20, 20 and one `1`.
+
+**Header**, 48 bytes; numbers low byte first:
+
+| Offset | Bytes | Content |
+|---|---|---|
+| `00` | 1 | type: `02` BASIC, `01` machine code |
+| `01` | 16 | name as typed, padded with `00` |
+| `11` | 1 | `0D` |
+| `12` | 2 | length of the data, exact |
+| `14` | 2 | load address (BASIC: `0000`) |
+| `16` | 2 | run address; `FFFF` with `FF` at `1F` is none |
+| `18` | 1 | sub-type: `01` BASIC, `00` machine code, `02` Reserve |
+| `19` | 4 | month, day, hour, minute of the clock |
+| `1D` | 3 | top bytes of the length, the load address (its bank) and the run address |
+| `20` | 16 | `00` |
+
+**Checksum**: the number of 1 bits in the block, 16 bits, high byte first. The data block gets one checksum, however
+long it is.
+
+`CSAVE "TEST"` of the program in [2.1](#21-lines):
+
+```text
+02 54 45 53 54 00 00 00 00 00 00 00 00 00 00 00 00 0D 17 00 00 00 00 00 01 01 01 00 00 ...  00 18
+00 0A 0A F0 97 22 48 45 4C 4C 4F 22 0D 00 14 07 F1 92 1F 00 0A 00 0D  00 3B
+```
+
+`CSAVE M "CODE";#0,&C0C5,&C0C8`:
+
+```text
+01 43 4F 44 45 00 ... 00 0D 04 00 C5 C0 FF FF 00 01 01 00 00 00 00 FF 00 ... 00  00 32
+00 0A 0A F0  00 08
+```
+
+In `MODE 1` the CE-1600P reads PC-1500 tapes ([4.1](#41-tape-ce-150)) and refuses to write any (`ERROR 110`). A
+PC-1600 with a CE-150 writes PC-1500 tapes, bit for bit; nothing on such a tape tells it from a PC-1500's.
+
+#### 3.2 Serial (COM1:, COM2:)
+
+`SAVE "COM1:"` and `BSAVE "COM1:",…` send a 16-byte header and the payload. Numbers are low byte first:
+
+| Offset | Bytes | Content |
+|---|---|---|
+| `00` | 4 | `FF 10 00 00` |
+| `04` | 1 | type: `21` BASIC, `10` machine code |
+| `05` | 3 | length of the payload, exact |
+| `08` | 3 | load address with its bank (machine code; else `000000`) |
+| `0B` | 3 | run address with its bank (machine code; low 16 bits `FFFF` is none) |
+| `0E` | 2 | `00 0F` |
+
+The header has no name: the name is the disk's or the receiver's. There is no checksum and no end mark.
+
+```text
+SAVE "COM1:"
+FF 10 00 00 21 17 00 00 00 00 00 00 00 00 00 0F
+00 0A 0A F0 97 22 48 45 4C 4C 4F 22 0D 00 14 07 F1 92 1F 00 0A 00 0D
+
+BSAVE "COM1:",#0,&C0C5,&C0C8
+FF 10 00 00 10 04 00 00 C5 C0 00 FF FF 00 00 0F  00 0A 0A F0
+```
+
+A text file (`SAVE "COM1:",A`) has no header: lines end in CR LF and the file in `1A`.
+
+#### 3.3 Floppy (CE-1600F) and RAM disk
+
+`SAVE "X:TEST"` and `BSAVE "X:CODE",…` write the same bytes as the serial port: a file on the disk is the serial
+stream, header included. The disk's own structure (boot sector, FAT, 48 directory entries per side) is around the
+file, not in it. The CE-140F writes the same disk layout, so a disk goes between a PC-1600 and a PC-1403.
+
+### 4 PC-1500 and PC-1500A
+
+#### 4.1 Tape (CE-150)
+
+```text
+lead-in | A | header: 40 bytes | checksum: 2 bytes | pause
+        | data, a checksum after every 80 bytes and after the last ones | pause | 55 | pause
+```
+
+**Signal.** A bit is a burst: `0` is 4 cycles of about 1.25 kHz, `1` is 8 cycles of about 2.5 kHz. A byte is two
+nibbles, the low nibble first; each nibble is a start bit `0`, 4 bits with the least significant first, and 6 stop
+bits `1`. The lead-in is about 8 s of `1`. A single nibble `A` precedes the header.
+
+**Header**, 40 bytes; numbers high byte first:
+
+| Offset | Bytes | Content |
+|---|---|---|
+| `00` | 8 | `10 11 12 13 14 15 16 17` |
+| `08` | 1 | type: `01` BASIC, `00` machine code |
+| `09` | 16 | name, padded with `00` |
+| `19` | 9 | `00` |
+| `22` | 2 | load address: the program start (`40C5` on a stock PC-1500) or the code's first address |
+| `24` | 2 | length − 1; a BASIC length counts the `FF` end mark |
+| `26` | 2 | run address (BASIC `0000`; machine code `FFFF` is none) |
+
+**Checksum**: the sum of the bytes, 16 bits, high byte first. It follows the header, every 80 data bytes and the
+last 1 to 80 data bytes, the `FF` included; each checksum starts a new sum.
+
+`CSAVE "TEST"`:
+
+```text
+A
+10 11 12 13 14 15 16 17 01 54 45 53 54 00 ... 00 40 C5 00 15 00 00  02 F7
+00 0A 0A F0 97 22 48 45 4C 4C 4F 22 0D 00 14 05 F1 92 31 30 0D FF  06 69
+55
+```
+
+`CSAVE M "CODE";&40C5,&40C8`:
+
+```text
+A
+10 11 12 13 14 15 16 17 00 43 4F 44 45 00 ... 00 40 C5 00 03 FF FF  04 BD
+00 0A 0A F0  01 04
+55
+```
+
+#### 4.2 Serial (CE-158)
+
+With `SETDEV CO`, `CSAVE` and `CSAVE M` send a 27-byte header and the payload. Numbers are high byte first:
+
+| Offset | Bytes | Content |
+|---|---|---|
+| `00` | 1 | `01` |
+| `01` | 1 | type: `40` BASIC, `41` Reserve Area, `42` machine code, `48` variables |
+| `02` | 3 | `COM` |
+| `05` | 16 | name, padded with `00` |
+| `15` | 2 | load address; read back only for machine code |
+| `17` | 2 | length − 1 (meaningless for variables) |
+| `19` | 2 | machine code: run address, `FFFF` is none; BASIC: the program's end address + 1 |
+
+There is no checksum and no end mark: the payload is 1 byte shorter than on tape.
+
+```text
+CSAVE "TEST"
+01 40 43 4F 4D 54 45 53 54 00 00 00 00 00 00 00 00 00 00 00 00 40 C5 00 14 40 DA
+00 0A 0A F0 97 22 48 45 4C 4C 4F 22 0D 00 14 05 F1 92 31 30 0D
+
+CSAVE M "CODE";&40C5,&40C8
+01 42 43 4F 4D 43 4F 44 45 00 ... 00 40 C5 00 03 FF FF  00 0A 0A F0
+```
+
+The Reserve Area and variables payloads are described in the Sharp-Data-Exchange manual,
+[29.5](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/manual.md#295-reserve-area-sdar) and
+[29.6](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/manual.md#296-variables-sdav).
+
+#### 4.3 Floppy
+
+Sharp made no floppy drive for the PC-1500. The CE-1600F works only behind the PC-1600's CE-1600P.
+
+### 5 PC-1403 and PC-1403H
+
+#### 5.1 Tape (CE-126P)
+
+```text
+lead-in | ID | name: 8 | cs | [password: 8 | cs] | data, a cs every 120 bytes | FF FF cs
+lead-in | ID | name: 8 | cs | address: 8 | cs     | data, a cs every 120 bytes | FF FF cs
+```
+
+The first line is `CSAVE` (ID `70`; `71` with a password), the second `CSAVE M` (ID `76`).
+
+**Signal.** A bit takes 2 ms: `0` is 4 cycles of 2 kHz, `1` is 8 cycles of 4 kHz. A byte is two nibbles; each is a
+start bit `0`, 4 bits with the least significant first, and 1 to 5 stop bits `1`. Which nibble goes first depends on
+the field:
+
+| High nibble first | Low nibble first |
+|---|---|
+| the ID, program bytes, machine code bytes, checksums, the end code `FF FF` | the name, the password, the `CSAVE M` address block, `PRINT#` data |
+
+**Name**: `F5`, up to 7 characters and `00` padding, sent in reverse order: the padding first, `F5` last.
+
+**Address block** of `CSAVE M`: 4 bytes of no fixed value, the start address and the length − 1, each high byte
+first.
+
+**Checksum**: 1 byte, the sum of the nibbles in the order they are sent, with the carry out of the first nibble's
+addition added back. It starts again before the name, before each header block, before the data and after each
+data checksum. The last 1 to 120 data bytes get no checksum of their own: they and the first `FF` go into the one
+after the end code.
+
+`CSAVE "TEST"`, each byte written with its first nibble in the high half (the `.tap` convention,
+[6.2](#62-the-pc-1403-tape-image-tap)):
+
+```text
+70  00 00 00 45 35 54 45 5F  37
+00 0A 09 DE 22 48 45 4C 4C 4F 22 0D 00 14 04 C6 31 30 0D  FF FF D8
+```
+
+`CSAVE M "CODE";&8000,&8003`:
+
+```text
+76  00 00 00 54 44 F4 34 5F  3F  00 00 00 00 08 00 00 30  0B
+20 21 22 23  FF FF 2C
+```
+
+`PRINT#` writes ID `74`: the name, then blocks of a 5-byte label and the variables, each with its checksums, and
+`F0` after a block of fixed variables. The PC-1403 also reads the older machines' tapes (IDs `20`, `21`, `24`) and
+the PC-1211's (`80`, `8F`). The full layout is in PC-1403-Ref's
+[Tape-Format.md](https://github.com/tinue/PC-1403-Ref/blob/main/Shared/Tape-Format.md).
+
+The PC-1401 and PC-1402 write the same tape format with their own keyword codes.
+
+#### 5.2 Floppy (CE-140F)
+
+`SAVE "X:TEST"` and `SAVE M "X:CODE.BIN",…` write a 16-byte header and the payload. Numbers are low byte first:
+
+| Offset | Bytes | Content |
+|---|---|---|
+| `00` | 4 | `FF 20 00 00` |
+| `04` | 1 | type: `21` BASIC, `10` machine code |
+| `05` | 3 | machine code: length of the payload; BASIC: `000000` |
+| `08` | 2 | machine code: load address; BASIC: `0000` |
+| `0A` | 1 | `00` |
+| `0B` | 2 | machine code: run address; BASIC: `0000` |
+| `0D` | 3 | `00 00 0F` |
+
+The BASIC payload is the program with both end marks, `FF` lines `FF`. There is no checksum in the file.
+
+```text
+SAVE "X:TEST"
+FF 20 00 00 21 00 00 00 00 00 00 00 00 00 00 0F
+FF 00 0A 09 DE 22 48 45 4C 4C 4F 22 0D 00 14 04 C6 31 30 0D FF
+
+SAVE M "X:CODE.BIN",&8000,&8003
+FF 20 00 00 10 04 00 00 00 80 00 00 00 00 00 0F  20 21 22 23
+```
+
+`LOAD` takes `20` to `27` as the header's second byte. `SAVE "X:…",A` writes the listing without a header: lines
+end in CR LF and the file in `1A`.
+
+The PC-1403 talks to the drive over its 11-pin port in frames: a command, its parameters and an 8-bit sum, and the
+data in frames of 256 bytes, each with its sum. The drive checks the sums and stores only the file.
+
+The CE-140F needs the 11-pin port's IO1 and IO2 lines, which the PC-1360, PC-1403, PC-1425 and PC-1460 have and the
+PC-1401 and PC-1402 don't.
+
+#### 5.3 Serial
+
+The PC-1403 has no serial connector. Its ROM holds the PC-1460's serial code, but no BASIC command reaches it;
+only `LPRINT` and `LLIST` can print through it. On a PC-1460, `SAVE` in code B sends `FF`, the length − 1 (high byte
+first) and the program bytes, without a checksum.
+
+## Part II: Sharp-Data-Exchange's files
+
+### 6 The files Sharp-Data-Exchange reads and writes
+
+#### 6.1 Overview
+
+| File | Holds | Machines |
+|---|---|---|
+| `.bas` | a BASIC listing (text) | all |
+| `.bbas` | tokenized BASIC with a CE-158 or PC-1600 header | PC-1500, PC-1600 |
+| `.bin`, `.ce158.bin`, `.pc1600.bin` | machine code with a CE-158 or PC-1600 header | PC-1500, PC-1600 |
+| `.pure.bin` | machine code without a header | all |
+| `.tap` | a tape image: BASIC, machine code or `PRINT#` data | PC-1403 |
+| `.img` | tokenized lines without a header or end marks | all; `-d` names the machine |
+| PC-1403 disk file | the CE-140F file of [5.2](#52-floppy-ce-140f) | PC-1403 |
+| `.wav` | a cassette recording | all |
+| `.sdar`, `.bsdar` | the Reserve Area, as text or behind a CE-158 header | PC-1500 |
+| `.sdav`, `.bsdav` | variables, as text or behind a CE-158 header | PC-1500 |
+| `.floppy.yaml`, a folder | a Calc-U floppy image or host drive | PC-1600, PC-1403 |
+
+Sharp-Data-Exchange recognizes each kind by its content, not its name. `sde info` names what a file is:
+
+```text
+$ sde info TEST.BAS
+PC-1403 tokenized BASIC program, disk file (SAVE)
+  kind:         basic-pc1403
+  file size:    37 bytes
+  header:       PC-1403 disk header, 16 bytes
+  payload:      19 bytes
+  lines:        2
+```
+
+#### 6.2 The PC-1403 tape image (.tap)
+
+A `.tap` holds the bytes of one tape file without the lead-in, checksums included: the ID, the name block, the
+password or address block and the data with its end code. Each byte is stored with its first nibble on tape in the
+high half, so program bytes and checksums read as their values, and the name and the address block read
+nibble-swapped. It is the format of PocketTools' `bin2wav --tap` and of SharpManager. A `.tap` that
+Sharp-Data-Exchange writes from a listing has the same data bytes as the ROM's own `CSAVE`:
+
+```text
+$ sde convert -d pc1403 hello.bas
+Converted hello.bas -> hello.tap (tokenized, Pc1403)
+$ xxd hello.tap
+00000000: 7000 00f4 c4c4 5484 5f5c 000a 09de 2248  p.....T._\...."H
+00000010: 454c 4c4f 220d 0014 04c6 3130 0dff ffd8  ELLO".....10....
+```
+
+Sharp-Data-Exchange writes `00 00 00 00` for the 4 free bytes of the `CSAVE M` address block, and reads any value
+there. The other files in circulation for the PC-1403 (`.shc`, `.bin` with an `.ADR` file, Intel HEX) are compared
+in [PC-1403 file formats](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/PC-1403-File-Formats.md).
+
+#### 6.3 Headers Sharp-Data-Exchange writes
+
+A header Sharp-Data-Exchange makes holds what the receiving ROM reads, and zeros where the ROM's own header holds
+values that nobody reads back:
+
+| Header | Sharp-Data-Exchange writes | The ROM writes |
+|---|---|---|
+| CE-158, BASIC | load address `0000`, run address `0000` | the program start and end + 1 |
+| PC-1600 machine code taken off a tape | run address `FFFFFF` when none | `FFFF00` (`BSAVE`) |
+| PC-1403 `.tap`, machine code | `00 00 00 00` in the free bytes | leftover memory |
+
+The values that `CLOAD`, `LOAD` and `BLOAD` use are the same.
+
+### 7 How Sharp-Data-Exchange converts
+
+#### 7.1 The conversions
+
+`convert` turns a file into another form on your computer. `put` turns a file into the form its target takes:
+the serial header for a cable, a tape for an audio output, the disk file for a floppy image or a host drive.
+
+This diagram shows the forms of one BASIC program and the command that takes the listing to each. `convert`
+takes every one of them back to the listing.
+
+```mermaid
+flowchart LR
+    bas["listing .bas"] -- "convert" --> bbas[".bbas"]
+    bas -- "convert -d pc1403" --> tap[".tap"]
+    bas -- "convert -f img" --> img[".img"]
+    bas -- "convert -f wav" --> wav[".wav"]
+    bbas -- "put to a disk" --> disk["disk file"]
+    tap -- "put to a disk" --> disk
+```
+
+The full list:
+
+| From | Command | To |
+|---|---|---|
+| a listing | `convert` | `.bbas` (PC-1500, PC-1600) or `.tap` (PC-1403) |
+| a listing | `convert -f img` | `.img` |
+| `.bbas`, `.tap`, `.img`, a PC-1403 disk file | `convert` | a listing `.bas` |
+| machine code with a header: `.bin`, `.tap`, a PC-1403 disk file | `convert` | `.pure.bin`; the addresses are printed |
+| `.pure.bin` | `convert --start-address` | `.ce158.bin`, `.pc1600.bin` or `.tap`, by `-d` |
+| a cassette `.wav` | `convert` | each file on the tape (below) |
+| any program | `convert -f wav` | a cassette `.wav` |
+| any program, a `.wav` | `put <image>:<side>:` or `put <folder>` | the machine's disk file |
+
+A WAV's files come out as follows:
+
+| On the tape | Written as |
+|---|---|
+| BASIC, any machine | a listing `.bas` |
+| PC-1500 machine code | `.bin` with a CE-158 header |
+| PC-1600 machine code | `.bin` with a PC-1600 header |
+| PC-1403 machine code or `PRINT#` data | `.tap` |
+| PC-1500 Reserve Area | its text form `.sdar` |
+
+`convert` takes no `-f binary`: the direction follows from the content. To get tokenized BASIC from a tape, convert
+the listing it writes once more.
+
+#### 7.2 Examples
+
+A PC-1403 tape image goes onto a host drive as the file the ROM's own `SAVE` writes:
+
+```text
+$ sde put hello.tap host/
+hello.tap: PC-1403 BASIC → PC-1403 → host drive host/
+HELLO.BAS holds tokenized BASIC; BASIC is .BAS in both forms
+hello.tap -> HELLO.BAS (tokenized BASIC, 37 bytes)
+$ xxd host/HELLO.BAS
+00000000: ff20 0000 2100 0000 0000 0000 0000 000f  . ..!...........
+00000010: ff00 0a09 de22 4845 4c4c 4f22 0d00 1404  ....."HELLO"....
+00000020: c631 300d ff                             .10..
+```
+
+A PC-1600 program goes onto a disk unchanged, because the disk file is the serial file:
+
+```text
+$ sde put pc1600/hello.bbas host/
+pc1600/hello.bbas -> HELLO.BAS (stored as-is, 39 bytes)
+```
+
+Bare machine code gets the header of the machine `-d` names:
+
+```text
+$ sde convert -d pc1500 --start-address 8000 p.bin p-pc1500
+Converted p.bin -> p-pc1500.bin (CE-158 header added, load=0x8000)
+$ sde convert -d pc1600 --start-address 8000 p.bin p-pc1600
+Converted p.bin -> p-pc1600.bin (PC-1600 header added, load=0x008000)
+$ sde convert -d pc1403 --start-address 8000 p.bin p-pc1403
+Converted p.bin -> p-pc1403.tap (PC-1403 tape image, start=0x8000)
+```
+
+A PC-1500 file can't go onto a disk:
+
+```text
+$ sde put pc1500/hello.bbas host/
+error: pc1500/hello.bbas: a PC-1500 file; the PC-1500 has no disk drive
+```
+
+## Part III: Explanation
+
+### 8 Why the PC-1403 has a tape image
+
+The PC-1500 and the PC-1600 each have a file with a header that their own ROM writes: the CE-158 file and the
+PC-1600 file. Sharp-Data-Exchange keeps a program in that form, and the tape and the disk are other ways to carry
+it.
+
+The PC-1401 and PC-1402 have no such file. Their only way out is the cassette: no serial port, and no port for the
+CE-140F. The only bytes the ROM ever writes as a whole are the tape's, with the ID, the reversed name and the
+checksums. So whoever wanted to keep such a program as a file kept the tape bytes, and that is the `.tap`
+PocketTools defined. It is the native file of these machines because there is no other.
+
+The PC-1403 is a PC-1401 with the CE-140F's port. Its ROM writes a file with a 16-byte header to disk, laid out
+like the PC-1600's. For the PC-1403 the `.tap` is a choice, not a necessity: the disk file would serve as its
+binary form the way the PC-1600 file does. Sharp-Data-Exchange writes `.tap` for the PC-1403 because it also
+serves the PC-1401 and PC-1402, and because the programs in circulation come as `.tap`.
+
+### 9 Why only the tape carries checksums
+
+A cassette is the one link where nothing checks the bytes on the way. The recorder may lose a bit, and the
+computer learns of it only when it reads the tape again, perhaps years later. So the ROM writes checksums into the
+recording, and `CLOAD` compares them as it reads.
+
+The other links check at the time of the transfer. The serial port has parity and framing errors (the PC-1600
+stops with `ERROR 142`); the PC-1403 and the CE-140F add a sum to every frame and check it before the data goes
+anywhere. Once the bytes have arrived, they are right, and a checksum in the file would add nothing. That is why a
+serial or disk file is the payload behind its header and nothing more, and why Sharp-Data-Exchange accepts a tape
+only when every checksum on it matches.
+
+## Appendices
+
+### A Sources
+
+- PC-1600 and PC-1500: [PC-1600-Ref](https://github.com/tinue/PC-1600-Ref), `Data-Formats/` (tape and serial
+  formats) and `Storage/` (the file system and the floppy).
+- PC-1403: [PC-1403-Ref](https://github.com/tinue/PC-1403-Ref), `Shared/Tape-Format.md`, `Shared/11-Pin-Port.md`
+  (the CE-140F) and `Shared/15-Pin-Serial.md`.
+- BASIC keywords and tokens: [Sharp-BASIC-Ref](https://github.com/tinue/Sharp-BASIC-Ref).
+- The byte dumps in Part I: the ROMs running in Calc-U-1600 (PC-1500 with CE-150 and CE-158, PC-1600 with
+  CE-1600P and CE-1600F) and Calc-U-1403 (PC-1403H with CE-126P and CE-140F), the tapes decoded from their WAV
+  recordings.
+
+### B Words used in this manual
+
+| Word | Meaning |
+|---|---|
+| checksum | a value computed from the bytes before it, which the reader computes again to find damage |
+| end mark | the byte `FF` behind (on the PC-1403 also before) a BASIC program in memory |
+| header | the bytes before the payload that say what it is |
+| lead-in | the tone before a tape block, which the reader uses to find the block and its speed |
+| nibble | half a byte, 4 bits |
+| payload | the program's bytes behind the header |
+| tape image | a file with a tape file's bytes, checksums included, without the sound |
+| token | the code a BASIC keyword is stored as |

@@ -1694,6 +1694,10 @@ PC-1403 save it. Names there are 8.3 and upper case.
 
 ### 29 File formats
 
+How each machine writes a program to tape, serial and floppy, byte by byte, and how the formats convert into one
+another is in the
+[Formats Manual](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/formats.md).
+
 #### 29.1 BASIC listings
 
 A listing is Sharp BASIC as text, one line per line number, in UTF-8. Line ends may be LF, CR LF or CR. A listing

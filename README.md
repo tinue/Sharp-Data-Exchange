@@ -25,6 +25,8 @@ from the [releases page](https://github.com/tinue/Sharp-Data-Exchange/releases);
 - [Sharp-Data-Exchange Manual](docs/manual.md): install, tutorial, how-to guides for each machine, and the
   reference of every command, option and setting. The PDF is attached to each
   [release](https://github.com/tinue/Sharp-Data-Exchange/releases).
+- [Formats Manual](docs/formats.md): how each machine writes a program to tape, serial and floppy, with or
+  without header and checksums, and how Sharp-Data-Exchange converts between its files.
 - [Library guide](library.md): the C library `libsharpdx`, for embedding the conversions in your own program.
 - [Hardware notes](docs/HardwareNotes.md): the cables and adapters, with photos.
 - [Calc-U-Asm](https://github.com/tinue/Calc-U-Asm): the assembler that Sharp-Data-Exchange uses for `.asm`

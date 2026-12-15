@@ -7,6 +7,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [Unreleased]
 
 ## [1.1.0] - WIP
+- **Formats Manual** (`docs/formats.md`): how the PC-1500, PC-1600 and PC-1403 write a program to tape, serial and
+  floppy (headers, checksums, the ROMs' own bytes), and how Sharp-Data-Exchange converts between its files.
 
 ## [1.0.0] - 2026-12-14
 - **First stable release:** the C ABI and the Rust API stay compatible within a major version (library.md, *Versioning
