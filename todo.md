@@ -287,3 +287,12 @@ Kept on purpose: `prepare_disk_puts` repeats `check_disk_options`' PC-1500 rejec
       harness or delete it (and reword `diskfs/mod.rs`'s reference).
 - [ ] To decide: compatibility code (`pc1600emul.port`, the `yes` key, `computer_from_key("pc1600emul")`, floppy
       format versions 1–2): drop any in a release? sde is public.
+
+## 10. Pin cuasm by commit (ReleaseIt `read.commit`)
+
+ReleaseIt's `release train run --pre` pins sde to Calc-U-Asm's `-pre` tags. A `-pre` tag keeps its name when
+it is re-cut, so ReleaseIt needs the pinned commit to know whether the pin is still current. Without it, every
+`--pre` run re-runs `tools/pin-cuasm.sh` (`cargo update`, `cargo check`) on this Mac to be safe: only slower,
+it starts no extra CI. Cargo.lock already records the commit, so add it to the cuasm pin's `read` in release.yaml:
+`commit: 'Calc-U-Asm\?tag=[^#]+#([0-9a-f]+)'` and `commit_file: Cargo.lock`. Then `release pins` also flags a
+re-cut `-pre` as `MOVED`.
