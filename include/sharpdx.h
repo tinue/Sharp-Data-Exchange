@@ -213,7 +213,7 @@ typedef enum {
     /*
      PC-1360K / PC-1365K: the PC-1360, its tokenizer also knowing the kanji words.
      */
-    SDE_DEVICE_PC1360_K = 5,
+    SDE_DEVICE_PC1360K = 5,
 } SdeDevice;
 
 /*

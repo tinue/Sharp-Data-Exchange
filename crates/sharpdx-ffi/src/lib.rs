@@ -52,7 +52,7 @@ pub enum SdeDevice {
     /// image (`.tap`, `CSAVE` ID 72).
     Pc1360 = 4,
     /// PC-1360K / PC-1365K: the PC-1360, its tokenizer also knowing the kanji words.
-    Pc1360K = 5,
+    Pc1360k = 5,
 }
 
 /// Detected input content kind.
@@ -128,7 +128,7 @@ impl From<SdeDevice> for Device {
             SdeDevice::Pc1403 => Device::Pc1403,
             SdeDevice::Pc1401 => Device::Pc1401,
             SdeDevice::Pc1360 => Device::Pc1360,
-            SdeDevice::Pc1360K => Device::Pc1360K,
+            SdeDevice::Pc1360k => Device::Pc1360K,
         }
     }
 }

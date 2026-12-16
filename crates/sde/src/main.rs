@@ -15,7 +15,7 @@
 //! Computer over serial, or to/from a Calc-U-1600 floppy image; `sde dir`/`sde del` list
 //! and delete files on such an image.
 //!
-//! Cassette WAV files (PC-1500 + CE-150, PC-1600 + CE-1600P, PC-1403 + CE-126P) are read wherever a file is
+//! Cassette WAV files (PC-1500 + CE-150, PC-1600 + CE-1600P, PC-1403 / PC-1360 + CE-126P) are read wherever a file is
 //! (recognized by content), and written only with `-f wav`: `get -f wav` / `convert -f
 //! wav` write a WAV file, `put -f wav` plays the tape through the audio output.
 
@@ -64,7 +64,7 @@ enum Command {
         /// Output file. If omitted, written next to the input with the target extension.
         outfile: Option<String>,
         /// Keyword table + header flavor when tokenizing or adding a machine-code header
-        /// (ignored when de-tokenizing). `pc1403` writes a PC-1403 tape image (`.tap`).
+        /// (ignored when de-tokenizing). `pc1403` and `pc1360` write a tape image (`.tap`).
         /// Default: the first computer of the setting `device` (built in: pc1500).
         #[arg(short, long, value_enum)]
         device: Option<DeviceArg>,
@@ -107,7 +107,7 @@ enum Command {
         verbosity: VerbosityArgs,
     },
 
-    /// Receive from the Pocket Computer over serial or, for the PC-1403 (`-d pc1403`),
+    /// Receive from the Pocket Computer over serial or, for the PC-1403 and PC-1360 (`-d pc1403`),
     /// through the audio input (the tape is decoded while it plays), or copy files off a disk image
     /// (`sde get <image>.floppy.yaml:<A|B>:<NAME.EXT|pattern> [output]`) or a host drive
     /// (`sde get <folder>:<NAME.EXT|pattern> [output]`), and write them to files. To take
@@ -121,8 +121,8 @@ enum Command {
         args: Vec<String>,
         /// Serial: the computer when the port is not assigned to one (sets the baud rate;
         /// default: the first of the setting `device` with a serial port). A computer whose
-        /// link is audio (`pc1403`): record from the audio input. Disk image or host drive:
-        /// `pc1403` reads text files in the PC-1403's characters.
+        /// link is audio (`pc1403`, `pc1360`): record from the audio input. Disk image or host
+        /// drive: `pc1403` / `pc1360` reads text files in that computer's characters.
         #[arg(short, long, value_enum)]
         device: Option<DeviceArg>,
         /// Serial port or audio input: a name or an unambiguous part of one. Default: the
@@ -166,7 +166,7 @@ enum Command {
     /// Send a file to the Pocket Computer (over serial, to the emulator, or as a tape
     /// through the audio output: whichever link the computer has), or store files on a disk
     /// image (`sde put <file>... <image>.floppy.yaml:<A|B>:[NAME.EXT]`) or a host drive
-    /// (`sde put <file>... <dir>`), each for its own computer (PC-1600 or PC-1403). sde
+    /// (`sde put <file>... <dir>`), each for its own computer (PC-1600, PC-1403, PC-1360). sde
     /// decides the computer from the file and prints its decision. A cassette WAV input
     /// (`<tape.wav>[:NAME]`) is decoded first; an `.asm` source sent to the computer is
     /// assembled (cuasm) and its loadable file sent.
@@ -386,7 +386,7 @@ impl From<DeviceArg> for PocketDevice {
 enum FormatArg {
     Ascii,
     Binary,
-    /// A cassette tape (PC-1500: CE-150, PC-1600: CE-1600P, PC-1403: CE-126P).
+    /// A cassette tape (PC-1500: CE-150, PC-1600: CE-1600P, PC-1403 and PC-1360: CE-126P).
     Wav,
     /// `convert` only: the bare tokenized program lines, no header (`.img`, as
     /// PocketTools' bas2img writes them).
@@ -1487,7 +1487,7 @@ fn check_disk_options(
         device,
         Some(DeviceArg::Pc1500 | DeviceArg::Pc1500a | DeviceArg::Pc1500emul)
     ) {
-        bail!("the PC-1500 has no disk drive: floppy images and host drives are for the PC-1600 and the PC-1403");
+        bail!("the PC-1500 has no disk drive: floppy images and host drives are for the PC-1600, the PC-1403 and the PC-1360");
     }
     if port.is_some() || no_flowcontrol {
         bail!("--port and --no-flowcontrol do not apply to disk images");
