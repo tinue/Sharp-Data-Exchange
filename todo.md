@@ -40,6 +40,10 @@ support abbreviations. Same research as item 2, for the PC-1600:
 - [ ] Load assembly programs on both PC-1600 and PC-1500.
 - [ ] Clean/fix the serial setup on PC-1600 for both emulation (no flow control) and real
       hardware; store this information in an easy-to-reach location (real hardware: S2-Card).
+- [ ] PC-1360 on real hardware: `put`/`get` through a CE-126P, and a CE-140F disk (the emulator
+      checks are done).
+- [ ] PC-1475 and PC-1280: same tape IDs as the PC-1360 (72/76); add them once Sharp-BASIC-Ref
+      has their keyword tables.
 
 ## 5. Disk/card images: open items
 

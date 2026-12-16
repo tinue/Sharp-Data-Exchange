@@ -1,7 +1,7 @@
 # Sharp-Data-Exchange
 
 Sharp-Data-Exchange moves programs and files between your computer and a Sharp pocket computer: the PC-1500,
-PC-1500A, PC-1600, PC-1403 and PC-1403H. It sends and receives over a USB serial cable, through the Calc-U-1600
+PC-1500A, PC-1600, PC-1403, PC-1403H, PC-1360 and PC-1365. It sends and receives over a USB serial cable, through the Calc-U-1600
 emulator or as a cassette tape through your audio output and input. It also reads and writes the floppy images and
 host drives of the Calc-U emulators and cassette recordings, and it converts BASIC listings and machine code without
 a pocket computer. The command is `sde`, one program with no runtime to install, for macOS, Linux and Windows.

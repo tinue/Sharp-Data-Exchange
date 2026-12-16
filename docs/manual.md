@@ -3,7 +3,7 @@
 <!-- version -->
 
 Sharp-Data-Exchange moves programs and files between your computer and a Sharp pocket computer: the PC-1500,
-PC-1500A, PC-1600, PC-1403 and PC-1403H. It sends a program over a USB serial cable, to the Calc-U-1600 emulator or
+PC-1500A, PC-1600, PC-1403, PC-1403H, PC-1360 and PC-1365. It sends a program over a USB serial cable, to the Calc-U-1600 emulator or
 as a cassette tape through your audio output, and it receives one the same ways. It also reads and writes the floppy
 images and host drives of the Calc-U emulators, reads and writes cassette recordings, and converts BASIC listings
 and machine code on your computer without any pocket computer attached.
@@ -38,7 +38,7 @@ This manual covers the `sde` program. Related material lives elsewhere:
 - Part II: How-to guides.
   [4 Connect a PC-1500 or PC-1500A](#4-connect-a-pc-1500-or-pc-1500a) ·
   [5 Connect a PC-1600](#5-connect-a-pc-1600) ·
-  [6 Connect a PC-1403 or PC-1403H](#6-connect-a-pc-1403-or-pc-1403h) ·
+  [6 Connect a PC-1403 or a PC-1360](#6-connect-a-pc-1403-or-a-pc-1360) ·
   [7 Connect the Calc-U-1600 emulator](#7-connect-the-calc-u-1600-emulator) ·
   [8 Send a program to the pocket computer](#8-send-a-program-to-the-pocket-computer) ·
   [9 Receive a program from the pocket computer](#9-receive-a-program-from-the-pocket-computer) ·
@@ -203,11 +203,11 @@ ASCII BASIC listing
   lines:         3
   line numbers:  10–30
   line endings:  LF
-  tokenizes for: PC-1500, PC-1600, PC-1403
+  tokenizes for: PC-1500, PC-1600, PC-1403, PC-1360
   computer:      PC-1500 (setting device)
 ```
 
-The program uses only keywords that every machine knows, so it tokenizes for all three. Nothing in it says which
+The program uses only keywords that every machine knows, so it tokenizes for all four. Nothing in it says which
 machine it is for. The last line shows how Sharp-Data-Exchange settles that: the setting `device` lists the
 machines in order of preference, and its built-in order starts with the PC-1500
 ([Which pocket computer](#273-which-pocket-computer)).
@@ -353,7 +353,7 @@ serial cable or the emulator. With a CE-158X plugged in, the same command withou
 
 - To send programs to your own machine, start with the guide for it:
   [PC-1500](#4-connect-a-pc-1500-or-pc-1500a), [PC-1600](#5-connect-a-pc-1600),
-  [PC-1403](#6-connect-a-pc-1403-or-pc-1403h) or [the emulator](#7-connect-the-calc-u-1600-emulator).
+  [PC-1403](#6-connect-a-pc-1403-or-a-pc-1360) or [the emulator](#7-connect-the-calc-u-1600-emulator).
 - To make Sharp-Data-Exchange prefer your machine, see
   [Set Sharp-Data-Exchange up for your computers](#16-set-sharp-data-exchange-up-for-your-computers).
 - To understand each part of the decision line, see
@@ -419,10 +419,10 @@ If your cable has no RTS and CTS wires, use `--no-flowcontrol` on every transfer
 `pc1600.no-flowcontrol = true`) and type `SNDSTAT "COM1:",28,0` instead of the last line. The reason is in
 [Why the PC-1600 transfer waits for RTS/CTS](#36-why-the-pc-1600-transfer-waits-for-rtscts).
 
-### 6 Connect a PC-1403 or PC-1403H
+### 6 Connect a PC-1403 or a PC-1360
 
-The PC-1403 has no serial interface that Sharp-Data-Exchange can use. It loads and saves programs on tape, through
-the CE-126P printer and cassette interface, and Sharp-Data-Exchange plays and records that tape through your
+The PC-1403, PC-1403H, PC-1360 and PC-1365 have no serial interface that Sharp-Data-Exchange can use. They load and
+save programs on tape, through the CE-126P printer and cassette interface, and Sharp-Data-Exchange plays and records that tape through your
 computer's audio output and input.
 
 1. **To send:** connect your headphone output to the CE-126P's tape input, the plug that normally goes into the
@@ -442,7 +442,7 @@ devices by the names the sound settings show. A "Monitor of …" input is the so
 Without a sound server it uses ALSA and lists the ALSA device descriptions. On Windows the devices have the names
 of the sound settings.
 
-The PC-1403 also reads and writes floppy disks with the CE-140F. In the Calc-U-1403 emulator those are floppy
+Both machines also read and write floppy disks with the CE-140F. In the Calc-U-1403 emulator those are floppy
 images: see [Put files on a floppy image](#12-put-files-on-a-floppy-image).
 
 ### 7 Connect the Calc-U-1600 emulator
@@ -506,7 +506,7 @@ The load command depends on the machine and the file:
 |---|---|---|---|
 | PC-1500, CE-158X | `CLOAD` | `CLOADa` | `CLOADM` |
 | PC-1600, serial | `LOAD "COM1:"` | `LOAD "COM1:"` | `BLOAD "COM1:"` |
-| PC-1403, tape | `CLOAD` | — | `CLOAD M` |
+| PC-1403, PC-1360, tape | `CLOAD` | — | `CLOAD M` |
 
 If the decision line names the wrong machine, add `-d` for this command
 (`sde put hello.bas -d pc1600`), or change the setting `device` for good
@@ -545,10 +545,10 @@ header has no name, the file is `unnamed.<ext>` and a warning says so.
 With two USB serial ports plugged in and none assigned to a machine, `sde get` stops and asks for `--port`. It
 never falls back to the audio input.
 
-**From a PC-1403:** name the machine, so that Sharp-Data-Exchange listens on the audio input.
+**From a PC-1403 or a PC-1360:** name the machine, so that Sharp-Data-Exchange listens on the audio input.
 
-1. Run `sde get -d pc1403`. It prints `Waiting for the tape on "<input>" (PC-1403) …`.
-2. On the PC-1403, type `CSAVE` (`CSAVE M <start>,<end>` for machine code, `PRINT#` for data).
+1. Run `sde get -d pc1403` (or `-d pc1360`). It prints `Waiting for the tape on "<input>" (PC-1403) …`.
+2. On the pocket computer, type `CSAVE` (`CSAVE M <start>,<end>` for machine code, `PRINT#` for data).
 3. Sharp-Data-Exchange decodes the tape while it plays and writes the file as soon as the last byte has arrived.
 
 There is no level to set: Sharp-Data-Exchange measures the signal on the tape's lead-in tone. It warns when the
@@ -687,8 +687,9 @@ a file named `<name>.floppy.yaml`. The same image works in both. Each side, `A` 
 4. Insert the disk in the emulator and load the program: `LOAD "X:HELLO.BAS"` on the PC-1600.
 
 Each file is stored for its own machine, as that machine saves it. A listing with a PC-1403 keyword is tokenized for
-the PC-1403; one with only common keywords goes to the machine the setting `device` prefers among the PC-1600 and
-the PC-1403. A file only loads on the machine it was made for.
+the PC-1403, one with a PC-1360 keyword for the PC-1360; one with only common keywords goes to the machine the
+setting `device` prefers among the PC-1600, the PC-1403 and the PC-1360. A file only loads on the machine it was
+made for.
 
 To store under another name, add it after the side: `sde put hello.bas Progs.floppy.yaml:A:HI.BAS`. To replace
 a file, add `--force`. Machine code without a header needs `--start-address`, as in
@@ -724,10 +725,10 @@ exceed.
 
    ```text
    globe.bas: BASIC listing → PC-1600 (keywords: CLS, PSET, LLINE) → host drive s3/
-     keywords: CLS, PSET, LLINE rules out PC-1403 (the listing uses CLS, PSET, LLINE)
+     keywords: CLS, PSET, LLINE rules out PC-1403, PC-1360 (the listing uses CLS, PSET, LLINE, …)
    GLOBE.BAS holds tokenized BASIC; BASIC is .BAS in both forms
    …
-   globe.bas -> GLOBE.BAS (tokenized BASIC, 54 bytes)
+   globe.bas -> GLOBE.BAS (tokenized BASIC, 62 bytes)
    hello.bas -> HELLO.BAS (tokenized BASIC, 51 bytes)
    ```
 
@@ -754,8 +755,8 @@ through your audio output, so these machines need no serial cable.
 
 If loading fails, lower the volume a little and try again. A PC-1600 listing (one with a PC-1600 keyword, or with
 `-d pc1600`) becomes a CE-1600P tape. To make tape the PC-1600's normal link:
-`sde config set pc1600.link audio`. A PC-1403 program plays as a tape without `-f wav`, because tape is the
-PC-1403's only link.
+`sde config set pc1600.link audio`. A PC-1403 or PC-1360 program plays as a tape without `-f wav`, because tape is
+the only link of these machines.
 
 To keep the tape as a file instead, use `sde convert lander.bas -f wav`. The tape options (`--leader`, `--name`,
 `--sample-rate`) are in [Options](#25-options).
@@ -855,7 +856,7 @@ sde convert -v prog.bin p2.bin --start-address 38C5
 
 ```text
 prog.bin: binary data, no header → PC-1500 (setting device)
-  PC-1500, PC-1600, PC-1403 fit; the setting device (pc1500, pc1600, pc1403) picks PC-1500
+  PC-1500, PC-1600, PC-1403, PC-1360 fit; the setting device (pc1500, pc1600, …) picks PC-1500
 Read 7 bytes from prog.bin
 Detected content: unrecognized content
 No header; treating the input as machine code (--start-address)
@@ -936,11 +937,11 @@ What `put` sends, by what the file holds:
 | a cassette WAV (`<tape.wav>[:NAME]`), a PC-1500 or PC-1600 tape image | the file on the tape; with several files, name one (as a tape, a WAV is played as recorded, an image freshly encoded) |
 | an assembly source (`.asm`) | its loadable file ([Assembly sources](#214-assembly-sources)) |
 
-Over the audio link, the PC-1403's or with `-f wav`, the file is played as a tape. A WAV file is played as
+Over the audio link, the PC-1403's and the PC-1360's, or with `-f wav`, the file is played as a tape. A WAV file is played as
 recorded, resampled to the output; `--clean` plays a freshly encoded copy instead.
 
 **On a floppy image or a host drive**, each file is stored as its machine saves it, for the machine found from the
-file (the PC-1600 or the PC-1403; the PC-1500 has no disk drive):
+file (the PC-1600, the PC-1403 or the PC-1360; the PC-1500 has no disk drive):
 
 | The file is | Stored as |
 |---|---|
@@ -1047,10 +1048,10 @@ holds.
 
 | The input is | `convert` writes |
 |---|---|
-| a BASIC listing | the tokenized program for the machine Sharp-Data-Exchange decides on: `.bbas` with a CE-158 or PC-1600 header, or a PC-1403 tape image `.tap` |
+| a BASIC listing | the tokenized program for the machine Sharp-Data-Exchange decides on: `.bbas` with a CE-158 or PC-1600 header, or a PC-1403 or PC-1360 tape image `.tap` |
 | a BASIC listing, with `-f img` | the bare program lines without a header, `.img` |
 | any program or a cassette WAV, with `-f tap` | a tape image `.tap` for each file, for the machine Sharp-Data-Exchange decides on |
-| tokenized BASIC with a header, a `.tap` with BASIC, a PC-1403 disk file, bare lines (`.img`) | the listing, `.bas` |
+| tokenized BASIC with a header, a `.tap` with BASIC, a PC-1403 or PC-1360 disk file, bare lines (`.img`) | the listing, `.bas` |
 | a PC-1500 or PC-1600 `.tap` with machine code | the machine code with its header, `.bin` |
 | machine code with a header | the bare bytes, `NAME.pure.bin`; the load and run addresses are printed |
 | bytes without a header, with `--start-address` | machine code with a header: `NAME.ce158.bin`, `NAME.pc1600.bin` or `NAME.tap` |
@@ -1095,7 +1096,7 @@ writes the program's bytes, and make the loadable file of its `.machine` from th
 
 | `.machine` | Loadable file |
 |---|---|
-| `pc1401`, `pc1402`, `pc1403`, `pc1403h`, `pc1421` | `X.tap`, a `CSAVE M` tape image |
+| `pc1401`, `pc1402`, `pc1403`, `pc1403h`, `pc1421`, `pc1360`, `pc1360k`, `pc1365`, `pc1365k` | `X.tap`, a `CSAVE M` tape image |
 | `pc1500`, `pc1500a`; `pc1600` with `.cpu lh5801` or `lh5803` | `X.ce158.bin`, CE-158 header and code |
 | `pc1600` with `.cpu z80` or `z80u` | `X.pc1600.bin`, PC-1600 header and code |
 
@@ -1110,7 +1111,8 @@ writes the program's bytes, and make the loadable file of its `.machine` from th
 - An include that names the machine's ROM routines (`.include "PC1500.inc"`, `PC1403.inc`, …) assembles without
   `-I`: the assembler holds those files. A file of the same name beside the source wins.
 - After a `put`, the source's `.usage` lines say how to start the program, with values filled in: `{expr}` in hex,
-  `{expr:d}` in decimal. Without `.usage`, a PC-1403 program gets `To start it, type CALL &XXXX` from `.entry`.
+  `{expr:d}` in decimal. Without `.usage`, a PC-1403 or PC-1360 program gets `To start it, type CALL &XXXX` from
+  `.entry`.
 - Diagnostics are printed as the assembler prints them. On an error nothing is written or sent, and the exit status
   is 1. A source without `.machine` is an error, because it has no loadable file: assemble it with `cuasm` and add
   a header with `sde convert --start-address`.
@@ -1129,6 +1131,25 @@ emulator:
 - `DATA` is tokenized. `√` and `π` become the characters `FC` and `FB`.
 - One `:` after the line number is dropped. Lines are sorted, and a line number alone deletes its line.
 - A character the PC-1403 doesn't have is an error.
+
+#### 21.6 The PC-1360 tokenizer
+
+`-d pc1360` tokenizes as the PC-1360's ROM does when you type a line, checked byte for byte against the ROM in
+Calc-U-1403. Every keyword is two bytes, `FE` and a code: `PRINT` is `FE 60`.
+
+- Abbreviations follow the ROM's table order, and there is no longest match, as on the PC-1403.
+- Spaces outside strings are dropped, those inside a keyword too: `P R I N T` is `PRINT`, `OPEN $` is `OPEN$`.
+  Every space after `REM` is dropped as well.
+- Lower case is never a keyword and stays lower case: `print` is five letters.
+- A line number after `GOTO`, `GOSUB`, `THEN`, `RESTORE`, `ARUN` and `AUTOGOTO` is stored as a number (`1F`, then
+  two bytes), and after `GOTO` and `GOSUB` also each one after a `,` (`ON A GOTO 10,20`). It must be 1 to 65279 and
+  end the statement or stand before a `,`; `GOTO 10+1` and `GOTO 0` stay digits. A listing shows the number in
+  decimal again.
+- A line holds at most 78 bytes after tokenizing; a longer one is an error, as on the ROM (`ERROR 3`).
+- The kanji words (`KLEN`, `KMID$`, `KLEFT$`, `KRIGHT$`, `JIS$`, `AKCNV$`, `KACNV$`, `WIDTH`) become keywords only
+  with `-d pc1360k` or `-d pc1365k`. With `-d pc1360`, `KLEN` is the letter `K` and `LEN`. A listing always names them.
+- `√` and `π` become the characters `FC` and `FB`. One `:` after the line number is dropped; lines are sorted, and a
+  line number alone deletes its line. A character the PC-1360 doesn't have is an error.
 
 The PC-1500 tokenizer expands the dotted abbreviations the PC-1500 accepts (`P.` for `PRINT`, `GOS.` for `GOSUB`).
 
@@ -1150,13 +1171,14 @@ sde info [-v] <file>
 | `PC-1500 tokenized BASIC program, CE-158 header`, `PC-1600 tokenized BASIC program, PC-1600 header` | header, name (CE-158), payload size, number of lines, line numbers |
 | `LH5801 machine code, CE-158 header`, `Z80 (SC7852) machine code, PC-1600 header` | header, name (CE-158), load, end and run address (PC-1600 with the bank), payload size |
 | `PC-1403 tokenized BASIC program, PC-1403 tape image`, `SC61860 machine code, PC-1403 tape image (CSAVE M)`, `PC-1403 variables saved by PRINT#, PC-1403 tape image` | name, tape ID, password, payload size; lines (BASIC); load and end address and the four header bytes whose meaning isn't settled (machine code); the blocks (`PRINT#`) |
-| `PC-1403 tokenized BASIC program, disk file (SAVE)`, `SC61860 machine code, PC-1403 disk file (SAVE M)` | payload size, lines; load, end and entry address |
+| `PC-1360 tokenized BASIC program, PC-1360 tape image` | as for the PC-1403; a PC-1360 `CSAVE M` or `PRINT#` tape is the PC-1403's and is named so |
+| `PC-1403 tokenized BASIC program, disk file (SAVE)`, `SC61860 machine code, PC-1403 disk file (SAVE M)`, and the same with PC-1360 | payload size, lines; load, end and entry address |
 | `ASCII BASIC listing` | lines, line numbers, line endings, `1A` end mark, the machines it tokenizes for, the machine Sharp-Data-Exchange decides on and how |
 | `Reserve Area, CE-158 header`, `Reserve Area, SDAR text` | name, number of assigned keys |
 | `Variables, CE-158 header`, `Variables, SDAV text` | name, number of variables |
 | `Plain text` | lines, line endings, `1A` end mark |
 | `probably LH5801 machine code, no header (heuristic)`, `probably Z80 (SC7852) machine code, no header (heuristic)`, `binary data, no header; CPU not recognized` | size |
-| `PC-1500 (CE-150) cassette WAV: …`, `PC-1600 (CE-1600P, MODE 0) cassette WAV: …`, `PC-1403 (CE-126P) cassette WAV: …` | sample rate, bits, channels, length, level; for one file, the tape speed, the save date (PC-1600) and the details of its content; for several, one line per file |
+| `PC-1500 (CE-150) cassette WAV: …`, `PC-1600 (CE-1600P, MODE 0) cassette WAV: …`, `PC-1403 (CE-126P) cassette WAV: …`, `PC-1360 (CE-126P) cassette WAV: …` (a PC-1360 BASIC file first) | sample rate, bits, channels, length, level; for one file, the tape speed, the save date (PC-1600) and the details of its content; for several, one line per file |
 | `PC-1500 (CE-150) tape image: …`, `PC-1600 (CE-1600P, MODE 0) tape image: …` | size; for one file, the save date (PC-1600) and the details of its content; for several, one line per file |
 | `WAV file, no PC-1500 / PC-1600 tape signal found` (no PC-1403 signal either), `… cassette WAV, no file decoded safely` | the audio facts |
 | `WAV file, not readable` | the reason, as a `warning:` |
@@ -1269,13 +1291,16 @@ machine.
 | `pc1500a` | PC-1500A, treated as a PC-1500 |
 | `pc1600` | PC-1600 |
 | `pc1403` | PC-1403 and PC-1403H |
+| `pc1360` | PC-1360 |
+| `pc1365` | PC-1365, treated as a PC-1360 |
+| `pc1360k`, `pc1365k` | PC-1360K and PC-1365K: a PC-1360 whose tokenizer also knows the kanji words (`KLEN`, `KMID$`, `JIS$`, …) |
 | `pc1600emul` | the PC-1600 in Calc-U-1600, through its RS-232C socket |
 | `pc1500emul` | the PC-1500 in Calc-U-1600, through the CE-158 socket; also a PC-1600 there with its CE-158 |
 
 `-d` that contradicts a header is an error. `put` and `convert` use it for the keyword table and the header when
 they tokenize or add a header; `convert` also reads bare program lines (`.img`) with it. `get` uses it for the
 baud rate, and, for a machine whose first link is audio, to listen on the audio input. On a floppy image or host
-drive, `get -d pc1403` reads text in the PC-1403's characters. Default: found from the file
+drive, `get -d pc1403` and `get -d pc1360` read text in that machine's characters. Default: found from the file
 ([Which pocket computer](#273-which-pocket-computer)). The setting `device` is not the same thing: it is the order
 of preference among the machines the file leaves possible.
 
@@ -1430,7 +1455,7 @@ A PC-1500A also takes the PC-1500's keys: `pc1500a.eol`, else `pc1500.eol`, else
 
 | Setting | Values | Built-in | Per machine |
 |---|---|---|---|
-| `device` | a list of `pc1500`, `pc1500a`, `pc1600`, `pc1403` | `pc1500, pc1600, pc1403` | no |
+| `device` | a list of `pc1500`, `pc1500a`, `pc1600`, `pc1403`, `pc1360`, `pc1360k`, `pc1365`, `pc1365k` | `pc1500, pc1600, pc1403, pc1360` | no |
 | `link` | a list of `serial`, `emulator`, `audio` | per machine | yes |
 | `port` | a serial port name, or a part of one | automatic | yes |
 | `emulator.dir` | the folder of Calc-U-1600's sockets | `~/Calc-U-1600` | no |
@@ -1453,7 +1478,7 @@ A PC-1500A also takes the PC-1500's keys: `pc1500a.eol`, else `pc1500.eol`, else
 - `device` is the order of preference: when several machines fit a file, the first one in this list that is
   still possible wins. It never contradicts a file.
 - `link` is the order of links for a machine. The built-in order is `serial, emulator` for the PC-1500 and the
-  PC-1600, and `audio` for the PC-1403.
+  PC-1600, and `audio` for the PC-1403 and the PC-1360.
 - `true` and `false` may also be written `yes`/`no`, `on`/`off` or `1`/`0`. Words are stored in lower case, and lists
   as `a, b, c`.
 - These options are not settings: `--start-address`, `--run-address`, `--raw`, `--force`, `--name`, `-I`
@@ -1594,15 +1619,18 @@ being tokenized. A `.txt` file stays text even when it looks like a listing; `-f
 
 #### 27.3 Which pocket computer
 
-The machines are the PC-1500, the PC-1600 and the PC-1403. The PC-1500A counts as a PC-1500, and the PC-1403H as a
-PC-1403.
+The machines are the PC-1500, the PC-1600, the PC-1403 and the PC-1360. The PC-1500A counts as a PC-1500, the
+PC-1403H as a PC-1403, and the PC-1365 as a PC-1360. The PC-1360K and PC-1365K differ from the PC-1360 only in the
+kanji keywords their tokenizer knows: Sharp-Data-Exchange uses them only when `-d` names them.
 
 ```mermaid
 flowchart TD
-    all["PC-1500 · PC-1600 · PC-1403"] --> h{"Header or<br/>tape format?"}
+    all["PC-1500 · PC-1600 · PC-1403 · PC-1360"] --> h{"Header or<br/>tape ID?"}
     h -- "CE-158 header" --> p15["PC-1500"]
     h -- "PC-1600 header" --> p16["PC-1600"]
-    h -- "PC-1403 tape" --> p14["PC-1403"]
+    h -- "tape ID 70, 71<br/>disk header FF 20" --> p14["PC-1403"]
+    h -- "tape ID 72, 73<br/>disk header FF 30" --> p13["PC-1360"]
+    h -- "tape ID 74, 76" --> both["PC-1403 or PC-1360:<br/>the first of the setting device"]
     h -- none --> clues["Clues rule<br/>machines out"]
     clues --> left{"How many<br/>are left?"}
     left -- one --> use["that machine"]
@@ -1614,27 +1642,31 @@ The clues, each of which can be switched off with `detect.device`:
 | Clue | Applies to | Rules out |
 |---|---|---|
 | `keywords` | listings | every machine that doesn't know a keyword the listing uses; strings, `REM` and `DATA` are skipped, and only upper-case words count |
-| `characters` | listings | every machine that can't show a character; `√`, `π` and `♠` exist only on the PC-1403 |
-| `structure` | bare program lines (`.img`) | every dialect whose token format the lines don't follow: one-byte tokens (PC-1403) or two-byte tokens (PC-1500, PC-1600) |
-| `ports` | `put`, `get` | every machine whose link isn't there: no serial port and no socket rules out the PC-1500 and PC-1600; one socket alone, or a port assigned to one of the two, rules out the other. The PC-1403 always stays, because an audio output is always there |
-| `cpu` (off by default) | machine code without a header | Z80 code rules out the PC-1500 and the PC-1403, LH5801 code the PC-1403; a guess, so it is off unless you turn it on |
+| `characters` | listings | every machine that can't show a character; `√` and `π` exist only on the PC-1403 and the PC-1360, `♠` only on the PC-1403 |
+| `structure` | bare program lines (`.img`) | every dialect whose token format the lines don't follow: one-byte tokens (PC-1403), `FE` and a code (PC-1360), or two-byte tokens (PC-1500, PC-1600) |
+| `ports` | `put`, `get` | every machine whose link isn't there: no serial port and no socket rules out the PC-1500 and PC-1600; one socket alone, or a port assigned to one of the two, rules out the other. The PC-1403 and the PC-1360 always stay, because an audio output is always there |
+| `cpu` (off by default) | machine code without a header | Z80 code rules out every machine but the PC-1600, LH5801 code the PC-1403 and the PC-1360; a guess, so it is off unless you turn it on |
 
 What the keywords show:
 
 | The listing uses | Result |
 |---|---|
-| a PC-1600-only keyword (`PSET`, `LLINE`, `ELSE`, `INSTR`, `HEX$`, `TIME$`, `KEY`, `MOD`, …) | PC-1600 |
+| a PC-1600-only keyword (`ELSE`, `INSTR`, `HEX$`, `TIME$`, `KEY`, `MOD`, …) | PC-1600 |
+| a PC-1360-only keyword (`CIRCLE`, `PAINT`, `CROTATE`, `LTEXT`, `AUTOGOTO`, `OPEN$`) | PC-1360 |
+| a keyword of the PC-1600 and the PC-1360 (`PSET`, `PRESET`, `LLINE`, `ERASE`) | PC-1600 or PC-1360 |
 | a PC-1403-only keyword (`DECI`, `HEX`, `FACT`, `POL`, `REC`, `TEN`, …) | PC-1403 |
-| a keyword the PC-1403 lacks (`CLS`, `CURSOR`, `GPRINT`, `LINE`, `TAB`, …) | PC-1500 or PC-1600 |
-| only common keywords (`PRINT`, `GOTO`, `FOR`, …) | any of the three |
+| a keyword the PC-1403 lacks (`CLS`, `CURSOR`, `GPRINT`, `LINE`, …) | PC-1500, PC-1600 or PC-1360 |
+| a keyword only the PC-1500 and the PC-1600 have (`TAB`, `ERROR`, `TIME`, `ROTATE`, …) | PC-1500 or PC-1600 |
+| only common keywords (`PRINT`, `GOTO`, `FOR`, …) | any of the four |
 
 Keywords can't tell a PC-1500 program from a PC-1600 program, because the PC-1600 knows almost every PC-1500 keyword.
 Then the setting `device` decides. If it names none of the machines left, Sharp-Data-Exchange stops:
 `several pocket computers fit (…), and the setting device (…) names none of them`.
 
 The `ports` clue explains a result that surprises at first: with no USB serial cable plugged in and no emulator
-running, only the PC-1403 is reachable, because an audio output is always there. A listing with common keywords then
-goes to the PC-1403, and the decision line says `PC-1403 (port)`.
+running, only the PC-1403 and the PC-1360 are reachable, because an audio output is always there. A listing with
+common keywords then goes to the first of the two in the setting `device`, the PC-1403 by default, and the decision
+line says `PC-1403 (setting device)`.
 
 #### 27.4 Which link and which port
 
@@ -1644,7 +1676,7 @@ Each machine has a list of links, and Sharp-Data-Exchange uses the first one tha
 |---|---|---|
 | PC-1500, PC-1500A | serial, emulator | serial: a USB serial port is plugged in; emulator: Calc-U-1600's CE-158 socket exists |
 | PC-1600 | serial, emulator | serial: a USB serial port is plugged in; emulator: Calc-U-1600's RS-232C socket exists |
-| PC-1403 | audio | always |
+| PC-1403, PC-1360 | audio | always |
 
 The setting `link` changes the list for a machine. A floppy image or a host drive as the target replaces the list,
 and so does `-f wav`, which plays a tape for any machine.
@@ -1696,8 +1728,8 @@ When Sharp-Data-Exchange names a file it writes, it uses one convention everywhe
 | data that isn't recognized | — | `.bin` |
 | a cassette recording | — | `.wav` |
 
-On a disk, a floppy image or a host drive, BASIC is `NAME.BAS` in both forms, because that is how the PC-1600 and the
-PC-1403 save it. Names there are 8.3 and upper case.
+On a disk, a floppy image or a host drive, BASIC is `NAME.BAS` in both forms, because that is how the PC-1600, the
+PC-1403 and the PC-1360 save it. Names there are 8.3 and upper case.
 
 ### 29 File formats
 
@@ -1724,7 +1756,7 @@ up when a `#SEGMENT` line restarts them.
 
 #### 29.2 Headers
 
-A program the PC-1500 or PC-1600 sends over serial, and a file on a PC-1600 or PC-1403 disk, starts with a
+A program the PC-1500 or PC-1600 sends over serial, and a file on a PC-1600, PC-1403 or PC-1360 disk, starts with a
 header:
 
 - **CE-158 header**, 27 bytes, PC-1500 and PC-1500A. It holds the type (BASIC, machine code, Reserve Area,
@@ -1735,6 +1767,9 @@ header:
 - **PC-1403 disk header**, 16 bytes, as the PC-1403's ROM saves a file on the CE-140F (checked byte for byte
   against the ROM in Calc-U-1403). `SAVE` writes `FF 20 …` and the tokenized program; `SAVE …,A` the listing with
   CR LF and a final `1A`; `SAVE M` the machine code with its header.
+- **PC-1360 disk header**, the PC-1403's with `30` in its second byte: `SAVE` writes `FF 30 …`. The PC-1360 loads
+  only these (`LOAD` stops a PC-1403 file with `ERROR 9`), and the PC-1403 only its own, so each disk file loads only
+  on the machine that wrote it (checked against the PC-1360's ROM in Calc-U-1403).
 
 `get` keeps the header in a binary file, so the file can be sent back unchanged. A PC-1600 file on a disk is the
 file the serial port sends, header included.
@@ -1750,17 +1785,19 @@ Two forms have no header:
 A tape image (`.tap`) holds what a cassette holds, as bytes instead of sound: the bytes of one file in the order
 they are recorded, from the file's first byte to its last, with the ID or header, the name, the end mark and every
 checksum. The lead-in, the pauses and the single bits that mark a block's start and end are left out. It is the
-format PocketTools defines (`bin2wav --tap`, `wav2bin --type=tap`), for all three machines:
+format PocketTools defines (`bin2wav --tap`, `wav2bin --type=tap`), for every machine:
 
 | Machine | One file byte holds | The image |
 |---|---|---|
 | PC-1500 | one nibble as `F0`–`FF` (`F0` + the nibble), as recorded: the low nibble of a byte first | the ID nibble `A`, the 40-byte header and its checksum, the data with its checksums, the end byte `55` |
 | PC-1600 | one byte | the 48-byte header and its checksum, then the data and its checksum |
-| PC-1403 | one byte, the nibble recorded first in the high half | the ID, the name, the password or address block, the data with its checksums, `FF FF` and the last checksum |
+| PC-1403, PC-1360 | one byte, the nibble recorded first in the high half | the ID, the name, the password or address block, the data with its checksums, `FF FF` and the last checksum |
 
 A tape image is a complete program: it holds a header like the other files, and its checksums besides.
-Sharp-Data-Exchange reads BASIC and machine code from every machine's image, and the PC-1403's `PRINT#` data;
-`convert -f tap` writes one. `CSAVE "TEST"` of `10 PRINT "HELLO"` / `20 GOTO 10` on a PC-1500 begins and ends:
+Sharp-Data-Exchange reads BASIC and machine code from every machine's image, and the `PRINT#` data of the PC-1403
+and the PC-1360; `convert -f tap` writes one. The PC-1360 writes the PC-1403's tapes with its own IDs for BASIC, `72`
+(`70` on the PC-1403) and `73` with a password (`71`); its `CSAVE M` (`76`) and `PRINT#` (`74`) tapes are the
+PC-1403's, byte for byte, and load on either machine. `CSAVE "TEST"` of `10 PRINT "HELLO"` / `20 GOTO 10` on a PC-1500 begins and ends:
 
 ```text
 FA F0 F1 F1 F1 F2 F1 F3 F1 F4 F1 F5 F1 F6 F1 F7 F1 F1 F0 F4 F5 ...
@@ -1775,7 +1812,8 @@ The PC-1403 formats in circulation are compared in
 Text is UTF-8 whose characters all exist in the Sharp character set, which Sharp-Data-Exchange treats as IBM code
 page 437: an assembler source, a configuration file. On the PC-1600 and its disks such a file is an "ASCII file":
 no header, CR LF line ends and a final `1A`. A character with no counterpart in the Sharp set is an error that names
-its line and column. On the PC-1403, text uses the PC-1403's characters (√, π, ♠ …).
+its line and column. On the PC-1403, text uses the PC-1403's characters (√, π, ♠ …); on the PC-1360, ASCII and √
+and π.
 
 #### 29.5 Reserve Area (SDAR)
 
@@ -1849,7 +1887,7 @@ Sharp's.
 
 ### 30 Cassette WAV files
 
-The CE-150 (PC-1500, PC-1500A), the CE-1600P (PC-1600 in `MODE 0`) and the CE-126P (PC-1403) save programs to
+The CE-150 (PC-1500, PC-1500A), the CE-1600P (PC-1600 in `MODE 0`) and the CE-126P (PC-1403, PC-1360) save programs to
 cassette, and a recording of such a tape is a WAV file. Sharp-Data-Exchange recognizes one by its content wherever it
 reads a file, whatever its name. It writes one only with `-f wav`.
 
@@ -1862,13 +1900,13 @@ reads a file, whatever its name. It writes one only with `-f wav`.
 A file is accepted only when every checksum on the tape matches. A damaged file is reported as a `warning:` with
 its position on the tape, never half read.
 
-**Reading supports** BASIC programs and machine code from all three machines, the PC-1500's Reserve Area, and the
-PC-1403's `PRINT#` data (kept as a `.tap` tape image). PC-1500 `DAT` and `DEF` files and PC-1600 ASCII and data
+**Reading supports** BASIC programs and machine code from every machine, the PC-1500's Reserve Area, and the
+`PRINT#` data of the PC-1403 and the PC-1360 (kept as a `.tap` tape image). PC-1500 `DAT` and `DEF` files and PC-1600 ASCII and data
 files are recognized and reported, not converted.
 
 **Writing** produces phase-continuous tones at the nominal frequencies, with the ROM's own framing, as 16-bit mono
 at 48 kHz (`--sample-rate`). The ROMs write a long lead-in tone, about 8 s on the PC-1500; Sharp-Data-Exchange
-writes about 2 s (PC-1500, PC-1403) or 3 s (PC-1600), enough for `CLOAD` with the recorder on remote control. `--leader`
+writes about 2 s (PC-1500, PC-1403, PC-1360) or 3 s (PC-1600), enough for `CLOAD` with the recorder on remote control. `--leader`
 sets any length, and `--leader rom` the original one. The tape format follows the machine Sharp-Data-Exchange
 decides on. A PC-1600 in `MODE 1` reads PC-1500 tapes, which Sharp-Data-Exchange writes with `-d pc1500`.
 
@@ -1923,22 +1961,25 @@ Give both values to `RCVSTAT` and `SNDSTAT`. An omitted value is not "none" but 
 
 **Tape, any machine.** Connect the audio output to the cassette interface's tape input (the `EAR` plug) and start
 with the volume high. Type `CLOAD` (`CLOAD M` for machine code), then press Enter in the terminal. To receive from
-the PC-1403, connect the `MIC` plug to the audio input, start `sde get -d pc1403`, then type
+the PC-1403 or the PC-1360, connect the `MIC` plug to the audio input, start `sde get -d pc1403` (or `-d pc1360`),
+then type
 [CSAVE](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/PC-1403-BASIC-Reference.md#csave)
 ([CSAVE M](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/PC-1403-BASIC-Reference.md#csave-m) for machine
 code, [PRINT#](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/PC-1403-BASIC-Reference.md#print-1) for data).
 
 **Starting machine code.** A PC-1500 or PC-1600 program with a run address in its header starts by itself. A tape
-can't start a PC-1403 program, so after a `put` the hints say `To start it, type CALL &XXXX`
+can't start a PC-1403 or PC-1360 program, so after a `put` the hints say `To start it, type CALL &XXXX`
 ([CALL](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/PC-1403-BASIC-Reference.md#call)) when the start is
 known: from `--run-address`, or from the `.entry` of an `.asm` source. An `.asm` source's `.usage` lines replace that
 line on every machine.
 
 ### 32 Limits
 
-- **Machines.** The PC-1500, PC-1500A, PC-1600, PC-1403 and PC-1403H. A PC-1401 or PC-1402 tape has the PC-1403's
-  format and is read as a PC-1403 tape, with the PC-1403's keywords. The assembler's `.machine` list
-  includes the PC-1401, PC-1402 and PC-1421, which get the PC-1403's tape image.
+- **Machines.** The PC-1500, PC-1500A, PC-1600, PC-1403, PC-1403H, PC-1360, PC-1365 and their kanji models
+  PC-1360K and PC-1365K. A PC-1401 or PC-1402 tape has the PC-1403's format and is read as a PC-1403 tape, with the
+  PC-1403's keywords. The assembler's `.machine` list includes the PC-1401, PC-1402 and PC-1421, which get the
+  PC-1403's tape image, and the PC-1360 family, which gets the same image. The PC-1360's 15-pin serial port is
+  not used.
 - **Windows.** Only the COM ports of USB serial devices are found automatically. For another COM port, give `--port`
   or the setting `port`.
 - **Cassette WAVs.** PC-1500 `DAT` and `DEF` files and PC-1600 ASCII and data files are recognized but not
@@ -1948,8 +1989,8 @@ line on every machine.
   and formatting a side (`INIT`) aren't supported, and real 2.5″ disks can't be read.
 - **Reserve Area and Variables** exist only behind a CE-158 header, for the PC-1500. Whether the PC-1600 has
   equivalent header types is unknown.
-- **Abbreviations.** Dotted keyword abbreviations (`P.`) are expanded for the PC-1500 and the PC-1403, not for the
-  PC-1600.
+- **Abbreviations.** Dotted keyword abbreviations (`P.`) are expanded for the PC-1500, the PC-1403 and the PC-1360,
+  not for the PC-1600.
 - **PC-1600 tokens.** Unknown two-byte tokens from `E0` up pass through `convert` unchanged.
 - **Not planned:** a `terminal` mode, `--add-utils`, `convert --dry-run`.
 
@@ -2081,7 +2122,7 @@ that the files it writes say what they hold. It can't make the files you bring d
 | `the PC-1600 can't be reached: serial: no USB serial port is plugged in; emulator: … doesn't exist …` | Neither link is there: plug in the cable, or start Calc-U-1600 with the machine running ([Connect the Calc-U-1600 emulator](#7-connect-the-calc-u-1600-emulator)). |
 | `several pocket computers fit (…), and the setting device (…) names none of them` | Nothing in the file tells the machines apart: give `-d`, or add the machines to `device` ([Which pocket computer](#273-which-pocket-computer)). |
 | The program went to the wrong machine | The file fits several machines and `device` preferred another: give `-d`, or change `device`. `-v` shows what each clue ruled out. |
-| A listing goes to the PC-1403 with `(port)` | No serial cable or emulator is there, so only the audio link is left: plug in the cable, start the emulator, or give `-d`. |
+| A listing goes to the PC-1403 with `(setting device)` | No serial cable or emulator is there, so only the audio link is left, which the PC-1403 and the PC-1360 share: plug in the cable, start the emulator, or give `-d`. |
 | `the file is for the PC-1500 (…), but -d says PC-1600` | `-d` contradicts the header: leave `-d` out, or convert the listing for the other machine. |
 | `no pocket computer fits: …` | The clues rule out every machine, for example a PC-1403 character in a PC-1600 program: give `-d`, or fix the listing. |
 | `the audio output "…" (setting audio.output) is not connected. Connected: …` | The chosen output is unplugged: connect it, or choose again with `sde config pick audio.output`. |
@@ -2100,7 +2141,7 @@ that the files it writes say what they hold. It can't make the files you bring d
 | The PC-1403 doesn't load the tape | Check that the cable is in the CE-126P's tape input (the `EAR` plug), raise the volume, and start `CLOAD` before you press Enter. Choose the output with `sde config pick audio.output`. |
 | `sde get -d pc1403` waits, warns about the level, or stops with a checksum error | Check the `MIC` plug is in the audio input and that input's volume is at its maximum. If the signal clips, lower it. A checksum error means a disturbed signal: check the plug, keep the cable away from power supplies, and try again. `-v` prints the level. |
 | ``… is a tape recording: `get` moves files from the pocket computer. …`` | A WAV file is converted, not received: use `sde convert tape.wav`. |
-| `the PC-1500 has no disk drive: floppy images and host drives are for the PC-1600 and the PC-1403` | The file or `-d` is for the PC-1500: give `-d pc1600` or `-d pc1403` for a listing; PC-1500 machine code can't go on a disk. |
+| `the PC-1500 has no disk drive: floppy images and host drives are for the PC-1600, the PC-1403 and the PC-1360` | The file or `-d` is for the PC-1500: give `-d pc1600`, `-d pc1403` or `-d pc1360` for a listing; PC-1500 machine code can't go on a disk. |
 | `… already exists (use --force to replace it)` | A file of that name is on the disk: add `--force`, or give another name after the side. |
 | `invalid file name "…": name longer than 8 characters; rename it to an 8.3 name (NAME.EXT) first` | Disks take 8.3 names: rename the file. |
 | Changes to a floppy image are gone | The emulator wrote its copy back: eject the disk in the emulator before you change the image. |
@@ -2133,9 +2174,9 @@ after `REM`. `sde convert -f wav` takes the place of `bin2wav`, and
 
 | Word | Meaning |
 |---|---|
-| bare program lines | tokenized BASIC lines without a header, as the PC-1403 stores them in memory (`.img`) |
-| CE-126P | the PC-1403's printer and cassette interface |
-| CE-140F | the PC-1403's floppy drive; in Calc-U-1403 it uses floppy images |
+| bare program lines | tokenized BASIC lines without a header, as the PC-1403 or PC-1360 stores them in memory (`.img`) |
+| CE-126P | the printer and cassette interface of the PC-1403 and the PC-1360 |
+| CE-140F | the floppy drive of the PC-1403 and the PC-1360; in Calc-U-1403 it uses floppy images |
 | CE-150 | the PC-1500's printer and cassette interface |
 | CE-158, CE-158X | the PC-1500's serial interface; the CE-158X is a modern one with a USB port |
 | CE-1600F | the PC-1600's floppy drive; in Calc-U-1600 it uses floppy images |

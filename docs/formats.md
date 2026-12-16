@@ -2,7 +2,7 @@
 
 A Sharp pocket computer gets a program out in three ways: on cassette tape, over a serial cable and onto a floppy
 disk. Each way writes the bytes differently: with or without a header, with or without checksums. This manual
-lays out those formats for the PC-1500, PC-1500A, PC-1600, PC-1403 and PC-1403H, then lists the files
+lays out those formats for the PC-1500, PC-1500A, PC-1600, PC-1403, PC-1403H, PC-1360 and PC-1365, then lists the files
 Sharp-Data-Exchange reads and writes and how it converts one into another.
 
 Every byte dump below was produced by the machines' own ROMs, running in the Calc-U-1600 and Calc-U-1403
@@ -16,7 +16,7 @@ emulators, unless the text says otherwise. The commands that use these formats a
   [2 The program in memory](#2-the-program-in-memory) ·
   [3 PC-1600](#3-pc-1600) ·
   [4 PC-1500 and PC-1500A](#4-pc-1500-and-pc-1500a) ·
-  [5 PC-1403 and PC-1403H](#5-pc-1403-and-pc-1403h)
+  [5 PC-1403 and PC-1360](#5-pc-1403-and-pc-1360)
 - Part II: Sharp-Data-Exchange's files.
   [6 The files Sharp-Data-Exchange reads and writes](#6-the-files-sharp-data-exchange-reads-and-writes) ·
   [7 How Sharp-Data-Exchange converts](#7-how-sharp-data-exchange-converts)
@@ -39,6 +39,7 @@ emulators, unless the text says otherwise. The commands that use these formats a
 | PC-1500, PC-1500A | 40-byte header; 1 checksum per 80 bytes | 27-byte header; none | no drive exists |
 | PC-1403, PC-1403H | ID, name and address blocks; 1 checksum per 120 bytes | none from BASIC | 16-byte header; none |
 | PC-1401, PC-1402 | as the PC-1403 | none | none: the CE-140F needs a newer port |
+| PC-1360, PC-1365 | as the PC-1403, its own IDs for BASIC | none used | as the PC-1403, its own second byte |
 
 Three rules hold for every machine:
 
@@ -61,13 +62,15 @@ flowchart LR
     p14["PC-1403"] --> t14["tape: CE-126P"]
     p14 --> f14["floppy: CE-140F"]
     p141["PC-1401"] --> t14
+    p136["PC-1360"] --> t14
+    p136 --> f14
 ```
 
 ### 2 The program in memory
 
 #### 2.1 Lines
 
-All three machines store a BASIC line the same way:
+Every machine stores a BASIC line the same way:
 
 ```text
 [line number, 2 bytes, high first] [length, 1 byte] [tokens ...] [0D]
@@ -81,6 +84,7 @@ The length counts the bytes after it, the `0D` included. The tokens differ:
 | PC-1600, `MODE 0` | as the PC-1500, plus `F2 xx` | binary: `1F hi lo 00` |
 | PC-1600, `MODE 1` | as the PC-1500 | ASCII digits |
 | PC-1403 | one byte `80`–`EF`, two bytes `EF xx` | ASCII digits |
+| PC-1360 | two bytes: `FE xx` | binary: `1F hi lo`; also after `RESTORE`, `ARUN`, `AUTOGOTO` and each `,` of `ON … GOTO` |
 
 The program `10 PRINT "HELLO"` / `20 GOTO 10` in memory:
 
@@ -88,6 +92,7 @@ The program `10 PRINT "HELLO"` / `20 GOTO 10` in memory:
 PC-1500  00 0A 0A F0 97 22 48 45 4C 4C 4F 22 0D   00 14 05 F1 92 31 30 0D
 PC-1600  00 0A 0A F0 97 22 48 45 4C 4C 4F 22 0D   00 14 07 F1 92 1F 00 0A 00 0D
 PC-1403  00 0A 09 DE 22 48 45 4C 4C 4F 22 0D      00 14 04 C6 31 30 0D
+PC-1360  00 0A 0A FE 60 22 48 45 4C 4C 4F 22 0D   00 14 06 FE 2B 1F 00 0A 0D
 ```
 
 The token values are listed in
@@ -95,13 +100,13 @@ The token values are listed in
 
 #### 2.2 End marks
 
-In memory a program ends in `FF`; the PC-1403 also starts it with `FF`. The channels treat the marks differently:
+In memory a program ends in `FF`; the PC-1403 and the PC-1360 also start it with `FF`. The channels treat the marks differently:
 
 | Machine | Tape | Serial | Floppy |
 |---|---|---|---|
 | PC-1600 | none | none | none |
 | PC-1500 | `FF` at the end, counted in the length | none | — |
-| PC-1403 | `FF FF` and a checksum at the end; no start mark | — | `FF` at the start and at the end |
+| PC-1403, PC-1360 | `FF FF` and a checksum at the end; no start mark | — | `FF` at the start and at the end |
 
 Machine code has no end mark anywhere. It is the bytes from the start address to the end address.
 
@@ -266,7 +271,10 @@ The Reserve Area and variables payloads are described in the Sharp-Data-Exchange
 
 Sharp made no floppy drive for the PC-1500. The CE-1600F works only behind the PC-1600's CE-1600P.
 
-### 5 PC-1403 and PC-1403H
+### 5 PC-1403 and PC-1360
+
+The PC-1403 and PC-1403H come first; the PC-1360 and PC-1365, which use the same tape and floppy formats with
+other IDs, follow in [5.4](#54-pc-1360-and-pc-1365).
 
 #### 5.1 Tape (CE-126P)
 
@@ -357,6 +365,43 @@ The PC-1403 has no serial connector. Its ROM holds the PC-1460's serial code, bu
 only `LPRINT` and `LLIST` can print through it. On a PC-1460, `SAVE` in code B sends `FF`, the length − 1 (high byte
 first) and the program bytes, without a checksum.
 
+#### 5.4 PC-1360 and PC-1365
+
+The PC-1360 writes the PC-1403's tape, signal and framing included, and the PC-1403's floppy files. Three things
+differ:
+
+- **Tape IDs.** `CSAVE` writes `72`, and `73` with a password. `CSAVE M` (`76`) and `PRINT#` (`74`) are the
+  PC-1403's, byte for byte, so these tapes load on either machine. The PC-1360 also reads `70` and `71`, and
+  `CSAVE@` writes them in the PC-1350's form.
+- **Floppy header.** The second byte is `30`, not `20`. The PC-1360's `LOAD` takes `30` to `37` and stops a PC-1403
+  file with `ERROR 9`, so a disk file loads only on the machine that wrote it.
+- **The program.** Every keyword is two bytes, `FE xx`, and a line number after a jump is stored as `1F hi lo`
+  ([2.1](#21-lines)).
+
+`CSAVE "CAL"` of `10 REM CAL` / `20 INPUT "A=";A` / `30 PRINT A*A` / `40 GOTO 20`, each byte with its first nibble in
+the high half:
+
+```text
+72  00 00 00 00 C4 14 34 5F  30
+00 0A 06 FE 59 43 41 4C 0D  00 14 09 FE 61 22 41 3D 22 3B 41 0D
+00 1E 06 FE 60 41 2A 41 0D  00 28 06 FE 2B 1F 00 14 0D  FF FF A8
+```
+
+`SAVE "X:CAL"` of the same program and `SAVE M "X:AE.BIN",&E000,&E003,&E002`:
+
+```text
+FF 30 00 00 21 00 00 00 00 00 00 00 00 00 00 0F
+FF 00 0A 06 FE 59 43 41 4C 0D … 00 28 06 FE 2B 1F 00 14 0D FF
+
+FF 30 00 00 10 04 00 00 00 E0 00 02 E0 00 00 0F  01 02 03 04
+```
+
+`SAVE "X:…",A` writes the listing as the PC-1403 does, CR LF and a final `1A`. It spells `π` and `√` as ` PI ` and
+` SQR `. The PC-1360K and PC-1365K add eight kanji keywords (`KLEN`, `KMID$`, …); their codes are in
+[Keyword-Tokens.md](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/Keyword-Tokens.md).
+
+The PC-1360's 15-pin serial port is not covered here.
+
 ## Part II: Sharp-Data-Exchange's files
 
 ### 6 The files Sharp-Data-Exchange reads and writes
@@ -371,11 +416,11 @@ first) and the program bytes, without a checksum.
 | `.pure.bin` | machine code without a header | all |
 | `.tap` | a tape image: BASIC, machine code or `PRINT#` data | all |
 | `.img` | tokenized lines without a header or end marks | all; `-d` names the machine |
-| PC-1403 disk file | the CE-140F file of [5.2](#52-floppy-ce-140f) | PC-1403 |
+| PC-1403 or PC-1360 disk file | the CE-140F file of [5.2](#52-floppy-ce-140f) and [5.4](#54-pc-1360-and-pc-1365) | PC-1403, PC-1360 |
 | `.wav` | a cassette recording | all |
 | `.sdar`, `.bsdar` | the Reserve Area, as text or behind a CE-158 header | PC-1500 |
 | `.sdav`, `.bsdav` | variables, as text or behind a CE-158 header | PC-1500 |
-| `.floppy.yaml`, a folder | a Calc-U floppy image or host drive | PC-1600, PC-1403 |
+| `.floppy.yaml`, a folder | a Calc-U floppy image or host drive | PC-1600, PC-1403, PC-1360 |
 
 The files with a header and the tape images are complete programs: each holds what a machine needs to load it, and
 they are equivalent. `.pure.bin` and `.img` are bare payloads, which need the machine and the address from you. A
@@ -408,7 +453,7 @@ every machine:
 |---|---|---|
 | PC-1500 | one nibble as `F0`–`FF` (`F0` + the nibble), in recording order | `A`, the header ([4.1](#41-tape-ce-150)) and its checksum, the data with its checksums, `55` |
 | PC-1600 | one byte | the header ([3.1](#31-tape-ce-1600p-mode-0)) and its checksum, the data and its checksum |
-| PC-1403 | one byte, the nibble recorded first in the high half | the ID, the name, the password or address block, the data with its checksums, `FF FF` and the last checksum |
+| PC-1403, PC-1360 | one byte, the nibble recorded first in the high half | the ID, the name, the password or address block, the data with its checksums, `FF FF` and the last checksum |
 
 The image of the PC-1500's `CSAVE "TEST"` in [4.1](#41-tape-ce-150), 135 bytes, begins and ends:
 
@@ -476,12 +521,12 @@ The full list:
 
 | From | Command | To |
 |---|---|---|
-| a listing | `convert` | `.bbas` (PC-1500, PC-1600) or `.tap` (PC-1403) |
+| a listing | `convert` | `.bbas` (PC-1500, PC-1600) or `.tap` (PC-1403, PC-1360) |
 | a listing | `convert -f img` | `.img` |
 | any program, a cassette `.wav` | `convert -f tap` | a tape image `.tap` per file |
-| `.bbas`, `.tap` with BASIC, `.img`, a PC-1403 disk file | `convert` | a listing `.bas` |
+| `.bbas`, `.tap` with BASIC, `.img`, a PC-1403 or PC-1360 disk file | `convert` | a listing `.bas` |
 | a PC-1500 or PC-1600 `.tap` with machine code | `convert` | `.bin` with the machine's header |
-| machine code with a header: `.bin`, a PC-1403 `.tap`, a PC-1403 disk file | `convert` | `.pure.bin`; the addresses are printed |
+| machine code with a header: `.bin`, a PC-1403 `.tap`, a PC-1403 or PC-1360 disk file | `convert` | `.pure.bin`; the addresses are printed |
 | `.pure.bin` | `convert --start-address` | `.ce158.bin`, `.pc1600.bin` or `.tap`, by `-d` |
 | a cassette `.wav` | `convert` | each file on the tape (below) |
 | any program | `convert -f wav` | a cassette `.wav` |
@@ -494,7 +539,7 @@ The files of a WAV, or of a PC-1500 or PC-1600 tape image, come out as follows:
 | BASIC, any machine | a listing `.bas` |
 | PC-1500 machine code | `.bin` with a CE-158 header |
 | PC-1600 machine code | `.bin` with a PC-1600 header |
-| PC-1403 machine code or `PRINT#` data | `.tap` |
+| PC-1403 or PC-1360 machine code or `PRINT#` data | `.tap` |
 | PC-1500 Reserve Area | its text form `.sdar` |
 
 `convert` takes no `-f binary`: the direction follows from the content. To get tokenized BASIC from a tape, convert
@@ -600,8 +645,8 @@ only when every checksum on it matches.
   (the CE-140F) and `Shared/15-Pin-Serial.md`.
 - BASIC keywords and tokens: [Sharp-BASIC-Ref](https://github.com/tinue/Sharp-BASIC-Ref).
 - The byte dumps in Part I: the ROMs running in Calc-U-1600 (PC-1500 with CE-150 and CE-158, PC-1600 with
-  CE-1600P and CE-1600F) and Calc-U-1403 (PC-1403H with CE-126P and CE-140F), the tapes decoded from their WAV
-  recordings.
+  CE-1600P and CE-1600F) and Calc-U-1403 (PC-1403H and PC-1360 with CE-126P and CE-140F), the tapes decoded from
+  their WAV recordings.
 
 ### B Words used in this manual
 
