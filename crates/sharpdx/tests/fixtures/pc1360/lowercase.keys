@@ -1,0 +1,12 @@
+# 10 A$="Ab":b=1  (SML switches to lower case; lower case outside the string)
+1 0 a shift r eq shift w a sml b shift w colon b eq 1 sml
+# 20 REMab
+2 0 r e m sml a b sml
+# 30 print x  (lower case keyword)
+3 0 sml p r i n t x sml
+# 40 A=√4   (SHIFT O)
+4 0 a eq shift o 4
+# 50 A=π   (SHIFT I)
+5 0 a eq shift i
+# 60 A$="√π"
+6 0 a shift r eq shift w shift o shift i shift w

@@ -1,0 +1,7 @@
+10 A$="Ab":b=1
+20 REM ab
+30 printx
+40 A= SQR 4
+50 A= PI
+60 A$=" SQR PI "
+
