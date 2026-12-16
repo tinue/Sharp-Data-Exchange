@@ -823,12 +823,14 @@ mod tests {
         assert_eq!(parse(&img).unwrap().problems, []);
     }
 
-    /// Every ROM-made fixture parses without a problem and builds back to the same bytes.
+    /// Every fixture the PC-1403 and PC-1360 ROMs made parses without a problem and
+    /// builds back to the same bytes.
     #[test]
     fn rom_fixtures_parse_and_build_back() {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pc1403/wav");
+        let dirs = ["pc1403", "pc1360"]
+            .map(|m| format!("{}/tests/fixtures/{m}/wav", env!("CARGO_MANIFEST_DIR")));
         let mut seen = 0;
-        for e in std::fs::read_dir(dir).unwrap() {
+        for e in dirs.iter().flat_map(|d| std::fs::read_dir(d).unwrap()) {
             let path = e.unwrap().path();
             if path.extension().and_then(|x| x.to_str()) != Some("tap")
                 || path.ends_with("two-files.tap")
@@ -844,12 +846,19 @@ mod tests {
             );
             let back = match f.kind {
                 TapeType::Data => build_data(&f.name, &f.blocks),
-                k => build(k, &f.name, f.password.as_deref(), f.machine, &f.payload),
+                k => build_for(
+                    f.series,
+                    k,
+                    &f.name,
+                    f.password.as_deref(),
+                    f.machine,
+                    &f.payload,
+                ),
             };
             assert_eq!(back.unwrap(), img, "{path:?}");
             seen += 1;
         }
-        assert!(seen >= 10);
+        assert!(seen >= 20);
     }
 
     #[test]

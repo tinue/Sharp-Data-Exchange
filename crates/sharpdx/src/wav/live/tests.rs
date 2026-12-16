@@ -7,6 +7,7 @@ use crate::wav::{decode, encode_samples, riff, EncodeOptions, Leader};
 const FIXTURES: &[&str] = &[
     "tests/fixtures/pc1403/wav",
     "tests/fixtures/pc1403/wav/real",
+    "tests/fixtures/pc1360/wav",
     "tests/fixtures/wav",
 ];
 
