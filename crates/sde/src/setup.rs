@@ -207,6 +207,7 @@ impl Setup<'_> {
             ("pc1500", "PC-1500 / PC-1500A"),
             ("pc1600", "PC-1600 (also Calc-U-1600)"),
             ("pc1403", "PC-1403 / PC-1403H"),
+            ("pc1360", "PC-1360 / PC-1365 (K)"),
         ]
         .iter()
         .map(|(k, n)| (k.to_string(), n.to_string()))
@@ -248,7 +249,7 @@ impl Setup<'_> {
                 ("emulator", "Calc-U-1600, its RS-232C"),
                 ("audio", "tapes, through the audio output (CE-1600P)"),
             ],
-            Device::Pc1403 | Device::Pc1401 => &[],
+            Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => &[],
         };
         let links = if options.is_empty() {
             writeln!(
@@ -622,7 +623,10 @@ mod tests {
         let rc = "device = pc1403\naudio.output = TS4 Out\n";
         // device back to the built-in order; PC-1500 link, port, emulator folder; PC-1600
         // link, port, RTS; output system default; input; format; verbose; write.
-        let (r, out) = setup(rc, &["1,2,3", "", "", "", "", "", "", "3", "", "", "", ""]);
+        let (r, out) = setup(
+            rc,
+            &["1,2,3,4", "", "", "", "", "", "", "3", "", "", "", ""],
+        );
         assert!(
             out.contains("[pc1403]"),
             "the current value is shown: {out}"
@@ -637,7 +641,7 @@ mod tests {
     #[test]
     fn wrong_answers_are_asked_again() {
         let (r, out) = setup("", &["9", "1,1", "3", "", "", "", "", "", "", ""]);
-        assert!(out.contains("not a number from 1 to 3"), "{out}");
+        assert!(out.contains("not a number from 1 to 4"), "{out}");
         assert!(out.contains("given twice"), "{out}");
         assert_eq!(r.unwrap(), vec![change("device", Some("pc1403"))]);
     }

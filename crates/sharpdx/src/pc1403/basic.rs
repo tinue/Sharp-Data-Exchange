@@ -59,7 +59,7 @@ impl Dialect {
         match device {
             Device::Pc1403 => Some(Dialect::Pc1403),
             Device::Pc1401 => Some(Dialect::Pc1401),
-            Device::Pc1500 | Device::Pc1600 => None,
+            Device::Pc1500 | Device::Pc1600 | Device::Pc1360 | Device::Pc1360K => None,
         }
     }
 
@@ -118,7 +118,7 @@ pub const EF_PREFIX: u8 = 0xEF;
 pub const END_MARKER: u8 = 0xFF;
 /// The `REM` token: the rest of the line is stored as typed.
 const REM: u8 = 0xD7;
-const CR: u8 = 0x0D;
+pub(crate) const CR: u8 = 0x0D;
 /// The length byte counts the body and the `0D`.
 const MAX_BODY: usize = 254;
 
@@ -239,7 +239,7 @@ fn match_keyword(dialect: Dialect, text: &[char]) -> Option<(&'static Keyword, u
     None
 }
 
-fn is_blank(c: char) -> bool {
+pub(crate) fn is_blank(c: char) -> bool {
     c == ' ' || c == '\t'
 }
 
@@ -315,7 +315,7 @@ fn bad_char(dialect: Dialect, line: usize, col: usize, c: char) -> anyhow::Error
 
 /// The line number (digits, spaces between them skipped) and where the body starts (after
 /// one optional `:`).
-fn line_number(chars: &[char]) -> (u32, usize) {
+pub(crate) fn line_number(chars: &[char]) -> (u32, usize) {
     let mut number: u32 = 0;
     let mut i = 0;
     while i < chars.len() {
@@ -406,12 +406,12 @@ impl std::fmt::Display for Line {
 }
 
 /// A stored line: its number and body without the `0D`.
-type RawLine<'a> = (u16, &'a [u8]);
+pub(crate) type RawLine<'a> = (u16, &'a [u8]);
 
 /// The lines of a program area from `pos` (line number, length byte, body ending in
 /// `0D`): each line's number and body without the `0D`, and where they stop (at the end,
 /// or at an `FF` where a line would start).
-fn split_lines(data: &[u8], mut pos: usize) -> Result<(Vec<RawLine<'_>>, usize)> {
+pub(crate) fn split_lines(data: &[u8], mut pos: usize) -> Result<(Vec<RawLine<'_>>, usize)> {
     let mut lines = Vec::new();
     while pos < data.len() && data[pos] != END_MARKER {
         if pos + 3 > data.len() {

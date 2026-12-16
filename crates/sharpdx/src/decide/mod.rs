@@ -19,26 +19,37 @@ use crate::config::Config;
 use crate::detect::{self, Content};
 use crate::registry::{Device, Registry};
 
-/// Every pocket computer sde tells apart (the PC-1500A is a PC-1500), in the order the
-/// built-in setting `device` lists them.
-pub const COMPUTERS: [Device; 3] = [Device::Pc1500, Device::Pc1600, Device::Pc1403];
+/// Every pocket computer sde tells apart (the PC-1500A is a PC-1500, the PC-1365 a
+/// PC-1360), in the order the built-in setting `device` lists them. The PC-1360K is a
+/// PC-1360 here: only `-d pc1360k` asks for its keywords.
+pub const COMPUTERS: [Device; 4] = [
+    Device::Pc1500,
+    Device::Pc1600,
+    Device::Pc1403,
+    Device::Pc1360,
+];
 
-/// `PC-1500`, `PC-1600`, `PC-1403`, `PC-1401`.
+/// `PC-1500`, `PC-1600`, `PC-1403`, `PC-1401`, `PC-1360`, `PC-1360K`.
 pub fn computer_name(d: Device) -> &'static str {
     match d {
         Device::Pc1500 => "PC-1500",
         Device::Pc1600 => "PC-1600",
         Device::Pc1403 => "PC-1403",
         Device::Pc1401 => "PC-1401",
+        Device::Pc1360 => "PC-1360",
+        Device::Pc1360K => "PC-1360K",
     }
 }
 
-/// The settings name of a computer (`pc1600`); `pc1500a` is a PC-1500.
+/// The settings name of a computer (`pc1600`); `pc1500a` is a PC-1500, `pc1365` a
+/// PC-1360, `pc1365k` a PC-1360K.
 pub fn computer_from_key(key: &str) -> Option<Device> {
     match key {
         "pc1500" | "pc1500a" => Some(Device::Pc1500),
         "pc1600" | "pc1600emul" => Some(Device::Pc1600),
         "pc1403" => Some(Device::Pc1403),
+        "pc1360" | "pc1365" => Some(Device::Pc1360),
+        "pc1360k" | "pc1365k" => Some(Device::Pc1360K),
         _ => None,
     }
 }
@@ -50,8 +61,22 @@ pub fn computer_key(d: Device) -> &'static str {
         Device::Pc1600 => "pc1600",
         Device::Pc1403 => "pc1403",
         Device::Pc1401 => "pc1401",
+        Device::Pc1360 => "pc1360",
+        Device::Pc1360K => "pc1360k",
     }
 }
+
+/// The computer of [`COMPUTERS`] a device counts as: the PC-1360K is a PC-1360.
+pub fn base_computer(d: Device) -> Device {
+    match d {
+        Device::Pc1360K => Device::Pc1360,
+        d => d,
+    }
+}
+
+/// The computers that read a tape file whose ID is the same on all of them: `CSAVE M`
+/// (76) and `PRINT#` (74) files of the PC-1403 and the PC-1360.
+pub const SHARED_TAPE: [Device; 2] = [Device::Pc1403, Device::Pc1360];
 
 // ── ① What is the file? ───────────────────────────────────────────────────
 
@@ -165,13 +190,16 @@ impl Kind {
             Content::Pc1403Basic => "PC-1403 BASIC",
             Content::Pc1403Machine => "PC-1403 machine code",
             Content::Pc1403Data => "PC-1403 tape image, PRINT# data",
+            Content::Pc1360Basic => "PC-1360 BASIC",
+            Content::Pc1360Machine => "PC-1360 machine code",
             Content::Text => "text",
             Content::Unknown => "binary data, no header",
         }
         .into()
     }
 
-    /// The computer a header, tape image or the text form of a PC-1500 file names.
+    /// The computer a header, tape image or the text form of a PC-1500 file names, when
+    /// it names one alone (see [`Kind::certain_devices`]).
     pub fn certain_device(&self) -> Option<Device> {
         match self.content {
             Content::Ce158Basic
@@ -182,7 +210,21 @@ impl Kind {
             Content::Pc1403Basic | Content::Pc1403Machine | Content::Pc1403Data => {
                 Some(Device::Pc1403)
             }
+            Content::Pc1360Basic | Content::Pc1360Machine => Some(Device::Pc1360),
             _ => None,
+        }
+    }
+
+    /// The computers a header or tape image of `data` names: one, or for a `CSAVE M` or
+    /// `PRINT#` tape image (IDs 76, 74) the PC-1403 and the PC-1360, which write the same.
+    pub fn certain_devices(&self, data: &[u8]) -> Vec<Device> {
+        match self.content {
+            Content::Pc1403Machine | Content::Pc1403Data
+                if crate::pc1403::tape::looks_like_tape(data) =>
+            {
+                SHARED_TAPE.to_vec()
+            }
+            _ => self.certain_device().into_iter().collect(),
         }
     }
 }
@@ -209,7 +251,7 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
     };
     let header_basic = matches!(
         content,
-        Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic
+        Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic | Content::Pc1360Basic
     );
     let fit = |content: Content, bare_basic: bool| Kind {
         content,
@@ -234,6 +276,7 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
                     Content::Ce158Machine
                         | Content::Pc1600Machine
                         | Content::Pc1403Machine
+                        | Content::Pc1360Machine
                         | Content::Unknown
                 ) =>
         {
@@ -243,7 +286,10 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
             if (recording && !wav)
                 || matches!(
                     content,
-                    Content::Pc1403Basic | Content::Pc1403Machine | Content::Pc1403Data
+                    Content::Pc1403Basic
+                        | Content::Pc1403Machine
+                        | Content::Pc1403Data
+                        | Content::Pc1360Basic
                 ) =>
         {
             Some(fit(content, false))
@@ -335,47 +381,71 @@ impl DeviceDecision {
     }
 }
 
-/// Step ②: the computer for a file of `kind`. `typed` is `-d`; `certain` a computer the
-/// caller knows for sure (a tape's format); `allowed` the computers the target permits
-/// (a floppy image rules out the PC-1500); `clues` the clues found outside the file.
+/// Step ②: the computer for a file of `kind`. `typed` is `-d`; `certain` the computers
+/// the caller knows the file is for (a tape's format; empty if it knows none); `allowed`
+/// the computers the target permits (a floppy image rules out the PC-1500); `clues` the
+/// clues found outside the file.
 pub fn decide_device(
     kind: &Kind,
     data: &[u8],
     typed: Option<Device>,
-    certain: Option<Device>,
+    certain: &[Device],
     allowed: &[Device],
     clues: &[Clue],
     config: &Config,
 ) -> Result<DeviceDecision> {
-    let certain = certain.or_else(|| kind.certain_device());
-    if let Some(c) = certain {
-        if typed.is_some_and(|t| t != c) {
-            bail!(
-                "the file is for the {} ({}), but -d says {}",
-                computer_name(c),
-                kind.describe(),
-                computer_name(typed.expect("checked"))
-            );
+    let certain = if certain.is_empty() {
+        kind.certain_devices(data)
+    } else {
+        certain.to_vec()
+    };
+    if !certain.is_empty() {
+        let names = || {
+            certain
+                .iter()
+                .map(|d| computer_name(*d))
+                .collect::<Vec<_>>()
+                .join(" or ")
+        };
+        if let Some(t) = typed {
+            if !certain.contains(&base_computer(t)) {
+                bail!(
+                    "the file is for the {} ({}), but -d says {}",
+                    names(),
+                    kind.describe(),
+                    computer_name(t)
+                );
+            }
         }
-        if !allowed.contains(&c) {
+        let fits: Vec<Device> = certain
+            .iter()
+            .copied()
+            .filter(|d| allowed.contains(d))
+            .collect();
+        if fits.is_empty() {
             bail!(
                 "the file is for the {}, which this target doesn't take",
-                computer_name(c)
+                names()
             );
         }
-        let how = if typed.is_some() {
-            How::Typed
-        } else {
-            How::Certain
-        };
-        return Ok(DeviceDecision {
-            device: c,
-            how,
-            detail: Vec::new(),
-        });
+        if let Some(t) = typed {
+            return Ok(DeviceDecision {
+                device: t,
+                how: How::Typed,
+                detail: Vec::new(),
+            });
+        }
+        if let [d] = fits[..] {
+            return Ok(DeviceDecision {
+                device: d,
+                how: How::Certain,
+                detail: Vec::new(),
+            });
+        }
+        return by_setting(fits, Vec::new(), config);
     }
     if let Some(t) = typed {
-        if !allowed.contains(&t) {
+        if !allowed.contains(&base_computer(t)) {
             bail!(
                 "-d {}: this target doesn't take files for the {}",
                 computer_key(t),
@@ -481,6 +551,15 @@ pub fn decide_device(
             detail,
         });
     }
+    by_setting(left, detail, config)
+}
+
+/// The first computer of the setting `device` among `left`, or an error naming them.
+fn by_setting(
+    left: Vec<Device>,
+    mut detail: Vec<String>,
+    config: &Config,
+) -> Result<DeviceDecision> {
     let order = config.device_order();
     if let Some(d) = order
         .iter()
@@ -512,7 +591,7 @@ pub fn decide_device(
 /// The keyword names each computer knows.
 fn keyword_names(d: Device) -> &'static HashSet<&'static str> {
     use std::sync::OnceLock;
-    static SETS: OnceLock<[HashSet<&'static str>; 4]> = OnceLock::new();
+    static SETS: OnceLock<[HashSet<&'static str>; 5]> = OnceLock::new();
     let sets = SETS.get_or_init(|| {
         let names = |set: &'static [crate::keywords::Keyword]| set.iter().map(|k| k.name).collect();
         [
@@ -520,6 +599,7 @@ fn keyword_names(d: Device) -> &'static HashSet<&'static str> {
             names(crate::keywords::PC1600_SET),
             names(crate::keywords::PC1403_SET),
             names(crate::keywords::PC1401_SET),
+            names(crate::keywords::PC1360_SET),
         ]
     });
     &sets[match d {
@@ -527,6 +607,7 @@ fn keyword_names(d: Device) -> &'static HashSet<&'static str> {
         Device::Pc1600 => 1,
         Device::Pc1403 => 2,
         Device::Pc1401 => 3,
+        Device::Pc1360 | Device::Pc1360K => 4,
     }]
 }
 
@@ -607,7 +688,7 @@ fn keyword_clue(text: &str) -> Option<Clue> {
     })
 }
 
-/// The characters only the PC-1403 shows (its codes F5–FC).
+/// The characters only the PC-1403 (its codes F5–FC) and the PC-1360 (π, √) show.
 const PC1403_ONLY_CHARS: [char; 8] = ['♠', '♥', '♦', '♣', '■', '□', 'π', '√'];
 
 /// characters: a computer that can't show a character of the listing is ruled out.
@@ -629,6 +710,7 @@ fn character_clue(text: &str) -> Option<Clue> {
                 Device::Pc1401 => crate::pc1403::basic::Dialect::Pc1401
                     .char_to_byte(c)
                     .is_some(),
+                Device::Pc1360 | Device::Pc1360K => crate::pc1360::basic::char_to_byte(c).is_some(),
             })
         })
         .collect();
@@ -656,11 +738,14 @@ fn structure_clue(data: &[u8]) -> Option<Clue> {
     })
 }
 
-/// Whether bare program lines follow `d`'s token format: one-byte tokens (PC-1403), or
-/// two-byte tokens (PC-1500, PC-1600), everything else printable.
+/// Whether bare program lines follow `d`'s token format: one-byte tokens (PC-1403),
+/// `FE xx` tokens and compiled line numbers (PC-1360), or two-byte tokens (PC-1500,
+/// PC-1600), everything else printable.
 pub fn bare_lines_fit(data: &[u8], d: Device) -> bool {
-    if d == Device::Pc1403 {
-        return crate::pc1403::basic::detokenize(data).is_ok();
+    match d {
+        Device::Pc1403 => return crate::pc1403::basic::detokenize(data).is_ok(),
+        Device::Pc1360 | Device::Pc1360K => return crate::pc1360::basic::detokenize(data).is_ok(),
+        _ => {}
     }
     let reg = Registry::for_device(d);
     let mut pos = 0;

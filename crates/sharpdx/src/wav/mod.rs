@@ -62,8 +62,11 @@ impl TapeFormat {
         match d {
             Device::Pc1500 => TapeFormat::Pc1500Ce150,
             Device::Pc1600 => TapeFormat::Pc1600Ce1600p,
-            // The PC-1401 writes the PC-1403's tapes.
-            Device::Pc1403 | Device::Pc1401 => TapeFormat::Pc1403Ce126p,
+            // The PC-1401 and the PC-1360 write the PC-1403's tapes (the PC-1360 its own
+            // BASIC IDs, 72/73).
+            Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => {
+                TapeFormat::Pc1403Ce126p
+            }
         }
     }
 
@@ -153,6 +156,39 @@ impl TapeFile {
 
     pub fn autorun(&self) -> bool {
         self.kind == TapeKind::Machine && crate::transfer::is_autorun(self.entry)
+    }
+
+    /// The computers that wrote this file. One, except for a PC-1403-format `CSAVE M` or
+    /// `PRINT#` file (IDs 76, 74), which the PC-1403 and the PC-1360 write alike; a PC-1360
+    /// BASIC file has its own IDs (72, 73).
+    pub fn devices(&self) -> Vec<Device> {
+        use crate::pc1403::tape::{Series, TapeType};
+        if self.format != TapeFormat::Pc1403Ce126p {
+            return vec![self.format.device()];
+        }
+        match self
+            .header
+            .first()
+            .and_then(|&id| TapeType::from_id_series(id))
+        {
+            Some((TapeType::Machine | TapeType::Data, _)) => crate::decide::SHARED_TAPE.to_vec(),
+            Some((_, Series::Pc1360)) => vec![Device::Pc1360],
+            _ => vec![Device::Pc1403],
+        }
+    }
+
+    /// The computer that wrote this file, the first of [`TapeFile::devices`].
+    pub fn device(&self) -> Device {
+        self.devices()[0]
+    }
+
+    /// The tape for messages: `PC-1360 (CE-126P)` for a PC-1360 BASIC file, else the
+    /// format's [`TapeFormat::describe`].
+    pub fn describe_tape(&self) -> &'static str {
+        match self.devices()[..] {
+            [Device::Pc1360] => "PC-1360 (CE-126P)",
+            _ => self.format.describe(),
+        }
     }
 }
 

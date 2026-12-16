@@ -72,9 +72,11 @@ impl Format {
     /// The format a machine with a CPU loads, or None when there is none.
     fn of(machine: &str, cpu: &str) -> Option<Format> {
         match (machine, cpu) {
-            ("pc1401" | "pc1402" | "pc1403" | "pc1403h" | "pc1421", "sc61860") => {
-                Some(Format::Pc1403Tap)
-            }
+            (
+                "pc1401" | "pc1402" | "pc1403" | "pc1403h" | "pc1421" | "pc1360" | "pc1360k"
+                | "pc1365" | "pc1365k",
+                "sc61860",
+            ) => Some(Format::Pc1403Tap),
             ("pc1500" | "pc1500a" | "pc1600", "lh5801") | ("pc1600", "lh5803") => {
                 Some(Format::Ce158)
             }

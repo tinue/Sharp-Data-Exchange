@@ -164,7 +164,7 @@ pub(super) fn from_tap(raw: &[u8], name: Option<&str>) -> Result<TapeFile, TapeE
     let tap = match name {
         Some(n) if n != f.name => match f.kind {
             TapeType::Data => image::build_data(n, &f.blocks),
-            k => image::build(k, n, f.password.as_deref(), f.machine, &f.payload),
+            k => image::build_for(f.series, k, n, f.password.as_deref(), f.machine, &f.payload),
         }
         .map_err(|e| bad(format!("{e:#}")))?,
         _ => used.to_vec(),

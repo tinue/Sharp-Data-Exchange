@@ -124,7 +124,7 @@ pub fn decode_source(src: &TapeSource, verbose: bool) -> Result<Vec<TapeFile>> {
             format!(
                 "{}: {} tape image, {} file(s)",
                 src.path.display(),
-                files[0].format.describe(),
+                files[0].describe_tape(),
                 files.len()
             ),
         );
@@ -168,7 +168,7 @@ pub fn decode_source(src: &TapeSource, verbose: bool) -> Result<Vec<TapeFile>> {
                 "  {} at {:.1} s, {}, speed {:+.1} %",
                 describe(f),
                 f.start_time,
-                f.format.describe(),
+                f.describe_tape(),
                 f.speed_percent()
             ),
         );
@@ -219,7 +219,7 @@ pub fn read_put_input(arg: &str, verbose: bool) -> Result<(Vec<u8>, Option<Strin
         format!(
             "{arg}: using {} as a {} image",
             describe(f),
-            f.format.device().header_name()
+            f.device().header_name()
         ),
     );
     Ok((
@@ -259,8 +259,18 @@ pub fn tape_files_from(
     if sharpdx::pc1403::tape::looks_like_tape(raw) {
         return Ok(vec![wav::from_image(raw, opts.name.as_deref())?]);
     }
-    if device == Device::Pc1403 {
-        return Ok(vec![pc1403_tape_file(raw, source_name, start, run, opts)?]);
+    if matches!(
+        device,
+        Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K
+    ) {
+        return Ok(vec![pc1403_tape_file(
+            raw,
+            source_name,
+            start,
+            run,
+            opts,
+            device,
+        )?]);
     }
     let h = header::find(raw);
     let content = sharpdx::detect::detect_from_header(h.as_ref(), raw);
@@ -289,18 +299,21 @@ pub fn tape_files_from(
     Ok(vec![f])
 }
 
-/// A PC-1403 tape file from a listing (tokenized for the PC-1403), bare program lines
-/// (`.img`), or headerless machine code with `start` (`CSAVE M`).
+/// A PC-1403 or PC-1360 tape file from a listing (tokenized for `device`), bare program
+/// lines (`.img`), or headerless machine code with `start` (`CSAVE M`).
 fn pc1403_tape_file(
     raw: &[u8],
     source_name: &str,
     start: Option<u32>,
     run: Option<u32>,
     opts: &TapeOptions,
+    device: Device,
 ) -> Result<TapeFile> {
+    let computer = sharpdx::decide::computer_name(device);
+    let pc1360 = matches!(device, Device::Pc1360 | Device::Pc1360K);
     if let Some(h) = header::find(raw) {
         bail!(
-            "{source_name} has a {} header: it is not a PC-1403 file",
+            "{source_name} has a {} header: it is not a {computer} file",
             h.device.header_name()
         );
     }
@@ -310,22 +323,25 @@ fn pc1403_tape_file(
         .unwrap_or_else(|| sharpdx::filename::synth_basename(source_name));
     let content = sharpdx::detect::detect(raw);
     let tap = match start {
-        Some(start) => sharpdx::pc1403::machine_tape(raw, Some(&name), start, run)?,
+        Some(start) => sharpdx::convert::add_machine_header(raw, device, Some(&name), start, run)?,
         None if run.is_some() => bail!("--run-address needs --start-address"),
         None if content == sharpdx::detect::Content::AsciiBasic => {
             sharpdx::convert::tokenize_listing(
                 raw,
-                Device::Pc1403,
+                device,
                 Some(&name),
                 true,
                 sharpdx::scanner::SegmentMarker::Wire,
             )?
         }
-        None if sharpdx::pc1403::basic::is_bare_program(raw) => {
+        None if pc1360 && sharpdx::pc1360::basic::detokenize(raw).is_ok() => {
+            sharpdx::pc1360::basic_tape(raw, Some(&name))?
+        }
+        None if !pc1360 && sharpdx::pc1403::basic::is_bare_program(raw) => {
             sharpdx::pc1403::basic_tape(raw, Some(&name))?
         }
         None => bail!(
-            "{source_name}: {} can't be put on a PC-1403 tape (machine code needs --start-address)",
+            "{source_name}: {} can't be put on a {computer} tape (machine code needs --start-address)",
             content.describe()
         ),
     };
@@ -350,10 +366,7 @@ pub fn write_tape(
     // 16-bit mono behind a 44-byte header.
     let secs = (bytes.len() - 44) as f64 / 2.0 / opts.sample_rate as f64;
     let what = files.iter().map(describe).collect::<Vec<_>>().join(", ");
-    let fmt = files
-        .first()
-        .map(|f| f.format.describe())
-        .unwrap_or_default();
+    let fmt = files.first().map(|f| f.describe_tape()).unwrap_or_default();
     for f in files {
         narrate(verbose, format!("Encoding {} as a {fmt} tape", describe(f)));
     }
@@ -593,14 +606,14 @@ pub fn run_convert_to_tap(
             format!(
                 "Writing {} as a {} tape image",
                 describe(f),
-                f.format.describe()
+                f.describe_tape()
             ),
         );
         msgs.push(crate::paths::write_got_file(
             &describe(f),
             &out,
             &image,
-            &format!("{} tape image", f.format.describe()),
+            &format!("{} tape image", f.describe_tape()),
             false,
         )?);
     }
@@ -621,7 +634,9 @@ pub fn run_and_entry(
     asm_entry: Option<u32>,
 ) -> (Option<u32>, Option<u32>) {
     match device {
-        Device::Pc1403 => (None, run_address.or(asm_entry)),
+        Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => {
+            (None, run_address.or(asm_entry))
+        }
         _ => (run_address, None),
     }
 }
@@ -684,7 +699,7 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
     };
     let fmt = files
         .first()
-        .map(|f| f.format.describe())
+        .map(|f| f.describe_tape())
         .unwrap_or("unknown");
     let what = match files.first().map(|f| f.kind) {
         Some(wav::TapeKind::Machine) => crate::hints::What::Machine,
@@ -694,7 +709,12 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
     };
     let device = files
         .first()
-        .map(|f| f.format.device())
+        .map(|f| {
+            let all = f.devices();
+            o.device
+                .filter(|d| all.contains(&sharpdx::decide::base_computer(*d)))
+                .unwrap_or(all[0])
+        })
         .or(o.device)
         .unwrap_or(Device::Pc1500);
     let (hints, after) = if o.hints {
@@ -769,7 +789,8 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
 pub struct AudioGetOptions {
     /// What to do on the pocket computer (empty: `--no-hints`).
     pub hints: Vec<String>,
-    /// The tape format to listen for (the computer's).
+    /// The computer (`-d`) and the tape format to listen for (its).
+    pub device: Device,
     pub format: wav::TapeFormat,
     /// The audio input's name; `None` for the system default.
     pub input: Option<String>,
@@ -789,7 +810,7 @@ pub fn run_get_audio(o: &AudioGetOptions) -> Result<String> {
 
     let input = crate::audio_in::Input::open(o.input.as_deref())?;
     let rate = input.sample_rate();
-    let computer = sharpdx::decide::computer_name(o.format.device());
+    let computer = sharpdx::decide::computer_name(o.device);
     eprintln!(
         "Waiting for the tape on \"{}\" ({computer}) …",
         input.name()

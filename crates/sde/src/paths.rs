@@ -121,13 +121,15 @@ pub fn run_convert(infile: &str, outfile: Option<&str>, opts: &ConvertOptions) -
     }
     let (target_ext, tokenizing) = match content {
         Content::AsciiBasic if opts.bare => (IMG_EXT, true),
-        Content::AsciiBasic if opts.device == Device::Pc1403 => (TAP_EXT, true),
+        Content::AsciiBasic if is_tape_computer(opts.device) => (TAP_EXT, true),
         Content::AsciiBasic => (TOKENIZED_EXT, true),
-        Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic => (ASCII_EXT, false),
+        Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic | Content::Pc1360Basic => {
+            (ASCII_EXT, false)
+        }
         Content::Ce158Machine | Content::Pc1600Machine => {
             return strip_header(&in_path, outfile, &raw, opts);
         }
-        Content::Pc1403Machine => return strip_tape(&in_path, outfile, &raw, opts),
+        Content::Pc1403Machine | Content::Pc1360Machine => return strip_tape(&in_path, outfile, &raw, opts),
         Content::Pc1403Data => bail!(
             "{} holds variables saved by PRINT# (PC-1403 tape ID 74); there is nothing to convert them to. \
              `sde info` lists them",
@@ -154,8 +156,17 @@ pub fn run_convert(infile: &str, outfile: Option<&str>, opts: &ConvertOptions) -
                 opts.device
             ),
         );
-    } else if tokenizing && opts.device == Device::Pc1403 {
-        narrate(opts.verbose, "Tokenizing with the PC-1403 keyword table, writing a PC-1403 tape image (CSAVE, ID 70)");
+    } else if tokenizing && is_tape_computer(opts.device) {
+        let name = sharpdx::decide::computer_name(opts.device);
+        let id = if matches!(opts.device, Device::Pc1360 | Device::Pc1360K) {
+            72
+        } else {
+            70
+        };
+        narrate(
+            opts.verbose,
+            format!("Tokenizing with the {name} keyword table, writing a {name} tape image (CSAVE, ID {id})"),
+        );
     } else if tokenizing {
         narrate(
             opts.verbose,
@@ -292,11 +303,12 @@ fn add_header(
     let name = base_stem(in_path).to_ascii_uppercase();
     let bytes =
         sharpdx::convert::add_machine_header(raw, device, Some(&name), start, opts.run_address)?;
-    if device == Device::Pc1403 {
+    if is_tape_computer(device) {
         narrate(
             opts.verbose,
             format!(
-                "Writing a PC-1403 CSAVE M tape image: name={} start=0x{start:04X}, {} bytes",
+                "Writing a {} CSAVE M tape image: name={} start=0x{start:04X}, {} bytes",
+                sharpdx::decide::computer_name(device),
                 sharpdx::pc1403::tape_name(Some(&name)),
                 raw.len()
             ),
@@ -304,9 +316,10 @@ fn add_header(
         let out_path = derive_machine_output(outfile, in_path, None, TAP_EXT)?;
         write_output(in_path, &out_path, &bytes, opts.verbose)?;
         return Ok(format!(
-            "Converted {} -> {} (PC-1403 tape image, start=0x{start:04X})",
+            "Converted {} -> {} ({} tape image, start=0x{start:04X})",
             in_path.display(),
-            out_path.display()
+            out_path.display(),
+            sharpdx::decide::computer_name(device)
         ));
     }
     let h = header::find(&bytes).expect("add_machine_header writes a header");
@@ -387,6 +400,14 @@ fn strip_header(
 }
 
 /// A PC-1403 `CSAVE M` tape image: write the bare data.
+/// A computer whose files are tape images (`.tap`): the SC61860 machines.
+fn is_tape_computer(d: Device) -> bool {
+    matches!(
+        d,
+        Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K
+    )
+}
+
 fn strip_tape(
     in_path: &Path,
     outfile: Option<&str>,
@@ -477,7 +498,7 @@ fn header_tag(device: Device) -> &'static str {
     match device {
         Device::Pc1500 => CE158_TAG,
         Device::Pc1600 => PC1600_TAG,
-        Device::Pc1403 | Device::Pc1401 => {
+        Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => {
             unreachable!("a PC-1403 file is a tape image, named by add_header")
         }
     }

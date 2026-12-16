@@ -1,7 +1,7 @@
 //! Device-scoped keyword registry.
 //!
-//! Four vocabularies: PC-1500 family, PC-1600 family, PC-1403 and PC-1401. Each is built
-//! from a static pool (`keywords::PC1500_SET` / `PC1600_SET` / `PC1403_SET` / `PC1401_SET`)
+//! The vocabularies: PC-1500 family, PC-1600 family, PC-1403, PC-1401, PC-1360 and PC-1360K.
+//! Each is built from a static pool (`keywords::PC1500_SET` … `PC1360K_SET`)
 //! already in the
 //! intended lookup order,
 //! so inserting in slice order with "later wins" reproduces the correct name/code
@@ -22,6 +22,12 @@ pub enum Device {
     /// PC-1401 / PC-1402 (SC61860): the PC-1403's line and tape formats, with its own
     /// keywords (no `EF` table) and characters ([`crate::pc1403::basic::Dialect`]).
     Pc1401,
+    /// PC-1360 / PC-1365 (SC61860): every keyword `FE xx`, compiled line numbers, the
+    /// PC-1403's tape format with the IDs 72/73 ([`crate::pc1360`]).
+    Pc1360,
+    /// PC-1360K / PC-1365K: the PC-1360 whose tokenizer also takes the eight kanji-model
+    /// words (`PC1360K_SET`); everything else as [`Device::Pc1360`].
+    Pc1360K,
 }
 
 impl Device {
@@ -32,6 +38,7 @@ impl Device {
             Device::Pc1500 => "CE-158",
             Device::Pc1600 => "PC-1600",
             Device::Pc1403 | Device::Pc1401 => "PC-1403 tape",
+            Device::Pc1360 | Device::Pc1360K => "PC-1360 tape",
         }
     }
 
@@ -39,7 +46,9 @@ impl Device {
     /// (24-bit, bank in the top byte).
     pub fn addr_hex_width(self) -> usize {
         match self {
-            Device::Pc1500 | Device::Pc1403 | Device::Pc1401 => 4,
+            Device::Pc1500 | Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => {
+                4
+            }
             Device::Pc1600 => 6,
         }
     }
@@ -70,6 +79,8 @@ impl Registry {
             Device::Pc1600 => pc1600(),
             Device::Pc1403 => pc1403(),
             Device::Pc1401 => pc1401(),
+            Device::Pc1360 => pc1360(),
+            Device::Pc1360K => pc1360k(),
         }
     }
 
@@ -182,6 +193,8 @@ lazy_registry!(pc1500, Device::Pc1500, keywords::PC1500_SET);
 lazy_registry!(pc1600, Device::Pc1600, keywords::PC1600_SET);
 lazy_registry!(pc1403, Device::Pc1403, keywords::PC1403_SET);
 lazy_registry!(pc1401, Device::Pc1401, keywords::PC1401_SET);
+lazy_registry!(pc1360, Device::Pc1360, keywords::PC1360_SET);
+lazy_registry!(pc1360k, Device::Pc1360K, keywords::PC1360K_SET);
 
 #[cfg(test)]
 mod tests {

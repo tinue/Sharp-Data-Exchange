@@ -303,6 +303,14 @@ enum DeviceArg {
     /// PC-1403 / PC-1403H: tapes through the audio output and input (CE-126P), floppy images and host
     /// drives (CE-140F); tape images `.tap`.
     Pc1403,
+    /// PC-1360: as the PC-1403 (CE-126P tapes, CE-140F disks, `.tap`).
+    Pc1360,
+    /// PC-1360K: the PC-1360 whose tokenizer also knows the kanji words (KLEN, KMID, …).
+    Pc1360k,
+    /// PC-1365: a PC-1360.
+    Pc1365,
+    /// PC-1365K: a PC-1360K.
+    Pc1365k,
 }
 
 impl DeviceArg {
@@ -313,6 +321,10 @@ impl DeviceArg {
             DeviceArg::Pc1500a => "pc1500a",
             DeviceArg::Pc1600 | DeviceArg::Pc1600emul => "pc1600",
             DeviceArg::Pc1403 => "pc1403",
+            DeviceArg::Pc1360 => "pc1360",
+            DeviceArg::Pc1360k => "pc1360k",
+            DeviceArg::Pc1365 => "pc1365",
+            DeviceArg::Pc1365k => "pc1365k",
         }
     }
 
@@ -323,6 +335,10 @@ impl DeviceArg {
             "pc1500a" => DeviceArg::Pc1500a,
             "pc1600" => DeviceArg::Pc1600,
             "pc1403" => DeviceArg::Pc1403,
+            "pc1360" => DeviceArg::Pc1360,
+            "pc1360k" => DeviceArg::Pc1360k,
+            "pc1365" => DeviceArg::Pc1365,
+            "pc1365k" => DeviceArg::Pc1365k,
             _ => return None,
         })
     }
@@ -332,6 +348,8 @@ impl From<DeviceArg> for Device {
     fn from(d: DeviceArg) -> Self {
         match d {
             DeviceArg::Pc1403 => Device::Pc1403,
+            DeviceArg::Pc1360 | DeviceArg::Pc1365 => Device::Pc1360,
+            DeviceArg::Pc1360k | DeviceArg::Pc1365k => Device::Pc1360K,
             _ => PocketDevice::from(d).to_registry_device(),
         }
     }
@@ -355,7 +373,11 @@ impl From<DeviceArg> for PocketDevice {
             DeviceArg::Pc1600 => PocketDevice::Pc1600,
             DeviceArg::Pc1600emul => PocketDevice::Pc1600Emul,
             DeviceArg::Pc1500emul => PocketDevice::Pc1500Emul,
-            DeviceArg::Pc1403 => unreachable!("reject_convert_only runs first"),
+            DeviceArg::Pc1403
+            | DeviceArg::Pc1360
+            | DeviceArg::Pc1360k
+            | DeviceArg::Pc1365
+            | DeviceArg::Pc1365k => unreachable!("the tape computers have no serial port"),
         }
     }
 }
@@ -704,7 +726,7 @@ fn run() -> Result<()> {
                             &k,
                             &data,
                             typed,
-                            None,
+                            &[],
                             &decide::COMPUTERS,
                             &[],
                             &config,
@@ -843,7 +865,7 @@ fn run() -> Result<()> {
                     .device_order()
                     .iter()
                     .filter_map(|d| DeviceArg::from_scope(d))
-                    .find(|d| !matches!(d, DeviceArg::Pc1403))
+                    .find(|d| matches!(Device::from(*d), Device::Pc1500 | Device::Pc1600))
                     .unwrap_or(DeviceArg::Pc1500)
             });
             let s = Settings {
@@ -932,6 +954,7 @@ fn run() -> Result<()> {
                     } else {
                         Vec::new()
                     },
+                    device: d,
                     format: sharpdx::wav::TapeFormat::for_device(d),
                     input: output,
                     output: args.into_iter().next(),
@@ -1115,8 +1138,8 @@ fn run() -> Result<()> {
                 None
             };
             let probe = link::RealProbe::default();
-            let clues: Vec<decide::Clue> = match (forced, typed, certain) {
-                (None, None, None) => link::ports_clue(port.as_deref(), &config, &probe)
+            let clues: Vec<decide::Clue> = match (forced, typed, certain.is_empty()) {
+                (None, None, true) => link::ports_clue(port.as_deref(), &config, &probe)
                     .into_iter()
                     .collect(),
                 _ => Vec::new(),
@@ -1125,7 +1148,7 @@ fn run() -> Result<()> {
                 &kind,
                 &data,
                 typed,
-                certain,
+                &certain,
                 &decide::COMPUTERS,
                 &clues,
                 &config,
@@ -1474,7 +1497,7 @@ fn check_disk_options(
 
 /// Read a `put` input for steps ① and ②: the file, what it is, and the computer a
 /// recording is for (`tape.wav[:NAME]`, a tape image).
-fn put_input(arg: &str, config: &Config) -> Result<(decide::Kind, Vec<u8>, Option<Device>)> {
+fn put_input(arg: &str, config: &Config) -> Result<(decide::Kind, Vec<u8>, Vec<Device>)> {
     let src = wav_cmd::tape_source(arg);
     let path = src
         .as_ref()
@@ -1486,14 +1509,17 @@ fn put_input(arg: &str, config: &Config) -> Result<(decide::Kind, Vec<u8>, Optio
     let kind = decide::kind_of(Some(&path), &data, config);
     let certain = if sharpdx::wav::is_recording(&data) {
         let want = src.and_then(|s| s.name);
-        sharpdx::wav::recorded_files(&data).ok().and_then(|files| {
-            files
-                .iter()
-                .find(|f| want.as_ref().is_none_or(|n| f.name.eq_ignore_ascii_case(n)))
-                .map(|f| f.format.device())
-        })
+        sharpdx::wav::recorded_files(&data)
+            .ok()
+            .and_then(|files| {
+                files
+                    .iter()
+                    .find(|f| want.as_ref().is_none_or(|n| f.name.eq_ignore_ascii_case(n)))
+                    .map(|f| f.devices())
+            })
+            .unwrap_or_default()
     } else {
-        None
+        Vec::new()
     };
     Ok((kind, data, certain))
 }
@@ -1529,10 +1555,15 @@ fn put_what(
     }
     match kind.content {
         Content::AsciiBasic if format == Some(FormatArg::Ascii) => What::AsciiListing,
-        Content::AsciiBasic | Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic => {
-            What::Basic
-        }
-        Content::Ce158Machine | Content::Pc1600Machine | Content::Pc1403Machine => What::Machine,
+        Content::AsciiBasic
+        | Content::Ce158Basic
+        | Content::Pc1600Basic
+        | Content::Pc1403Basic
+        | Content::Pc1360Basic => What::Basic,
+        Content::Ce158Machine
+        | Content::Pc1600Machine
+        | Content::Pc1403Machine
+        | Content::Pc1360Machine => What::Machine,
         Content::Ce158Reserve => What::Reserve,
         Content::Ce158Variables | Content::Pc1403Data => What::Data,
         _ => What::Other,
@@ -1566,7 +1597,7 @@ fn run_stdio(typed: Option<Device>, eol: LineEnding, config: &Config) -> Result<
     }
     let kind = decide::kind_of(None, &input, config);
     let device =
-        decide::decide_device(&kind, &input, typed, None, &decide::COMPUTERS, &[], config)?.device;
+        decide::decide_device(&kind, &input, typed, &[], &decide::COMPUTERS, &[], config)?.device;
     let outcome = sharpdx::convert_with(
         &input,
         device,

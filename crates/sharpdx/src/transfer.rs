@@ -511,7 +511,11 @@ pub fn extract(raw: &[u8], spec: &GetSpec) -> Result<Extracted> {
     let mut content = crate::detect::detect_from_header(header.as_ref(), raw);
     if matches!(
         content,
-        Content::Pc1403Basic | Content::Pc1403Machine | Content::Pc1403Data
+        Content::Pc1403Basic
+            | Content::Pc1403Machine
+            | Content::Pc1403Data
+            | Content::Pc1360Basic
+            | Content::Pc1360Machine
     ) {
         return extract_pc1403(raw, content, spec);
     }
@@ -609,7 +613,7 @@ pub fn extract(raw: &[u8], spec: &GetSpec) -> Result<Extracted> {
     })
 }
 
-/// A PC-1403 tape image (`.tap`): BASIC as a listing, or with `-f binary` the tape image;
+/// A PC-1403 or PC-1360 tape image (`.tap`): BASIC as a listing, or with `-f binary` the tape image;
 /// machine code and `PRINT#` data always as the tape image. `--skip-header` (with
 /// `-f binary`) leaves the bare program lines (`.img`) or the bare code (`.bin`).
 ///
@@ -624,14 +628,18 @@ fn extract_pc1403(raw: &[u8], content: Content, spec: &GetSpec) -> Result<Extrac
     } else {
         &raw[..raw.len() - f.trailing]
     };
-    let basic = content == Content::Pc1403Basic;
+    let basic = matches!(content, Content::Pc1403Basic | Content::Pc1360Basic);
     let format = spec
         .format
         .unwrap_or(if basic { Format::Ascii } else { Format::Binary });
     let mut notes = Vec::new();
     let (bytes, ext) = match format {
         Format::Ascii if basic => {
-            let text = crate::pc1403::basic::detokenize_to_text(&f.payload, spec.eol)?;
+            let text = if content == Content::Pc1360Basic {
+                crate::pc1360::basic::detokenize_to_text(&f.payload, spec.eol)?
+            } else {
+                crate::pc1403::basic::detokenize_to_text(&f.payload, spec.eol)?
+            };
             (text.into_bytes(), filename::BASIC_ASCII_EXT)
         }
         Format::Ascii => bail!(

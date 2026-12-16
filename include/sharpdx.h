@@ -10,6 +10,21 @@
 #include <stdlib.h>
 
 /*
+ The prefix byte of every keyword.
+ */
+#define FE_PREFIX 254
+
+/*
+ The byte before a compiled line number (then high, low).
+ */
+#define LINE_NUMBER_PREFIX 31
+
+/*
+ The most bytes a tokenized body may have.
+ */
+#define MAX_BODY 78
+
+/*
  Highest line number the PC-1403 accepts (FEFF; a first byte FF would read as the end
  marker).
  */
@@ -168,6 +183,10 @@ typedef enum {
      Tokenized BASIC in a PC-1403 tape image (`.tap`).
      */
     SDE_CONTENT_PC1403_BASIC = 5,
+    /*
+     Tokenized BASIC in a PC-1360 tape image (`.tap`, ID 72 or 73) or disk file.
+     */
+    SDE_CONTENT_PC1360_BASIC = 6,
 } SdeContent;
 
 /*
@@ -186,6 +205,15 @@ typedef enum {
      and characters.
      */
     SDE_DEVICE_PC1401 = 3,
+    /*
+     PC-1360 / PC-1365: `FE xx` tokens and compiled line numbers; the header is a tape
+     image (`.tap`, `CSAVE` ID 72).
+     */
+    SDE_DEVICE_PC1360 = 4,
+    /*
+     PC-1360K / PC-1365K: the PC-1360, its tokenizer also knowing the kanji words.
+     */
+    SDE_DEVICE_PC1360_K = 5,
 } SdeDevice;
 
 /*
@@ -609,8 +637,9 @@ int32_t sde_detect(const uint8_t *input, size_t in_len, SdeContent *out_kind);
 
 /*
  ASCII BASIC bytes -> tokenized payload. `with_header != 0` prepends the serial
- header (`SDE_DEVICE_PC1403`: writes a PC-1403 tape image, `CSAVE` ID 70; without it,
- the program lines as the PC-1403 stores them, no end marker). `segment_marker` selects how a `#SEGMENT` line renders -- see
+ header (`SDE_DEVICE_PC1403`: writes a PC-1403 tape image, `CSAVE` ID 70;
+ `SDE_DEVICE_PC1360`: a PC-1360 one, ID 72; without it, the program lines as the
+ computer stores them, no end marker). `segment_marker` selects how a `#SEGMENT` line renders -- see
  [`SdeSegmentMarker`] (`SDE_SEGMENT_MARKER_WIRE` is what `SAVE "COM1:"` sends).
 
  # Safety
@@ -628,9 +657,10 @@ int32_t sde_tokenize(SdeDevice device,
 
 /*
  Tokenized bytes -> ASCII BASIC (UTF-8). Accepts a CE-158 / PC-1600 header or a
- PC-1403 tape image (device then taken from it; a tape image is read with the
- PC-1401's keywords when `device` is `SDE_DEVICE_PC1401`) or a bare payload (uses `device`; a
- bare PC-1403 payload may start with the `FF` start marker and end at an `FF`). `line_ending` sets the
+ PC-1403 or PC-1360 tape image (device then taken from it; a PC-1403 tape image is read
+ with the PC-1401's keywords when `device` is `SDE_DEVICE_PC1401`) or a bare payload (uses
+ `device`; a bare PC-1403 or PC-1360 payload may start with the `FF` start marker and end
+ at an `FF`). `line_ending` sets the
  listing's line terminator (`SDE_LINE_ENDING_PLATFORM` = the host default).
 
  # Safety

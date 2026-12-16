@@ -568,7 +568,7 @@ fn prepare_disk_puts(
                 &kind,
                 &raw,
                 o.device,
-                None,
+                &[],
                 &DISK_COMPUTERS,
                 &[],
                 config,

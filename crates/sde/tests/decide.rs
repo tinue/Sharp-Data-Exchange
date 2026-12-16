@@ -12,7 +12,7 @@ fn scratch(test: &str) -> PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("globe.bas"),
-        "10 PSET (1,2)\n20 LLINE (0,0)-(5,5)\n",
+        "10 PSET (1,2)\n20 LLINE (0,0)-(5,5)\n30 PRINT TIME$\n",
     )
     .unwrap();
     std::fs::write(
@@ -46,7 +46,7 @@ fn keywords_decide_the_computer() {
     let d = scratch("keywords");
     let (out, err) = ok(&d, &["put", "globe.bas", "--dry-run"]);
     assert!(
-        err.starts_with("globe.bas: BASIC listing → PC-1600 (keywords: PSET, LLINE) → "),
+        err.starts_with("globe.bas: BASIC listing → PC-1600 (keywords: PSET, LLINE, TIME$) → "),
         "{err}"
     );
     assert!(out.contains("Dry run: would send"), "{out}");
@@ -141,7 +141,7 @@ fn links_and_outputs() {
         ],
     );
     assert!(
-        err.contains("→ PC-1600 (keywords: PSET, LLINE) → tape via"),
+        err.contains("→ PC-1600 (keywords: PSET, LLINE, TIME$) → tape via"),
         "{err}"
     );
     let (_, err) = ok(

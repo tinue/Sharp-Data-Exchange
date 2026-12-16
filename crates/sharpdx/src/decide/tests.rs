@@ -11,7 +11,7 @@ fn kind(name: &str, data: &[u8]) -> Kind {
 fn device(name: &str, data: &[u8], config: &str) -> Result<DeviceDecision> {
     let c = cfg(config);
     let k = kind_of(Some(Path::new(name)), data, &c);
-    decide_device(&k, data, None, None, &COMPUTERS, &[], &c)
+    decide_device(&k, data, None, &[], &COMPUTERS, &[], &c)
 }
 
 fn fixture(name: &str) -> Vec<u8> {
@@ -121,15 +121,25 @@ fn a_header_is_certain() {
     assert_eq!((d.device, d.how), (Device::Pc1500, How::Certain));
     let c = cfg("");
     let k = kind_of(None, &ml, &c);
-    let e = decide_device(&k, &ml, Some(Device::Pc1600), None, &COMPUTERS, &[], &c).unwrap_err();
+    let e = decide_device(&k, &ml, Some(Device::Pc1600), &[], &COMPUTERS, &[], &c).unwrap_err();
     assert!(e.to_string().contains("-d says PC-1600"), "{e}");
 }
 
 #[test]
 fn keywords_rule_out() {
-    let d = device("globe.bas", b"10 PSET (1,2)\n20 LLINE (0,0)-(5,5)\n", "").unwrap();
+    let d = device(
+        "globe.bas",
+        b"10 PSET (1,2)\n20 LLINE (0,0)-(5,5)\n30 PRINT TIME$\n",
+        "",
+    )
+    .unwrap();
     assert_eq!(d.device, Device::Pc1600);
-    assert_eq!(d.describe(), "PC-1600 (keywords: PSET, LLINE)");
+    assert_eq!(d.describe(), "PC-1600 (keywords: PSET, LLINE, TIME$)");
+    // PSET alone: the PC-1600 and the PC-1360 have it.
+    let d = device("x.bas", b"10 PSET (1,2)\n", "").unwrap();
+    assert_eq!((d.device, d.how), (Device::Pc1600, How::Setting));
+    let d = device("circle.bas", b"10 CIRCLE (5,5),3\n", "").unwrap();
+    assert_eq!(d.describe(), "PC-1360 (keywords: CIRCLE)");
     let d = device("charset.bas", b"10 DECI\n20 PRINT \"HELLO\"\n", "").unwrap();
     assert_eq!(d.describe(), "PC-1403 (keywords: DECI)");
     // A keyword the PC-1403 lacks leaves the PC-1500 and PC-1600: the setting decides.
@@ -168,15 +178,18 @@ fn only_common_keywords_the_setting_decides() {
     let e = device("hello.bas", b"10 CLS\n", "device = pc1403\n").unwrap_err();
     assert!(
         e.to_string()
-            .contains("several pocket computers fit (pc1500, pc1600)"),
+            .contains("several pocket computers fit (pc1500, pc1600, pc1360)"),
         "{e}"
     );
 }
 
 #[test]
 fn characters_rule_out() {
+    let d = device("x.bas", "10 PRINT \"♥\"\n20 END\n".as_bytes(), "").unwrap();
+    assert_eq!(d.describe(), "PC-1403 (characters: ♥)");
+    // √ leaves the PC-1403 and the PC-1360: the setting decides.
     let d = device("x.bas", "10 PRINT \"√2\"\n20 END\n".as_bytes(), "").unwrap();
-    assert_eq!(d.describe(), "PC-1403 (characters: √)");
+    assert_eq!((d.device, d.how), (Device::Pc1403, How::Setting));
     // CP437 but not the PC-1403's: the PC-1600.
     let d = device("x.bas", "10 PRINT \"Grüße\"\n20 END\n".as_bytes(), "").unwrap();
     assert_eq!(d.device, Device::Pc1600);
@@ -192,8 +205,11 @@ fn characters_rule_out() {
 
 #[test]
 fn contradicting_clues_stop() {
-    let e = device("x.bas", "10 PSET (1,2)\n20 PRINT \"√\"\n".as_bytes(), "").unwrap_err();
+    let e = device("x.bas", "10 PSET (1,2)\n20 PRINT \"♥\"\n".as_bytes(), "").unwrap_err();
     assert!(e.to_string().contains("no pocket computer fits"), "{e}");
+    // PSET and √ together: only the PC-1360 has both.
+    let d = device("x.bas", "10 PSET (1,2)\n20 PRINT \"√\"\n".as_bytes(), "").unwrap();
+    assert_eq!(d.describe(), "PC-1360 (keywords: PSET; characters: √)");
 }
 
 #[test]
@@ -236,7 +252,7 @@ fn outside_clues_and_allowed_targets() {
         &k,
         hello,
         None,
-        None,
+        &[],
         &COMPUTERS,
         std::slice::from_ref(&port),
         &c,
@@ -247,7 +263,7 @@ fn outside_clues_and_allowed_targets() {
         &k,
         hello,
         None,
-        None,
+        &[],
         &[Device::Pc1600, Device::Pc1403],
         &[],
         &c,
@@ -257,7 +273,7 @@ fn outside_clues_and_allowed_targets() {
     // `ports` switched off: the clue is not used.
     let c = cfg("detect.device = keywords\n");
     assert_eq!(
-        decide_device(&k, hello, None, None, &COMPUTERS, &[port], &c)
+        decide_device(&k, hello, None, &[], &COMPUTERS, &[port], &c)
             .unwrap()
             .device,
         Device::Pc1500
@@ -281,6 +297,6 @@ fn a_ports_clue_that_rules_out_everything_is_not_used() {
         keeps: vec![Device::Pc1403],
         why: "none".into(),
     };
-    let d = decide_device(&k, globe, None, None, &COMPUTERS, &[port], &c).unwrap();
+    let d = decide_device(&k, globe, None, &[], &COMPUTERS, &[port], &c).unwrap();
     assert_eq!(d.device, Device::Pc1600);
 }

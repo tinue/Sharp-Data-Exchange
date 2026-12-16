@@ -32,6 +32,11 @@ pub enum Content {
     /// Variables saved by `PRINT#` in a PC-1403 tape image (tape ID 74). `info` shows the
     /// blocks; `convert` has nothing to turn them into.
     Pc1403Data,
+    /// Tokenized BASIC in a PC-1360 tape image (`.tap`: tape ID 72 or 73) or disk file.
+    Pc1360Basic,
+    /// SC61860 machine code in a PC-1360 disk file (`SAVE M`). A `CSAVE M` tape image is
+    /// [`Content::Pc1403Machine`]: the two machines write the same.
+    Pc1360Machine,
     /// Plain UTF-8 text that is not a BASIC listing or marker format (assembler
     /// source, config files, …). Every character maps to the Sharp (CP437) set.
     Text,
@@ -52,6 +57,8 @@ impl Content {
             Content::Pc1403Basic => "tokenized BASIC (PC-1403)",
             Content::Pc1403Machine => "machine language (PC-1403)",
             Content::Pc1403Data => "PRINT# data (PC-1403 tape image)",
+            Content::Pc1360Basic => "tokenized BASIC (PC-1360)",
+            Content::Pc1360Machine => "machine language (PC-1360)",
             Content::Text => "text",
             Content::Unknown => "unrecognized content",
         }
@@ -82,8 +89,8 @@ pub fn detect_from_header(header: Option<&header::ParsedHeader>, data: &[u8]) ->
                     unreachable!("PC-1600 headers never decode to Reserve/Variables")
                 }
             },
-            Device::Pc1403 | Device::Pc1401 => {
-                unreachable!("header::find never returns a PC-1403 header")
+            Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => {
+                unreachable!("header::find never returns a PC-1403 or PC-1360 header")
             }
         };
     }
@@ -95,9 +102,11 @@ pub fn detect_from_header(header: Option<&header::ParsedHeader>, data: &[u8]) ->
         };
     }
     if crate::pc1403::tape::looks_like_tape(data) {
-        return match crate::pc1403::tape::TapeType::from_id(data[0]) {
-            Some(crate::pc1403::tape::TapeType::Machine) => Content::Pc1403Machine,
-            Some(crate::pc1403::tape::TapeType::Data) => Content::Pc1403Data,
+        use crate::pc1403::tape::{Series, TapeType};
+        return match TapeType::from_id_series(data[0]) {
+            Some((TapeType::Machine, _)) => Content::Pc1403Machine,
+            Some((TapeType::Data, _)) => Content::Pc1403Data,
+            Some((_, Series::Pc1360)) => Content::Pc1360Basic,
             _ => Content::Pc1403Basic,
         };
     }
