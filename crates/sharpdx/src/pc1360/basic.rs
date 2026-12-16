@@ -390,10 +390,17 @@ fn detokenize_body(body: &[u8], rom: bool) -> Result<String> {
     };
     let mut i = 0;
     let mut in_string = false;
+    // After REM every byte is a character (PI and SQR still spelled as words).
+    let mut in_rem = false;
     while i < body.len() {
         let b = body[i];
         if rom && (b == PI || b == SQRT) {
             word(&mut s, if b == PI { "PI" } else { "SQR" }, i + 1 == body.len());
+            i += 1;
+            continue;
+        }
+        if in_rem {
+            s.push(byte_to_char(b).ok_or_else(|| no_char(b, i))?);
             i += 1;
             continue;
         }
@@ -414,16 +421,7 @@ fn detokenize_body(body: &[u8], rom: bool) -> Result<String> {
                 } else {
                     plain(&mut s, kw, body.get(i).copied());
                 }
-                if kw.code as u8 == REM {
-                    for (k, &r) in body[i..].iter().enumerate() {
-                        if rom && (r == PI || r == SQRT) {
-                            word(&mut s, if r == PI { "PI" } else { "SQR" }, i + k + 1 == body.len());
-                        } else {
-                            s.push(byte_to_char(r).ok_or_else(|| no_char(r, i + k))?);
-                        }
-                    }
-                    break;
-                }
+                in_rem = kw.code as u8 == REM;
             }
             LINE_NUMBER_PREFIX => {
                 let Some(&[hi, lo]) = body.get(i + 1..i + 3).map(|x| <&[u8; 2]>::try_from(x).unwrap()) else {

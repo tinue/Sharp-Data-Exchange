@@ -164,6 +164,8 @@ pub struct Kind {
     pub bare_basic: bool,
     /// A RIFF/WAVE file (a cassette recording).
     pub wav: bool,
+    /// A recording: a WAV, or a PC-1500 or PC-1600 tape image ([`crate::wav::is_recording`]).
+    pub recording: bool,
     /// The extension, when the content didn't fit the kind it names.
     pub ext_ignored: Option<(String, ExtKind)>,
     /// The extension, when it fit (for `info`).
@@ -243,6 +245,7 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
         content,
         bare_basic: bare,
         wav,
+        recording,
         ext_ignored,
         ext_used: None,
     };
@@ -257,6 +260,7 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
         content,
         bare_basic,
         wav,
+        recording,
         ext_ignored: None,
         ext_used: Some((ext.clone(), ext_kind)),
     };
@@ -491,7 +495,7 @@ pub fn decide_device(
     }
     if kind.content == Content::Unknown
         && !kind.bare_basic
-        && !crate::wav::is_recording(data)
+        && !kind.recording
         && enabled.contains("cpu")
     {
         found.extend(cpu_clue(data));

@@ -121,7 +121,7 @@ pub fn run_convert(infile: &str, outfile: Option<&str>, opts: &ConvertOptions) -
     }
     let (target_ext, tokenizing) = match content {
         Content::AsciiBasic if opts.bare => (IMG_EXT, true),
-        Content::AsciiBasic if is_tape_computer(opts.device) => (TAP_EXT, true),
+        Content::AsciiBasic if opts.device.is_sc61860() => (TAP_EXT, true),
         Content::AsciiBasic => (TOKENIZED_EXT, true),
         Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic | Content::Pc1360Basic => {
             (ASCII_EXT, false)
@@ -156,16 +156,12 @@ pub fn run_convert(infile: &str, outfile: Option<&str>, opts: &ConvertOptions) -
                 opts.device
             ),
         );
-    } else if tokenizing && is_tape_computer(opts.device) {
+    } else if let Some(series) = opts.device.tape_series().filter(|_| tokenizing) {
         let name = sharpdx::decide::computer_name(opts.device);
-        let id = if matches!(opts.device, Device::Pc1360 | Device::Pc1360K) {
-            72
-        } else {
-            70
-        };
+        let id = sharpdx::pc1403::tape::TapeType::Basic.id_for(series);
         narrate(
             opts.verbose,
-            format!("Tokenizing with the {name} keyword table, writing a {name} tape image (CSAVE, ID {id})"),
+            format!("Tokenizing with the {name} keyword table, writing a {name} tape image (CSAVE, ID {id:02X})"),
         );
     } else if tokenizing {
         narrate(
@@ -309,7 +305,7 @@ fn add_header(
     let name = base_stem(in_path).to_ascii_uppercase();
     let bytes =
         sharpdx::convert::add_machine_header(raw, device, Some(&name), start, opts.run_address)?;
-    if is_tape_computer(device) {
+    if device.is_sc61860() {
         narrate(
             opts.verbose,
             format!(
@@ -406,14 +402,6 @@ fn strip_header(
 }
 
 /// A PC-1403 `CSAVE M` tape image: write the bare data.
-/// A computer whose files are tape images (`.tap`): the SC61860 machines.
-fn is_tape_computer(d: Device) -> bool {
-    matches!(
-        d,
-        Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K
-    )
-}
-
 fn strip_tape(
     in_path: &Path,
     outfile: Option<&str>,

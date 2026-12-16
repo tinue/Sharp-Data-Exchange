@@ -259,10 +259,7 @@ pub fn tape_files_from(
     if sharpdx::pc1403::tape::looks_like_tape(raw) {
         return Ok(vec![wav::from_image(raw, opts.name.as_deref())?]);
     }
-    if matches!(
-        device,
-        Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K
-    ) {
+    if device.is_sc61860() {
         return Ok(vec![pc1403_tape_file(
             raw,
             source_name,
@@ -310,7 +307,7 @@ fn pc1403_tape_file(
     device: Device,
 ) -> Result<TapeFile> {
     let computer = sharpdx::decide::computer_name(device);
-    let pc1360 = matches!(device, Device::Pc1360 | Device::Pc1360K);
+    let series = device.tape_series().unwrap_or_default();
     if let Some(h) = header::find(raw) {
         bail!(
             "{source_name} has a {} header: it is not a {computer} file",
@@ -334,11 +331,8 @@ fn pc1403_tape_file(
                 sharpdx::scanner::SegmentMarker::Wire,
             )?
         }
-        None if pc1360 && sharpdx::pc1360::basic::detokenize(raw).is_ok() => {
-            sharpdx::pc1360::basic_tape(raw, Some(&name))?
-        }
-        None if !pc1360 && sharpdx::pc1403::basic::is_bare_program(raw) => {
-            sharpdx::pc1403::basic_tape(raw, Some(&name))?
+        None if sharpdx::pc1403::is_bare_program_for(series, raw) => {
+            sharpdx::pc1403::basic_tape_for(series, raw, Some(&name))?
         }
         None => bail!(
             "{source_name}: {} can't be put on a {computer} tape (machine code needs --start-address)",

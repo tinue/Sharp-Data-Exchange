@@ -266,14 +266,9 @@ fn get_out_dir(output: Option<&str>, wildcard: bool) -> Result<Option<PathBuf>> 
 
 /// The computer a disk file is for, when its bytes say so.
 fn disk_file_device(stored: &[u8]) -> Option<Device> {
-    match sharpdx::pc1403::disk::series(stored) {
-        Some(sharpdx::pc1403::tape::Series::New) => return Some(Device::Pc1403),
-        Some(sharpdx::pc1403::tape::Series::Pc1360) => return Some(Device::Pc1360),
-        None => {}
-    }
-    header::find(stored)
-        .filter(|h| h.offset == 0)
-        .map(|h| h.device)
+    sharpdx::pc1403::disk::series(stored)
+        .map(|s| s.device())
+        .or_else(|| header::find(stored).filter(|h| h.offset == 0).map(|h| h.device))
 }
 
 /// One file got off a disk or host drive, written to `out_dir` or `output`.

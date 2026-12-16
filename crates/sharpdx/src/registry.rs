@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::keywords::{self, Keyword};
+use crate::pc1403::tape::Series;
 
 /// Which machine family a conversion targets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +32,26 @@ pub enum Device {
 }
 
 impl Device {
+    /// The tape series of an SC61860 computer (PC-1403, PC-1401, PC-1360 and their
+    /// variants); `None` for the PC-1500 and PC-1600.
+    pub fn tape_series(self) -> Option<Series> {
+        match self {
+            Device::Pc1403 | Device::Pc1401 => Some(Series::New),
+            Device::Pc1360 | Device::Pc1360K => Some(Series::Pc1360),
+            Device::Pc1500 | Device::Pc1600 => None,
+        }
+    }
+
+    /// An SC61860 computer: tape files, the CE-126P, no serial transfer.
+    pub fn is_sc61860(self) -> bool {
+        self.tape_series().is_some()
+    }
+
+    /// The PC-1360 or PC-1360K.
+    pub fn is_pc1360(self) -> bool {
+        self.tape_series() == Some(Series::Pc1360)
+    }
+
     /// Name of this family's file header: `CE-158`, `PC-1600` or `PC-1403 tape` (the
     /// PC-1401 writes the same tape files).
     pub fn header_name(self) -> &'static str {

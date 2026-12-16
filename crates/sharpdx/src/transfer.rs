@@ -304,12 +304,9 @@ fn build_disk_put_pc1403(
 ) -> Result<PutBytes> {
     use crate::pc1403::disk;
     use crate::pc1403::tape::Series;
-    let pc1360 = matches!(spec.device, Device::Pc1360 | Device::Pc1360K);
-    let (series, computer) = if pc1360 {
-        (Series::Pc1360, "PC-1360")
-    } else {
-        (Series::New, "PC-1403")
-    };
+    let series = spec.device.tape_series().unwrap_or_default();
+    let pc1360 = series == Series::Pc1360;
+    let computer = series.computer();
     if let Some(h) = header {
         bail!(
             "file has a {} header: it is not for the {computer}",
@@ -385,9 +382,7 @@ fn build_disk_put_pc1403(
                 kind: PutKind::TokenizedBasic,
             })
         }
-        _ if (pc1360 && crate::pc1360::basic::detokenize(raw).is_ok())
-            || (!pc1360 && crate::pc1403::basic::is_bare_program(raw)) =>
-        {
+        _ if crate::pc1403::is_bare_program_for(series, raw) => {
             Ok(PutBytes {
                 bytes: disk::build_basic_for(series, raw),
                 header_len: disk::HEADER_LEN,
@@ -686,11 +681,8 @@ fn extract_pc1403(raw: &[u8], content: Content, spec: &GetSpec) -> Result<Extrac
     let mut notes = Vec::new();
     let (bytes, ext) = match format {
         Format::Ascii if basic => {
-            let text = if content == Content::Pc1360Basic {
-                crate::pc1360::basic::detokenize_to_text(&f.payload, spec.eol)?
-            } else {
-                crate::pc1403::basic::detokenize_to_text(&f.payload, spec.eol)?
-            };
+            let device = if content == Content::Pc1360Basic { Device::Pc1360 } else { Device::Pc1403 };
+            let text = crate::convert::detokenize_payload(&f.payload, device, spec.eol)?;
             (text.into_bytes(), filename::BASIC_ASCII_EXT)
         }
         Format::Ascii => bail!(

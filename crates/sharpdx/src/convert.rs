@@ -66,7 +66,7 @@ pub fn tokenize_listing(
     if matches!(device, Device::Pc1360 | Device::Pc1360K) {
         let payload = crate::pc1360::basic::tokenize_as(device == Device::Pc1360K, &listing)?;
         return if with_header {
-            crate::pc1360::basic_tape(&payload, name)
+            pc1403::basic_tape_for(pc1403::tape::Series::Pc1360, &payload, name)
         } else {
             Ok(payload)
         };
@@ -129,17 +129,15 @@ pub fn convert_with(
             let listing = detokenize_payload(payload, h.device, eol)?;
             Ok(ConvertOutcome { bytes: listing.into_bytes(), content, device: h.device })
         }
-        Content::Pc1403Basic => {
-            // The tape image does not say whether a PC-1403 or a PC-1401 wrote it: the
-            // caller's device does.
-            let device = if device == Device::Pc1401 { Device::Pc1401 } else { Device::Pc1403 };
-            let tap = pc1403::disk::tape_form(input);
-            let f = pc1403::tape::read(&tap)?;
-            let listing = detokenize_payload(&f.payload, device, eol)?;
-            Ok(ConvertOutcome { bytes: listing.into_bytes(), content, device })
-        }
-        Content::Pc1360Basic => {
-            let device = if device == Device::Pc1360K { Device::Pc1360K } else { Device::Pc1360 };
+        Content::Pc1403Basic | Content::Pc1360Basic => {
+            // The tape image does not say whether a PC-1403 or a PC-1401 (a PC-1360 or a
+            // PC-1360K) wrote it: the caller's device does, within the file's series.
+            let device = match (content, device) {
+                (Content::Pc1403Basic, Device::Pc1401) => Device::Pc1401,
+                (Content::Pc1403Basic, _) => Device::Pc1403,
+                (_, Device::Pc1360K) => Device::Pc1360K,
+                _ => Device::Pc1360,
+            };
             let tap = pc1403::disk::tape_form(input);
             let f = pc1403::tape::read(&tap)?;
             let listing = detokenize_payload(&f.payload, device, eol)?;
@@ -178,11 +176,8 @@ pub fn add_machine_header(
     }
     // (address limit, its description, run address for "no auto-start", length limit)
     let (max, what, no_autorun, max_len) = match device {
-        Device::Pc1403 | Device::Pc1401 => {
+        Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => {
             return pc1403::machine_tape(payload, name, start_addr, run_addr)
-        }
-        Device::Pc1360 | Device::Pc1360K => {
-            return crate::pc1360::machine_tape(payload, name, start_addr, run_addr)
         }
         Device::Pc1500 => (0xFFFF, "16 bits (PC-1500 address)", 0xFFFF, 0x1_0000),
         Device::Pc1600 => (

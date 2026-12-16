@@ -102,12 +102,8 @@ pub fn parse(data: &[u8]) -> Result<DiskFile> {
     }
 }
 
-/// `SAVE "X:NAME"`: a program's lines behind the header, between `FF` markers.
-pub fn build_basic(lines: &[u8]) -> Vec<u8> {
-    build_basic_for(Series::New, lines)
-}
-
-/// [`build_basic`] for the computers of `series`.
+/// `SAVE "X:NAME"` on one of `series`' computers: a program's lines behind the header,
+/// between `FF` markers.
 pub fn build_basic_for(series: Series, lines: &[u8]) -> Vec<u8> {
     let mut out = header(series, TYPE_PROGRAM, 0, 0, 0);
     out.push(END_MARKER);
@@ -116,12 +112,7 @@ pub fn build_basic_for(series: Series, lines: &[u8]) -> Vec<u8> {
     out
 }
 
-/// `SAVE M "X:NAME",start,end[,entry]`.
-pub fn build_machine(code: &[u8], start: u16, entry: Option<u16>) -> Result<Vec<u8>> {
-    build_machine_for(Series::New, code, start, entry)
-}
-
-/// [`build_machine`] for the computers of `series`.
+/// `SAVE M "X:NAME",start,end[,entry]` on one of `series`' computers.
 pub fn build_machine_for(
     series: Series,
     code: &[u8],
@@ -177,10 +168,7 @@ fn header(series: Series, kind: u8, len: u32, start: u16, entry: u16) -> Vec<u8>
 /// caller can say so.
 pub fn to_tap(file: &DiskFile, name: &str, series: Series) -> Result<(Vec<u8>, Option<u16>)> {
     match file {
-        DiskFile::Basic(lines) if series == Series::Pc1360 => {
-            Ok((crate::pc1360::basic_tape(lines, Some(name))?, None))
-        }
-        DiskFile::Basic(lines) => Ok((super::basic_tape(lines, Some(name))?, None)),
+        DiskFile::Basic(lines) => Ok((super::basic_tape_for(series, lines, Some(name))?, None)),
         DiskFile::Machine { code, start, entry } => Ok((
             super::machine_tape(code, Some(name), *start as u32, None)?,
             *entry,
@@ -240,31 +228,22 @@ pub fn text_to_host(data: &[u8], eol: &str) -> Result<String> {
     Ok(out)
 }
 
-/// Disk text (as `PRINT#` writes it) from host text: the PC-1403's characters, CR LF line
-/// ends, no `1A`.
-pub fn text_from_host(text: &str) -> Result<Vec<u8>> {
-    text_from_host_for(Series::New, text)
-}
-
-/// [`text_from_host`] in the characters of `series`' computers.
+/// Disk text (as `PRINT#` writes it) from host text: the characters of `series`'
+/// computers, CR LF line ends, no `1A`.
 pub fn text_from_host_for(series: Series, text: &str) -> Result<Vec<u8>> {
     let mut out = ascii_listing_for(series, text)?;
     out.pop();
     Ok(out)
 }
 
-/// A listing for `SAVE …,A`: the PC-1403's characters, CR LF after each line, `1A` at the
-/// end. Lines are taken as they are (not re-listed).
-pub fn ascii_listing(listing: &str) -> Result<Vec<u8>> {
-    ascii_listing_for(Series::New, listing)
-}
-
-/// [`ascii_listing`] in the characters of `series`' computers.
+/// A listing for `SAVE …,A`: the characters of `series`' computers, CR LF after each
+/// line, `1A` at the end. Lines are taken as they are (not re-listed).
 pub fn ascii_listing_for(series: Series, listing: &str) -> Result<Vec<u8>> {
-    let (to_byte, computer): (fn(char) -> Option<u8>, &str) = match series {
-        Series::New => (super::basic::char_to_byte, "PC-1403"),
-        Series::Pc1360 => (crate::pc1360::basic::char_to_byte, "PC-1360"),
+    let to_byte: fn(char) -> Option<u8> = match series {
+        Series::New => super::basic::char_to_byte,
+        Series::Pc1360 => crate::pc1360::basic::char_to_byte,
     };
+    let computer = series.computer();
     let mut out = Vec::new();
     for (i, line) in listing.lines().enumerate() {
         for c in line.chars() {
@@ -314,7 +293,7 @@ mod tests {
         let tap = fixture("wav/csave.tap");
         let lines = tape::parse(&tap).unwrap().payload;
         assert_eq!(parse(&save).unwrap(), DiskFile::Basic(lines.clone()));
-        assert_eq!(build_basic(&lines), save);
+        assert_eq!(build_basic_for(Series::New, &lines), save);
         assert_eq!(from_tap(&tap, Series::New).unwrap(), save);
 
         let m = hex(ROM_SAVE_M);
@@ -325,11 +304,11 @@ mod tests {
         };
         assert_eq!(parse(&m).unwrap(), want);
         assert_eq!(
-            build_machine(&[1, 2, 3, 4], 0x8100, Some(0x8102)).unwrap(),
+            build_machine_for(Series::New, &[1, 2, 3, 4], 0x8100, Some(0x8102)).unwrap(),
             m
         );
         let m0 = hex(ROM_SAVE_M_NO_ENTRY);
-        assert_eq!(build_machine(&[1, 2, 3, 4], 0x8100, None).unwrap(), m0);
+        assert_eq!(build_machine_for(Series::New, &[1, 2, 3, 4], 0x8100, None).unwrap(), m0);
         assert!(matches!(
             parse(&m0).unwrap(),
             DiskFile::Machine { entry: None, .. }
@@ -410,18 +389,18 @@ mod tests {
         // What the ROM's `SAVE "X:CALA",A` wrote (it lists `REM` with a space after it).
         let rom = b"10 REM  CAL\r\n20 INPUT \"A=\";A\r\n30 PRINT A*A\r\n40 GOTO 20\r\n\x1a";
         let listing = "10 REM  CAL\n20 INPUT \"A=\";A\n30 PRINT A*A\n40 GOTO 20\n";
-        assert_eq!(ascii_listing(listing).unwrap(), rom);
+        assert_eq!(ascii_listing_for(Series::New, listing).unwrap(), rom);
         assert_eq!(
-            ascii_listing("10 PRINT \"√\"\n").unwrap(),
+            ascii_listing_for(Series::New, "10 PRINT \"√\"\n").unwrap(),
             b"10 PRINT \"\xfc\"\r\n\x1a"
         );
-        assert!(ascii_listing("10 PRINT \"ü\"\n").is_err());
+        assert!(ascii_listing_for(Series::New, "10 PRINT \"ü\"\n").is_err());
         assert_eq!(text_to_host(rom, "\n").unwrap(), listing);
         assert_eq!(
             text_to_host(b"10 PRINT \"\xfc\"\r\n\x1a", "\n").unwrap(),
             "10 PRINT \"√\"\n"
         );
-        assert_eq!(text_from_host("AB\n12\n").unwrap(), b"AB\r\n12\r\n");
+        assert_eq!(text_from_host_for(Series::New, "AB\n12\n").unwrap(), b"AB\r\n12\r\n");
     }
 
     #[test]

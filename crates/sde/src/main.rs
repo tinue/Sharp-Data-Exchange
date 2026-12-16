@@ -713,11 +713,12 @@ fn run() -> Result<()> {
             let mut decided = None;
             if let Some(p) = &infile {
                 let path = sde::paths::append_bas_if_missing(p);
-                // A WAV is not read here: it can be long, and it names its own computer.
-                let data = if wav_cmd::is_recording_file(&path) {
+                // A WAV is not read here: it can be long, and it names its own computer
+                // (as does a tape image, once read).
+                let data = if wav_cmd::is_wav_file(&path) {
                     None
                 } else {
-                    std::fs::read(&path).ok()
+                    std::fs::read(&path).ok().filter(|d| !sharpdx::wav::is_recording(d))
                 };
                 if let Some(data) = data {
                     if !data.is_empty() {
@@ -1128,7 +1129,7 @@ fn run() -> Result<()> {
 
             // ① and ②: the file, and its computer.
             let (kind, data, certain) = put_input(&input, &config)?;
-            let recording = sharpdx::wav::is_recording(&data);
+            let recording = kind.recording;
             let typed: Option<Device> = device.map(Into::into);
             let forced = if wav_format {
                 Some(Link::Audio)
@@ -1507,7 +1508,7 @@ fn put_input(arg: &str, config: &Config) -> Result<(decide::Kind, Vec<u8>, Vec<D
         bail!("{} is empty", path.display());
     }
     let kind = decide::kind_of(Some(&path), &data, config);
-    let certain = if sharpdx::wav::is_recording(&data) {
+    let certain = if kind.recording {
         let want = src.and_then(|s| s.name);
         sharpdx::wav::recorded_files(&data)
             .ok()
@@ -1515,7 +1516,7 @@ fn put_input(arg: &str, config: &Config) -> Result<(decide::Kind, Vec<u8>, Vec<D
                 files
                     .iter()
                     .find(|f| want.as_ref().is_none_or(|n| f.name.eq_ignore_ascii_case(n)))
-                    .map(|f| f.devices())
+                    .map(|f| f.devices().to_vec())
             })
             .unwrap_or_default()
     } else {
@@ -1573,7 +1574,7 @@ fn put_what(
 /// For the decision line: what step ① found, a tape image named as one.
 fn describe_kind(kind: &decide::Kind, data: &[u8]) -> String {
     match sharpdx::wav::tap_format(data) {
-        Some(f) if !kind.wav && sharpdx::wav::is_recording(data) => {
+        Some(f) if kind.recording && !kind.wav => {
             format!("{} tape image", f.describe())
         }
         _ => kind.describe(),

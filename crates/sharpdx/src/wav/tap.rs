@@ -20,7 +20,7 @@ pub fn tap_format(raw: &[u8]) -> Option<TapeFormat> {
         Some(TapeFormat::Pc1403Ce126p)
     } else if is_pc1500_image(raw) {
         Some(TapeFormat::Pc1500Ce150)
-    } else if is_pc1600_image(raw) {
+    } else if pc1600::is_image(raw) {
         Some(TapeFormat::Pc1600Ce1600p)
     } else {
         None
@@ -30,16 +30,6 @@ pub fn tap_format(raw: &[u8]) -> Option<TapeFormat> {
 /// The ident nibble, then the first two header bytes (`10`, `11`), every byte a nibble.
 fn is_pc1500_image(raw: &[u8]) -> bool {
     raw.starts_with(&[0xFA, 0xF0, 0xF1, 0xF1, 0xF1]) && raw.iter().all(|&b| b >= 0xF0)
-}
-
-/// A PC-1600 header with its checksum: a known type, `0D` after the name.
-fn is_pc1600_image(raw: &[u8]) -> bool {
-    let n = 48;
-    raw.len() >= n + 2
-        && [1, 2, 4, 8].contains(&raw[0])
-        && raw[0x11] == 0x0D
-        && raw[..n].iter().map(|b| b.count_ones() as u16).sum::<u16>()
-            == u16::from_be_bytes([raw[n], raw[n + 1]])
 }
 
 /// Every file of a tape image. An error unless `raw` is a tape image whose every file

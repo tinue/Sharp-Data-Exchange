@@ -149,6 +149,22 @@ fn popcount16(b: &[u8]) -> u16 {
         .fold(0u16, u16::wrapping_add)
 }
 
+/// Whether `h` starts like a header block: long enough for the header and its checksum,
+/// a known type, `0D` after the name.
+fn looks_like_header(h: &[u8]) -> bool {
+    h.len() >= HEADER_LEN + 2 && h[0x11] == 0x0D && [1, 2, 4, 8].contains(&h[0])
+}
+
+/// Whether `h`'s checksum (the two bytes after the header) fits its 48 header bytes.
+fn header_checksum_ok(h: &[u8]) -> bool {
+    popcount16(&h[..HEADER_LEN]) == u16::from_be_bytes([h[HEADER_LEN], h[HEADER_LEN + 1]])
+}
+
+/// A tape image starting with a header whose checksum fits.
+pub(super) fn is_image(raw: &[u8]) -> bool {
+    looks_like_header(raw) && header_checksum_ok(raw)
+}
+
 fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
     let (mut files, mut issues) = (Vec::new(), Vec::new());
     let mut i = 0;
@@ -158,7 +174,7 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
         let h = &hb.bytes;
         // Only something that looks like a header counts; other blocks (the data of a
         // file whose header was lost, ASCII blocks) are passed over.
-        if h.len() < HEADER_LEN + 2 || h[0x11] != 0x0D || ![1, 2, 4, 8].contains(&h[0]) {
+        if !looks_like_header(h) {
             continue;
         }
         let name = super::pc1500::trim_name(&h[1..17]);
@@ -182,7 +198,7 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
                 bytes,
             })
         };
-        if popcount16(&h[..HEADER_LEN]) != u16::from_be_bytes([h[48], h[49]]) {
+        if !header_checksum_ok(h) {
             issue(hb.t, "header checksum error".into(), false, 0);
             continue;
         }

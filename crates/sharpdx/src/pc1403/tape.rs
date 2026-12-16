@@ -57,6 +57,21 @@ pub enum Series {
     Pc1360,
 }
 
+impl Series {
+    /// The computer whose BASIC files carry this series: the PC-1403 or the PC-1360.
+    pub fn device(self) -> crate::registry::Device {
+        match self {
+            Series::New => crate::registry::Device::Pc1403,
+            Series::Pc1360 => crate::registry::Device::Pc1360,
+        }
+    }
+
+    /// `PC-1403` or `PC-1360`.
+    pub fn computer(self) -> &'static str {
+        crate::decide::computer_name(self.device())
+    }
+}
+
 impl TapeType {
     /// The ID of this type on the new series.
     pub fn id(self) -> u8 {
