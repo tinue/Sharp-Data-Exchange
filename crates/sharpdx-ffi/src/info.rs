@@ -210,7 +210,7 @@ pub unsafe extern "C" fn sde_tape_image_info(
         };
         let h = f.machine;
         *out = SdeTapeImage {
-            tape_id: f.kind.id() as u32,
+            tape_id: f.kind.id_for(f.series) as u32,
             name: c_name(&f.name),
             password: c_name(f.password.as_deref().unwrap_or("")),
             reserved: h.map_or([0; 4], |h| h.reserved),
