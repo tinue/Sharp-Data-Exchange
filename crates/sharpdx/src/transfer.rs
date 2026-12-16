@@ -226,7 +226,10 @@ fn build_disk_put(
             kind: PutKind::Raw,
         });
     }
-    if spec.device == Device::Pc1403 {
+    if matches!(
+        spec.device,
+        Device::Pc1403 | Device::Pc1360 | Device::Pc1360K
+    ) {
         return build_disk_put_pc1403(raw, header, content, spec);
     }
     if let Some(h) = header {
@@ -291,8 +294,8 @@ fn build_disk_put(
     }
 }
 
-/// A file for a PC-1403 on a CE-140F disk or host drive, as the PC-1403 saves it: `SAVE`
-/// (tokenized), `SAVE …,A` (`-f ascii`), `SAVE M` (machine code), `PRINT#` text.
+/// A file for a PC-1403 or PC-1360 on a CE-140F disk or host drive, as the computer saves
+/// it: `SAVE` (tokenized), `SAVE …,A` (`-f ascii`), `SAVE M` (machine code), `PRINT#` text.
 fn build_disk_put_pc1403(
     raw: &[u8],
     header: Option<&ParsedHeader>,
@@ -300,54 +303,102 @@ fn build_disk_put_pc1403(
     spec: &PutSpec,
 ) -> Result<PutBytes> {
     use crate::pc1403::disk;
+    use crate::pc1403::tape::Series;
+    let pc1360 = matches!(spec.device, Device::Pc1360 | Device::Pc1360K);
+    let (series, computer) = if pc1360 {
+        (Series::Pc1360, "PC-1360")
+    } else {
+        (Series::New, "PC-1403")
+    };
     if let Some(h) = header {
         bail!(
-            "file has a {} header: it is not for the PC-1403",
+            "file has a {} header: it is not for the {computer}",
             h.device.header_name()
         );
     }
+    // A program, or a disk file, names its computer: it loads only there.
+    let other = match content {
+        Content::Pc1403Basic if pc1360 => Some("PC-1403"),
+        Content::Pc1403Machine if pc1360 && disk::is_disk_file(raw) => Some("PC-1403"),
+        Content::Pc1360Basic | Content::Pc1360Machine if !pc1360 => Some("PC-1360"),
+        _ => None,
+    };
+    if let Some(other) = other {
+        bail!(
+            "file is a {other} {}: the {computer} doesn't load it",
+            content.describe()
+        );
+    }
     let addresses = spec.start_address.is_some() || spec.run_address.is_some();
+    let ours = matches!(
+        content,
+        Content::Pc1403Basic
+            | Content::Pc1403Machine
+            | Content::Pc1360Basic
+            | Content::Pc1360Machine
+    );
     match content {
-        Content::Pc1403Basic | Content::Pc1403Machine if addresses => {
-            bail!("file is already PC-1403 {}; --start-address/--run-address cannot override it", content.describe())
+        _ if ours && addresses => {
+            bail!("file is already {computer} {}; --start-address/--run-address cannot override it", content.describe())
         }
-        Content::Pc1403Basic | Content::Pc1403Machine if disk::is_disk_file(raw) => {
+        _ if ours && disk::is_disk_file(raw) => {
             Ok(PutBytes { bytes: raw.to_vec(), header_len: disk::HEADER_LEN, kind: PutKind::AsIs })
         }
-        Content::Pc1403Basic => {
-            Ok(PutBytes { bytes: disk::from_tap(raw)?, header_len: disk::HEADER_LEN, kind: PutKind::TokenizedBasic })
-        }
-        Content::Pc1403Machine => {
-            Ok(PutBytes { bytes: disk::from_tap(raw)?, header_len: disk::HEADER_LEN, kind: PutKind::MachineWrapped })
-        }
+        Content::Pc1403Basic | Content::Pc1360Basic => Ok(PutBytes {
+            bytes: disk::from_tap(raw, series)?,
+            header_len: disk::HEADER_LEN,
+            kind: PutKind::TokenizedBasic,
+        }),
+        Content::Pc1403Machine | Content::Pc1360Machine => Ok(PutBytes {
+            bytes: disk::from_tap(raw, series)?,
+            header_len: disk::HEADER_LEN,
+            kind: PutKind::MachineWrapped,
+        }),
         Content::Pc1403Data => bail!("PRINT# data on a tape has no disk form; a disk data file is text"),
         _ if spec.start_address.is_some() => {
             let start = spec.start_address.unwrap_or_default();
             let run = spec.run_address;
             if start > 0xFFFF || run.is_some_and(|r| r > 0xFFFF) {
-                bail!("the PC-1403's addresses are 16 bits (--start-address/--run-address up to 0xFFFF)");
+                bail!("the {computer}'s addresses are 16 bits (--start-address/--run-address up to 0xFFFF)");
             }
-            let bytes = disk::build_machine(raw, start as u16, run.map(|r| r as u16))?;
+            let bytes = disk::build_machine_for(series, raw, start as u16, run.map(|r| r as u16))?;
             Ok(PutBytes { bytes, header_len: disk::HEADER_LEN, kind: PutKind::MachineWrapped })
         }
         _ if spec.run_address.is_some() => bail!("--run-address needs --start-address"),
         Content::AsciiBasic if spec.format == Some(Format::Ascii) => {
             let text = decode_host_text(raw)?;
-            Ok(PutBytes { bytes: disk::ascii_listing(&text)?, header_len: 0, kind: PutKind::AsciiListing })
+            Ok(PutBytes { bytes: disk::ascii_listing_for(series, &text)?, header_len: 0, kind: PutKind::AsciiListing })
         }
         _ if content == Content::AsciiBasic || forced_basic(content, spec) => {
-            let lines = crate::pc1403::basic::tokenize(&decode_host_text(raw)?)?;
+            let text = decode_host_text(raw)?;
+            let lines = if pc1360 {
+                crate::pc1360::basic::tokenize_as(spec.device == Device::Pc1360K, &text)?
+            } else {
+                crate::pc1403::basic::tokenize(&text)?
+            };
             if lines.is_empty() {
                 bail!("--format binary: the input has no numbered BASIC lines");
             }
-            Ok(PutBytes { bytes: disk::build_basic(&lines), header_len: disk::HEADER_LEN, kind: PutKind::TokenizedBasic })
+            Ok(PutBytes {
+                bytes: disk::build_basic_for(series, &lines),
+                header_len: disk::HEADER_LEN,
+                kind: PutKind::TokenizedBasic,
+            })
         }
-        _ if crate::pc1403::basic::is_bare_program(raw) => {
-            Ok(PutBytes { bytes: disk::build_basic(raw), header_len: disk::HEADER_LEN, kind: PutKind::TokenizedBasic })
+        _ if (pc1360 && crate::pc1360::basic::detokenize(raw).is_ok())
+            || (!pc1360 && crate::pc1403::basic::is_bare_program(raw)) =>
+        {
+            Ok(PutBytes {
+                bytes: disk::build_basic_for(series, raw),
+                header_len: disk::HEADER_LEN,
+                kind: PutKind::TokenizedBasic,
+            })
         }
-        Content::Text => {
-            Ok(PutBytes { bytes: disk::text_from_host(&decode_host_text(raw)?)?, header_len: 0, kind: PutKind::Text })
-        }
+        Content::Text => Ok(PutBytes {
+            bytes: disk::text_from_host_for(series, &decode_host_text(raw)?)?,
+            header_len: 0,
+            kind: PutKind::Text,
+        }),
         Content::Ce158Reserve | Content::Ce158Variables => {
             bail!("{} files are PC-1500 only", content.describe())
         }

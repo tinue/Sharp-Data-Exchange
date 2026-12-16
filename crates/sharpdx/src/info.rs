@@ -579,16 +579,20 @@ fn describe_as(data: &[u8], content: Option<Content>) -> FileInfo {
             unreachable!("handled by describe_wav")
         }
     };
-    if let Ok(file) = pc1403::disk::parse(data) {
+    if let (Ok(file), Some(series)) = (pc1403::disk::parse(data), pc1403::disk::series(data)) {
+        let computer = match series {
+            pc1403::tape::Series::New => "PC-1403",
+            pc1403::tape::Series::Pc1360 => "PC-1360",
+        };
         info.summary = match file {
             pc1403::disk::DiskFile::Basic(_) => {
-                "PC-1403 tokenized BASIC program, disk file (SAVE)".into()
+                format!("{computer} tokenized BASIC program, disk file (SAVE)")
             }
             pc1403::disk::DiskFile::Machine { .. } => {
-                "SC61860 machine code, PC-1403 disk file (SAVE M)".into()
+                format!("SC61860 machine code, {computer} disk file (SAVE M)")
             }
         };
-        info.detail("header", "PC-1403 disk header, 16 bytes");
+        info.detail("header", format!("{computer} disk header, 16 bytes"));
         match file {
             pc1403::disk::DiskFile::Basic(lines) => {
                 info.detail("payload", format!("{} bytes", lines.len()))

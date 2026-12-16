@@ -372,7 +372,7 @@ fn ok2(dir: &Path, args: &[&str]) -> (String, String) {
 #[test]
 fn pc1403_and_pc1600_files_on_one_floppy() {
     let dir = scratch("mixed");
-    std::fs::write(dir.join("globe.bas"), "10 PSET (1,2)\n").unwrap();
+    std::fs::write(dir.join("globe.bas"), "10 PSET (1,2)\n20 PRINT TIME$\n").unwrap();
     std::fs::write(dir.join("charset.bas"), "10 A=DECI 255\n20 PRINT \"√\";A\n").unwrap();
     let (_, err) = ok2(
         &dir,
@@ -385,7 +385,7 @@ fn pc1403_and_pc1600_files_on_one_floppy() {
     );
     assert!(
         err.contains(
-            "globe.bas: BASIC listing → PC-1600 (keywords: PSET) → floppy formatted.floppy.yaml:A:"
+            "globe.bas: BASIC listing → PC-1600 (keywords: PSET, TIME$) → floppy formatted.floppy.yaml:A:"
         ),
         "{err}"
     );

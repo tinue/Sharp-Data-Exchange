@@ -266,8 +266,10 @@ fn get_out_dir(output: Option<&str>, wildcard: bool) -> Result<Option<PathBuf>> 
 
 /// The computer a disk file is for, when its bytes say so.
 fn disk_file_device(stored: &[u8]) -> Option<Device> {
-    if sharpdx::pc1403::disk::is_disk_file(stored) {
-        return Some(Device::Pc1403);
+    match sharpdx::pc1403::disk::series(stored) {
+        Some(sharpdx::pc1403::tape::Series::New) => return Some(Device::Pc1403),
+        Some(sharpdx::pc1403::tape::Series::Pc1360) => return Some(Device::Pc1360),
+        None => {}
     }
     header::find(stored)
         .filter(|h| h.offset == 0)
@@ -297,8 +299,12 @@ fn get_one(
     }
     let (bytes, host_name, what) = if o.raw {
         (stored.to_vec(), name.to_string(), "unchanged".to_string())
-    } else if device == Some(Device::Pc1403) && stored_device.is_none() {
-        pc1403_text(name, stored, o)?
+    } else if matches!(
+        device,
+        Some(Device::Pc1403 | Device::Pc1360 | Device::Pc1360K)
+    ) && stored_device.is_none()
+    {
+        pc1403_text(name, stored, o, device.expect("checked"))?
     } else {
         let spec = GetSpec {
             format: o.format,
@@ -319,17 +325,20 @@ fn get_one(
     crate::paths::write_got_file(&name.to_string(), &path, &bytes, &what, o.dry_run)
 }
 
-/// A PC-1403 text file (`SAVE …,A`, `PRINT#`) in host characters; `-f binary` keeps it.
+/// A PC-1403 or PC-1360 text file (`SAVE …,A`, `PRINT#`) in host characters; `-f binary`
+/// keeps it.
 fn pc1403_text(
     name: &FileName,
     stored: &[u8],
     o: &DiskGetOptions,
+    device: Device,
 ) -> Result<(Vec<u8>, String, String)> {
+    let computer = sharpdx::decide::computer_name(sharpdx::decide::base_computer(device));
     if o.format == Some(Format::Binary) {
         return Ok((
             stored.to_vec(),
             name.to_string(),
-            "PC-1403 text, unchanged".into(),
+            format!("{computer} text, unchanged"),
         ));
     }
     let text = sharpdx::pc1403::disk::text_to_host(stored, o.eol.as_str())
@@ -344,9 +353,9 @@ fn pc1403_text(
         text.into_bytes(),
         host,
         if listing {
-            "PC-1403 listing".into()
+            format!("{computer} listing")
         } else {
-            "PC-1403 text".into()
+            format!("{computer} text")
         },
     ))
 }
@@ -358,8 +367,18 @@ fn pc1403_text(
 fn host_name_for(name: &FileName, x: &transfer::Extracted) -> String {
     let file_type = x.header.as_ref().map(|h| h.file_type);
     let ext = match file_type {
-        _ if x.content == sharpdx::detect::Content::Pc1403Basic => x.ext.to_string(),
-        _ if x.content == sharpdx::detect::Content::Pc1403Machine && name.ext().is_empty() => {
+        _ if matches!(
+            x.content,
+            sharpdx::detect::Content::Pc1403Basic | sharpdx::detect::Content::Pc1360Basic
+        ) =>
+        {
+            x.ext.to_string()
+        }
+        _ if matches!(
+            x.content,
+            sharpdx::detect::Content::Pc1403Machine | sharpdx::detect::Content::Pc1360Machine
+        ) && name.ext().is_empty() =>
+        {
             x.ext.to_string()
         }
         Some(FileType::Basic) => x.ext.to_string(),
@@ -417,8 +436,11 @@ pub fn run_put_disk(
 
     let mut msgs = Vec::new();
     for p in &puts {
-        // The CE-140F has no clock: the PC-1403's files carry no time stamp.
-        let ts = if p.device == Some(Device::Pc1403) {
+        // The CE-140F has no clock: the PC-1403's and PC-1360's files carry no time stamp.
+        let ts = if matches!(
+            p.device,
+            Some(Device::Pc1403 | Device::Pc1360 | Device::Pc1360K)
+        ) {
             DosTimestamp::default()
         } else {
             ts
@@ -540,7 +562,7 @@ impl DiskPut {
 /// Convert every input for a disk (floppy side or host folder) and pick its name there:
 /// `name` if given (one input only), else the host name per [`transfer::disk_ext_for`].
 /// Each file is stored for its own computer (step ②: `-d`, its header, clues, the setting
-/// `device`); only the PC-1600 and the PC-1403 have a disk drive. The decision line of
+/// `device`); only the PC-1600, the PC-1403 and the PC-1360 have a disk drive. The decision line of
 /// each goes to stderr. `name_hint` says how to fix a host name that isn't 8.3.
 fn prepare_disk_puts(
     inputs: &[String],
@@ -550,9 +572,9 @@ fn prepare_disk_puts(
     config: &sharpdx::config::Config,
     target: &str,
 ) -> Result<Vec<DiskPut>> {
-    const DISK_COMPUTERS: [Device; 2] = [Device::Pc1600, Device::Pc1403];
+    const DISK_COMPUTERS: [Device; 3] = [Device::Pc1600, Device::Pc1403, Device::Pc1360];
     if o.device == Some(Device::Pc1500) {
-        bail!("the PC-1500 has no disk drive: floppy images and host drives are for the PC-1600 and the PC-1403");
+        bail!("the PC-1500 has no disk drive: floppy images and host drives are for the PC-1600, the PC-1403 and the PC-1360");
     }
     let mut puts: Vec<DiskPut> = Vec::new();
     for input in inputs {

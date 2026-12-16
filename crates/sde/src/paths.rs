@@ -276,7 +276,13 @@ fn add_header(
     start: u32,
     opts: &ConvertOptions,
 ) -> Result<String> {
-    if matches!(content, Content::Pc1403Basic | Content::Pc1403Machine) {
+    if matches!(
+        content,
+        Content::Pc1403Basic
+            | Content::Pc1403Machine
+            | Content::Pc1360Basic
+            | Content::Pc1360Machine
+    ) {
         bail!(
             "{} is already a {}; convert it without --start-address first to strip it",
             in_path.display(),

@@ -94,11 +94,14 @@ pub fn detect_from_header(header: Option<&header::ParsedHeader>, data: &[u8]) ->
             }
         };
     }
-    if crate::pc1403::disk::is_disk_file(data) {
-        return match crate::pc1403::disk::parse(data) {
-            Ok(crate::pc1403::disk::DiskFile::Machine { .. }) => Content::Pc1403Machine,
-            Ok(_) => Content::Pc1403Basic,
-            Err(_) => Content::Unknown,
+    if let Some(series) = crate::pc1403::disk::series(data) {
+        use crate::pc1403::{disk::DiskFile, tape::Series};
+        return match (crate::pc1403::disk::parse(data), series) {
+            (Ok(DiskFile::Machine { .. }), Series::New) => Content::Pc1403Machine,
+            (Ok(DiskFile::Machine { .. }), Series::Pc1360) => Content::Pc1360Machine,
+            (Ok(_), Series::New) => Content::Pc1403Basic,
+            (Ok(_), Series::Pc1360) => Content::Pc1360Basic,
+            (Err(_), _) => Content::Unknown,
         };
     }
     if crate::pc1403::tape::looks_like_tape(data) {

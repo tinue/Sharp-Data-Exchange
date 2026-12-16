@@ -71,9 +71,11 @@ def check(args, target):
         c = ready(args, folder=folder)
 
     def shown(command):
+        # All four display lines: the answer is on the line below the command.
         c.line("type " + command)
         c.line("wait")
-        return c.display()
+        lines = c.line("display-text").split("\n")[:4]
+        return " | ".join(l.strip() for l in lines if l.strip())
 
     for name in names:
         ext = name.upper().partition(".")[2]
