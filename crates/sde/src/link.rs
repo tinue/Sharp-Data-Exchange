@@ -56,7 +56,7 @@ pub fn links_for(d: Device, config: &Config) -> Vec<Link> {
     }
     match d {
         Device::Pc1500 | Device::Pc1600 => vec![Link::Serial, Link::Emulator],
-        Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => vec![Link::Audio],
+        Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K => vec![Link::Audio],
     }
 }
 
@@ -67,7 +67,7 @@ pub fn emulator_socket(d: Device, config: &Config) -> Option<String> {
     let name = match d {
         Device::Pc1500 => CE158EMUL_SOCKET_FILENAME,
         Device::Pc1600 => PC1600EMUL_SOCKET_FILENAME,
-        Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => return None,
+        Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K => return None,
     };
     Some(format!(
         "{}/{name}",
@@ -712,28 +712,31 @@ mod tests {
 
     #[test]
     fn the_ports_clue() {
-        // No serial port: only the PC-1403 and the PC-1360 (audio) are left.
+        // No serial port: only the tape computers (audio) are left.
         let clue = ports_clue(None, &cfg(""), &fake(&[])).unwrap();
-        assert_eq!(clue.keeps, [Device::Pc1403, Device::Pc1360]);
+        assert_eq!(
+            clue.keeps,
+            [Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
+        );
         // One port, unassigned: everyone can be reached.
         assert!(ports_clue(None, &cfg(""), &fake(&[A])).is_none());
         // The only port is the PC-1600's: the PC-1500 is out.
         let c = cfg("pc1500.port = D30IUOSH\npc1600.port = FTD4RJIR\n");
         assert_eq!(
             ports_clue(None, &c, &fake(&[B])).unwrap().keeps,
-            [Device::Pc1600, Device::Pc1403, Device::Pc1360]
+            [Device::Pc1600, Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
         );
         // The emulator's RS-232C socket keeps the PC-1600, its CE-158 the PC-1500.
         let mut p = fake(&[]);
         p.sockets = vec![RS232C];
         assert_eq!(
             ports_clue(None, &cfg(""), &p).unwrap().keeps,
-            [Device::Pc1600, Device::Pc1403, Device::Pc1360]
+            [Device::Pc1600, Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
         );
         p.sockets = vec![CE158];
         assert_eq!(
             ports_clue(None, &cfg(""), &p).unwrap().keeps,
-            [Device::Pc1500, Device::Pc1403, Device::Pc1360]
+            [Device::Pc1500, Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
         );
         // Both (a PC-1600 with its CE-158 powered): the clue leaves both.
         p.sockets = vec![RS232C, CE158];

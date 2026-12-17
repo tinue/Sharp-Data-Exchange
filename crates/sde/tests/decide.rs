@@ -52,7 +52,7 @@ fn keywords_decide_the_computer() {
     assert!(out.contains("Dry run: would send"), "{out}");
     let (out, err) = ok(&d, &["put", "charset.bas", "--dry-run"]);
     assert!(
-        err.starts_with("charset.bas: BASIC listing → PC-1403 (keywords: DECI) → tape via \""),
+        err.starts_with("charset.bas: BASIC listing → PC-1403 (setting device) → tape via \""),
         "{err}"
     );
     assert!(

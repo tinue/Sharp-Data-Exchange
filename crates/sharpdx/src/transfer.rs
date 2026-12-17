@@ -553,6 +553,13 @@ pub struct Extracted {
 /// Convert device bytes into host-file bytes per `spec`, and pick the host extension
 /// ([`filename::ext_for`]).
 pub fn extract(raw: &[u8], spec: &GetSpec) -> Result<Extracted> {
+    extract_for(raw, spec, None)
+}
+
+/// [`extract`] with the computer a PC-1403-format BASIC file is listed for: the PC-1403,
+/// PC-1401 or PC-1421, whose tapes look alike. `None` (or another computer): the first of
+/// those whose BASIC fits the tokens ([`crate::decide::new_series_basic_devices`]).
+pub fn extract_for(raw: &[u8], spec: &GetSpec, device: Option<Device>) -> Result<Extracted> {
     let header = header::find(raw);
     let mut content = crate::detect::detect_from_header(header.as_ref(), raw);
     if matches!(
@@ -563,7 +570,7 @@ pub fn extract(raw: &[u8], spec: &GetSpec) -> Result<Extracted> {
             | Content::Pc1360Basic
             | Content::Pc1360Machine
     ) {
-        return extract_pc1403(raw, content, spec);
+        return extract_pc1403(raw, content, spec, device);
     }
     let file_type = header.as_ref().map(|h| h.file_type);
     let mut notes = Vec::new();
@@ -665,7 +672,12 @@ pub fn extract(raw: &[u8], spec: &GetSpec) -> Result<Extracted> {
 ///
 /// A disk file (`SAVE`, `SAVE M`) is handled the same way; `-f binary` keeps it as the
 /// disk holds it (`.bbas`, `.bin`).
-fn extract_pc1403(raw: &[u8], content: Content, spec: &GetSpec) -> Result<Extracted> {
+fn extract_pc1403(
+    raw: &[u8],
+    content: Content,
+    spec: &GetSpec,
+    wanted: Option<Device>,
+) -> Result<Extracted> {
     let disk = crate::pc1403::disk::is_disk_file(raw);
     let tap = crate::pc1403::disk::tape_form(raw);
     let f = crate::pc1403::tape::read(&tap)?;
@@ -681,7 +693,12 @@ fn extract_pc1403(raw: &[u8], content: Content, spec: &GetSpec) -> Result<Extrac
     let mut notes = Vec::new();
     let (bytes, ext) = match format {
         Format::Ascii if basic => {
-            let device = if content == Content::Pc1360Basic { Device::Pc1360 } else { Device::Pc1403 };
+            let device = if content == Content::Pc1360Basic {
+                Device::Pc1360
+            } else {
+                let fits = crate::decide::new_series_basic_devices(&f.payload);
+                wanted.filter(|d| fits.contains(d)).unwrap_or(fits[0])
+            };
             let text = crate::convert::detokenize_payload(&f.payload, device, spec.eol)?;
             (text.into_bytes(), filename::BASIC_ASCII_EXT)
         }

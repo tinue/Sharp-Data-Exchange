@@ -38,7 +38,8 @@ pub const LEGACY_KEY_CLEAN: &str = "clean";
 
 /// The computers a key can be scoped to (`pc1600.eol`).
 pub const DEVICES: &[&str] = &[
-    "pc1500", "pc1500a", "pc1600", "pc1403", "pc1360", "pc1360k", "pc1365", "pc1365k",
+    "pc1500", "pc1500a", "pc1600", "pc1403", "pc1401", "pc1402", "pc1421", "pc1360", "pc1360k",
+    "pc1365", "pc1365k",
 ];
 
 /// Options that are not settings: each belongs to one file.
@@ -110,7 +111,7 @@ pub const SPECS: &[Spec] = &[
             of: DEVICES,
             empty_ok: false,
         },
-        "pc1500, pc1600, pc1403, pc1360",
+        "pc1500, pc1600, pc1403, pc1360, pc1401, pc1421",
         false,
     ),
     spec(
@@ -736,7 +737,7 @@ mod tests {
     fn device_order() {
         assert_eq!(
             Config::from_text("").device_order(),
-            ["pc1500", "pc1600", "pc1403", "pc1360"]
+            ["pc1500", "pc1600", "pc1403", "pc1360", "pc1401", "pc1421"]
         );
         assert_eq!(
             Config::from_text("device = pc1403\n").device_order(),

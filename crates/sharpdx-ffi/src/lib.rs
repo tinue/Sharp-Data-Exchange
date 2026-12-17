@@ -53,6 +53,8 @@ pub enum SdeDevice {
     Pc1360 = 4,
     /// PC-1360K / PC-1365K: the PC-1360, its tokenizer also knowing the kanji words.
     Pc1360k = 5,
+    /// PC-1421: the PC-1401 with financial BASIC (its keywords, `n` and `i`).
+    Pc1421 = 6,
 }
 
 /// Detected input content kind.
@@ -129,6 +131,7 @@ impl From<SdeDevice> for Device {
             SdeDevice::Pc1401 => Device::Pc1401,
             SdeDevice::Pc1360 => Device::Pc1360,
             SdeDevice::Pc1360k => Device::Pc1360K,
+            SdeDevice::Pc1421 => Device::Pc1421,
         }
     }
 }

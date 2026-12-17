@@ -214,6 +214,10 @@ typedef enum {
      PC-1360K / PC-1365K: the PC-1360, its tokenizer also knowing the kanji words.
      */
     SDE_DEVICE_PC1360K = 5,
+    /*
+     PC-1421: the PC-1401 with financial BASIC (its keywords, `n` and `i`).
+     */
+    SDE_DEVICE_PC1421 = 6,
 } SdeDevice;
 
 /*

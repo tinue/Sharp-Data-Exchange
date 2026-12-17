@@ -413,6 +413,8 @@ pub struct WavGetOptions {
     /// `convert`: PC-1403 and PC-1360 machine code becomes a `.ce140f.bin`; `get` keeps the
     /// tape image (`.tap`).
     pub machine_as_ce140f: bool,
+    /// `-d`: the computer the files are for, among those that could have written them.
+    pub device: Option<Device>,
     pub format: Option<Format>,
     pub skip_header: bool,
     pub eol: LineEnding,
@@ -456,11 +458,19 @@ pub fn write_tape_files(
             skip_header: o.skip_header,
             eol: o.eol,
         };
+        let all = f.devices();
+        let device = o
+            .device
+            .filter(|d| all.contains(&sharpdx::decide::base_computer(*d)))
+            .unwrap_or(all[0]);
+        // Only the computers with the CE-140F's port load a `.ce140f.bin`.
+        let has_drive = matches!(device, Device::Pc1403 | Device::Pc1360 | Device::Pc1360K);
         if o.machine_as_ce140f
+            && has_drive
             && f.kind == wav::TapeKind::Machine
             && f.format == wav::TapeFormat::Pc1403Ce126p
         {
-            let series = f.device().tape_series().unwrap_or_default();
+            let series = device.tape_series().unwrap_or_default();
             let bytes = sharpdx::pc1403::disk::from_tap(&image, series)
                 .with_context(|| describe(f))?;
             let name = format!("{}.{}.{}", file_stem(&f.name), crate::paths::CE140F_TAG, filename::MACHINE_EXT);
@@ -469,12 +479,12 @@ pub fn write_tape_files(
                 &describe(f),
                 &path,
                 &bytes,
-                &format!("machine language ({}), CE-140F header", sharpdx::decide::computer_name(f.device())),
+                &format!("machine language ({}), CE-140F header", sharpdx::decide::computer_name(device)),
                 o.dry_run,
             )?);
             continue;
         }
-        let x = transfer::extract(&image, &spec).with_context(|| describe(f))?;
+        let x = transfer::extract_for(&image, &spec, Some(device)).with_context(|| describe(f))?;
         for note in &x.notes {
             eprintln!("WARNING: {}: {note}", describe(f));
         }

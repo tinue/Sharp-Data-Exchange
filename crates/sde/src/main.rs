@@ -310,6 +310,12 @@ enum DeviceArg {
     /// PC-1403 / PC-1403H: tapes through the audio output and input (CE-126P), floppy images and host
     /// drives (CE-140F); tape images `.tap`.
     Pc1403,
+    /// PC-1401: tapes as the PC-1403 (CE-126P, `.tap`); no disk drive.
+    Pc1401,
+    /// PC-1402: a PC-1401.
+    Pc1402,
+    /// PC-1421: the PC-1401 with financial BASIC (n, i, PMT, DAYSI, …); no disk drive.
+    Pc1421,
     /// PC-1360: as the PC-1403 (CE-126P tapes, CE-140F disks, `.tap`).
     Pc1360,
     /// PC-1360K: the PC-1360 whose tokenizer also knows the kanji words (KLEN, KMID, …).
@@ -328,6 +334,9 @@ impl DeviceArg {
             DeviceArg::Pc1500a => "pc1500a",
             DeviceArg::Pc1600 | DeviceArg::Pc1600emul => "pc1600",
             DeviceArg::Pc1403 => "pc1403",
+            DeviceArg::Pc1401 => "pc1401",
+            DeviceArg::Pc1402 => "pc1402",
+            DeviceArg::Pc1421 => "pc1421",
             DeviceArg::Pc1360 => "pc1360",
             DeviceArg::Pc1360k => "pc1360k",
             DeviceArg::Pc1365 => "pc1365",
@@ -342,6 +351,9 @@ impl DeviceArg {
             "pc1500a" => DeviceArg::Pc1500a,
             "pc1600" => DeviceArg::Pc1600,
             "pc1403" => DeviceArg::Pc1403,
+            "pc1401" => DeviceArg::Pc1401,
+            "pc1402" => DeviceArg::Pc1402,
+            "pc1421" => DeviceArg::Pc1421,
             "pc1360" => DeviceArg::Pc1360,
             "pc1360k" => DeviceArg::Pc1360k,
             "pc1365" => DeviceArg::Pc1365,
@@ -355,6 +367,8 @@ impl From<DeviceArg> for Device {
     fn from(d: DeviceArg) -> Self {
         match d {
             DeviceArg::Pc1403 => Device::Pc1403,
+            DeviceArg::Pc1401 | DeviceArg::Pc1402 => Device::Pc1401,
+            DeviceArg::Pc1421 => Device::Pc1421,
             DeviceArg::Pc1360 | DeviceArg::Pc1365 => Device::Pc1360,
             DeviceArg::Pc1360k | DeviceArg::Pc1365k => Device::Pc1360K,
             _ => PocketDevice::from(d).to_registry_device(),
@@ -381,6 +395,9 @@ impl From<DeviceArg> for PocketDevice {
             DeviceArg::Pc1600emul => PocketDevice::Pc1600Emul,
             DeviceArg::Pc1500emul => PocketDevice::Pc1500Emul,
             DeviceArg::Pc1403
+            | DeviceArg::Pc1401
+            | DeviceArg::Pc1402
+            | DeviceArg::Pc1421
             | DeviceArg::Pc1360
             | DeviceArg::Pc1360k
             | DeviceArg::Pc1365
@@ -825,6 +842,7 @@ fn run() -> Result<()> {
                     output: args.into_iter().next(),
                     get: WavGetOptions {
                         machine_as_ce140f: false,
+                        device: Some(d),
                         format: host_format(format),
                         skip_header,
                         eol,
@@ -1366,6 +1384,7 @@ fn convert_file(
         }
         let o = WavGetOptions {
             machine_as_ce140f: true,
+            device: typed,
             format: None,
             skip_header: false,
             eol,

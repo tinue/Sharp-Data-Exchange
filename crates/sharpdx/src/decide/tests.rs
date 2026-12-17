@@ -140,8 +140,15 @@ fn keywords_rule_out() {
     assert_eq!((d.device, d.how), (Device::Pc1600, How::Setting));
     let d = device("circle.bas", b"10 CIRCLE (5,5),3\n", "").unwrap();
     assert_eq!(d.describe(), "PC-1360 (keywords: CIRCLE)");
+    // DECI: the PC-1403, the PC-1401 and the PC-1421 have it; the setting prefers the PC-1403.
     let d = device("charset.bas", b"10 DECI\n20 PRINT \"HELLO\"\n", "").unwrap();
-    assert_eq!(d.describe(), "PC-1403 (keywords: DECI)");
+    assert_eq!((d.device, d.how), (Device::Pc1403, How::Setting));
+    // A financial word leaves the PC-1421.
+    let d = device("loan.bas", b"10 n=12:i=0.5:PV=1000:PRINT PMT\n", "").unwrap();
+    assert_eq!(d.describe(), "PC-1421 (keywords: PMT)");
+    // Two letters are no evidence: PV is a variable on the PC-1500.
+    let d = device("x.bas", b"10 PV=1:PRINT PV\n", "").unwrap();
+    assert_eq!((d.device, d.how), (Device::Pc1500, How::Setting));
     // A keyword the PC-1403 lacks leaves the PC-1500 and PC-1600: the setting decides.
     let d = device("x.bas", b"10 CLS\n20 PRINT 1\n", "").unwrap();
     assert_eq!((d.device, d.how), (Device::Pc1500, How::Setting));

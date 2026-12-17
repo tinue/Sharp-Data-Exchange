@@ -338,7 +338,7 @@ fn analyze_headered<'a>(a: &mut Analysis<'a>, data: &'a [u8], h: &ParsedHeader) 
             s.kind = match h.device {
                 Device::Pc1500 => FileKind::BasicPc1500,
                 Device::Pc1600 => FileKind::BasicPc1600,
-                Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => {
+                Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K => {
                     unreachable!("PC-1403 tape images are analysed by analyze_tape")
                 }
             };
@@ -353,7 +353,7 @@ fn analyze_headered<'a>(a: &mut Analysis<'a>, data: &'a [u8], h: &ParsedHeader) 
             s.kind = match h.device {
                 Device::Pc1500 => FileKind::MlLh5801,
                 Device::Pc1600 => FileKind::MlZ80,
-                Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => {
+                Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K => {
                     unreachable!("PC-1403 tape images are analysed by analyze_tape")
                 }
             };
@@ -408,7 +408,11 @@ fn analyze_tape(a: &mut Analysis, f: Pc1403Tape) {
                     crate::pc1360::basic::detokenize(&f.payload)
                         .map(|l| l.iter().map(ToString::to_string).collect())
                 } else {
-                    pc1403::basic::detokenize(&f.payload)
+                    // A PC-1403, PC-1401 or PC-1421 program: listed in the first whose
+                    // BASIC fits its tokens.
+                    let d = crate::decide::new_series_basic_devices(&f.payload)[0];
+                    let dialect = pc1403::basic::Dialect::of(d).expect("a PC-1403-format computer");
+                    pc1403::basic::detokenize_as(dialect, &f.payload)
                         .map(|l| l.iter().map(ToString::to_string).collect())
                 };
                 a.decoded = match lines {
@@ -737,7 +741,16 @@ fn tape_details(info: &mut FileInfo, f: &Pc1403Tape) {
                 info.detail(&format!("block {}", i + 1), data_block_text(b));
             }
         }
-        None => info.detail("payload", format!("{} bytes", f.payload.len())),
+        None => {
+            info.detail("payload", format!("{} bytes", f.payload.len()));
+            if f.series == pc1403::tape::Series::New {
+                let names: Vec<&str> = crate::decide::new_series_basic_devices(&f.payload)
+                    .into_iter()
+                    .map(crate::decide::computer_name)
+                    .collect();
+                info.detail("for", names.join(", "));
+            }
+        }
     }
 }
 

@@ -613,7 +613,7 @@ fn header_tag(device: Device) -> &'static str {
     match device {
         Device::Pc1500 => CE158_TAG,
         Device::Pc1600 => PC1600_TAG,
-        Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => CE140F_TAG,
+        Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K => CE140F_TAG,
     }
 }
 

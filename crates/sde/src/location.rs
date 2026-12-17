@@ -219,7 +219,7 @@ pub fn host_key(device: Device) -> Option<&'static str> {
     match device {
         Device::Pc1600 => Some(KEY_HOST_CE1600F),
         Device::Pc1403 | Device::Pc1360 | Device::Pc1360K => Some(KEY_HOST_CE140F),
-        Device::Pc1500 | Device::Pc1401 => None,
+        Device::Pc1500 | Device::Pc1401 | Device::Pc1421 => None,
     }
 }
 

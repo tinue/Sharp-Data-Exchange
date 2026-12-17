@@ -89,7 +89,7 @@ pub fn detect_from_header(header: Option<&header::ParsedHeader>, data: &[u8]) ->
                     unreachable!("PC-1600 headers never decode to Reserve/Variables")
                 }
             },
-            Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => {
+            Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K => {
                 unreachable!("header::find never returns a PC-1403 or PC-1360 header")
             }
         };

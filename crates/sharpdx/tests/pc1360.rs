@@ -154,7 +154,7 @@ fn rom_recordings_decode_to_the_rom_bytes() {
         for f in &r.files {
             let want: &[Device] = match f.header[0] {
                 0x72 | 0x73 => &[Device::Pc1360],
-                _ => &[Device::Pc1403, Device::Pc1360],
+                _ => &sharpdx::decide::SHARED_TAPE,
             };
             assert_eq!(f.devices(), want, "{p:?}");
         }

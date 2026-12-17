@@ -20,13 +20,15 @@ use crate::detect::{self, Content};
 use crate::registry::{Device, Registry};
 
 /// Every pocket computer sde tells apart (the PC-1500A is a PC-1500, the PC-1365 a
-/// PC-1360), in the order the built-in setting `device` lists them. The PC-1360K is a
-/// PC-1360 here: only `-d pc1360k` asks for its keywords.
-pub const COMPUTERS: [Device; 4] = [
+/// PC-1360, the PC-1402 a PC-1401), in the order the built-in setting `device` lists them.
+/// The PC-1360K is a PC-1360 here: only `-d pc1360k` asks for its keywords.
+pub const COMPUTERS: [Device; 6] = [
     Device::Pc1500,
     Device::Pc1600,
     Device::Pc1403,
     Device::Pc1360,
+    Device::Pc1401,
+    Device::Pc1421,
 ];
 
 /// `PC-1500`, `PC-1600`, `PC-1403`, `PC-1401`, `PC-1360`, `PC-1360K`.
@@ -36,6 +38,7 @@ pub fn computer_name(d: Device) -> &'static str {
         Device::Pc1600 => "PC-1600",
         Device::Pc1403 => "PC-1403",
         Device::Pc1401 => "PC-1401",
+        Device::Pc1421 => "PC-1421",
         Device::Pc1360 => "PC-1360",
         Device::Pc1360K => "PC-1360K",
     }
@@ -48,6 +51,8 @@ pub fn computer_from_key(key: &str) -> Option<Device> {
         "pc1500" | "pc1500a" => Some(Device::Pc1500),
         "pc1600" | "pc1600emul" => Some(Device::Pc1600),
         "pc1403" => Some(Device::Pc1403),
+        "pc1401" | "pc1402" => Some(Device::Pc1401),
+        "pc1421" => Some(Device::Pc1421),
         "pc1360" | "pc1365" => Some(Device::Pc1360),
         "pc1360k" | "pc1365k" => Some(Device::Pc1360K),
         _ => None,
@@ -61,6 +66,7 @@ pub fn computer_key(d: Device) -> &'static str {
         Device::Pc1600 => "pc1600",
         Device::Pc1403 => "pc1403",
         Device::Pc1401 => "pc1401",
+        Device::Pc1421 => "pc1421",
         Device::Pc1360 => "pc1360",
         Device::Pc1360K => "pc1360k",
     }
@@ -75,8 +81,43 @@ pub fn base_computer(d: Device) -> Device {
 }
 
 /// The computers that read a tape file whose ID is the same on all of them: `CSAVE M`
-/// (76) and `PRINT#` (74) files of the PC-1403 and the PC-1360.
-pub const SHARED_TAPE: [Device; 2] = [Device::Pc1403, Device::Pc1360];
+/// (76) and `PRINT#` (74) files of the PC-1403, the PC-1360, the PC-1401 and the PC-1421.
+pub const SHARED_TAPE: [Device; 4] = [Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421];
+
+/// The computers whose BASIC stores these program lines of a PC-1403-format tape (IDs 70,
+/// 71): of the PC-1403, the PC-1401 and the PC-1421, those whose keywords and characters
+/// read them and give the same bytes back (lower case outside a string is the PC-1421's
+/// `n` or `i`; the PC-1403 would have stored upper case). Failing that, those that read
+/// them; failing that, the PC-1403, whose reading then says what is wrong.
+pub fn new_series_basic_devices(lines: &[u8]) -> Vec<Device> {
+    use crate::pc1403::basic::{detokenize_to_text_as, tokenize_as, Dialect};
+    const ALL: [(Device, Dialect); 3] = [
+        (Device::Pc1403, Dialect::Pc1403),
+        (Device::Pc1401, Dialect::Pc1401),
+        (Device::Pc1421, Dialect::Pc1421),
+    ];
+    let read: Vec<(Device, String)> = ALL
+        .iter()
+        .filter_map(|&(d, dialect)| {
+            detokenize_to_text_as(dialect, lines, crate::LineEnding::Lf)
+                .ok()
+                .map(|t| (d, t))
+        })
+        .collect();
+    let same: Vec<Device> = read
+        .iter()
+        .filter(|(d, text)| {
+            let dialect = crate::pc1403::basic::Dialect::of(*d).expect("a PC-1403-format computer");
+            tokenize_as(dialect, text).is_ok_and(|b| b == lines)
+        })
+        .map(|(d, _)| *d)
+        .collect();
+    match (same.is_empty(), read.is_empty()) {
+        (false, _) => same,
+        (true, false) => read.into_iter().map(|(d, _)| d).collect(),
+        (true, true) => vec![Device::Pc1403],
+    }
+}
 
 // ── ① What is the file? ───────────────────────────────────────────────────
 
@@ -218,14 +259,16 @@ impl Kind {
     }
 
     /// The computers a header or tape image of `data` names: one, or for a `CSAVE M` or
-    /// `PRINT#` tape image (IDs 76, 74) the PC-1403 and the PC-1360, which write the same.
+    /// `PRINT#` tape image (IDs 76, 74) the four that write the same, for a PC-1403 BASIC
+    /// tape image those whose tokens it has ([`new_series_basic_devices`]).
     pub fn certain_devices(&self, data: &[u8]) -> Vec<Device> {
+        let tape = || crate::pc1403::tape::looks_like_tape(data);
         match self.content {
-            Content::Pc1403Machine | Content::Pc1403Data
-                if crate::pc1403::tape::looks_like_tape(data) =>
-            {
-                SHARED_TAPE.to_vec()
-            }
+            Content::Pc1403Machine | Content::Pc1403Data if tape() => SHARED_TAPE.to_vec(),
+            Content::Pc1403Basic if tape() => match crate::pc1403::tape::read(data) {
+                Ok(f) => new_series_basic_devices(&f.payload),
+                Err(_) => vec![Device::Pc1403],
+            },
             _ => self.certain_device().into_iter().collect(),
         }
     }
@@ -595,7 +638,7 @@ fn by_setting(
 /// The keyword names each computer knows.
 fn keyword_names(d: Device) -> &'static HashSet<&'static str> {
     use std::sync::OnceLock;
-    static SETS: OnceLock<[HashSet<&'static str>; 5]> = OnceLock::new();
+    static SETS: OnceLock<[HashSet<&'static str>; 6]> = OnceLock::new();
     let sets = SETS.get_or_init(|| {
         let names = |set: &'static [crate::keywords::Keyword]| set.iter().map(|k| k.name).collect();
         [
@@ -604,6 +647,7 @@ fn keyword_names(d: Device) -> &'static HashSet<&'static str> {
             names(crate::keywords::PC1403_SET),
             names(crate::keywords::PC1401_SET),
             names(crate::keywords::PC1360_SET),
+            names(crate::keywords::PC1421_SET),
         ]
     });
     &sets[match d {
@@ -612,6 +656,7 @@ fn keyword_names(d: Device) -> &'static HashSet<&'static str> {
         Device::Pc1403 => 2,
         Device::Pc1401 => 3,
         Device::Pc1360 | Device::Pc1360K => 4,
+        Device::Pc1421 => 5,
     }]
 }
 
@@ -675,7 +720,9 @@ fn keyword_clue(text: &str) -> Option<Clue> {
             .copied()
             .filter(|d| keyword_names(*d).contains(k))
             .collect();
-        if knows.len() < COMPUTERS.len() {
+        // A word of two letters is also a variable name on the machines that lack it
+        // (the PC-1421's PV, FV, MU, NI): no evidence.
+        if knows.len() < COMPUTERS.len() && k.len() > 2 {
             deciding.push(*k);
             keeps.retain(|d| knows.contains(d));
         }
@@ -712,6 +759,9 @@ fn character_clue(text: &str) -> Option<Clue> {
                 }
                 Device::Pc1403 => crate::pc1403::basic::char_to_byte(c).is_some(),
                 Device::Pc1401 => crate::pc1403::basic::Dialect::Pc1401
+                    .char_to_byte(c)
+                    .is_some(),
+                Device::Pc1421 => crate::pc1403::basic::Dialect::Pc1421
                     .char_to_byte(c)
                     .is_some(),
                 Device::Pc1360 | Device::Pc1360K => crate::pc1360::basic::char_to_byte(c).is_some(),

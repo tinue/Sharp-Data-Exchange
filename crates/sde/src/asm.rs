@@ -84,7 +84,8 @@ pub struct StartInfo {
     /// `.usage`: how to start it, one line each, values filled in.
     pub usage: Vec<String>,
     /// The PC-1403's or the PC-1360's series, for a source whose `.machine` is one of
-    /// theirs: the disk file `convert` writes names it.
+    /// theirs: the disk file `convert` writes names it. `None` for the other machines, the
+    /// PC-1401 and PC-1421 included (no disk drive: `convert` writes their tape image).
     pub series: Option<sharpdx::pc1403::tape::Series>,
 }
 
@@ -155,7 +156,8 @@ pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Load
             use sharpdx::pc1403::tape::Series;
             match m.as_str() {
                 "pc1360" | "pc1360k" | "pc1365" | "pc1365k" => Some(Series::Pc1360),
-                "pc1401" | "pc1402" | "pc1403" | "pc1403h" | "pc1421" => Some(Series::New),
+                // The PC-1401, PC-1402 and PC-1421 have no disk drive: their file stays the tape.
+                "pc1403" | "pc1403h" => Some(Series::New),
                 _ => None,
             }
         }),
@@ -212,7 +214,7 @@ fn ce140f_file(
     entry: Option<u32>,
     series: Option<sharpdx::pc1403::tape::Series>,
 ) -> Result<Loadable> {
-    let Some(stem) = f.path.strip_suffix(".tap") else {
+    let (Some(stem), Some(series)) = (f.path.strip_suffix(".tap"), series) else {
         return Ok(f);
     };
     let tape = sharpdx::pc1403::tape::read(&f.bytes)?;
@@ -222,7 +224,6 @@ fn ce140f_file(
         .filter(|&e| (start as u32..end).contains(&e))
         .map(|e| e as u16);
     // A CSAVE M tape is the same on both computers; the `.machine` names whose file it is.
-    let series = series.unwrap_or(tape.series);
     let bytes = sharpdx::pc1403::disk::build_machine_for(series, &tape.payload, start, entry)?;
     Ok(Loadable {
         path: format!("{stem}.{}.bin", crate::paths::CE140F_TAG),
