@@ -11,7 +11,7 @@ saved with the ROM's own disk commands, and what lands in the folder is copied t
   D.TXT      OPEN/PRINT#/CLOSE: "AB" + CHR$ 252 (√), 12
 
     python3 crates/sharpdx/tests/fixtures/pc1360/make_disk_fixtures.py [--calcu DIR] [--calcu-bin FILE]
-    python3 crates/sharpdx/tests/fixtures/pc1360/make_disk_fixtures.py --check FOLDER|IMAGE.floppy.yaml:A
+    python3 crates/sharpdx/tests/fixtures/pc1360/make_disk_fixtures.py --check FOLDER|IMAGE.floppy.yaml:0
 
 `--check` loads each `.BAS` sde stored in FOLDER (the host drive) or on side A of the floppy image
 and runs it, and `LOAD M`s each `.BIN`; what the ROM shows is printed.
@@ -62,7 +62,7 @@ def check(args, target):
     if ".floppy.yaml" in target:
         image = os.path.abspath(target.split(".floppy.yaml")[0] + ".floppy.yaml")
         sde = os.path.join(HERE, "../../../../../target/debug/sde")
-        listing = subprocess.run([sde, "dir", image + ":A"], capture_output=True, text=True, check=True).stdout
+        listing = subprocess.run([sde, "dir", image + ":0"], capture_output=True, text=True, check=True).stdout
         names = [l.split()[0] for l in listing.splitlines() if l.startswith("  ") and "." in l.split()[0]]
         c = ready(args, floppy=image)
     else:
@@ -98,7 +98,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--calcu", default=os.path.expanduser("~/Development/calc-u/Calc-U"))
     ap.add_argument("--calcu-bin")
-    ap.add_argument("--check", metavar="FOLDER|IMAGE:A")
+    ap.add_argument("--check", metavar="FOLDER|IMAGE:0")
     a = ap.parse_args()
     a.calcu_bin = a.calcu_bin or os.path.join(a.calcu, "build/c1403/library/harness/cli/calcu")
     if a.check:

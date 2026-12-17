@@ -87,7 +87,7 @@ pub struct FloppyImage {
     pub is_template: bool,
     /// `saved:` timestamp as read (ISO-8601 UTC), if present.
     pub saved: Option<String>,
-    /// Side A and side B, [`SIDE_SIZE`] bytes each.
+    /// Side 0 and side 1, [`SIDE_SIZE`] bytes each.
     pub sides: [Vec<u8>; 2],
 }
 

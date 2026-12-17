@@ -371,7 +371,7 @@ int32_t sde_disk_format(uint8_t *side, size_t side_len);
 ```
 
 The caller owns the container — for Calc-U, the in-memory disk image — and passes
-**one side** of it: `SDE_DISK_SIDE_SIZE` (65536) bytes, side A at offset 0 and side B at
+**one side** of it: `SDE_DISK_SIDE_SIZE` (65536) bytes, side 0 at offset 0 and side 1 at
 offset 65536 of the 128 KB image. The library never sees the `.floppy.yaml` file.
 The calls that write change the buffer in place, and only on success. The CE-140F
 (PC-1403) takes the same disk: the layout's 62 464 bytes and 48 files per side are its.

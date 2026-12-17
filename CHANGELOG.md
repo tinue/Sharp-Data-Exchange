@@ -13,6 +13,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
   machines), and a PocketTools PC-1500 or PC-1600 `.tap` converts, plays, goes onto a disk and shows in `info` as its WAV does.
 - **PC-1360, PC-1365 and their K models** (`-d pc1360`, `pc1360k`, `pc1365`, `pc1365k`): tokenizing, tape images, WAVs,
   CE-140F disk files and autodetection as for the PC-1403, byte for byte as its ROM writes them; `SDE_DEVICE_PC1360`.
+- **`put` and `get` only talk to the pocket computer; `convert` writes floppy sides (`0`, `1`) and host drives
+  (`host:<folder>:`, `host:`).** PC-1403/1360 machine code becomes `.ce140f.bin` with its run address; `--clean` is gone.
 
 ## [1.0.0] - 2026-12-14
 - **First stable release:** the C ABI and the Rust API stay compatible within a major version (library.md, *Versioning

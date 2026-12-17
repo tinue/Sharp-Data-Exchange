@@ -56,4 +56,4 @@ header bytes with 1/5 stop bits, the body with 1/2, a block checksum every 120 b
 `make_disk_fixtures.py` saves with the ROM's own disk commands onto the host drive (CE-140F): `CAL.BAS` (`SAVE`),
 `CALA.BAS` (`SAVE …,A`), `AE.BIN` (`SAVE M "X:AE.BIN",&E000,&E003,&E002`), `D.TXT` (`PRINT#`). The 16-byte headers are
 the PC-1403's with byte 1 = `30` (the PC-1403 writes `20`). The PC-1360's `LOAD` takes `30`–`37` and stops at `20`–`27`
-and `38`/`40` with `ERROR 9` (tried by patching byte 1 of `CAL.BAS`). `--check FOLDER|IMAGE.floppy.yaml:A` loads what sde stored.
+and `38`/`40` with `ERROR 9` (tried by patching byte 1 of `CAL.BAS`). `--check FOLDER|IMAGE.floppy.yaml:0` loads what sde stored.

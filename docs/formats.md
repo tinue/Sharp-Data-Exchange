@@ -513,8 +513,8 @@ flowchart LR
     bas -- "convert -d pc1403" --> tap[".tap"]
     bas -- "convert -f img" --> img[".img"]
     bas -- "convert -f wav" --> wav[".wav"]
-    bbas -- "put to a disk" --> disk["disk file"]
-    tap -- "put to a disk" --> disk
+    bbas -- "convert to a disk" --> disk["disk file"]
+    tap -- "convert to a disk" --> disk
 ```
 
 The full list:
@@ -526,11 +526,13 @@ The full list:
 | any program, a cassette `.wav` | `convert -f tap` | a tape image `.tap` per file |
 | `.bbas`, `.tap` with BASIC, `.img`, a PC-1403 or PC-1360 disk file | `convert` | a listing `.bas` |
 | a PC-1500 or PC-1600 `.tap` with machine code | `convert` | `.bin` with the machine's header |
-| machine code with a header: `.bin`, a PC-1403 `.tap`, a PC-1403 or PC-1360 disk file | `convert` | `.pure.bin`; the addresses are printed |
-| `.pure.bin` | `convert --start-address` | `.ce158.bin`, `.pc1600.bin` or `.tap`, by `-d` |
+| a PC-1403 or PC-1360 `.tap` with machine code | `convert` | `.ce140f.bin`, without a run address |
+| machine code with a header: `.bin`, a `.ce140f.bin` or another PC-1403 or PC-1360 disk file | `convert` | `.pure.bin`; the addresses are printed |
+| `.pure.bin` | `convert --start-address [--run-address]` | `.ce158.bin`, `.pc1600.bin` or `.ce140f.bin`, by `-d` |
+| `.pure.bin` | `convert -d pc1403 -f tap --start-address` | a PC-1403 `.tap` (no run address) |
 | a cassette `.wav` | `convert` | each file on the tape (below) |
 | any program | `convert -f wav` | a cassette `.wav` |
-| any program, a `.wav` | `put <image>:<side>:` or `put <folder>` | the machine's disk file |
+| any program, a `.wav` | `convert … <image>:<side>:` or `convert … host:<folder>:` | the machine's disk file |
 
 The files of a WAV, or of a PC-1500 or PC-1600 tape image, come out as follows:
 
@@ -539,7 +541,8 @@ The files of a WAV, or of a PC-1500 or PC-1600 tape image, come out as follows:
 | BASIC, any machine | a listing `.bas` |
 | PC-1500 machine code | `.bin` with a CE-158 header |
 | PC-1600 machine code | `.bin` with a PC-1600 header |
-| PC-1403 or PC-1360 machine code or `PRINT#` data | `.tap` |
+| PC-1403 or PC-1360 machine code | `.ce140f.bin`, without a run address |
+| PC-1403 or PC-1360 `PRINT#` data | `.tap` |
 | PC-1500 Reserve Area | its text form `.sdar` |
 
 `convert` takes no `-f binary`: the direction follows from the content. To get tokenized BASIC from a tape, convert
@@ -575,8 +578,18 @@ $ sde convert -d pc1500 --start-address 8000 p.bin p-pc1500
 Converted p.bin -> p-pc1500.bin (CE-158 header added, load=0x8000)
 $ sde convert -d pc1600 --start-address 8000 p.bin p-pc1600
 Converted p.bin -> p-pc1600.bin (PC-1600 header added, load=0x008000)
-$ sde convert -d pc1403 --start-address 8000 p.bin p-pc1403
-Converted p.bin -> p-pc1403.tap (PC-1403 tape image, start=0x8000)
+$ sde convert -d pc1403 --start-address 8000 --run-address 8002 p.bin p-pc1403
+Converted p.bin -> p-pc1403.bin (CE-140F header added, load=0x8000 run=0x8002)
+```
+
+The PC-1403's and the PC-1360's file is the one their ROM writes with `SAVE M` to the CE-140F: the disk file, which
+has a place for the run address that `LOAD M` starts. Their tape has none, so `-f tap` and `-f wav` refuse
+`--run-address`. On a disk the file is stored unchanged:
+
+```text
+$ sde convert p-pc1403.bin host:host:
+p-pc1403.bin: PC-1403 machine code → PC-1403 → host drive host:
+p-pc1403.bin -> P-PC1403.BIN (stored as-is, 20 bytes)
 ```
 
 A recording becomes a tape image, and the image converts as the recording does:
@@ -616,8 +629,9 @@ defined. For these machines it is the native file, because there is no other.
 
 The PC-1403 is a PC-1401 with the CE-140F's port. Its ROM writes a file with a 16-byte header to disk, laid out
 like the PC-1600's. For the PC-1403 the `.tap` is a choice, not a necessity: the disk file serves as its binary
-form the way the PC-1600 file does. Sharp-Data-Exchange writes `.tap` for the PC-1403 by default because it also
-serves the PC-1401 and PC-1402, and because the programs in circulation come as `.tap`.
+form the way the PC-1600 file does. For BASIC, Sharp-Data-Exchange writes `.tap` for the PC-1403 by default
+because it also serves the PC-1401 and PC-1402, and because the programs in circulation come as `.tap`. For machine
+code it writes the disk file (`.ce140f.bin`), because only that one keeps the run address.
 
 The PC-1500 and the PC-1600 each have a file with a header that their own ROM writes: the CE-158 file and the
 PC-1600 file. A tape image adds nothing that loading needs; it is equivalent to that file. What it keeps is the

@@ -12,10 +12,10 @@ lands in the folder is copied to disk/ as it is:
 
     python3 crates/sharpdx/tests/fixtures/pc1403/make_disk_fixtures.py [--calcu DIR]
     python3 crates/sharpdx/tests/fixtures/pc1403/make_disk_fixtures.py --check FOLDER
-    python3 crates/sharpdx/tests/fixtures/pc1403/make_disk_fixtures.py --check IMAGE.floppy.yaml:A
+    python3 crates/sharpdx/tests/fixtures/pc1403/make_disk_fixtures.py --check IMAGE.floppy.yaml:0
 
 `--check` is the other direction: FOLDER (the host drive) or side A of the floppy image (in
-the CE-140F) holds files sde stored (`sde put … FOLDER/`, `… IMAGE.floppy.yaml:A:`); the ROM
+the CE-140F) holds files sde stored (`sde convert … host:FOLDER:`, `… IMAGE.floppy.yaml:0:`); the ROM
 loads each `.BAS` and runs it, and `LOAD M`s each `.BIN`; what it shows is printed.
 """
 import argparse, os, shutil, subprocess, sys, tempfile
@@ -63,10 +63,10 @@ def make(calcu_dir):
 def check(calcu_dir, target):
     if ".floppy.yaml" in target:
         image = os.path.abspath(target.split(".floppy.yaml")[0] + ".floppy.yaml")
-        if not target.endswith((".floppy.yaml", ":A", ":A:")):
-            sys.exit("the CE-140F reads side A of an image")
+        if not target.endswith((".floppy.yaml", ":0", ":0:", ":A", ":A:")):
+            sys.exit("the CE-140F reads side 0 of an image")
         sde = os.path.join(HERE, "../../../../../target/debug/sde")
-        listing = subprocess.run([sde, "dir", image + ":A"], capture_output=True, text=True, check=True).stdout
+        listing = subprocess.run([sde, "dir", image + ":0"], capture_output=True, text=True, check=True).stdout
         names = [l.split()[0] for l in listing.splitlines() if l.startswith("  ") and "." in l.split()[0]]
         c = ready(calcu_dir, floppy=image)
     else:
@@ -98,7 +98,7 @@ def check(calcu_dir, target):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--calcu", default=os.path.expanduser("~/Development/calc-u/Calc-U"))
-    ap.add_argument("--check", metavar="FOLDER|IMAGE:A")
+    ap.add_argument("--check", metavar="FOLDER|IMAGE:0")
     a = ap.parse_args()
     if a.check:
         check(a.calcu, a.check)
