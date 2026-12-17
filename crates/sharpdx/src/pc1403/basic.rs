@@ -802,4 +802,25 @@ mod tests {
         assert!(detokenize(&[0, 10, 2, 0xEF, 13]).is_err());
         assert!(detokenize(&[0, 10, 2, 0x01, 13]).is_err());
     }
+
+    /// The Abbrev column follows from the table order: for every keyword, the shortest
+    /// prefix `p` such that `p.` tokenizes to that keyword (the name if there is none).
+    #[test]
+    fn abbrevs_follow_table_order() {
+        for dialect in [Dialect::Pc1403, Dialect::Pc1401] {
+            for kw in dialect.keywords() {
+                let name: Vec<char> = kw.name.chars().collect();
+                let derived = (1..name.len())
+                    .map(|n| &name[..n])
+                    .find(|p| {
+                        let text: Vec<char> = p.iter().copied().chain(['.']).collect();
+                        match_keyword(dialect, &text).is_some_and(|(hit, used)| {
+                            hit.code == kw.code && hit.len == kw.len && used == text.len()
+                        })
+                    })
+                    .map_or(kw.name.to_string(), |p| p.iter().collect());
+                assert_eq!(kw.abbrev, derived, "{} {}", dialect.name(), kw.name);
+            }
+        }
+    }
 }

@@ -3,7 +3,9 @@
 //! The source of truth is `Keyword-Tokens.md` in Sharp-BASIC-Ref (git submodule at the
 //! workspace root's `external/Sharp-BASIC-Ref`, or the directory named by
 //! `SHARP_BASIC_REF`). This parses its `## Sets` table and every ``## Table `Id`: ...``
-//! section and writes `$OUT_DIR/keywords_data.rs`, which `src/keywords.rs` includes. The
+//! section and writes `$OUT_DIR/keywords_data.rs`, which `src/keywords.rs` includes. A
+//! tagged table (with a Machines column) serves several machines; a set names it as
+//! `Id/tag` and gets the rows carrying that tag, in table order. The
 //! format rules are stated in the Markdown file itself; any violation fails the build with
 //! file:line.
 
@@ -14,6 +16,8 @@ use std::path::{Path, PathBuf};
 const FILE_NAME: &str = "Keyword-Tokens.md";
 const KINDS: [&str; 4] = ["Statement", "Function", "Operator", "Modifier"];
 const TABLE_HEADER: [&str; 5] = ["Keyword", "Abbrev", "Code", "Kind", "Notes"];
+/// Header of a tagged table: one table for several machines, each row tagged with them.
+const TAGGED_HEADER: [&str; 6] = ["Keyword", "Abbrev", "Code", "Kind", "Machines", "Notes"];
 
 struct Row {
     name: String,
@@ -22,16 +26,42 @@ struct Row {
     /// Bytes the code takes in a program line: 1 (2 hex digits) or 2 (4 hex digits).
     len: u8,
     kind: String,
+    /// Tags of the machines that have the row (tagged tables); empty in an untagged table.
+    machines: Vec<String>,
 }
 
 struct Table {
     id: String,
+    /// Has the Machines column.
+    tagged: bool,
     rows: Vec<Row>,
+}
+
+/// One entry of a set's table list: `Id` or, for a tagged table, `Id/tag`.
+struct SetEntry {
+    id: String,
+    tag: Option<String>,
+}
+
+impl SetEntry {
+    fn label(&self) -> String {
+        match &self.tag {
+            Some(tag) => format!("{}/{tag}", self.id),
+            None => self.id.clone(),
+        }
+    }
+
+    /// Whether `row` of the named table belongs to this entry.
+    fn takes(&self, row: &Row) -> bool {
+        self.tag
+            .as_ref()
+            .is_none_or(|tag| row.machines.contains(tag))
+    }
 }
 
 struct Set {
     name: String,
-    tables: Vec<String>,
+    tables: Vec<SetEntry>,
     line: usize,
 }
 
@@ -86,9 +116,10 @@ fn parse(text: &str) -> Result<(Vec<Table>, Vec<Set>), Errors> {
     let mut sets: Vec<Set> = Vec::new();
     let mut sets_seen = false;
     let mut section = Section::Other;
-    // Per table: name -> line, code -> line (duplicate detection).
-    let mut seen_names: Vec<HashMap<String, usize>> = Vec::new();
-    let mut seen_codes: Vec<HashMap<(u8, u16), usize>> = Vec::new();
+    // Per table: (tag, name) -> line, (tag, code) -> line (duplicate detection). An
+    // untagged table uses the one tag "".
+    let mut seen_names: Vec<HashMap<(String, String), usize>> = Vec::new();
+    let mut seen_codes: Vec<HashMap<(String, u8, u16), usize>> = Vec::new();
 
     for (i, raw) in text.lines().enumerate() {
         let line_no = i + 1;
@@ -110,6 +141,7 @@ fn parse(text: &str) -> Result<(Vec<Table>, Vec<Set>), Errors> {
                         }
                         tables.push(Table {
                             id,
+                            tagged: false,
                             rows: Vec::new(),
                         });
                         seen_names.push(HashMap::new());
@@ -188,11 +220,14 @@ fn parse(text: &str) -> Result<(Vec<Table>, Vec<Set>), Errors> {
                 }
                 let mut list = Vec::new();
                 for part in cells[1].split(',') {
-                    match backticked(part.trim()) {
-                        Some(id) if !id.is_empty() => list.push(id),
-                        _ => errors.push((
+                    match backticked(part.trim()).as_deref().and_then(set_entry) {
+                        Some(entry) => list.push(entry),
+                        None => errors.push((
                             line_no,
-                            format!("table list entry {:?} must be a backticked Id", part.trim()),
+                            format!(
+                                "table list entry {:?} must be a backticked `Id` or `Id/tag`",
+                                part.trim()
+                            ),
                         )),
                     }
                 }
@@ -208,10 +243,17 @@ fn parse(text: &str) -> Result<(Vec<Table>, Vec<Set>), Errors> {
             Section::Table { idx, header_seen } => {
                 let idx = *idx;
                 if !*header_seen {
-                    if cells.iter().map(String::as_str).ne(TABLE_HEADER) {
+                    let header: Vec<&str> = cells.iter().map(String::as_str).collect();
+                    if header == TAGGED_HEADER {
+                        tables[idx].tagged = true;
+                    } else if header != TABLE_HEADER {
                         errors.push((
                             line_no,
-                            format!("table header must be `| {} |`", TABLE_HEADER.join(" | ")),
+                            format!(
+                                "table header must be `| {} |` or `| {} |`",
+                                TABLE_HEADER.join(" | "),
+                                TAGGED_HEADER.join(" | ")
+                            ),
                         ));
                     }
                     *header_seen = true;
@@ -220,20 +262,44 @@ fn parse(text: &str) -> Result<(Vec<Table>, Vec<Set>), Errors> {
                 if is_separator(&cells) {
                     continue;
                 }
-                match parse_row(&cells) {
+                match parse_row(&cells, tables[idx].tagged) {
                     Ok(row) => {
-                        if let Some(prev) = seen_names[idx].insert(row.name.clone(), line_no) {
-                            errors.push((
-                                line_no,
-                                format!("keyword `{}` already on line {prev}", row.name),
-                            ));
-                        }
-                        if let Some(prev) = seen_codes[idx].insert((row.len, row.code), line_no) {
+                        let untagged = [String::new()];
+                        let tags = if tables[idx].tagged {
+                            &row.machines[..]
+                        } else {
+                            &untagged[..]
+                        };
+                        // One error per kind and row, even when several tags overlap.
+                        let name_prev = tags.iter().fold(None, |prev, tag| {
+                            seen_names[idx]
+                                .insert((tag.clone(), row.name.clone()), line_no)
+                                .map(|l| (l, tag))
+                                .or(prev)
+                        });
+                        if let Some((prev, tag)) = name_prev {
                             errors.push((
                                 line_no,
                                 format!(
-                                    "code {} already on line {prev}",
-                                    hex_code(row.code, row.len)
+                                    "keyword `{}` already on line {prev}{}",
+                                    row.name,
+                                    for_tag(tag)
+                                ),
+                            ));
+                        }
+                        let code_prev = tags.iter().fold(None, |prev, tag| {
+                            seen_codes[idx]
+                                .insert((tag.clone(), row.len, row.code), line_no)
+                                .map(|l| (l, tag))
+                                .or(prev)
+                        });
+                        if let Some((prev, tag)) = code_prev {
+                            errors.push((
+                                line_no,
+                                format!(
+                                    "code {} already on line {prev}{}",
+                                    hex_code(row.code, row.len),
+                                    for_tag(tag)
                                 ),
                             ));
                         }
@@ -248,7 +314,7 @@ fn parse(text: &str) -> Result<(Vec<Table>, Vec<Set>), Errors> {
     if !sets_seen {
         errors.push((0, "no `## Sets` section".into()));
     }
-    let ids: HashSet<&str> = tables.iter().map(|t| t.id.as_str()).collect();
+    let by_id: HashMap<&str, &Table> = tables.iter().map(|t| (t.id.as_str(), t)).collect();
     for t in &tables {
         if t.rows.is_empty() {
             errors.push((0, format!("table `{}` has no rows", t.id)));
@@ -256,15 +322,40 @@ fn parse(text: &str) -> Result<(Vec<Table>, Vec<Set>), Errors> {
     }
     for s in &sets {
         let mut in_set = HashSet::new();
-        for id in &s.tables {
-            if !ids.contains(id.as_str()) {
-                errors.push((
+        for entry in &s.tables {
+            let label = entry.label();
+            match (by_id.get(entry.id.as_str()), &entry.tag) {
+                (None, _) => errors.push((
                     s.line,
-                    format!("set `{}` names unknown table `{id}`", s.name),
-                ));
+                    format!("set `{}` names unknown table `{}`", s.name, entry.id),
+                )),
+                (Some(t), None) if t.tagged => errors.push((
+                    s.line,
+                    format!(
+                        "set `{}` names tagged table `{}` without a tag (`{}/tag`)",
+                        s.name, t.id, t.id
+                    ),
+                )),
+                (Some(t), Some(_)) if !t.tagged => errors.push((
+                    s.line,
+                    format!(
+                        "set `{}` names `{label}`, but table `{}` has no Machines column",
+                        s.name, t.id
+                    ),
+                )),
+                (Some(t), Some(tag)) if !t.rows.iter().any(|r| r.machines.contains(tag)) => {
+                    errors.push((
+                        s.line,
+                        format!(
+                            "set `{}` names `{label}`, but no row of table `{}` has the tag `{tag}`",
+                            s.name, t.id
+                        ),
+                    ))
+                }
+                _ => {}
             }
-            if !in_set.insert(id) {
-                errors.push((s.line, format!("set `{}` lists table `{id}` twice", s.name)));
+            if !in_set.insert(label.clone()) {
+                errors.push((s.line, format!("set `{}` lists `{label}` twice", s.name)));
             }
         }
     }
@@ -285,6 +376,28 @@ fn table_id(rest: &str) -> Option<String> {
     let ok_id = id.chars().next().is_some_and(|c| c.is_ascii_uppercase())
         && id.chars().all(|c| c.is_ascii_alphanumeric());
     (ok_id && (after.is_empty() || after.starts_with(':'))).then(|| id.to_string())
+}
+
+/// `Id` or `Id/tag` (the text inside a set's backticks) -> entry; `None` if malformed.
+fn set_entry(text: &str) -> Option<SetEntry> {
+    let (id, tag) = match text.split_once('/') {
+        Some((id, tag)) => (id, Some(tag)),
+        None => (text, None),
+    };
+    let alnum = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric());
+    (alnum(id) && tag.is_none_or(alnum)).then(|| SetEntry {
+        id: id.to_string(),
+        tag: tag.map(str::to_string),
+    })
+}
+
+/// " for machine `tag`" in a duplicate error of a tagged table; nothing for an untagged one.
+fn for_tag(tag: &str) -> String {
+    if tag.is_empty() {
+        String::new()
+    } else {
+        format!(" for machine `{tag}`")
+    }
 }
 
 /// Split `| a | b \| c |` into trimmed cells, honouring `\|` as a literal pipe.
@@ -328,10 +441,15 @@ fn backticked(cell: &str) -> Option<String> {
     (!inner.contains('`')).then(|| inner.to_string())
 }
 
-fn parse_row(cells: &[String]) -> Result<Row, String> {
-    if cells.len() != 5 {
+fn parse_row(cells: &[String], tagged: bool) -> Result<Row, String> {
+    let columns = if tagged {
+        TAGGED_HEADER.len()
+    } else {
+        TABLE_HEADER.len()
+    };
+    if cells.len() != columns {
         return Err(format!(
-            "row has {} columns, expected 5 (escape a pipe in Notes as \\|)",
+            "row has {} columns, expected {columns} (escape a pipe in Notes as \\|)",
             cells.len()
         ));
     }
@@ -366,12 +484,28 @@ fn parse_row(cells: &[String]) -> Result<Row, String> {
             KINDS.join("|")
         ));
     }
+    let mut machines: Vec<String> = Vec::new();
+    if tagged {
+        for tag in cells[4].split_whitespace() {
+            if !tag.chars().all(|c| c.is_ascii_alphanumeric()) {
+                return Err(format!("Machines tag {tag:?} must be letters and digits"));
+            }
+            if machines.iter().any(|m| m == tag) {
+                return Err(format!("Machines lists `{tag}` twice"));
+            }
+            machines.push(tag.to_string());
+        }
+        if machines.is_empty() {
+            return Err("Machines must list at least one tag".into());
+        }
+    }
     Ok(Row {
         name,
         abbrev,
         code,
         len,
         kind,
+        machines,
     })
 }
 
@@ -399,16 +533,16 @@ fn render(tables: &[Table], sets: &[Set], src: &Path) -> String {
     }
     s.push_str("}\n");
     for set in sets {
-        let list: Vec<&str> = set.tables.iter().map(String::as_str).collect();
+        let list: Vec<String> = set.tables.iter().map(SetEntry::label).collect();
         let _ = writeln!(
             s,
             "\n/// Tables {}, in lookup order (later wins).",
             list.join(", ")
         );
         let _ = writeln!(s, "pub static {}: &[Keyword] = &[", set.name);
-        for id in &set.tables {
-            let t = by_id[id.as_str()];
-            for r in &t.rows {
+        for entry in &set.tables {
+            let t = by_id[entry.id.as_str()];
+            for r in t.rows.iter().filter(|r| entry.takes(r)) {
                 let _ = writeln!(
                     s,
                     "    Keyword {{ name: {:?}, abbrev: {:?}, code: 0x{}, len: {}, category: Category::{}, kind: Kind::{} }},",
