@@ -397,46 +397,28 @@ pub struct WavGetOptions {
     pub verbose: bool,
 }
 
-/// `sde get <tape.wav>[:NAME] [output]` and `sde convert <tape.wav> [output]`: each
-/// file on the tape, written as `get` writes a received file. Without `output` the
-/// files go to `default_dir`, named after the tape file.
-pub fn run_get_wav(
-    src: &TapeSource,
-    output: Option<&str>,
-    default_dir: &Path,
-    o: &WavGetOptions,
-) -> Result<String> {
+/// `sde convert <tape.wav>[:NAME] [output]`: each file on the tape, written as `get`
+/// writes a received file.
+pub fn run_get_wav(src: &TapeSource, dest: &crate::paths::Dest, o: &WavGetOptions) -> Result<String> {
     let files = decode_source(src, o.verbose)?;
-    write_tape_files(
-        &files,
-        &src.path.display().to_string(),
-        output,
-        default_dir,
-        o,
-    )
+    write_tape_files(&files, &src.path.display().to_string(), dest, o)
 }
 
-/// Tape files written as `get` writes received files: into `output` (a file, or an
-/// existing directory), else into `default_dir` named after each tape file. `source`
-/// names the tape in errors.
+/// Tape files written as `get` writes received files: into a folder named after each
+/// tape file, or the only one to a file. `source` names the tape in errors.
 pub fn write_tape_files(
     files: &[TapeFile],
     source: &str,
-    output: Option<&str>,
-    default_dir: &Path,
+    dest: &crate::paths::Dest,
     o: &WavGetOptions,
 ) -> Result<String> {
-    let out_dir = match output {
-        Some(p) if Path::new(p).is_dir() => Some(PathBuf::from(p)),
-        Some(p) if files.len() > 1 => {
-            bail!(
-                "{p}: the tape holds {} files, so the output must be an existing directory",
-                files.len()
-            )
-        }
-        Some(_) => None,
-        None => Some(default_dir.to_path_buf()),
-    };
+    if let (crate::paths::Dest::File(p), true) = (dest, files.len() > 1) {
+        bail!(
+            "{}: the tape holds {} files, so the output must be a folder",
+            p.display(),
+            files.len()
+        );
+    }
     let mut msgs = Vec::new();
     for f in files {
         let image = match wav::to_image(f) {
@@ -455,13 +437,7 @@ pub fn write_tape_files(
         for note in &x.notes {
             eprintln!("WARNING: {}: {note}", describe(f));
         }
-        let path = match &out_dir {
-            Some(dir) => dir.join(host_name(f, &x)),
-            None => PathBuf::from(sharpdx::filename::append_ext_if_missing(
-                output.expect("no dir => file"),
-                x.ext,
-            )),
-        };
+        let path = dest.path(&host_name(f, &x), x.ext);
         msgs.push(crate::paths::write_got_file(
             &describe(f),
             &path,
@@ -500,7 +476,7 @@ fn host_name(f: &TapeFile, x: &transfer::Extracted) -> String {
 /// `sde convert <input> [output] -f wav`.
 pub fn run_convert_to_wav(
     infile: &str,
-    outfile: Option<&str>,
+    dest: &crate::paths::Dest,
     device: Device,
     start: Option<u32>,
     run: Option<u32>,
@@ -508,16 +484,16 @@ pub fn run_convert_to_wav(
     verbose: bool,
 ) -> Result<String> {
     let (in_path, raw, files) = convert_input(infile, device, start, run, opts)?;
-    let default = if wav::is_wav(&raw) {
-        let stem = in_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("tape");
-        in_path.with_file_name(format!("{stem}-clean.wav"))
+    let stem = in_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("tape");
+    let name = if wav::is_wav(&raw) {
+        format!("{stem}-clean.wav")
     } else {
-        in_path.with_extension("wav")
+        format!("{stem}.wav")
     };
-    let out = wav_output(outfile, default);
+    let out = dest.path(&name, "wav");
     if crate::paths::same_file(&in_path, &out) {
         bail!(
             "output {} would overwrite the input file; give a different output file",
@@ -556,7 +532,7 @@ fn convert_input(
 /// `output` (an existing directory) or next to the input, named after their tape names.
 pub fn run_convert_to_tap(
     infile: &str,
-    outfile: Option<&str>,
+    dest: &crate::paths::Dest,
     device: Device,
     start: Option<u32>,
     run: Option<u32>,
@@ -564,36 +540,35 @@ pub fn run_convert_to_tap(
     verbose: bool,
 ) -> Result<String> {
     let (in_path, _, files) = convert_input(infile, device, start, run, opts)?;
-    let dir = match outfile {
-        Some(p) if Path::new(p).is_dir() => Some(PathBuf::from(p)),
-        Some(p) if files.len() > 1 => bail!(
-            "{p}: {} holds {} files, so the output must be an existing directory",
+    if let (crate::paths::Dest::File(p), true) = (dest, files.len() > 1) {
+        bail!(
+            "{}: {} holds {} files, so the output must be a folder",
+            p.display(),
             in_path.display(),
             files.len()
-        ),
-        Some(_) => None,
-        None if files.len() > 1 => {
-            Some(in_path.parent().map(Path::to_path_buf).unwrap_or_default())
-        }
-        None => None,
-    };
+        );
+    }
     let mut msgs = Vec::new();
     for f in &files {
         let image = wav::to_tap(f).with_context(|| describe(f))?;
-        let mut out = match (&dir, outfile) {
-            (Some(d), _) => d.join(format!("{}.{TAP_EXT}", file_stem(&f.name))),
-            (None, Some(o)) => PathBuf::from(filename::append_ext_if_missing(o, TAP_EXT)),
-            (None, None) => in_path.with_extension(TAP_EXT),
+        let stem = if files.len() > 1 {
+            file_stem(&f.name)
+        } else {
+            in_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("tape")
+                .to_string()
         };
+        let mut out = dest.path(&format!("{stem}.{TAP_EXT}"), TAP_EXT);
         if crate::paths::same_file(&in_path, &out) {
-            if outfile.is_some() {
+            if !dest.is_dir() {
                 bail!(
                     "output {} would overwrite the input file; give a different output file",
                     out.display()
                 );
             }
-            let stem = out.file_stem().and_then(|s| s.to_str()).unwrap_or("tape");
-            out = out.with_file_name(format!("{stem}-clean.{TAP_EXT}"));
+            out = dest.path(&format!("{stem}-clean.{TAP_EXT}"), TAP_EXT);
         }
         narrate(
             verbose,
@@ -644,8 +619,6 @@ pub struct PlayOptions {
     pub start_address: Option<u32>,
     pub run_address: Option<u32>,
     pub tape: TapeOptions,
-    /// Decode a WAV input and play a freshly encoded tape instead of the recording.
-    pub clean: bool,
     /// Say what to do on the pocket computer and wait for Enter before playing
     /// (`hints`).
     pub hints: bool,
@@ -663,19 +636,10 @@ pub struct PlayOptions {
 pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
     use std::io::Write;
 
-    // What to play: a WAV as recorded (unless --clean), else a fresh tape (a tape image
-    // has no sound of its own).
-    let src = tape_source(input);
-    let as_recorded = src.as_ref().is_some_and(|s| is_wav_file(&s.path)) && !o.clean;
-    let files = match &src {
-        Some(src) => match decode_source(src, o.verbose) {
-            Ok(f) => f,
-            Err(e) if as_recorded => {
-                eprintln!("WARNING: {e:#}; playing it anyway");
-                Vec::new()
-            }
-            Err(e) => return Err(e),
-        },
+    // A recording is decoded and played as a freshly encoded tape, never as recorded: a
+    // WAV that doesn't decode is an error that names the damaged place.
+    let files = match tape_source(input) {
+        Some(src) => decode_source(&src, o.verbose)?,
         None => {
             let raw = crate::asm::read(Path::new(input))
                 .with_context(|| format!("cannot read {input}"))?;
@@ -726,15 +690,8 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
     };
 
     if o.dry_run {
-        let secs = if as_recorded {
-            let (s, r) = wav::read_samples(&std::fs::read(
-                &src.as_ref().expect("as_recorded => WAV").path,
-            )?)?;
-            wav::duration(&s, r)
-        } else {
-            let s = wav::encode_samples(&files, &opts(o.tape.sample_rate))?;
-            wav::duration(&s, o.tape.sample_rate)
-        };
+        let s = wav::encode_samples(&files, &opts(o.tape.sample_rate))?;
+        let secs = wav::duration(&s, o.tape.sample_rate);
         let through = o
             .output
             .as_ref()
@@ -748,13 +705,7 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
 
     let out = crate::audio_out::Output::open(o.output.as_deref())?;
     let rate = out.sample_rate();
-    let samples = if as_recorded {
-        let path = &src.as_ref().expect("as_recorded => WAV").path;
-        let (s, r) = wav::read_samples(&std::fs::read(path)?)?;
-        crate::audio_out::resample(s, r, rate)
-    } else {
-        wav::encode_samples(&files, &opts(rate))?
-    };
+    let samples = wav::encode_samples(&files, &opts(rate))?;
     let secs = wav::duration(&samples, rate);
     eprintln!(
         "Playing {names}: {fmt} tape, {secs:.1} s, on {}.",
@@ -858,10 +809,8 @@ pub fn run_get_audio(o: &AudioGetOptions) -> Result<String> {
     );
     match &o.tape {
         Some(t) => {
-            let out = wav_output(
-                o.output.as_deref(),
-                PathBuf::from(format!("{}.wav", file_stem(&f.name))),
-            );
+            let out = crate::paths::Dest::of(o.output.as_deref())?
+                .path(&format!("{}.wav", file_stem(&f.name)), "wav");
             write_tape(
                 std::slice::from_ref(&f),
                 &out,
@@ -873,8 +822,7 @@ pub fn run_get_audio(o: &AudioGetOptions) -> Result<String> {
         None => write_tape_files(
             std::slice::from_ref(&f),
             "the tape",
-            o.output.as_deref(),
-            Path::new("."),
+            &crate::paths::Dest::of(o.output.as_deref())?,
             &o.get,
         ),
     }

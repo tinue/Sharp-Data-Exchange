@@ -550,8 +550,8 @@ the listing it writes once more.
 A PC-1403 tape image goes onto a host drive as the file the ROM's own `SAVE` writes:
 
 ```text
-$ sde put hello.tap host/
-hello.tap: PC-1403 BASIC → PC-1403 → host drive host/
+$ sde convert hello.tap host:host:
+hello.tap: PC-1403 BASIC → PC-1403 → host drive host:
 HELLO.BAS holds tokenized BASIC; BASIC is .BAS in both forms
 hello.tap -> HELLO.BAS (tokenized BASIC, 37 bytes)
 $ xxd host/HELLO.BAS
@@ -563,7 +563,8 @@ $ xxd host/HELLO.BAS
 A PC-1600 program goes onto a disk unchanged, because the disk file is the serial file:
 
 ```text
-$ sde put pc1600/hello.bbas host/
+$ sde convert pc1600/hello.bbas host:host:
+pc1600/hello.bbas: tokenized BASIC, PC-1600 header → PC-1600 → host drive host:
 pc1600/hello.bbas -> HELLO.BAS (stored as-is, 39 bytes)
 ```
 
@@ -598,7 +599,7 @@ $ sde convert hello.tap
 A PC-1500 file can't go onto a disk:
 
 ```text
-$ sde put pc1500/hello.bbas host/
+$ sde convert pc1500/hello.bbas host:host:
 error: pc1500/hello.bbas: a PC-1500 file; the PC-1500 has no disk drive
 ```
 

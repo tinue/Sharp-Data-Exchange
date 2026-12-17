@@ -33,6 +33,8 @@ pub const KEY_VERBOSE: &str = "verbose";
 pub const KEY_HINTS: &str = "hints";
 /// The key up to 0.8 for "don't wait for Enter" (the reverse of `hints`); still read.
 pub const LEGACY_KEY_YES: &str = "yes";
+/// The key up to 1.0 for playing a freshly encoded tape; now always so.
+pub const LEGACY_KEY_CLEAN: &str = "clean";
 
 /// The computers a key can be scoped to (`pc1600.eol`).
 pub const DEVICES: &[&str] = &[
@@ -127,6 +129,8 @@ pub const SPECS: &[Spec] = &[
         DEFAULT_PC1600EMUL_DIR,
         false,
     ),
+    spec("host.ce1600f", ValueType::Path, "(the current folder)", false),
+    spec("host.ce140f", ValueType::Path, "(the current folder)", false),
     spec("audio.output", ValueType::Name, "(system default)", true),
     spec("audio.input", ValueType::Name, "(system default)", true),
     spec(
@@ -146,7 +150,6 @@ pub const SPECS: &[Spec] = &[
     spec("leader", ValueType::Leader, "default", true),
     spec("sample-rate", ValueType::SampleRate, "48000", true),
     spec(KEY_HINTS, BOOL, "true", true),
-    spec("clean", BOOL, "false", true),
     spec("dry-run", BOOL, "false", true),
     spec(KEY_VERBOSE, BOOL, "false", false),
     spec(
@@ -344,6 +347,10 @@ impl Config {
                 if !keys.contains(&new) {
                     entries.insert(new, hints.to_string());
                 }
+                continue;
+            }
+            if k == LEGACY_KEY_CLEAN || k.ends_with(".clean") {
+                problems.push(format!("{k} is gone: put always plays a freshly encoded tape; ignored (`sde config unset {k}` removes it)"));
                 continue;
             }
             match normalize(&k, &v) {

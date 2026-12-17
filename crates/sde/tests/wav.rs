@@ -432,19 +432,19 @@ mod cli {
         let sent = ok(&d, &["put", "tape.wav", "--dry-run"]);
         assert!(sent.contains("613 bytes"), "{sent}");
         // PC-1500 tapes don't go onto a floppy: the PC-1500 has no disk drive.
-        assert!(fails(&d, &["put", "tape.wav", "f.floppy.yaml:A:"])
+        assert!(fails(&d, &["convert", "tape.wav", "f.floppy.yaml:0:"])
             .contains("the PC-1500 has no disk drive"));
     }
 
     #[test]
-    fn get_wav_from_disk_and_put_wav_on_disk() {
+    fn wav_off_a_disk_and_onto_a_disk() {
         let d = scratch("disk");
-        ok(&d, &["put", "depreciation.bas", "f.floppy.yaml:A:DEPR.BAS"]);
+        ok(&d, &["convert", "depreciation.bas", "f.floppy.yaml:0:DEPR.BAS"]);
         ok(
             &d,
             &[
-                "get",
-                "f.floppy.yaml:A:DEPR.BAS",
+                "convert",
+                "f.floppy.yaml:0:DEPR.BAS",
                 ".",
                 "-f",
                 "wav",
@@ -458,8 +458,8 @@ mod cli {
             (TapeFormat::Pc1600Ce1600p, "DEPR")
         );
         // The tape name names the disk file.
-        ok(&d, &["put", "DEPR.wav", "f.floppy.yaml:B:"]);
-        assert!(ok(&d, &["dir", "f.floppy.yaml:B"]).contains("DEPR.BAS"));
+        ok(&d, &["convert", "DEPR.wav", "f.floppy.yaml:1:"]);
+        assert!(ok(&d, &["dir", "f.floppy.yaml:1:"]).contains("DEPR.BAS"));
     }
 
     #[test]
@@ -483,21 +483,11 @@ mod cli {
         );
         assert!(fails(
             &d,
-            &["put", "depreciation.bas", "-f", "wav", "f.floppy.yaml:A:"]
+            &["put", "depreciation.bas", "-f", "wav", "f.floppy.yaml:0:"]
         )
-        .contains("audio output"));
-        assert!(fails(
-            &d,
-            &[
-                "put",
-                "depreciation.bas",
-                "-d",
-                "pc1500",
-                "--clean",
-                "--dry-run"
-            ]
-        )
-        .contains("only applies to a tape"));
+        .contains("written with convert"));
+        // --clean is gone: a recording is always decoded and played freshly encoded.
+        assert!(!sde(&d, &["put", "depreciation.bas", "--clean", "--dry-run"]).0);
         // -y is gone: --no-hints sends at once.
         assert!(fails(
             &d,
@@ -615,8 +605,8 @@ mod cli {
 
         // `get` points to convert; a PC-1600 image is stored on a disk as SAVE writes it.
         assert!(fails(&d, &["get", "dep.tap"]).contains("sde convert dep.tap"));
-        ok(&d, &["put", "dep.tap", "f.floppy.yaml:A:DEP.BAS"]);
-        let dir = ok(&d, &["dir", "f.floppy.yaml:A:"]);
+        ok(&d, &["convert", "dep.tap", "f.floppy.yaml:0:DEP.BAS"]);
+        let dir = ok(&d, &["dir", "f.floppy.yaml:0:"]);
         assert!(dir.contains("DEP") && dir.contains("BAS"), "{dir}");
         // -f tap is a convert output; the sound options don't apply to it.
         assert!(fails(&d, &["put", "dep.tap", "-f", "tap"]).contains("only applies to convert"));

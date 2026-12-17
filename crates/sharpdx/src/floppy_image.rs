@@ -47,10 +47,11 @@ impl Side {
         }
     }
 
+    /// `0` or `1`; the older `A` and `B` (either case) are still read.
     pub fn from_str_ci(s: &str) -> Option<Side> {
         match s {
-            "A" | "a" => Some(Side::A),
-            "B" | "b" => Some(Side::B),
+            "0" | "A" | "a" => Some(Side::A),
+            "1" | "B" | "b" => Some(Side::B),
             _ => None,
         }
     }
@@ -69,8 +70,8 @@ impl Side {
 impl std::fmt::Display for Side {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Side::A => "A",
-            Side::B => "B",
+            Side::A => "0",
+            Side::B => "1",
         })
     }
 }

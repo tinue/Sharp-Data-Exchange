@@ -15,6 +15,7 @@ pub mod audio_out;
 #[cfg(feature = "serial")]
 pub mod get_cmd;
 pub mod hints;
+pub mod location;
 pub mod link;
 /// The four `get`/`put` transport targets (superset of [`sharpdx::registry::Device`]).
 pub mod pocket_device;

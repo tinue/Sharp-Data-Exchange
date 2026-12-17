@@ -152,17 +152,29 @@ pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Load
     Ok((files, start))
 }
 
-/// `sde convert X.asm [OUT]`: write the loadable files beside the source, or the only one
-/// to `OUT`. Returns the line to report.
-pub fn run_convert(source: &str, outfile: Option<&str>, o: &AsmOptions) -> Result<String> {
+/// `sde convert X.asm [OUT]`: write the loadable files into a folder (the current one by
+/// default), or the only one to a file. Returns the line to report.
+pub fn run_convert(source: &str, dest: &crate::paths::Dest, o: &AsmOptions) -> Result<String> {
+    use crate::paths::Dest;
     let (files, _) = assemble(source, o, "nothing written")?;
-    let targets: Vec<(String, &[u8])> = match outfile {
-        Some(out) if files.len() == 1 => vec![(out.to_string(), &files[0].bytes)],
-        Some(_) => bail!(
-            "{source} has {} outputs, one loadable file each; omit the output file to write them beside the source",
+    let targets: Vec<(String, &[u8])> = match dest {
+        Dest::File(out) if files.len() == 1 => {
+            vec![(out.to_string_lossy().into_owned(), &files[0].bytes)]
+        }
+        Dest::File(_) => bail!(
+            "{source} has {} outputs, one loadable file each; give a folder instead of a file name",
             files.len()
         ),
-        None => files.iter().map(|f| (f.path.clone(), f.bytes.as_slice())).collect(),
+        Dest::Dir(_) => files
+            .iter()
+            .map(|f| {
+                let name = Path::new(&f.path)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| f.path.clone());
+                (dest.path(&name, "").to_string_lossy().into_owned(), f.bytes.as_slice())
+            })
+            .collect(),
     };
     for (path, _) in &targets {
         if crate::paths::same_file(Path::new(source), Path::new(path)) {
@@ -242,14 +254,14 @@ mod tests {
     }
 
     #[test]
-    fn convert_writes_the_tape_beside_the_source() {
+    fn convert_writes_the_tape_to_the_folder() {
         let d = dir("tap");
         std::fs::create_dir_all(d.join("inc")).unwrap();
         std::fs::write(d.join("inc/x.inc"), "X = 0x41\n").unwrap();
         std::fs::write(d.join("prog.asm"), PC1403).unwrap();
         let src = s(&d.join("prog.asm"));
         // Without -I the include is not found: an error, nothing written.
-        let e = run_convert(&src, None, &AsmOptions::default()).unwrap_err();
+        let e = run_convert(&src, &crate::paths::Dest::Dir(d.clone()), &AsmOptions::default()).unwrap_err();
         assert!(e.to_string().ends_with("errors; nothing written"), "{e}");
         assert!(!d.join("prog.tap").exists());
 
@@ -257,7 +269,7 @@ mod tests {
             include_dirs: vec![s(&d.join("inc"))],
             name: Some("demo".into()),
         };
-        let msg = run_convert(&src, None, &o).unwrap();
+        let msg = run_convert(&src, &crate::paths::Dest::Dir(d.clone()), &o).unwrap();
         assert!(msg.contains("prog.tap"), "{msg}");
         let tap = std::fs::read(d.join("prog.tap")).unwrap();
         // The PC-1403 tape of cuasm's plain bytes, named by --name.
@@ -270,9 +282,9 @@ mod tests {
 
         // An output file of its own; the input is never overwritten.
         let out = s(&d.join("other.tap"));
-        run_convert(&src, Some(&out), &o).unwrap();
+        run_convert(&src, &crate::paths::Dest::File(out.clone().into()), &o).unwrap();
         assert_eq!(std::fs::read(&out).unwrap(), tap);
-        assert!(run_convert(&src, Some(&src), &o).is_err());
+        assert!(run_convert(&src, &crate::paths::Dest::File(src.clone().into()), &o).is_err());
         assert_eq!(std::fs::read_to_string(&src).unwrap(), PC1403);
     }
 
@@ -280,7 +292,7 @@ mod tests {
     fn a_source_without_machine_is_refused() {
         let d = dir("nomachine");
         std::fs::write(d.join("p.asm"), ".cpu sc61860\n.org 0x8030\nrtn\n").unwrap();
-        let e = run_convert(&s(&d.join("p.asm")), None, &AsmOptions::default()).unwrap_err();
+        let e = run_convert(&s(&d.join("p.asm")), &crate::paths::Dest::Dir(d.clone()), &AsmOptions::default()).unwrap_err();
         assert!(e.to_string().contains("no `.machine`"), "{e}");
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
     }
