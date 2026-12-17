@@ -824,6 +824,7 @@ fn run() -> Result<()> {
                     input: output,
                     output: args.into_iter().next(),
                     get: WavGetOptions {
+                        machine_as_ce140f: false,
                         format: host_format(format),
                         skip_header,
                         eol,
@@ -1037,8 +1038,20 @@ fn run() -> Result<()> {
                 if no_flowcontrol || raw {
                     bail!("--no-flowcontrol and --raw do not apply to a tape");
                 }
-                let (run_address, entry) =
-                    wav_cmd::run_and_entry(d.device, run_address, start.entry);
+                wav_cmd::check_run_address_fits(d.device, run_address)?;
+                // A PC-1403 or PC-1360 tape can't start its program: the hint names the
+                // start, from a `.ce140f.bin` header or the source's `.entry`.
+                let entry = d
+                    .device
+                    .is_sc61860()
+                    .then(|| match sharpdx::pc1403::disk::parse(&data) {
+                        Ok(sharpdx::pc1403::disk::DiskFile::Machine { entry, .. }) => {
+                            entry.map(u32::from)
+                        }
+                        _ => None,
+                    })
+                    .flatten()
+                    .or(start.entry.filter(|_| d.device.is_sc61860()));
                 let o = wav_cmd::PlayOptions {
                     device: Some(d.device),
                     output: match &route {
@@ -1338,6 +1351,7 @@ fn convert_file(
     }
     let tape = c.tape.for_format(format.filter(|&f| f != FormatArg::Img), &s)?;
     if let Some(t) = tape {
+        wav_cmd::check_run_address_fits(device, c.run_address)?;
         let run = if format == Some(FormatArg::Tap) {
             wav_cmd::run_convert_to_tap
         } else {
@@ -1351,6 +1365,7 @@ fn convert_file(
             bail!("--start-address does not apply to a cassette WAV (its files carry their addresses)");
         }
         let o = WavGetOptions {
+            machine_as_ce140f: true,
             format: None,
             skip_header: false,
             eol,

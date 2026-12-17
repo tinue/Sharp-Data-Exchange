@@ -21,6 +21,8 @@ use sharpdx::filename::{
 const PURE_TAG: &str = "pure";
 const CE158_TAG: &str = "ce158";
 const PC1600_TAG: &str = "pc1600";
+/// Machine code with the CE-140F header of `SAVE M` (PC-1403, PC-1360): `NAME.ce140f.bin`.
+pub const CE140F_TAG: &str = "ce140f";
 /// A PC-1403 tape image (BASIC or machine code): `NAME.tap`.
 const TAP_EXT: &str = "tap";
 /// Bare program lines, no header (PocketTools' `.img`).
@@ -356,27 +358,35 @@ fn add_header(
 
     let device = opts.device;
     let name = base_stem(in_path).to_ascii_uppercase();
-    let bytes =
-        sharpdx::convert::add_machine_header(raw, device, Some(&name), start, opts.run_address)?;
-    if device.is_sc61860() {
+    if let Some(series) = device.tape_series() {
+        // The PC-1403 and the PC-1360 have no serial header: their machine code gets the
+        // header their ROM writes to a CE-140F floppy with SAVE M, run address included.
+        let start16 = u16::try_from(start)
+            .map_err(|_| anyhow::anyhow!("--start-address {start:X} is past FFFF"))?;
+        let run16 = opts
+            .run_address
+            .map(|r| u16::try_from(r).map_err(|_| anyhow::anyhow!("--run-address {r:X} is past FFFF")))
+            .transpose()?;
+        let bytes = sharpdx::pc1403::disk::build_machine_for(series, raw, start16, run16)?;
+        let run_note = run16.map(|r| format!(" run=0x{r:04X}")).unwrap_or_default();
         narrate(
             opts.verbose,
             format!(
-                "Writing a {} CSAVE M tape image: name={} start=0x{start:04X}, {} bytes",
+                "Adding the {} CE-140F header (SAVE M): load=0x{start:04X}{run_note}, {} bytes",
                 sharpdx::decide::computer_name(device),
-                sharpdx::pc1403::tape_name(Some(&name)),
                 raw.len()
             ),
         );
-        let out_path = derive_machine_output(dest, in_path, None, TAP_EXT)?;
+        let out_path = derive_machine_output(dest, in_path, Some(CE140F_TAG), MACHINE_EXT)?;
         write_output(in_path, &out_path, &bytes, opts.verbose)?;
         return Ok(format!(
-            "Converted {} -> {} ({} tape image, start=0x{start:04X})",
+            "Converted {} -> {} (CE-140F header added, load=0x{start:04X}{run_note})",
             in_path.display(),
             out_path.display(),
-            sharpdx::decide::computer_name(device)
         ));
     }
+    let bytes =
+        sharpdx::convert::add_machine_header(raw, device, Some(&name), start, opts.run_address)?;
     let h = header::find(&bytes).expect("add_machine_header writes a header");
     let w = device.addr_hex_width();
     let run_note = if opts.run_address.is_some() {
@@ -454,15 +464,25 @@ fn strip_header(
     ))
 }
 
-/// A PC-1403 `CSAVE M` tape image: write the bare data.
-fn strip_tape(
-    in_path: &Path,
-    dest: &Dest,
-    raw: &[u8],
-    opts: &ConvertOptions,
-) -> Result<String> {
-    let tap = sharpdx::pc1403::disk::tape_form(raw);
-    let f = sharpdx::pc1403::tape::parse(&tap).expect("detect() found a PC-1403 file");
+/// PC-1403 or PC-1360 machine code: a `.ce140f.bin` (CE-140F header) gives the bare bytes;
+/// a `CSAVE M` tape image gives the `.ce140f.bin`, without a run address (a tape has none).
+fn strip_tape(in_path: &Path, dest: &Dest, raw: &[u8], opts: &ConvertOptions) -> Result<String> {
+    use sharpdx::pc1403::disk::{self, DiskFile};
+    if let Ok(DiskFile::Machine { code, start, entry }) = disk::parse(raw) {
+        narrate(
+            opts.verbose,
+            "Stripping the CE-140F header (load/run addresses are not kept)",
+        );
+        let out_path = derive_machine_output(dest, in_path, Some(PURE_TAG), MACHINE_EXT)?;
+        write_output(in_path, &out_path, &code, opts.verbose)?;
+        let run = entry.map(|e| format!(" run=0x{e:04X}")).unwrap_or_default();
+        return Ok(format!(
+            "Converted {} -> {} (CE-140F header stripped, load=0x{start:04X}{run})",
+            in_path.display(),
+            out_path.display(),
+        ));
+    }
+    let f = sharpdx::pc1403::tape::parse(raw).expect("detect() found a PC-1403 file");
     if let Some(p) = f.problems.first() {
         bail!("{} is a damaged PC-1403 tape image: {p}", in_path.display());
     }
@@ -470,13 +490,9 @@ fn strip_tape(
     narrate(
         opts.verbose,
         format!(
-            "PC-1403 CSAVE M tape image: name={:?} start=0x{:04X}, {} bytes; header bytes 1-4: {:02X?}",
+            "CSAVE M tape image: name={:?} start=0x{:04X}, {} bytes; header bytes 1-4: {:02X?}",
             f.name, h.start, h.length, h.reserved
         ),
-    );
-    narrate(
-        opts.verbose,
-        "Dropping the tape header and checksums (the start address is not kept)",
     );
     if f.trailing > 0 {
         narrate(
@@ -484,10 +500,13 @@ fn strip_tape(
             format!("Dropping {} trailing bytes past the tape file", f.trailing),
         );
     }
-    let out_path = derive_machine_output(dest, in_path, Some(PURE_TAG), MACHINE_EXT)?;
-    write_output(in_path, &out_path, &f.payload, opts.verbose)?;
+    // A CSAVE M tape is the same on both computers: the one of step ② gets the file.
+    let series = opts.device.tape_series().unwrap_or_default();
+    let bytes = disk::from_tap(raw, series)?;
+    let out_path = derive_machine_output(dest, in_path, Some(CE140F_TAG), MACHINE_EXT)?;
+    write_output(in_path, &out_path, &bytes, opts.verbose)?;
     Ok(format!(
-        "Converted {} -> {} (PC-1403 tape header stripped, start=0x{:04X})",
+        "Converted {} -> {} (CE-140F header added, load=0x{:04X})",
         in_path.display(),
         out_path.display(),
         h.start
@@ -595,9 +614,7 @@ fn header_tag(device: Device) -> &'static str {
     match device {
         Device::Pc1500 => CE158_TAG,
         Device::Pc1600 => PC1600_TAG,
-        Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => {
-            unreachable!("a PC-1403 file is a tape image, named by add_header")
-        }
+        Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => CE140F_TAG,
     }
 }
 
@@ -605,7 +622,7 @@ fn header_tag(device: Device) -> &'static str {
 /// `prog.ce158.bin` -> `prog`), so add/strip round-trips don't stack tags.
 fn base_stem(p: &Path) -> &str {
     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-    for tag in [PURE_TAG, CE158_TAG, PC1600_TAG] {
+    for tag in [PURE_TAG, CE158_TAG, PC1600_TAG, CE140F_TAG] {
         if let Some((base, t)) = stem.rsplit_once('.') {
             if t.eq_ignore_ascii_case(tag) && !base.is_empty() {
                 return base;
@@ -875,15 +892,32 @@ mod tests {
             std::fs::read(d.join("x.bas")).unwrap(),
             std::fs::read(&bas).unwrap()
         );
-        // Machine code: wrapped into a CSAVE M image and stripped again.
+        // Machine code: the CE-140F header of SAVE M added, with the run address, and
+        // stripped again.
         let bin = d.join("code.bin");
         std::fs::write(&bin, [1, 2, 3]).unwrap();
-        run_convert(bin.to_str().unwrap(), &Dest::Dir(d.clone()), &o(false, Some(0xE030))).unwrap();
-        let code_tap = d.join("code.tap");
-        assert_eq!(std::fs::read(&code_tap).unwrap()[0], 0x76);
-        assert!(run_convert(code_tap.to_str().unwrap(), &Dest::Dir(d.clone()), &o(false, Some(0xE030))).is_err());
-        run_convert(code_tap.to_str().unwrap(), &Dest::Dir(d.clone()), &opts(None)).unwrap();
+        let with_run = ConvertOptions {
+            run_address: Some(0xE031),
+            ..o(false, Some(0xE030))
+        };
+        run_convert(bin.to_str().unwrap(), &Dest::Dir(d.clone()), &with_run).unwrap();
+        let file = d.join("code.ce140f.bin");
+        assert_eq!(
+            std::fs::read(&file).unwrap(),
+            [0xFF, 0x20, 0, 0, 0x10, 3, 0, 0, 0x30, 0xE0, 0, 0x31, 0xE0, 0, 0, 0x0F, 1, 2, 3]
+        );
+        assert!(run_convert(file.to_str().unwrap(), &Dest::Dir(d.clone()), &o(false, Some(0xE030))).is_err());
+        let msg = run_convert(file.to_str().unwrap(), &Dest::Dir(d.clone()), &opts(None)).unwrap();
+        assert!(msg.contains("load=0xE030 run=0xE031"), "{msg}");
         assert_eq!(std::fs::read(d.join("code.pure.bin")).unwrap(), [1, 2, 3]);
+        // A CSAVE M tape image becomes the CE-140F file, without a run address.
+        let tap = sharpdx::pc1403::machine_tape(&[1, 2, 3], Some("CODE"), 0xE030, None).unwrap();
+        std::fs::write(d.join("m.tap"), tap).unwrap();
+        run_convert(d.join("m.tap").to_str().unwrap(), &Dest::Dir(d.clone()), &o(false, None)).unwrap();
+        assert_eq!(
+            std::fs::read(d.join("m.ce140f.bin")).unwrap(),
+            [0xFF, 0x20, 0, 0, 0x10, 3, 0, 0, 0x30, 0xE0, 0, 0, 0, 0, 0, 0x0F, 1, 2, 3]
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -215,7 +215,7 @@ mod cli {
             std::fs::read(d.join("M.tap")).unwrap(),
             std::fs::read(pc.join("print-mixed.tap")).unwrap()
         );
-        // A tape with two files: BASIC as a listing, machine code as its tape image.
+        // A tape with two files: BASIC as a listing, machine code as a CE-140F file.
         ok(&d, &["convert", "two-files.wav"]);
         assert_eq!(
             std::fs::read_to_string(d.join("P1.bas"))
@@ -223,9 +223,9 @@ mod cli {
                 .trim_end(),
             "10 PRINT 1"
         );
-        assert!(std::fs::read(d.join("M1.tap"))
+        assert!(std::fs::read(d.join("M1.ce140f.bin"))
             .unwrap()
-            .starts_with(&[0x76]));
+            .starts_with(&[0xFF, 0x20, 0, 0, 0x10]));
         // info names the format; put -f wav plays it (dry run).
         assert!(ok(&d, &["info", "cal.wav"]).contains("kind:         wav-pc1403"));
         let out = ok(
@@ -263,51 +263,47 @@ mod cli {
         .contains("but -d says PC-1403"));
     }
 
-    /// PC-1403 machine code: `--run-address` is not on the tape (CSAVE M has none) but names
-    /// the start in the hint after `put`: "To start it, type CALL &XXXX".
+    /// PC-1403 machine code: a tape has no run address, so `--run-address` goes into the
+    /// CE-140F header `convert` writes; `put` of that file plays the tape and names the start
+    /// in the hint: "To start it, type CALL &XXXX".
     #[test]
-    fn pc1403_put_run_address_gives_the_call_hint() {
+    fn pc1403_run_address_goes_into_the_ce140f_file() {
         let d = scratch("pc1403run");
         std::fs::write(d.join("p.bin"), [0x02, 0x41, 0x37]).unwrap();
         let put = [
-            "put",
-            "p.bin",
-            "-d",
-            "pc1403",
-            "-f",
-            "wav",
-            "--dry-run",
-            "--start-address",
-            "0x8030",
+            "put", "p.bin", "-d", "pc1403", "-f", "wav", "--dry-run", "--start-address", "0x8030",
         ];
         let (success, plain, err) = sde(&d, &put);
         assert!(success && !err.contains("CALL"), "{err}");
-        let (success, out, err) = sde(&d, &[&put[..], &["--run-address", "0x8032"]].concat());
+        let e = fails(&d, &[&put[..], &["--run-address", "0x8032"]].concat());
+        assert!(
+            e.contains("--run-address doesn't fit a PC-1403 tape: add the header with sde convert -d pc1403 first"),
+            "{e}"
+        );
+        for f in ["wav", "tap"] {
+            assert!(fails(
+                &d,
+                &["convert", "p.bin", "-d", "pc1403", "-f", f, "--start-address", "0x8030", "--run-address", "0x8032"]
+            )
+            .contains("doesn't fit a PC-1403 tape"));
+        }
+        let out = ok(
+            &d,
+            &["convert", "-d", "pc1403", "p.bin", "--start-address", "8030", "--run-address", "8032"],
+        );
+        assert!(
+            out.contains("p.bin -> p.ce140f.bin (CE-140F header added, load=0x8030 run=0x8032)"),
+            "{out}"
+        );
+        let (success, out, err) = sde(&d, &["put", "p.ce140f.bin", "-f", "wav", "--dry-run"]);
         assert!(success, "{err}");
         assert!(err.contains("To start it, type CALL &8032"), "{err}");
         assert_eq!(out, plain, "the same tape");
-        let (_, _, err) = sde(
-            &d,
-            &[&put[..], &["--run-address", "0x8032", "--no-hints"]].concat(),
-        );
+        let (_, _, err) = sde(&d, &["put", "p.ce140f.bin", "-f", "wav", "--dry-run", "--no-hints"]);
         assert!(!err.contains("CALL"), "{err}");
-        // convert writes the tape: there --run-address is still refused.
-        assert!(fails(
-            &d,
-            &[
-                "convert",
-                "p.bin",
-                "-d",
-                "pc1403",
-                "-f",
-                "wav",
-                "--start-address",
-                "0x8030",
-                "--run-address",
-                "0x8032"
-            ]
-        )
-        .contains("no run address"));
+        // Back to the bare bytes, the addresses printed.
+        let out = ok(&d, &["convert", "p.ce140f.bin"]);
+        assert!(out.contains("p.pure.bin") && out.contains("run=0x8032"), "{out}");
     }
 
     #[test]

@@ -259,6 +259,26 @@ pub fn tape_files_from(
     if sharpdx::pc1403::tape::looks_like_tape(raw) {
         return Ok(vec![wav::from_image(raw, opts.name.as_deref())?]);
     }
+    // A CE-140F file (`.ce140f.bin`, a SAVE file) goes on tape as CSAVE M or CSAVE writes
+    // it; the run address has no place there.
+    if let Some(series) = sharpdx::pc1403::disk::series(raw) {
+        if start.is_some() {
+            bail!("{source_name} already has a CE-140F header: leave out --start-address");
+        }
+        let file = sharpdx::pc1403::disk::parse(raw).with_context(|| source_name.to_string())?;
+        let name = opts.name.clone().unwrap_or_else(|| {
+            // `p.ce140f.bin` is named P on the tape, as `p.bin` is.
+            let lower = source_name.to_ascii_lowercase();
+            let untagged = match lower.rfind(".ce140f.") {
+                Some(i) => format!("{}{}", &source_name[..i], &source_name[i + 7..]),
+                None => source_name.to_string(),
+            };
+            sharpdx::filename::synth_basename(&untagged)
+        });
+        let name = sharpdx::pc1403::tape_name(Some(&name));
+        let (tap, _) = sharpdx::pc1403::disk::to_tap(&file, &name, series)?;
+        return Ok(vec![wav::from_image(&tap, None)?]);
+    }
     if device.is_sc61860() {
         return Ok(vec![pc1403_tape_file(
             raw,
@@ -390,6 +410,9 @@ pub fn wav_output(given: Option<&str>, default: PathBuf) -> PathBuf {
 // ── get / convert from a WAV ──────────────────────────────────────────────
 
 pub struct WavGetOptions {
+    /// `convert`: PC-1403 and PC-1360 machine code becomes a `.ce140f.bin`; `get` keeps the
+    /// tape image (`.tap`).
+    pub machine_as_ce140f: bool,
     pub format: Option<Format>,
     pub skip_header: bool,
     pub eol: LineEnding,
@@ -433,6 +456,24 @@ pub fn write_tape_files(
             skip_header: o.skip_header,
             eol: o.eol,
         };
+        if o.machine_as_ce140f
+            && f.kind == wav::TapeKind::Machine
+            && f.format == wav::TapeFormat::Pc1403Ce126p
+        {
+            let series = f.device().tape_series().unwrap_or_default();
+            let bytes = sharpdx::pc1403::disk::from_tap(&image, series)
+                .with_context(|| describe(f))?;
+            let name = format!("{}.{}.{}", file_stem(&f.name), crate::paths::CE140F_TAG, filename::MACHINE_EXT);
+            let path = dest.path(&name, filename::MACHINE_EXT);
+            msgs.push(crate::paths::write_got_file(
+                &describe(f),
+                &path,
+                &bytes,
+                &format!("machine language ({}), CE-140F header", sharpdx::decide::computer_name(f.device())),
+                o.dry_run,
+            )?);
+            continue;
+        }
         let x = transfer::extract(&image, &spec).with_context(|| describe(f))?;
         for note in &x.notes {
             eprintln!("WARNING: {}: {note}", describe(f));
@@ -593,21 +634,15 @@ const TAP_EXT: &str = "tap";
 
 // ── put -f wav: play through the audio output ─────────────────────────────
 
-/// `put` to a tape: the run address for the tape, and the entry for the hint after
-/// playing. A PC-1403 tape has no run address (CSAVE M saves only start and length), so
-/// there `--run-address`, else the source's `.entry`, only names where the program starts
-/// ("To start it, type CALL &XXXX"); other computers keep it in their header.
-pub fn run_and_entry(
-    device: Device,
-    run_address: Option<u32>,
-    asm_entry: Option<u32>,
-) -> (Option<u32>, Option<u32>) {
-    match device {
-        Device::Pc1403 | Device::Pc1401 | Device::Pc1360 | Device::Pc1360K => {
-            (None, run_address.or(asm_entry))
-        }
-        _ => (run_address, None),
+/// A run address on a tape: the PC-1403's and PC-1360's tape has no place for one, so
+/// `--run-address` there is an error that says to add the CE-140F header with `convert`.
+pub fn check_run_address_fits(device: Device, run_address: Option<u32>) -> Result<()> {
+    if run_address.is_some() && device.is_sc61860() {
+        let c = sharpdx::decide::computer_name(sharpdx::decide::base_computer(device));
+        let key = sharpdx::decide::computer_key(sharpdx::decide::base_computer(device));
+        bail!("--run-address doesn't fit a {c} tape: add the header with sde convert -d {key} first");
     }
+    Ok(())
 }
 
 #[cfg(feature = "audio")]
@@ -915,34 +950,21 @@ fn file_stem(name: &str) -> String {
 mod tests {
     use super::*;
 
-    /// PC-1403: `--run-address` (or the source's `.entry`) only names the start for the hint;
-    /// the tape is the one without it. Other computers keep it for their header.
+    /// A PC-1403 or PC-1360 tape has no run address: `--run-address` is refused there and
+    /// kept for the other computers' headers.
     #[test]
-    fn pc1403_run_address_is_the_entry_only() {
+    fn run_address_on_a_tape() {
+        let e = check_run_address_fits(Device::Pc1403, Some(0x8032)).unwrap_err();
         assert_eq!(
-            run_and_entry(Device::Pc1403, Some(0x8032), Some(0x8031)),
-            (None, Some(0x8032))
+            e.to_string(),
+            "--run-address doesn't fit a PC-1403 tape: add the header with sde convert -d pc1403 first"
         );
-        assert_eq!(
-            run_and_entry(Device::Pc1403, None, Some(0x8031)),
-            (None, Some(0x8031))
-        );
-        assert_eq!(
-            run_and_entry(Device::Pc1500, Some(0x40C5), None),
-            (Some(0x40C5), None)
-        );
-        let o = TapeOptions {
-            name: Some("P".into()),
-            sample_rate: DEFAULT_SAMPLE_RATE,
-            leader: Leader::Default,
-        };
-        let raw = [0x02, 0x41, 0x37];
-        let tape = |run| {
-            tape_files_from(&raw, "p.bin", Device::Pc1403, Some(0x8030), run, &o)
-                .map(|f| wav::to_image(&f[0]).unwrap())
-        };
-        let (run, _) = run_and_entry(Device::Pc1403, Some(0x8032), None);
-        assert_eq!(tape(run).unwrap(), tape(None).unwrap());
+        assert!(check_run_address_fits(Device::Pc1360K, Some(1))
+            .unwrap_err()
+            .to_string()
+            .contains("PC-1360 tape"));
+        assert!(check_run_address_fits(Device::Pc1403, None).is_ok());
+        assert!(check_run_address_fits(Device::Pc1500, Some(0x40C5)).is_ok());
     }
 
     #[test]
