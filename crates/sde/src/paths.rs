@@ -529,9 +529,8 @@ impl Dest {
         };
         let p = PathBuf::from(arg);
         if arg.ends_with('/') || arg.ends_with(std::path::MAIN_SEPARATOR) {
-            if !p.is_dir() {
-                bail!("{arg}: no such folder");
-            }
+            // A name ending in `/` is a folder, made when it isn't there yet.
+            std::fs::create_dir_all(&p).with_context(|| format!("{arg}: cannot create the folder"))?;
             return Ok(Dest::Dir(p));
         }
         if p.is_dir() {

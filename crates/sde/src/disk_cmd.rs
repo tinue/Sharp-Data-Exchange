@@ -760,7 +760,8 @@ pub fn run_del(
                             .with_context(|| format!("cannot delete {}", e.path.display()))?;
                     }
                     narrate(verbose, format!("{}: freed {} bytes", e.name, e.meta.len()));
-                    msgs.push(format!("Deleted {} from {}", e.name, dir.display()));
+                    let verb = if dry_run { "Would delete" } else { "Deleted" };
+                    msgs.push(format!("{verb} {} from {}", e.name, dir.display()));
                 }
             }
         }
@@ -779,7 +780,8 @@ pub fn run_del(
                 vol.delete(e, force)?;
                 narrate(verbose, format!("{}: freed {} bytes", e.name, e.size));
                 msgs.push(format!(
-                    "Deleted {} from {} side {side}",
+                    "{} {} from {} side {side}",
+                    if dry_run { "Would delete" } else { "Deleted" },
                     e.name,
                     image.display()
                 ));

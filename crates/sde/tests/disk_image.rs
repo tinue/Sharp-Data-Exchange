@@ -625,7 +625,9 @@ fn convert_locations_on_your_computer() {
     assert!(dir.join("sub/a.bbas").exists() && dir.join("sub/b.bbas").exists());
     let e = fails(&dir, &["convert", "a.bas", "b.bas", "out.bbas"]);
     assert!(e.contains("not a folder"), "{e}");
-    assert!(fails(&dir, &["convert", "a.bas", "nope/"]).contains("no such folder"));
+    // A name ending in `/` is a folder, made if it isn't there.
+    ok(&dir, &["convert", "a.bas", "new/"]);
+    assert!(dir.join("new/a.bbas").exists());
     ok(&dir, &["convert", "a.bas", "sub/one.bbas"]);
     assert!(dir.join("sub/one.bbas").exists());
     let _ = std::fs::remove_dir_all(&dir);
