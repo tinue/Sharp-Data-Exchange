@@ -39,6 +39,9 @@ pub struct ConvertOptions {
     pub run_address: Option<u32>,
     /// `-f img`: tokenize without a header (bare program lines, `.img`).
     pub bare: bool,
+    /// `-f ascii` / `-f binary`: a file that could be text or bytes without a header is
+    /// text / bytes.
+    pub text_or_bytes: Option<sharpdx::transfer::Format>,
     pub verbose: bool,
     /// What step ① of the decision chain found the input to be (with `device` from step
     /// ②). `None`: decided from the content alone.
@@ -135,12 +138,7 @@ pub fn run_convert(infile: &str, dest: &Dest, opts: &ConvertOptions) -> Result<S
              `sde info` lists them",
             in_path.display()
         ),
-        Content::Text | Content::Unknown => bail!(
-            "{} has no header and is not a BASIC listing ({}). To add a machine-language \
-             header, give --start-address (and optionally --run-address)",
-            in_path.display(),
-            content.describe()
-        ),
+        Content::Text | Content::Unknown => return convert_text(&in_path, dest, &raw, content, opts),
         Content::Ce158Reserve | Content::Ce158Variables => bail!(
             "convert handles BASIC and machine language only; got {}",
             content.describe()
@@ -261,6 +259,61 @@ pub fn run_convert(infile: &str, dest: &Dest, opts: &ConvertOptions) -> Result<S
             outcome.device
         )
     })
+}
+
+/// A text file, or bytes without a header: text in the Sharp form (CR LF, a final `1A`)
+/// becomes text in your computer's form; text already in that form has nothing to become.
+fn convert_text(
+    in_path: &Path,
+    dest: &Dest,
+    raw: &[u8],
+    content: Content,
+    opts: &ConvertOptions,
+) -> Result<String> {
+    use sharpdx::text::TextForm;
+    use sharpdx::transfer::Format;
+    let form = sharpdx::text::text_form(raw);
+    let as_text = match (form, opts.text_or_bytes) {
+        (_, Some(Format::Binary)) => false,
+        (TextForm::Sharp, _) | (TextForm::Either, Some(Format::Ascii)) => true,
+        (TextForm::Host, _) => bail!(
+            "{} is already text in your computer's form; nothing to convert. To store it as the \
+             pocket computer saves it, give a floppy side or a host drive as the location",
+            in_path.display()
+        ),
+        (TextForm::Either, _) => bail!(
+            "{} could be text or bytes without a header: give -f ascii or -f binary",
+            in_path.display()
+        ),
+        (TextForm::NotText, _) => false,
+    };
+    if !as_text {
+        bail!(
+            "{} has no header and is not a BASIC listing ({}). To add a machine-language \
+             header, give --start-address (and optionally --run-address)",
+            in_path.display(),
+            content.describe()
+        );
+    }
+    narrate(
+        opts.verbose,
+        "Text in the Sharp form; writing it in your computer's form",
+    );
+    let text = sharpdx::transfer::decode_device_text(raw, opts.eol);
+    let name = in_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("text.txt");
+    let out_path = match dest {
+        Dest::File(p) => p.clone(),
+        Dest::Dir(_) => dest.path(name, ""),
+    };
+    write_output(in_path, &out_path, text.as_bytes(), opts.verbose)?;
+    Ok(format!(
+        "Converted {} -> {} (text in your computer's form)",
+        in_path.display(),
+        out_path.display()
+    ))
 }
 
 /// Headerless input + `--start-address`: wrap it in a MACHINE header.
@@ -710,6 +763,7 @@ mod tests {
             start_address,
             run_address: None,
             bare: false,
+            text_or_bytes: None,
             verbose: false,
             kind: None,
         }

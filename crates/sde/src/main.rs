@@ -1332,9 +1332,6 @@ fn convert_file(
         scope: Some(decide::computer_key(device)),
     };
     let eol = s.eol(c.eol);
-    if matches!(format, Some(FormatArg::Ascii | FormatArg::Binary)) {
-        bail!("between files of your computer, convert takes only -f wav, -f tap or -f img (otherwise the direction is detected from file content)");
-    }
     let bare = format == Some(FormatArg::Img);
     if bare && start_address.is_some() {
         bail!("-f img tokenizes a listing file into bare program lines (no --start-address)");
@@ -1368,6 +1365,7 @@ fn convert_file(
         start_address,
         run_address: c.run_address,
         bare,
+        text_or_bytes: host_format(format),
         verbose,
         kind,
     };

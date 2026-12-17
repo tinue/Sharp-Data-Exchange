@@ -374,7 +374,6 @@ mod cli {
         assert!(!d.join("depreciation.wav").exists());
         // The tape options need -f wav.
         assert!(fails(&d, &["convert", "depreciation.bas", "--leader", "3"]).contains("-f wav"));
-        assert!(fails(&d, &["convert", "depreciation.bas", "-f", "binary"]).contains("only -f wav"));
     }
 
     #[test]

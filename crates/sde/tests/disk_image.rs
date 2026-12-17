@@ -630,3 +630,28 @@ fn convert_locations_on_your_computer() {
     assert!(dir.join("sub/one.bbas").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A text file has two forms: on your computer and on a disk. convert turns the disk form
+/// into yours, refuses yours alone, and asks when it can't tell text from bytes.
+#[test]
+fn text_in_two_forms() {
+    let dir = scratch("text");
+    std::fs::create_dir(dir.join("in")).unwrap();
+    std::fs::write(dir.join("in/EOFT4.DAT"), b" 0.\r\n 1.\r\n 2.\r\n\x1A").unwrap();
+    ok(&dir, &["convert", "--eol", "lf", "in/EOFT4.DAT"]);
+    assert_eq!(std::fs::read(dir.join("EOFT4.DAT")).unwrap(), b" 0.\n 1.\n 2.\n");
+    let e = fails(&dir, &["convert", "EOFT4.DAT"]);
+    assert!(e.contains("already text in your computer's form"), "{e}");
+    // And back onto a host drive as the PC-1600 wrote it.
+    std::fs::create_dir(dir.join("hd")).unwrap();
+    ok(&dir, &["convert", "-d", "pc1600", "EOFT4.DAT", "host:hd:"]);
+    assert_eq!(std::fs::read(dir.join("hd/EOFT4.DAT")).unwrap(), b" 0.\r\n 1.\r\n 2.\r\n\x1A");
+    // CP437 bytes with line ends, no 1A: text or bytes?
+    std::fs::write(dir.join("in/x.dat"), b"A\x84\r\nB\r\n").unwrap();
+    let e = fails(&dir, &["convert", "in/x.dat"]);
+    assert!(e.contains("could be text or bytes without a header: give -f ascii or -f binary"), "{e}");
+    ok(&dir, &["convert", "-f", "ascii", "--eol", "lf", "in/x.dat"]);
+    assert_eq!(std::fs::read_to_string(dir.join("x.dat")).unwrap(), "Aä\nB\n");
+    assert!(fails(&dir, &["convert", "-f", "binary", "in/x.dat", "y.dat"]).contains("--start-address"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
