@@ -6,7 +6,7 @@ Both machines write the PC-1403's tapes. For each model, in Calc-U-1403 with the
 
 1. The ROM records `CSAVE`, `CSAVE M` and `PRINT#` onto a blank tape; sde must read all three
    files (`sde info`) and convert them with `-d <model>`: the program as a listing, the
-   machine code and the data as tape images (these machines have no disk drive).
+   machine code as a `.ce140f.bin`, the data as a tape image.
 2. sde writes a listing as a WAV (`sde convert -d <model> -f wav`); the ROM loads it with
    `CLOAD` and prints it with `LLIST` on the CE-126P, which must show the listing.
 
@@ -77,7 +77,7 @@ def main():
             got = open(os.path.join(tmp, key, "P.bas")).read()
             if got != "\n".join(m["prog"]) + "\n":
                 sys.exit(f"{model}: the ROM's CSAVE converts to {got!r}")
-            for f in ["M.tap", "D.tap"]:
+            for f in ["M.ce140f.bin", "D.tap"]:
                 if not os.path.exists(os.path.join(tmp, key, f)):
                     sys.exit(f"{model}: no {f} from the ROM's tape")
             print(f"{model}: sde reads the ROM's CSAVE, CSAVE M and PRINT# tape")

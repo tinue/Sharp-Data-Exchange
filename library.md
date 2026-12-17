@@ -130,7 +130,7 @@ int32_t sde_convert(SdeDevice device, const char *name,
 
 * **`sde_tokenize`** — ASCII BASIC → tokenized payload. `with_header != 0`
   prepends the serial header (CE-158 for `SDE_DEVICE_PC1500`, PC-1600 header for
-  `SDE_DEVICE_PC1600`); for `SDE_DEVICE_PC1403` and `SDE_DEVICE_PC1401` it writes a
+  `SDE_DEVICE_PC1600`); for `SDE_DEVICE_PC1403`, `SDE_DEVICE_PC1401` and `SDE_DEVICE_PC1421` it writes a
   PC-1403 tape image (see [PC-1403](#pc-1403)), for `SDE_DEVICE_PC1360` and
   `SDE_DEVICE_PC1360K` a PC-1360 one (`CSAVE` ID 72). Fails if the input is not ASCII BASIC. `segment_marker`
   picks how a `#SEGMENT` line is stored: `SDE_SEGMENT_MARKER_WIRE` (`FF 00 00`, what
@@ -139,9 +139,9 @@ int32_t sde_convert(SdeDevice device, const char *name,
 * **`sde_detokenize`** — tokenized bytes → ASCII BASIC (UTF-8). A CE-158 /
   PC-1600 header or a PC-1403 or PC-1360 tape image is detected automatically and the
   device is then taken *from the header* (a PC-1360 program has its own tape IDs, 72 and
-  73; a PC-1403 tape image does not say whether a PC-1403 or a PC-1401 wrote it:
-  `SDE_DEVICE_PC1401` reads it with the PC-1401's keywords, any other device with the
-  PC-1403's); a bare headerless payload is decoded with the `device` argument.
+  73; a PC-1403 tape image does not say whether a PC-1403, PC-1401 or PC-1421 wrote it:
+  `SDE_DEVICE_PC1401` reads it with the PC-1401's keywords, `SDE_DEVICE_PC1421` with the
+  PC-1421's, any other device with the PC-1403's); a bare headerless payload is decoded with the `device` argument.
 * **`sde_convert`** — content-driven, mirrors the CLI: it inspects the input and
   picks the direction. `out_kind` (may be `NULL`) receives the detected input
   kind. This is the entry point most embedders want.
@@ -160,7 +160,8 @@ int32_t sde_convert(SdeDevice device, const char *name,
 `SdeDevice` is `SDE_DEVICE_PC1500` (0), `SDE_DEVICE_PC1600` (1), `SDE_DEVICE_PC1403`
 (2), `SDE_DEVICE_PC1401` (3, also the PC-1402), `SDE_DEVICE_PC1360` (4, also the PC-1365) or
 `SDE_DEVICE_PC1360K` (5, the PC-1360K and PC-1365K: their tokenizer also knows the kanji
-keywords). `SdeContent` is `UNKNOWN` / `ASCII_BASIC` / `CE158_BASIC` / `PC1600_BASIC` / `TEXT`
+keywords) or `SDE_DEVICE_PC1421` (6, the PC-1421: its financial keywords, `n` and `i` as the
+bytes `6E` and `69`). `SdeContent` is `UNKNOWN` / `ASCII_BASIC` / `CE158_BASIC` / `PC1600_BASIC` / `TEXT`
 (plain text that is not a BASIC listing) / `PC1403_BASIC` (5, a PC-1403 tape image) /
 `PC1360_BASIC` (6, a PC-1360 tape image or disk file).
 

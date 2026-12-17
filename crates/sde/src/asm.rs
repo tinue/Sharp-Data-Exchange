@@ -84,8 +84,8 @@ pub struct StartInfo {
     /// `.usage`: how to start it, one line each, values filled in.
     pub usage: Vec<String>,
     /// The PC-1403's or the PC-1360's series, for a source whose `.machine` is one of
-    /// theirs: the disk file `convert` writes names it. `None` for the other machines, the
-    /// PC-1401 and PC-1421 included (no disk drive: `convert` writes their tape image).
+    /// theirs (the PC-1401, PC-1402 and PC-1421 get the PC-1403's): the disk file `convert`
+    /// writes names it. `None` for the other machines.
     pub series: Option<sharpdx::pc1403::tape::Series>,
 }
 
@@ -156,8 +156,7 @@ pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Load
             use sharpdx::pc1403::tape::Series;
             match m.as_str() {
                 "pc1360" | "pc1360k" | "pc1365" | "pc1365k" => Some(Series::Pc1360),
-                // The PC-1401, PC-1402 and PC-1421 have no disk drive: their file stays the tape.
-                "pc1403" | "pc1403h" => Some(Series::New),
+                "pc1401" | "pc1402" | "pc1403" | "pc1403h" | "pc1421" => Some(Series::New),
                 _ => None,
             }
         }),

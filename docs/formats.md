@@ -38,7 +38,7 @@ emulators, unless the text says otherwise. The commands that use these formats a
 | PC-1600 | 48-byte header; 2 checksums | 16-byte header; none | the serial file, byte for byte |
 | PC-1500, PC-1500A | 40-byte header; 1 checksum per 80 bytes | 27-byte header; none | no drive exists |
 | PC-1403, PC-1403H | ID, name and address blocks; 1 checksum per 120 bytes | none from BASIC | 16-byte header; none |
-| PC-1401, PC-1402 | as the PC-1403 | none | none: the CE-140F needs a newer port |
+| PC-1401, PC-1402, PC-1421 | as the PC-1403 | none | none: the CE-140F needs a newer port |
 | PC-1360, PC-1365 | as the PC-1403, its own IDs for BASIC | none used | as the PC-1403, its own second byte |
 
 Three rules hold for every machine:
@@ -61,7 +61,7 @@ flowchart LR
     p15 --> s15["serial: CE-158"]
     p14["PC-1403"] --> t14["tape: CE-126P"]
     p14 --> f14["floppy: CE-140F"]
-    p141["PC-1401"] --> t14
+    p141["PC-1401, PC-1421"] --> t14
     p136["PC-1360"] --> t14
     p136 --> f14
 ```
@@ -323,7 +323,9 @@ after the end code.
 the PC-1211's (`80`, `8F`). The full layout is in PC-1403-Ref's
 [Tape-Format.md](https://github.com/tinue/PC-1403-Ref/blob/main/Shared/Tape-Format.md).
 
-The PC-1401 and PC-1402 write the same tape format with their own keyword codes.
+The PC-1401, PC-1402 and PC-1421 write the same tape format with their own keyword codes (the PC-1421 also stores
+its financial variables `n` and `i` as the bytes `6E` and `69`). Sharp-Data-Exchange tells their BASIC tapes apart by
+the tokens.
 
 #### 5.2 Floppy (CE-140F)
 

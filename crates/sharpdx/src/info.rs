@@ -838,20 +838,15 @@ fn evidence(g: &CpuGuess) -> Vec<String> {
 
 fn listing_details(info: &mut FileInfo, data: &[u8]) {
     eol_details(info, data);
-    let fits: Vec<&str> = [
-        (Device::Pc1500, "PC-1500"),
-        (Device::Pc1600, "PC-1600"),
-        (Device::Pc1403, "PC-1403"),
-        (Device::Pc1360, "PC-1360"),
-    ]
-    .into_iter()
-    .filter(|&(d, _)| convert::tokenize_listing(data, d, None, false, SegmentMarker::Wire).is_ok())
-    .map(|(_, n)| n)
-    .collect();
+    let fits: Vec<&str> = crate::decide::COMPUTERS
+        .into_iter()
+        .filter(|&d| convert::tokenize_listing(data, d, None, false, SegmentMarker::Wire).is_ok())
+        .map(crate::decide::computer_name)
+        .collect();
     info.detail(
         "tokenizes for",
         if fits.is_empty() {
-            "none of PC-1500, PC-1600, PC-1403, PC-1360".into()
+            "none of the computers".into()
         } else {
             fits.join(", ")
         },
@@ -1140,7 +1135,7 @@ mod tests {
         assert_eq!(i.summary, "ASCII BASIC listing");
         assert_eq!(
             get(&i, "tokenizes for"),
-            "PC-1500, PC-1600, PC-1403, PC-1360"
+            "PC-1500, PC-1600, PC-1403, PC-1360, PC-1401, PC-1421"
         );
         let tokenized = describe(&fixture("depreciation-tokenized-ce158header.bin"));
         assert_eq!(get(&i, "lines"), get(&tokenized, "lines"));

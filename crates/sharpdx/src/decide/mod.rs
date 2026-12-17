@@ -265,6 +265,9 @@ impl Kind {
         let tape = || crate::pc1403::tape::looks_like_tape(data);
         match self.content {
             Content::Pc1403Machine | Content::Pc1403Data if tape() => SHARED_TAPE.to_vec(),
+            // A `.ce140f.bin` of the PC-1403 plays as the `CSAVE M` tape of the PC-1401 and
+            // PC-1421 too.
+            Content::Pc1403Machine => vec![Device::Pc1403, Device::Pc1401, Device::Pc1421],
             Content::Pc1403Basic if tape() => match crate::pc1403::tape::read(data) {
                 Ok(f) => new_series_basic_devices(&f.payload),
                 Err(_) => vec![Device::Pc1403],

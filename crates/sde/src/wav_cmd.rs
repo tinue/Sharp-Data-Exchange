@@ -463,10 +463,7 @@ pub fn write_tape_files(
             .device
             .filter(|d| all.contains(&sharpdx::decide::base_computer(*d)))
             .unwrap_or(all[0]);
-        // Only the computers with the CE-140F's port load a `.ce140f.bin`.
-        let has_drive = matches!(device, Device::Pc1403 | Device::Pc1360 | Device::Pc1360K);
         if o.machine_as_ce140f
-            && has_drive
             && f.kind == wav::TapeKind::Machine
             && f.format == wav::TapeFormat::Pc1403Ce126p
         {
