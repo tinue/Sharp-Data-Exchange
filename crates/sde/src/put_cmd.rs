@@ -57,9 +57,7 @@ pub fn resolve_effective_device(
             Some(PocketDevice::Pc1600Emul) => Ok(PocketDevice::Pc1600Emul),
             _ => Ok(PocketDevice::Pc1600),
         },
-        sharpdx::registry::Device::Pc1403 | sharpdx::registry::Device::Pc1401 => {
-            unreachable!("header::find never returns a PC-1403 header")
-        }
+        _ => unreachable!("header::find returns only CE-158 and PC-1600 headers"),
     }
 }
 
@@ -90,12 +88,9 @@ pub fn build_put_bytes(
     Ok((out.bytes, out.header_len))
 }
 
-pub fn run_put(opts: &PutOptions) -> Result<String> {
+pub fn run_put(source: crate::wav_cmd::Source, opts: &PutOptions) -> Result<String> {
     // A cassette WAV becomes the serial image of the file on it.
-    let (raw, _) = crate::wav_cmd::read_put_input(&opts.input_file, opts.verbose)?;
-    if raw.is_empty() {
-        bail!("{} is empty", opts.input_file);
-    }
+    let (raw, _) = source.into_image(opts.verbose)?;
 
     let header = header::find(&raw);
     let content = opts
@@ -133,7 +128,7 @@ pub fn run_put(opts: &PutOptions) -> Result<String> {
     // sends it line-by-line, untokenized, instead of the normal tokenized-binary path.
     // Reserve Area and Variables input has no equivalent "send as literal text" mode
     // (the device has no matching load command for either), so they always go through
-    // `build_put_bytes`'s tokenizing path below regardless of `--format`.
+    // tokenizing path below regardless of `--format`.
     if header.is_none() && content == Content::AsciiBasic && opts.format == Some(Format::Ascii) {
         return run_put_ascii_lines(&raw, opts, device);
     }
@@ -209,18 +204,9 @@ pub fn run_put(opts: &PutOptions) -> Result<String> {
 pub fn loaded_at(bytes: &[u8]) -> String {
     match header::find(bytes) {
         Some(h) if h.file_type == header::FileType::Machine => {
-            format!(", loaded at {}", address(h.start_addr))
+            format!(", loaded at {}", crate::hints::address(h.start_addr))
         }
         _ => String::new(),
-    }
-}
-
-/// A load address as the pocket computer's BASIC writes it: `&40C5`; on the PC-1600 (bank in bits 16-23) with the
-/// bank when it is not 0: `&C000 in bank 3`.
-pub fn address(a: u32) -> String {
-    match a >> 16 {
-        0 => format!("&{:04X}", a & 0xFFFF),
-        bank => format!("&{:04X} in bank {bank}", a & 0xFFFF),
     }
 }
 
@@ -291,8 +277,8 @@ mod tests {
     #[test]
     fn resolve_device_keeps_explicit_choice_without_header() {
         assert_eq!(
-            resolve_effective_device(Some(PocketDevice::Pc1500a), None).unwrap(),
-            PocketDevice::Pc1500a
+            resolve_effective_device(Some(PocketDevice::Pc1600), None).unwrap(),
+            PocketDevice::Pc1600
         );
     }
 
@@ -510,7 +496,8 @@ mod tests {
         let mut o = opts(dir.to_str().unwrap());
         o.format = Some(Format::Ascii);
         o.dry_run = true;
-        let msg = run_put(&o).unwrap();
+        let source = crate::wav_cmd::Source::read(&o.input_file, false).unwrap();
+        let msg = run_put(source, &o).unwrap();
         std::fs::remove_file(&dir).ok();
         assert!(
             msg.contains("ASCII lines"),

@@ -2,8 +2,8 @@
 # (https://github.com/tinue/ReleaseIt).
 #
 # The cross-platform artifacts are built by .github/workflows/release.yml,
-# triggered by the "vX.Y.Z-pre" tag push; that workflow also publishes the
-# GitHub pre-release. The macOS job Developer-ID-signs + notarizes the
+# which only `release` starts and whose artifacts it publishes as the GitHub
+# pre-release. The macOS job Developer-ID-signs + notarizes the
 # binaries and builds a notarized .pkg; it needs the APPLE_* repo secrets
 # described in .github/macos-signing.md.
 
@@ -21,20 +21,27 @@ changelog:
 pins:
   - name: cuasm
     repo: tinue/Calc-U-Asm
-    read: { file: crates/sde/Cargo.toml, regex: 'Calc-U-Asm", tag = "([^"]+)"' }
+    read:
+      file: crates/sde/Cargo.toml
+      regex: 'Calc-U-Asm", tag = "([^"]+)"'
+      commit: 'Calc-U-Asm\?tag=[^#]+#([0-9a-f]+)'
+      commit_file: Cargo.lock
     update: tools/pin-cuasm.sh {tag} {commit}
     files: [crates/sde/Cargo.toml, crates/sharpdx-ffi/Cargo.toml, Cargo.lock]
-    # `release train local`: build against the Calc-U-Asm checkout (a git-ignored cargo patch)
+    # `release train --local`: build against the Calc-U-Asm checkout (a git-ignored cargo patch)
     local: tools/pin-cuasm.sh --local {path}
 
-# `release train local`: the workspace against that checkout; its `sde` then goes into ~/.local/bin, where
+# `release train` from here too, for all projects that pin each other
+train: ../../../calc-u/Calc-U/release-train.yaml
+
+# `release train --local`: the workspace against that checkout; its `sde` then goes into ~/.local/bin, where
 # `release` / `--rc` put the published one (release.install)
 local_build:
   - tools/build-local.sh
   - mkdir -p ~/.local/bin && install -m 755 target/release/sde ~/.local/bin/sde && echo "Installed ~/.local/bin/sde"
 
 next:
-  bump: patch
+  bump: minor
   after_bump: ["cargo check --workspace --quiet"]   # refreshes Cargo.lock
   extra_files: [Cargo.lock]
 
@@ -43,14 +50,9 @@ checks:
   - cargo build --release --workspace
   - cargo test --workspace
   - cargo test --workspace --all-features   # sharpdx-ffi's feature `asm`
+  - cargo test --workspace --no-default-features   # sde's modules without their transports
 
 release:
-  # Pushing the real tag doesn't trigger release.yml (only "-pre" tags do),
-  # but the squash commit's push to main would still fire ci.yml on code the
-  # pre-release build already exercised.
-  commit_trailer: |-
-    skip-ci: identical to the already-built pre-release
-    [skip ci]
   # The signed + notarized `sde` from CI's macOS tarball goes into
   # ~/.local/bin after `release` / `--rc` (the .pkg needs sudo to install).
   install:
@@ -58,8 +60,16 @@ release:
       - { asset: sharpdx-macos-arm64.tar.gz, path: sharpdx-macos-arm64/bin/sde }
 
 build:
-  - kind: github-tag-push
+  - kind: github-dispatch
     workflow: release.yml
+    artifacts:   # without `as:` an asset keeps its file name
+      - { artifact: sharpdx-linux-x86_64.tar.gz,  file: sharpdx-linux-x86_64.tar.gz }
+      - { artifact: sharpdx-linux-aarch64.tar.gz, file: sharpdx-linux-aarch64.tar.gz }
+      - { artifact: sharpdx-macos-arm64.tar.gz,   file: sharpdx-macos-arm64.tar.gz }
+      - { artifact: sharpdx-macos-pkg,            file: "SharpDataExchange-*.pkg" }
+      - { artifact: sharpdx-windows-x86_64.zip,   file: sharpdx-windows-x86_64.zip }
+      - { artifact: sharpdx-windows-aarch64.zip,  file: sharpdx-windows-aarch64.zip }
+      - { artifact: sde-manual.pdf,               file: sde-manual.pdf }
 
 # Developer ID certificates the macOS CI job signs with; rotated yearly with
 # ReleaseIt's `renew-certs` (see .github/macos-signing.md).

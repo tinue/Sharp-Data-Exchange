@@ -48,6 +48,13 @@ pub enum SdeDevice {
     /// PC-1401 / PC-1402: the PC-1403's line rules and tape images, its own keywords
     /// and characters.
     Pc1401 = 3,
+    /// PC-1360 / PC-1365: `FE xx` tokens and compiled line numbers; the header is a tape
+    /// image (`.tap`, `CSAVE` ID 72).
+    Pc1360 = 4,
+    /// PC-1360K / PC-1365K: the PC-1360, its tokenizer also knowing the kanji words.
+    Pc1360k = 5,
+    /// PC-1421: the PC-1401 with financial BASIC (its keywords, `n` and `i`).
+    Pc1421 = 6,
 }
 
 /// Detected input content kind.
@@ -62,6 +69,8 @@ pub enum SdeContent {
     Text = 4,
     /// Tokenized BASIC in a PC-1403 tape image (`.tap`).
     Pc1403Basic = 5,
+    /// Tokenized BASIC in a PC-1360 tape image (`.tap`, ID 72 or 73) or disk file.
+    Pc1360Basic = 6,
 }
 
 /// Line ending for a de-tokenized listing (`sde_detokenize` / `sde_convert`).
@@ -120,6 +129,9 @@ impl From<SdeDevice> for Device {
             SdeDevice::Pc1600 => Device::Pc1600,
             SdeDevice::Pc1403 => Device::Pc1403,
             SdeDevice::Pc1401 => Device::Pc1401,
+            SdeDevice::Pc1360 => Device::Pc1360,
+            SdeDevice::Pc1360k => Device::Pc1360K,
+            SdeDevice::Pc1421 => Device::Pc1421,
         }
     }
 }
@@ -131,12 +143,14 @@ impl From<Content> for SdeContent {
             Content::Ce158Basic => SdeContent::Ce158Basic,
             Content::Pc1600Basic => SdeContent::Pc1600Basic,
             Content::Pc1403Basic => SdeContent::Pc1403Basic,
+            Content::Pc1360Basic => SdeContent::Pc1360Basic,
             // Machine language, Reserve Area, and Variables are all outside the C
             // ABI's scope (tokenize/de-tokenize BASIC only): reported as Unknown.
             Content::Ce158Machine
             | Content::Pc1600Machine
             | Content::Pc1403Machine
             | Content::Pc1403Data
+            | Content::Pc1360Machine
             | Content::Ce158Reserve
             | Content::Ce158Variables
             | Content::Unknown => SdeContent::Unknown,
@@ -264,8 +278,9 @@ pub unsafe extern "C" fn sde_detect(
 }
 
 /// ASCII BASIC bytes -> tokenized payload. `with_header != 0` prepends the serial
-/// header (`SDE_DEVICE_PC1403`: writes a PC-1403 tape image, `CSAVE` ID 70; without it,
-/// the program lines as the PC-1403 stores them, no end marker). `segment_marker` selects how a `#SEGMENT` line renders -- see
+/// header (`SDE_DEVICE_PC1403`: writes a PC-1403 tape image, `CSAVE` ID 70;
+/// `SDE_DEVICE_PC1360`: a PC-1360 one, ID 72; without it, the program lines as the
+/// computer stores them, no end marker). `segment_marker` selects how a `#SEGMENT` line renders -- see
 /// [`SdeSegmentMarker`] (`SDE_SEGMENT_MARKER_WIRE` is what `SAVE "COM1:"` sends).
 ///
 /// # Safety
@@ -308,9 +323,10 @@ pub unsafe extern "C" fn sde_tokenize(
 }
 
 /// Tokenized bytes -> ASCII BASIC (UTF-8). Accepts a CE-158 / PC-1600 header or a
-/// PC-1403 tape image (device then taken from it; a tape image is read with the
-/// PC-1401's keywords when `device` is `SDE_DEVICE_PC1401`) or a bare payload (uses `device`; a
-/// bare PC-1403 payload may start with the `FF` start marker and end at an `FF`). `line_ending` sets the
+/// PC-1403 or PC-1360 tape image (device then taken from it; a PC-1403 tape image is read
+/// with the PC-1401's keywords when `device` is `SDE_DEVICE_PC1401`) or a bare payload (uses
+/// `device`; a bare PC-1403 or PC-1360 payload may start with the `FF` start marker and end
+/// at an `FF`). `line_ending` sets the
 /// listing's line terminator (`SDE_LINE_ENDING_PLATFORM` = the host default).
 ///
 /// # Safety
@@ -331,17 +347,18 @@ pub unsafe extern "C" fn sde_detokenize(
         let eol: LineEnding = line_ending.into();
 
         let result = match sharpdx::detect::detect(data) {
-            Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic => {
-                sharpdx::convert::convert_with(
-                    data,
-                    device.into(),
-                    None,
-                    true,
-                    eol,
-                    SegmentMarker::Wire,
-                )
-                .map(|o| o.bytes)
-            }
+            Content::Ce158Basic
+            | Content::Pc1600Basic
+            | Content::Pc1403Basic
+            | Content::Pc1360Basic => sharpdx::convert::convert_with(
+                data,
+                device.into(),
+                None,
+                true,
+                eol,
+                SegmentMarker::Wire,
+            )
+            .map(|o| o.bytes),
             // Treat as a headerless payload with the caller's device.
             _ => sharpdx::convert::detokenize_payload(data, device.into(), eol)
                 .map(String::into_bytes),

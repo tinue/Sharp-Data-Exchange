@@ -164,7 +164,7 @@ pub(super) fn from_tap(raw: &[u8], name: Option<&str>) -> Result<TapeFile, TapeE
     let tap = match name {
         Some(n) if n != f.name => match f.kind {
             TapeType::Data => image::build_data(n, &f.blocks),
-            k => image::build(k, n, f.password.as_deref(), f.machine, &f.payload),
+            k => image::build_for(f.series, k, n, f.password.as_deref(), f.machine, &f.payload),
         }
         .map_err(|e| bad(format!("{e:#}")))?,
         _ => used.to_vec(),
@@ -300,14 +300,16 @@ pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), 
 
 #[cfg(test)]
 mod tests {
-    /// The encoder frames every ROM-made tape exactly as the ROM did: the same bytes with
-    /// the same "1"s before each, leaders and block gaps aside (the fixtures' are cut) and
-    /// the tone after the last byte, which runs until the remote stops the motor.
+    /// The encoder frames every tape the PC-1403 and the PC-1360 ROMs made exactly as the
+    /// ROM did: the same bytes with the same "1"s before each, leaders and block gaps aside
+    /// (the fixtures' are cut) and the tone after the last byte, which runs until the
+    /// remote stops the motor.
     #[test]
     fn framing_matches_the_rom() {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pc1403/wav/");
+        let dirs = ["pc1403", "pc1360"]
+            .map(|m| format!("{}/tests/fixtures/{m}/wav/", env!("CARGO_MANIFEST_DIR")));
         let mut seen = 0;
-        for e in std::fs::read_dir(dir).unwrap() {
+        for e in dirs.iter().flat_map(|d| std::fs::read_dir(d).unwrap()) {
             let p = e.unwrap().path();
             if p.extension().and_then(|x| x.to_str()) != Some("tap") || p.ends_with("two-files.tap")
             {
@@ -327,6 +329,6 @@ mod tests {
             }
             seen += 1;
         }
-        assert!(seen >= 10);
+        assert!(seen >= 20);
     }
 }

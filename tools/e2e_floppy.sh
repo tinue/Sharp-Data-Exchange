@@ -5,7 +5,7 @@
 #
 #   tools/e2e_floppy.sh [path/to/Calc-U-1600]
 #
-# 1. sde puts BASIC (tokenized and ASCII), UTF-8 text and machine code on a fresh disk.
+# 1. sde converts BASIC (tokenized and ASCII), UTF-8 text and machine code on a fresh disk.
 # 2. The ROM LOADs / INPUT#s / BLOADs them and SAVEs / PRINT#s / BSAVEs copies, KILLs a
 #    file and SAVEs another; the disk is saved back.
 # 3. sde reads the ROM's copies and compares them with what it wrote: this proves the ROM
@@ -30,10 +30,10 @@ printf '10 PRINT "HALLO"\n20 A=1:GOTO 40\n30 END\n40 PRINT A\n' > hallo.bas
 printf 'Gr\303\274\303\237e\nLINE 2\n' > note.txt
 printf '\311\000\021\042' > mc.bin                    # C9 (RET) 00 11 22
 
-"$SDE" put hallo.bas note.txt in.floppy.yaml:A:
-"$SDE" put hallo.bas in.floppy.yaml:A:HALLOA.BAS -f ascii
-"$SDE" put mc.bin in.floppy.yaml:A: --start-address C0C5
-"$SDE" dir in.floppy.yaml:A
+"$SDE" convert hallo.bas note.txt in.floppy.yaml:0:
+"$SDE" convert hallo.bas in.floppy.yaml:0:HALLOA.BAS -f ascii
+"$SDE" convert mc.bin in.floppy.yaml:0: --start-address C0C5
+"$SDE" dir in.floppy.yaml:0:
 
 cat > probe.pc1600 <<'EOF'
 model: PC-1600
@@ -94,30 +94,30 @@ EOF
 mv "$CALC"/files.png "$CALC"/dskf.png "$WORK"/ 2>/dev/null || true
 
 OUT=SdeE2EOut.floppy.yaml
-"$SDE" dir $OUT:A
+"$SDE" dir $OUT:0:
 mkdir -p out
-"$SDE" get "$OUT:A:*" out --raw -q
+"$SDE" convert "$OUT:0:*" out --raw -q
 fail=0
 check() { if "$@"; then echo "ok:   $*"; else echo "FAIL: $*"; fail=1; fi; }
 
 # The ROM re-saved sde's tokenized BASIC byte-identically (header included).
-"$SDE" get in.floppy.yaml:A:HALLO.BAS sde_hallo.bin -f binary -q
+"$SDE" convert in.floppy.yaml:0:HALLO.BAS sde_hallo.bin -f binary -q
 check cmp -s sde_hallo.bin out/HALLO2.BAS
 # LOADing sde's ASCII listing gives the same program.
 check cmp -s sde_hallo.bin out/HALLOA2.BAS
 # The ROM's own ASCII save has sde's ASCII format: CRLF line ends, a final 1A counted in
 # the size. (Its listing text differs: LIST puts a space after a keyword such as END.)
 check test "$(tail -c 3 out/ROMA.BAS | xxd -p)" = 0d0a1a
-"$SDE" get in.floppy.yaml:A:HALLOA.BAS sde_halloa.raw --raw -q
+"$SDE" convert in.floppy.yaml:0:HALLOA.BAS sde_halloa.raw --raw -q
 check test "$(tail -c 3 sde_halloa.raw | xxd -p)" = 0d0a1a
 # Text read by INPUT# and written back by PRINT# is the text sde wrote.
-"$SDE" get in.floppy.yaml:A:NOTE.TXT sde_note.raw --raw -q
+"$SDE" convert in.floppy.yaml:0:NOTE.TXT sde_note.raw --raw -q
 check cmp -s sde_note.raw out/NOTE2.TXT
 # BLOAD put sde's bytes at C0C5; BSAVE of that range stores the same payload.
 tail -c +17 out/MC2.BIN > mc2.payload
 check cmp -s mc.bin mc2.payload
 echo "--- sde's machine header vs BSAVE's (no auto-start), then BSAVE with auto-start:"
-"$SDE" get in.floppy.yaml:A:MC.BIN sde_mc.raw --raw -q
+"$SDE" convert in.floppy.yaml:0:MC.BIN sde_mc.raw --raw -q
 xxd -l 16 sde_mc.raw
 xxd -l 16 out/MC2.BIN
 xxd -l 16 out/MC3.BIN
@@ -125,6 +125,6 @@ echo "--- ROM ASCII files, raw:"
 xxd out/ROMA.BAS | tail -2
 xxd out/NOTE2.TXT
 echo "--- directory entries as the ROM wrote them:"
-"$SDE" dir $OUT:A
+"$SDE" dir $OUT:0:
 echo "screenshots: $WORK/files.png $WORK/dskf.png"
 [ $fail = 0 ] && echo "E2E OK" || { echo "E2E FAILED"; exit 1; }

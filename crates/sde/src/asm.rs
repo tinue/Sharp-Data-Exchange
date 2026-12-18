@@ -9,10 +9,10 @@
 //! written or sent.
 
 use std::path::Path;
-use std::sync::Mutex;
 
 use anyhow::{anyhow, bail, Context, Result};
 use cuasm::{Diagnostic, FileOptions, FilesError, Options, Resolver, SourceText};
+use sharpdx::filename;
 
 /// What the assembler gets from the command line.
 #[derive(Clone, Debug, Default)]
@@ -83,6 +83,10 @@ pub struct StartInfo {
     pub entry: Option<u32>,
     /// `.usage`: how to start it, one line each, values filled in.
     pub usage: Vec<String>,
+    /// The PC-1403's or the PC-1360's series, for a source whose `.machine` is one of
+    /// theirs (the PC-1401, PC-1402 and PC-1421 get the PC-1403's): the disk file `convert`
+    /// writes names it. `None` for the other machines.
+    pub series: Option<sharpdx::pc1403::tape::Series>,
 }
 
 /// Assemble `source` into its loadable files, one per output, and what it says about
@@ -148,26 +152,45 @@ pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Load
     let start = StartInfo {
         entry,
         usage: asm.usage.into_iter().map(|(l, _)| l).collect(),
+        series: asm
+            .machines
+            .first()
+            .and_then(|m| sharpdx::decide::computer_of_machine(m))
+            .and_then(sharpdx::registry::Device::tape_series),
     };
     Ok((files, start))
 }
 
-/// `sde convert X.asm [OUT]`: write the loadable files beside the source, or the only one
-/// to `OUT`. Returns the line to report.
-pub fn run_convert(source: &str, outfile: Option<&str>, o: &AsmOptions) -> Result<String> {
-    let (files, _) = assemble(source, o, "nothing written")?;
-    let targets: Vec<(String, &[u8])> = match outfile {
-        Some(out) if files.len() == 1 => vec![(out.to_string(), &files[0].bytes)],
-        Some(_) => bail!(
-            "{source} has {} outputs, one loadable file each; omit the output file to write them beside the source",
+/// `sde convert X.asm [OUT]`: write the loadable files into a folder (the current one by
+/// default), or the only one to a file. Returns the line to report.
+pub fn run_convert(source: &str, dest: &crate::paths::Dest, o: &AsmOptions) -> Result<String> {
+    use crate::paths::Dest;
+    let (files, start) = assemble(source, o, "nothing written")?;
+    let files: Vec<Loadable> = files
+        .into_iter()
+        .map(|f| ce140f_file(f, start.entry, start.series))
+        .collect::<Result<_>>()?;
+    let targets: Vec<(String, &[u8])> = match dest {
+        Dest::File(out) if files.len() == 1 => {
+            vec![(out.to_string_lossy().into_owned(), &files[0].bytes)]
+        }
+        Dest::File(_) => bail!(
+            "{source} has {} outputs, one loadable file each; give a folder instead of a file name",
             files.len()
         ),
-        None => files.iter().map(|f| (f.path.clone(), f.bytes.as_slice())).collect(),
+        Dest::Dir(_) => files
+            .iter()
+            .map(|f| {
+                let name = Path::new(&f.path)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| f.path.clone());
+                (dest.path(&name, "").to_string_lossy().into_owned(), f.bytes.as_slice())
+            })
+            .collect(),
     };
     for (path, _) in &targets {
-        if crate::paths::same_file(Path::new(source), Path::new(path)) {
-            bail!("output {path} would overwrite the input file; give a different output file");
-        }
+        crate::paths::refuse_overwrite(Path::new(source), Path::new(path))?;
     }
     let mut written = Vec::new();
     for (path, bytes) in &targets {
@@ -177,15 +200,36 @@ pub fn run_convert(source: &str, outfile: Option<&str>, o: &AsmOptions) -> Resul
     Ok(format!("Assembled {source} -> {}", written.join(", ")))
 }
 
-/// Loadable files `put` reads in place of a file of that name: an assembled source is
-/// sent from memory, never written.
-static STAND_INS: Mutex<Vec<(String, Vec<u8>)>> = Mutex::new(Vec::new());
+/// A PC-1403's or PC-1360's loadable file, the `CSAVE M` tape image `X.tap`, as the file
+/// `convert` writes: `X.ce140f.bin`, the CE-140F header of `SAVE M`, with `.entry` as the run
+/// address when it lies in the code. Other files stay as they are. (`put` plays the tape.)
+fn ce140f_file(
+    f: Loadable,
+    entry: Option<u32>,
+    series: Option<sharpdx::pc1403::tape::Series>,
+) -> Result<Loadable> {
+    let (Some(stem), Some(series)) = (f.path.strip_suffix(".tap"), series) else {
+        return Ok(f);
+    };
+    let tape = sharpdx::pc1403::tape::read(&f.bytes)?;
+    let start = tape.machine.map_or(0, |h| h.start);
+    let end = start as u32 + tape.payload.len() as u32;
+    let entry = entry
+        .filter(|&e| (start as u32..end).contains(&e))
+        .map(|e| e as u16);
+    // A CSAVE M tape is the same on both computers; the `.machine` names whose file it is.
+    let bytes = sharpdx::pc1403::disk::build_machine_for(series, &tape.payload, start, entry)?;
+    Ok(Loadable {
+        path: format!("{stem}.{}.{}", filename::CE140F_TAG, filename::MACHINE_EXT),
+        bytes,
+    })
+}
 
-/// For `put`: assemble `source` into its one loadable file, which `put` then reads (see
-/// [`read`]) under its path beside the source, as `cuasm -f load` would write it. Returns
-/// that path and what the source says about starting it (`.usage`, `.entry`). A source
+/// For `put`: assemble `source` into its one loadable file, which `put` then sends
+/// from memory, under its path beside the source; nothing is written. Returns it and what
+/// the source says about starting it (`.usage`, `.entry`). A source
 /// with several outputs is refused: `put` sends one file.
-pub fn stand_in(source: &str, o: &AsmOptions) -> Result<(String, StartInfo)> {
+pub fn stand_in(source: &str, o: &AsmOptions) -> Result<(Loadable, StartInfo)> {
     let (mut files, start) = assemble(source, o, "nothing sent")?;
     if files.len() != 1 {
         let names: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
@@ -202,19 +246,7 @@ pub fn stand_in(source: &str, o: &AsmOptions) -> Result<(String, StartInfo)> {
         f.path,
         f.bytes.len()
     );
-    let mut s = STAND_INS.lock().unwrap_or_else(|e| e.into_inner());
-    s.retain(|(p, _)| *p != f.path);
-    s.push((f.path.clone(), f.bytes));
-    Ok((f.path, start))
-}
-
-/// Read a `put` input: an assembled source's loadable file (see [`stand_in`]), else the file.
-pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
-    let s = STAND_INS.lock().unwrap_or_else(|e| e.into_inner());
-    match s.iter().find(|(p, _)| Path::new(p) == path) {
-        Some((_, bytes)) => Ok(bytes.clone()),
-        None => std::fs::read(path),
-    }
+    Ok((f, start))
 }
 
 #[cfg(test)]
@@ -242,37 +274,41 @@ mod tests {
     }
 
     #[test]
-    fn convert_writes_the_tape_beside_the_source() {
+    fn convert_writes_the_tape_to_the_folder() {
         let d = dir("tap");
         std::fs::create_dir_all(d.join("inc")).unwrap();
         std::fs::write(d.join("inc/x.inc"), "X = 0x41\n").unwrap();
         std::fs::write(d.join("prog.asm"), PC1403).unwrap();
         let src = s(&d.join("prog.asm"));
         // Without -I the include is not found: an error, nothing written.
-        let e = run_convert(&src, None, &AsmOptions::default()).unwrap_err();
+        let e = run_convert(&src, &crate::paths::Dest::Dir(d.clone()), &AsmOptions::default()).unwrap_err();
         assert!(e.to_string().ends_with("errors; nothing written"), "{e}");
-        assert!(!d.join("prog.tap").exists());
+        assert!(!d.join("prog.ce140f.bin").exists());
 
         let o = AsmOptions {
             include_dirs: vec![s(&d.join("inc"))],
             name: Some("demo".into()),
         };
-        let msg = run_convert(&src, None, &o).unwrap();
-        assert!(msg.contains("prog.tap"), "{msg}");
-        let tap = std::fs::read(d.join("prog.tap")).unwrap();
-        // The PC-1403 tape of cuasm's plain bytes, named by --name.
+        let msg = run_convert(&src, &crate::paths::Dest::Dir(d.clone()), &o).unwrap();
+        assert!(msg.contains("prog.ce140f.bin"), "{msg}");
+        let tap = std::fs::read(d.join("prog.ce140f.bin")).unwrap();
+        // cuasm's plain bytes behind the PC-1403's CE-140F header (SAVE M), no .entry.
         assert_eq!(
             tap,
-            sharpdx::pc1403::machine_tape(&[0x02, 0x41, 0x37], Some("DEMO"), 0x8030, None).unwrap()
+            sharpdx::pc1403::disk::build_machine_for(
+                sharpdx::pc1403::tape::Series::New,
+                &[0x02, 0x41, 0x37],
+                0x8030,
+                None
+            )
+            .unwrap()
         );
-        let t = sharpdx::pc1403::tape::parse(&tap).unwrap();
-        assert_eq!(t.payload, [0x02, 0x41, 0x37]);
 
         // An output file of its own; the input is never overwritten.
-        let out = s(&d.join("other.tap"));
-        run_convert(&src, Some(&out), &o).unwrap();
+        let out = s(&d.join("other.bin"));
+        run_convert(&src, &crate::paths::Dest::File(out.clone().into()), &o).unwrap();
         assert_eq!(std::fs::read(&out).unwrap(), tap);
-        assert!(run_convert(&src, Some(&src), &o).is_err());
+        assert!(run_convert(&src, &crate::paths::Dest::File(src.clone().into()), &o).is_err());
         assert_eq!(std::fs::read_to_string(&src).unwrap(), PC1403);
     }
 
@@ -280,7 +316,7 @@ mod tests {
     fn a_source_without_machine_is_refused() {
         let d = dir("nomachine");
         std::fs::write(d.join("p.asm"), ".cpu sc61860\n.org 0x8030\nrtn\n").unwrap();
-        let e = run_convert(&s(&d.join("p.asm")), None, &AsmOptions::default()).unwrap_err();
+        let e = run_convert(&s(&d.join("p.asm")), &crate::paths::Dest::Dir(d.clone()), &AsmOptions::default()).unwrap_err();
         assert!(e.to_string().contains("no `.machine`"), "{e}");
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
     }
@@ -290,13 +326,18 @@ mod tests {
         let d = dir("put");
         std::fs::write(d.join("x.inc"), "X = 0x41\n").unwrap();
         std::fs::write(d.join("p.asm"), PC1403).unwrap();
-        let (path, start) = stand_in(&s(&d.join("p.asm")), &AsmOptions::default()).unwrap();
-        assert!(path.ends_with("/p.tap"), "{path}");
-        assert_eq!(start, StartInfo::default());
-        assert!(!Path::new(&path).exists(), "nothing written");
-        let bytes = read(Path::new(&path)).unwrap();
+        let (file, start) = stand_in(&s(&d.join("p.asm")), &AsmOptions::default()).unwrap();
+        assert!(file.path.ends_with("/p.tap"), "{}", file.path);
         assert_eq!(
-            sharpdx::pc1403::tape::parse(&bytes).unwrap().payload,
+            start,
+            StartInfo {
+                series: Some(sharpdx::pc1403::tape::Series::New),
+                ..StartInfo::default()
+            }
+        );
+        assert!(!Path::new(&file.path).exists(), "nothing written");
+        assert_eq!(
+            sharpdx::pc1403::tape::parse(&file.bytes).unwrap().payload,
             [0x02, 0x41, 0x37]
         );
 
@@ -310,7 +351,8 @@ mod tests {
             start,
             StartInfo {
                 entry: Some(0x40C6),
-                usage: vec!["CALL &40C6".into()]
+                usage: vec!["CALL &40C6".into()],
+                series: None,
             }
         );
 

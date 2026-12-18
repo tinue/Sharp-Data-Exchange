@@ -63,6 +63,14 @@ pub fn tokenize_listing(
     segment_marker: SegmentMarker,
 ) -> Result<Vec<u8>> {
     let listing = text::decode_bas_listing(input);
+    if matches!(device, Device::Pc1360 | Device::Pc1360K) {
+        let payload = crate::pc1360::basic::tokenize_as(device == Device::Pc1360K, &listing)?;
+        return if with_header {
+            pc1403::basic_tape_for(pc1403::tape::Series::Pc1360, &payload, name)
+        } else {
+            Ok(payload)
+        };
+    }
     if let Some(dialect) = pc1403::basic::Dialect::of(device) {
         let payload = pc1403::basic::tokenize_as(dialect, &listing)?;
         return if with_header {
@@ -85,9 +93,12 @@ pub fn tokenize_listing(
 }
 
 /// De-tokenize headerless program lines with `device`'s rules into a listing, each line
-/// followed by `eol`. A PC-1403 or PC-1401 payload may start with the `FF` start marker
-/// and end at an `FF`.
+/// followed by `eol`. A PC-1403, PC-1401 or PC-1360 payload may start with the `FF`
+/// start marker and end at an `FF`.
 pub fn detokenize_payload(payload: &[u8], device: Device, eol: LineEnding) -> Result<String> {
+    if matches!(device, Device::Pc1360 | Device::Pc1360K) {
+        return crate::pc1360::basic::detokenize_to_text(payload, eol);
+    }
     match pc1403::basic::Dialect::of(device) {
         Some(dialect) => pc1403::basic::detokenize_to_text_as(dialect, payload, eol),
         None => detokenize::detokenize_to_text(payload, Registry::for_device(device), eol),
@@ -118,10 +129,11 @@ pub fn convert_with(
             let listing = detokenize_payload(payload, h.device, eol)?;
             Ok(ConvertOutcome { bytes: listing.into_bytes(), content, device: h.device })
         }
-        Content::Pc1403Basic => {
-            // The tape image does not say whether a PC-1403 or a PC-1401 wrote it: the
-            // caller's device does.
-            let device = if device == Device::Pc1401 { Device::Pc1401 } else { Device::Pc1403 };
+        Content::Pc1403Basic | Content::Pc1360Basic => {
+            // The tape image does not say whether a PC-1403, PC-1401 or PC-1421 (a PC-1360 or a
+            // PC-1360K) wrote it: the caller's device does, within the file's series.
+            let series = content.tape_series().expect("a tape image");
+            let device = if device.tape_series() == Some(series) { device } else { series.device() };
             let tap = pc1403::disk::tape_form(input);
             let f = pc1403::tape::read(&tap)?;
             let listing = detokenize_payload(&f.payload, device, eol)?;
@@ -131,6 +143,7 @@ pub fn convert_with(
         | Content::Pc1600Machine
         | Content::Pc1403Machine
         | Content::Pc1403Data
+        | Content::Pc1360Machine
         | Content::Ce158Reserve
         | Content::Ce158Variables
         | Content::Text
@@ -159,9 +172,6 @@ pub fn add_machine_header(
     }
     // (address limit, its description, run address for "no auto-start", length limit)
     let (max, what, no_autorun, max_len) = match device {
-        Device::Pc1403 | Device::Pc1401 => {
-            return pc1403::machine_tape(payload, name, start_addr, run_addr)
-        }
         Device::Pc1500 => (0xFFFF, "16 bits (PC-1500 address)", 0xFFFF, 0x1_0000),
         Device::Pc1600 => (
             0xFF_FFFF,
@@ -169,6 +179,7 @@ pub fn add_machine_header(
             (start_addr & 0xFF_0000) | crate::transfer::PC1600_NO_AUTORUN,
             0xFF_FFFF,
         ),
+        _ => return pc1403::machine_tape(payload, name, start_addr, run_addr),
     };
     let run_addr = run_addr.unwrap_or(no_autorun);
     if start_addr > max {

@@ -149,6 +149,22 @@ fn popcount16(b: &[u8]) -> u16 {
         .fold(0u16, u16::wrapping_add)
 }
 
+/// Whether `h` starts like a header block: long enough for the header and its checksum,
+/// a known type, `0D` after the name.
+fn looks_like_header(h: &[u8]) -> bool {
+    h.len() >= HEADER_LEN + 2 && h[0x11] == 0x0D && [1, 2, 4, 8].contains(&h[0])
+}
+
+/// Whether `h`'s checksum (the two bytes after the header) fits its 48 header bytes.
+fn header_checksum_ok(h: &[u8]) -> bool {
+    popcount16(&h[..HEADER_LEN]) == u16::from_be_bytes([h[HEADER_LEN], h[HEADER_LEN + 1]])
+}
+
+/// A tape image starting with a header whose checksum fits.
+pub(super) fn is_image(raw: &[u8]) -> bool {
+    looks_like_header(raw) && header_checksum_ok(raw)
+}
+
 fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
     let (mut files, mut issues) = (Vec::new(), Vec::new());
     let mut i = 0;
@@ -158,7 +174,7 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
         let h = &hb.bytes;
         // Only something that looks like a header counts; other blocks (the data of a
         // file whose header was lost, ASCII blocks) are passed over.
-        if h.len() < HEADER_LEN + 2 || h[0x11] != 0x0D || ![1, 2, 4, 8].contains(&h[0]) {
+        if !looks_like_header(h) {
             continue;
         }
         let name = super::pc1500::trim_name(&h[1..17]);
@@ -182,7 +198,7 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
                 bytes,
             })
         };
-        if popcount16(&h[..HEADER_LEN]) != u16::from_be_bytes([h[48], h[49]]) {
+        if !header_checksum_ok(h) {
             issue(hb.t, "header checksum error".into(), false, 0);
             continue;
         }
@@ -240,7 +256,8 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
     (files, issues)
 }
 
-pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), TapeError> {
+/// The 48-byte tape header of `f`, as the CE-1600P's `CSAVE` fills it.
+fn header(f: &TapeFile) -> Result<Vec<u8>, TapeError> {
     let (t1, t2) = match f.kind {
         TapeKind::Basic => (0x02, 0x01),
         TapeKind::Machine => (0x01, 0x00),
@@ -278,7 +295,51 @@ pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), 
     h[0x1D] = l[2];
     h[0x1E] = a[2];
     h[0x1F] = e[2];
+    Ok(h)
+}
 
+/// The bytes of `f` on a PC-1600 tape: the header and its checksum, the data and its
+/// checksum. A tape image holds exactly these.
+pub(super) fn tape_bytes(f: &TapeFile) -> Result<Vec<u8>, TapeError> {
+    let h = header(f)?;
+    let mut out = Vec::with_capacity(HEADER_LEN + f.payload.len() + 4);
+    for part in [&h[..], &f.payload[..]] {
+        out.extend_from_slice(part);
+        out.extend_from_slice(&popcount16(part).to_be_bytes());
+    }
+    Ok(out)
+}
+
+/// The files of a PC-1600 tape image, read as the blocks a recording would give: a header
+/// block of 48 + 2 bytes, then a data block as long as that header says, plus 2.
+pub(super) fn parse_image(raw: &[u8]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
+    let mut blocks = Vec::new();
+    let mut rest = raw;
+    while !rest.is_empty() {
+        let n = if blocks.len() % 2 == 0 {
+            HEADER_LEN + 2
+        } else {
+            let h = &blocks.last().map_or(&[][..], |b: &Block| &b.bytes[..]);
+            u32::from_le_bytes([h[0x12], h[0x13], h[0x1D], 0]) as usize + 2
+        };
+        let (block, tail) = rest.split_at(n.min(rest.len()));
+        blocks.push(Block {
+            t: 0.0,
+            bytes: block.to_vec(),
+            speed: 1.0,
+            end: 0.0,
+        });
+        // A header too short to give a length ends the image.
+        if blocks.len() % 2 == 1 && block.len() < HEADER_LEN + 2 {
+            break;
+        }
+        rest = tail;
+    }
+    interpret(&blocks)
+}
+
+pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), TapeError> {
+    let h = header(f)?;
     let (lead_h, lead_d) = match leader {
         Leader::Default => ((DEFAULT_LEADER_SECS * F0) as usize, DEFAULT_DATA_LEADER),
         Leader::Rom => (ROM_HEADER_LEADER, ROM_DATA_LEADER),

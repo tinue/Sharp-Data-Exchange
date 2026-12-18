@@ -29,8 +29,8 @@ assembler of [cuasm](https://github.com/tinue/Calc-U-Asm): see [library.md](../l
 
 To build against a cuasm checkout instead of the pinned release (trying a cuasm change before it is released), run
 `tools/pin-cuasm.sh --local ../path/to/Calc-U-Asm` once, then `tools/build-local.sh`. The override is a cargo patch
-in `target/train-local/`. The pin and `Cargo.lock` stay as they are. ReleaseIt's `release train local`, run from
-Calc-U, does both steps for the whole chain.
+in `target/train-local/`. The pin and `Cargo.lock` stay as they are. ReleaseIt's `release --local` does
+both steps and installs `sde`; `release train --local` does them for the whole chain.
 
 ## Testing
 
@@ -39,7 +39,7 @@ cargo test          # byte-parity, round-trip, unit, and C-ABI tests (whole work
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
-The tree is not kept rustfmt-clean (CI's `cargo fmt --check` is advisory); format only the code you change, not the
+The tree is not kept rustfmt-clean (nothing checks it); format only the code you change, not the
 whole tree.
 
 The byte-parity test compares `convert` output with the Java tool's fixtures. The CE-158 header's filename field is
@@ -69,8 +69,10 @@ git submodule update --init                 # in an existing clone
   `SHARP_BASIC_REF=/path/to/Sharp-BASIC-Ref`.
 - **Take a new table version:** `git -C external/Sharp-BASIC-Ref pull origin main`, run `cargo test`, then commit
   the new submodule pointer.
-- **Add a BASIC dialect:** add a ``## Table `Id` `` section and a row in its Sets table in Sharp-BASIC-Ref, add a
-  `Device` variant for the new set in `crates/sharpdx/src/registry.rs`, then update the submodule pointer.
+- **Add a BASIC dialect:** add a ``## Table `Id` `` section (or a tagged column, `Id/tag`, in an existing
+  table) and a row in its Sets table in Sharp-BASIC-Ref, add a `Device` variant for the new set in
+  `crates/sharpdx/src/registry.rs` and its facts there (`tape_series`, `has_ce140f`, `keyword_set`), then update the
+  submodule pointer.
 
 ## The manual
 

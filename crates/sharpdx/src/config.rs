@@ -15,6 +15,9 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 
+use crate::decide::{computer_from_key, computer_name};
+use crate::registry::{Device, Link};
+
 /// Calc-U-1600's pseudo-terminal sockets inside `emulator.dir`, one per interface: the
 /// PC-1600's own RS-232C (there while the PC-1600 is the running model) …
 pub const PC1600EMUL_SOCKET_FILENAME: &str = "calcu1600-rs232c.serial";
@@ -33,9 +36,48 @@ pub const KEY_VERBOSE: &str = "verbose";
 pub const KEY_HINTS: &str = "hints";
 /// The key up to 0.8 for "don't wait for Enter" (the reverse of `hints`); still read.
 pub const LEGACY_KEY_YES: &str = "yes";
+/// The setting of the default host drive of the CE-1600F (PC-1600).
+pub const KEY_HOST_CE1600F: &str = "host.ce1600f";
+/// The setting of the default host drive of the CE-140F (PC-1403, PC-1360).
+pub const KEY_HOST_CE140F: &str = "host.ce140f";
 
-/// The computers a key can be scoped to (`pc1600.eol`).
-pub const DEVICES: &[&str] = &["pc1500", "pc1500a", "pc1600", "pc1403"];
+/// The names of the computers. A key can be scoped to each (`pc1600.eol`) but the [`ALIASES`].
+pub const DEVICES: &[&str] = &[
+    "pc1500", "pc1500a", "pc1600", "pc1403", "pc1401", "pc1402", "pc1421", "pc1360", "pc1360k",
+    "pc1365", "pc1365k",
+];
+
+/// Names that only stand for another computer: `-d` and the setting `device` take them, a key
+/// is scoped to the computer itself.
+pub const ALIASES: &[(&str, &str)] = &[
+    ("pc1500a", "pc1500"),
+    ("pc1402", "pc1401"),
+    ("pc1365", "pc1360"),
+    ("pc1365k", "pc1360k"),
+];
+
+/// The computer `name` is an alias of.
+pub fn alias_of(name: &str) -> Option<&'static str> {
+    ALIASES.iter().find(|(a, _)| *a == name).map(|(_, d)| *d)
+}
+
+/// The home folder: `$HOME`, on Windows `%USERPROFILE%`.
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+}
+
+/// `p` with a `~` or `~/…` at the start replaced by the home folder.
+pub fn expand_home(p: &str) -> PathBuf {
+    let rest = match p {
+        "~" => Some(""),
+        _ => p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")),
+    };
+    match (rest, home_dir()) {
+        (Some(""), Some(home)) => home,
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => PathBuf::from(p),
+    }
+}
 
 /// Options that are not settings: each belongs to one file.
 pub const NOT_SETTINGS: &[&str] = &["start-address", "run-address", "raw", "force", "name"];
@@ -106,7 +148,7 @@ pub const SPECS: &[Spec] = &[
             of: DEVICES,
             empty_ok: false,
         },
-        "pc1500, pc1600, pc1403",
+        "pc1500, pc1600, pc1403, pc1360, pc1401, pc1421",
         false,
     ),
     spec(
@@ -125,6 +167,8 @@ pub const SPECS: &[Spec] = &[
         DEFAULT_PC1600EMUL_DIR,
         false,
     ),
+    spec(KEY_HOST_CE1600F, ValueType::Path, "(the current folder)", false),
+    spec(KEY_HOST_CE140F, ValueType::Path, "(the current folder)", false),
     spec("audio.output", ValueType::Name, "(system default)", true),
     spec("audio.input", ValueType::Name, "(system default)", true),
     spec(
@@ -144,7 +188,6 @@ pub const SPECS: &[Spec] = &[
     spec("leader", ValueType::Leader, "default", true),
     spec("sample-rate", ValueType::SampleRate, "48000", true),
     spec(KEY_HINTS, BOOL, "true", true),
-    spec("clean", BOOL, "false", true),
     spec("dry-run", BOOL, "false", true),
     spec(KEY_VERBOSE, BOOL, "false", false),
     spec(
@@ -178,23 +221,44 @@ pub fn spec_for(key: &str) -> Option<(Spec, Option<&'static str>)> {
         return ok.then_some((spec("ext.*", ValueType::Choice(EXT_KINDS), "", false), None));
     }
     let (dev, rest) = key.split_once('.')?;
-    let dev = DEVICES.iter().find(|d| **d == dev)?;
+    let dev = DEVICES
+        .iter()
+        .find(|d| **d == dev && alias_of(d).is_none())?;
     let s = SPECS.iter().find(|s| s.key == rest && s.per_device)?;
     Some((*s, Some(*dev)))
 }
 
 /// [`spec_for`], with the error for an unknown key.
 pub fn known_spec(key: &str) -> Result<(Spec, Option<&'static str>)> {
-    match spec_for(key) {
-        Some(s) => Ok(s),
-        None => bail!("unknown setting {key:?} (`sde config list` shows them all)"),
+    if let Some(s) = spec_for(key) {
+        return Ok(s);
     }
+    if let Some((name, rest)) = key.split_once('.') {
+        let meant = alias_of(name).map(|d| (d, format!("{d}.{rest}")));
+        if let Some((d, meant)) = meant.filter(|(_, m)| spec_for(m).is_some()) {
+            bail!("{key}: did you mean {meant}? {name} is only another name for {d}");
+        }
+    }
+    bail!("unknown setting {key:?} (`sde config list` shows them all)")
+}
+
+/// `key`, the setting `link` of the computer `d`, may only name links it has.
+fn check_link_words(key: &str, d: Device, words: &[&str]) -> Result<()> {
+    let has = d.links().available;
+    if let Some(w) = words.iter().find(|w| has.iter().all(|l| l.key() != **w)) {
+        bail!(
+            "{key}: the {} has no {w} link, only {}",
+            computer_name(d),
+            Link::list(has)
+        );
+    }
+    Ok(())
 }
 
 /// Check `value` for `key` and return it in its stored form (lower case words, lists
 /// joined with `, `). The error says what the key takes.
 pub fn normalize(key: &str, value: &str) -> Result<String> {
-    let (spec, _) = known_spec(key)?;
+    let (spec, scope) = known_spec(key)?;
     let v = value.trim();
     let lower = v.to_ascii_lowercase();
     let bad = |what: String| -> Result<String> { bail!("{key}: {v:?} is not {what}") };
@@ -228,6 +292,11 @@ pub fn normalize(key: &str, value: &str) -> Result<String> {
             }
             if out.is_empty() && !empty_ok {
                 bail!("{key}: give at least one of {}", of.join(", "));
+            }
+            if spec.key == "link" {
+                if let Some(d) = scope.and_then(computer_from_key) {
+                    check_link_words(key, d, &out)?;
+                }
             }
             Ok(out.join(", "))
         }
@@ -284,13 +353,9 @@ impl Config {
     /// The settings file: `~/.sderc` (`%USERPROFILE%\.sderc` on Windows). It need not
     /// exist.
     pub fn path() -> Result<PathBuf> {
-        let home = if cfg!(windows) {
-            std::env::var("USERPROFILE")
-        } else {
-            std::env::var("HOME")
-        }
-        .context("could not determine home directory ($HOME / %USERPROFILE% not set)")?;
-        Ok(PathBuf::from(home).join(".sderc"))
+        let home = home_dir()
+            .context("could not determine home directory ($HOME / %USERPROFILE% not set)")?;
+        Ok(home.join(".sderc"))
     }
 
     /// Load the settings file and apply `--set key=value` entries. A bad `--set` is an
@@ -344,6 +409,10 @@ impl Config {
                 }
                 continue;
             }
+            if k == "clean" || k.ends_with(".clean") {
+                problems.push(format!("{k} is gone: put always plays a freshly encoded tape; ignored (`sde config unset {k}` removes it)"));
+                continue;
+            }
             match normalize(&k, &v) {
                 Ok(v) => {
                     entries.insert(k, v);
@@ -387,18 +456,11 @@ impl Config {
     }
 
     /// The value of `key` for `device` (a [`DEVICES`] name, or `None` for no computer),
-    /// and where it comes from. `None` when only the built-in default applies. A PC-1500A
-    /// also takes the PC-1500's keys.
+    /// and where it comes from. `None` when only the built-in default applies. One of the
+    /// [`ALIASES`] has the settings of the computer it stands for.
     pub fn lookup(&self, key: &str, device: Option<&str>) -> Option<(&str, Source)> {
-        let scoped: Vec<String> = match device {
-            Some("pc1500a") => vec!["pc1500a".into(), "pc1500".into()],
-            Some(d) => vec![d.to_string()],
-            None => vec![],
-        }
-        .into_iter()
-        .map(|d| format!("{d}.{key}"))
-        .collect();
-        let keys: Vec<&str> = scoped.iter().map(String::as_str).chain([key]).collect();
+        let scoped = device.map(|d| format!("{}.{key}", alias_of(d).unwrap_or(d)));
+        let keys: Vec<&str> = scoped.as_deref().into_iter().chain([key]).collect();
         for k in &keys {
             if let Some(v) = self.overrides.get(*k) {
                 return Some((v, Source::Set((*k).to_string())));
@@ -435,20 +497,7 @@ impl Config {
     /// `emulator.dir`, or its default, with a leading `~` replaced by the home folder.
     pub fn emulator_dir(&self) -> String {
         let dir = self.get(KEY_EMULATOR_DIR).unwrap_or(DEFAULT_PC1600EMUL_DIR);
-        match dir.strip_prefix('~') {
-            Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-                let home = if cfg!(windows) {
-                    std::env::var("USERPROFILE")
-                } else {
-                    std::env::var("HOME")
-                };
-                match home {
-                    Ok(h) => format!("{}{rest}", h.trim_end_matches('/')),
-                    Err(_) => dir.to_string(),
-                }
-            }
-            _ => dir.to_string(),
-        }
+        expand_home(dir).to_string_lossy().into_owned()
     }
 
     /// The setting `device`: the computers in order of preference.
@@ -506,8 +555,8 @@ impl Config {
         let path = Self::path()?;
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         // An unknown key can still be removed, if the file has it.
-        if spec_for(&key).is_none() && parse(&text).iter().all(|(k, _)| *k != key) {
-            bail!("unknown setting {key:?} (`sde config list` shows them all)");
+        if parse(&text).iter().all(|(k, _)| *k != key) {
+            known_spec(&key)?;
         }
         let legacy = (key == KEY_EMULATOR_DIR).then_some(LEGACY_KEY_PC1600EMUL_PORT);
         let new = with_key(&text, &key, None, legacy);
@@ -650,7 +699,7 @@ mod tests {
             c.lookup("eol", None),
             Some(("crlf", Source::File("eol".into())))
         );
-        // A PC-1500A takes the PC-1500's keys.
+        // `-d pc1500a` uses the PC-1500's keys.
         assert!(!c.flag("hints", Some("pc1500a")));
         assert!(c.flag("hints", Some("pc1600")));
         // --set beats the file, even the file's key for the computer.
@@ -685,14 +734,15 @@ mod tests {
         assert_eq!(c.emulator_dir(), "/new");
         let c = Config::from_text("pc1600emul.port = /old\nemulator.dir = /new\n");
         assert_eq!(c.emulator_dir(), "/new");
-        let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap();
+        // As paths: the home folder is joined with `\` on Windows.
+        let home = home_dir().unwrap();
         assert_eq!(
-            Config::from_text("").emulator_dir(),
-            format!("{}/Calc-U-1600", home.trim_end_matches('/'))
+            PathBuf::from(Config::from_text("").emulator_dir()),
+            home.join("Calc-U-1600")
         );
         assert_eq!(
-            Config::from_text("emulator.dir = ~/x\n").emulator_dir(),
-            format!("{}/x", home.trim_end_matches('/'))
+            PathBuf::from(Config::from_text("emulator.dir = ~/x\n").emulator_dir()),
+            home.join("x")
         );
         assert_eq!(
             Config::from_text("emulator.dir = ~x\n").emulator_dir(),
@@ -727,12 +777,32 @@ mod tests {
     fn device_order() {
         assert_eq!(
             Config::from_text("").device_order(),
-            ["pc1500", "pc1600", "pc1403"]
+            ["pc1500", "pc1600", "pc1403", "pc1360", "pc1401", "pc1421"]
         );
         assert_eq!(
             Config::from_text("device = pc1403\n").device_order(),
             ["pc1403"]
         );
+    }
+
+    #[test]
+    fn aliases_have_no_settings_of_their_own() {
+        for (alias, device) in ALIASES {
+            assert!(DEVICES.contains(alias) && DEVICES.contains(device));
+        }
+        let e = normalize("pc1402.leader", "20").unwrap_err().to_string();
+        assert_eq!(
+            e,
+            "pc1402.leader: did you mean pc1401.leader? pc1402 is only another name for pc1401"
+        );
+        let e = normalize("pc1402.colour", "1").unwrap_err().to_string();
+        assert!(e.contains("unknown setting"), "{e}");
+        // In the file: ignored with the same message.
+        let c = Config::from_text("pc1365.leader = 20\npc1360.leader = 10\n");
+        assert!(c.problems()[0].contains("did you mean pc1360.leader?"));
+        // `-d pc1365` uses the PC-1360's settings; `device` takes the name.
+        assert_eq!(c.get_for("leader", Some("pc1365")), Some("10"));
+        assert!(normalize("device", "pc1402, pc1600").is_ok());
     }
 
     #[test]

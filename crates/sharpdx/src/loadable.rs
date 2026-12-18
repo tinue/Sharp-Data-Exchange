@@ -71,14 +71,11 @@ enum Format {
 impl Format {
     /// The format a machine with a CPU loads, or None when there is none.
     fn of(machine: &str, cpu: &str) -> Option<Format> {
-        match (machine, cpu) {
-            ("pc1401" | "pc1402" | "pc1403" | "pc1403h" | "pc1421", "sc61860") => {
-                Some(Format::Pc1403Tap)
-            }
-            ("pc1500" | "pc1500a" | "pc1600", "lh5801") | ("pc1600", "lh5803") => {
-                Some(Format::Ce158)
-            }
-            ("pc1600", "z80" | "z80u") => Some(Format::Pc1600),
+        use Device::{Pc1500, Pc1600};
+        match (crate::decide::computer_of_machine(machine)?, cpu) {
+            (d, "sc61860") if d.is_sc61860() => Some(Format::Pc1403Tap),
+            (Pc1500 | Pc1600, "lh5801") | (Pc1600, "lh5803") => Some(Format::Ce158),
+            (Pc1600, "z80" | "z80u") => Some(Format::Pc1600),
             _ => None,
         }
     }

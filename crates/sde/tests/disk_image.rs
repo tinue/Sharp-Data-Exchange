@@ -1,4 +1,4 @@
-//! End-to-end `sde dir/get/put/del` on Calc-U-1600 floppy images, driving the real binary
+//! End-to-end `sde dir/convert/del` on Calc-U floppy images and host drives, driving the real binary
 //! against copies of the fixtures in `crates/sharpdx/tests/fixtures/floppy/`.
 #![cfg(feature = "cli")]
 
@@ -56,6 +56,33 @@ fn fails(dir: &Path, args: &[&str]) -> String {
     stderr
 }
 
+/// What a file keeps of its name and its missing run address on the way off a drive.
+#[test]
+fn names_and_addresses_off_a_drive() {
+    let d = scratch("off");
+    std::fs::create_dir(d.join("hd")).unwrap();
+    std::fs::write(d.join("c.bin"), [1, 2, 3]).unwrap();
+    std::fs::write(d.join("note.txt"), "hello\n").unwrap();
+    ok(&d, &["convert", "-d", "pc1403", "c.bin", "host:hd:", "--start-address", "E030"]);
+    ok(&d, &["convert", "-d", "pc1600", "note.txt", "host:hd:"]);
+
+    let dir = ok(&d, &["dir", "host:hd:"]);
+    assert!(dir.contains("machine, load 00E030\n"), "{dir}");
+    // The tape file is named after the file on the drive.
+    ok(&d, &["convert", "host:hd:C.BIN", "c.wav", "-f", "wav"]);
+    let info = ok(&d, &["info", "c.wav"]);
+    assert!(info.contains("\"C\""), "{info}");
+    // A name without an extension stays as given.
+    ok(&d, &["convert", "host:hd:NOTE.TXT", "note"]);
+    // By the folder's entries: to Windows, `note.` and `note` are the same file.
+    let names: Vec<_> = std::fs::read_dir(&d)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert!(names.iter().any(|n| n == "note"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "note."), "{names:?}");
+}
+
 /// The image text without its `saved:` line.
 fn without_saved(p: &Path) -> String {
     std::fs::read_to_string(p)
@@ -73,10 +100,10 @@ fn dir_lists_both_sides() {
     assert!(out.contains("GLOBUS.BAS"), "{out}");
     assert!(out.contains("BIO.BAS"), "{out}");
     assert!(out.contains("2 files, 53760 bytes free"), "{out}");
-    assert!(out.contains("side B\n  not formatted"), "{out}");
-    let out = ok(&dir, &["dir", "formatted.floppy.yaml:B"]);
+    assert!(out.contains("side 1\n  not formatted"), "{out}");
+    let out = ok(&dir, &["dir", "formatted.floppy.yaml:1:"]);
     assert!(out.contains("0 files, 62464 bytes free"), "{out}");
-    let out = ok(&dir, &["dir", "dw.floppy.yaml:A:G*.*"]);
+    let out = ok(&dir, &["dir", "dw.floppy.yaml:0:G*.*"]);
     assert!(
         out.contains("GLOBUS.BAS") && !out.contains("BIO.BAS"),
         "{out}"
@@ -111,7 +138,7 @@ fn rom_saved_basic_retokenizes_identically() {
 }
 
 #[test]
-fn put_get_roundtrips() {
+fn convert_onto_and_off_a_floppy() {
     let dir = scratch("roundtrip");
     std::fs::copy(
         fixture_dir().join("printtest-1600.bas"),
@@ -129,19 +156,19 @@ fn put_get_roundtrips() {
     ok(
         &dir,
         &[
-            "put",
+            "convert",
             "print.bas",
             "dep.bin",
             "notes.txt",
-            "formatted.floppy.yaml:A:",
+            "formatted.floppy.yaml:0:",
         ],
     );
     ok(
         &dir,
         &[
-            "put",
+            "convert",
             "mc.bin",
-            "formatted.floppy.yaml:B:",
+            "formatted.floppy.yaml:1:",
             "--start-address",
             "0x2C000",
         ],
@@ -158,7 +185,7 @@ fn put_get_roundtrips() {
     std::fs::create_dir(dir.join("out")).unwrap();
     ok(
         &dir,
-        &["get", "formatted.floppy.yaml:A:*", "out", "--eol", "lf"],
+        &["convert", "formatted.floppy.yaml:0:*", "out", "--eol", "lf"],
     );
     // BASIC listing: a fixed point of tokenize/de-tokenize, so compare with sde's own view.
     let want = sharpdx::convert_with(
@@ -185,8 +212,8 @@ fn put_get_roundtrips() {
     ok(
         &dir,
         &[
-            "get",
-            "formatted.floppy.yaml:A:DEP.BAS",
+            "convert",
+            "formatted.floppy.yaml:0:DEP.BAS",
             "dep2.bin",
             "-f",
             "binary",
@@ -201,35 +228,33 @@ fn put_get_roundtrips() {
         std::fs::read_to_string(dir.join("out/NOTES.TXT")).unwrap(),
         "Grüße, Ärger\n\tindented\n"
     );
-    // Machine code keeps its header by default; --skip-header gives the bare code.
+    // Machine code keeps its header.
     ok(
         &dir,
         &[
-            "get",
-            "formatted.floppy.yaml:B:MC.BIN",
+            "convert",
+            "formatted.floppy.yaml:1:MC.BIN",
             "mc2.bin",
-            "--skip-header",
         ],
     );
-    assert_eq!(
-        std::fs::read(dir.join("mc2.bin")).unwrap(),
-        [0x3E, 0x01, 0xC9]
-    );
+    let mc = std::fs::read(dir.join("mc2.bin")).unwrap();
+    let h = header::find(&mc).unwrap();
+    assert_eq!(&mc[h.payload_start()..], [0x3E, 0x01, 0xC9]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn put_then_del_restores_image() {
+fn convert_then_del_restores_image() {
     let dir = scratch("putdel");
     let img = dir.join("dw.floppy.yaml");
     let before = without_saved(&img);
     std::fs::write(dir.join("a.asm"), "LD A,0\n").unwrap();
     std::fs::write(dir.join("b.cfg"), "X=1\n").unwrap();
-    ok(&dir, &["put", "a.asm", "b.cfg", "dw.floppy.yaml:A:"]);
+    ok(&dir, &["convert", "a.asm", "b.cfg", "dw.floppy.yaml:0:"]);
     assert_ne!(without_saved(&img), before);
     ok(
         &dir,
-        &["del", "dw.floppy.yaml:A:A.ASM", "dw.floppy.yaml:A:B.CFG"],
+        &["del", "dw.floppy.yaml:0:A.ASM", "dw.floppy.yaml:0:B.CFG"],
     );
     // Deleted entries are marked E5 rather than restored to 00, so compare the files.
     let vol_img = floppy_image::read_path(&img).unwrap();
@@ -250,33 +275,32 @@ fn failures_leave_the_image_unchanged() {
     std::fs::write(dir.join("globus.bas"), "10 END\n").unwrap();
 
     // Second file fails -> nothing written, not even the first.
-    let err = fails(&dir, &["put", "ok.txt", "blob.bin", "dw.floppy.yaml:A:"]);
+    let err = fails(&dir, &["convert", "ok.txt", "blob.bin", "dw.floppy.yaml:0:"]);
     assert!(err.contains("--start-address"), "{err}");
     // Existing file without --force.
-    let err = fails(&dir, &["put", "globus.bas", "dw.floppy.yaml:A:"]);
+    let err = fails(&dir, &["convert", "globus.bas", "dw.floppy.yaml:0:"]);
     assert!(err.contains("already exists"), "{err}");
-    // Dry run.
-    ok(&dir, &["put", "ok.txt", "dw.floppy.yaml:A:", "--dry-run"]);
-    ok(&dir, &["del", "dw.floppy.yaml:A:*.BAS", "--dry-run"]);
-    // Delete of a missing file; unformatted side; bad side; serial-only options.
-    assert!(fails(&dir, &["del", "dw.floppy.yaml:A:NOPE.BAS"]).contains("not found"));
-    assert!(fails(&dir, &["put", "ok.txt", "dw.floppy.yaml:B:"]).contains("not formatted"));
-    assert!(fails(&dir, &["get", "dw.floppy.yaml:C:X"]).contains("A or B"));
+    // Dry run of del.
+    ok(&dir, &["del", "dw.floppy.yaml:0:*.BAS", "--dry-run"]);
+    // Delete of a missing file; unformatted side; bad side; put and get point to convert.
+    assert!(fails(&dir, &["del", "dw.floppy.yaml:0:NOPE.BAS"]).contains("not found"));
+    assert!(fails(&dir, &["convert", "ok.txt", "dw.floppy.yaml:1:"]).contains("not formatted"));
+    assert!(fails(&dir, &["convert", "dw.floppy.yaml:C:X"]).contains("0 or 1"));
     assert!(fails(
         &dir,
-        &["put", "ok.txt", "dw.floppy.yaml:A:", "--device", "pc1500"]
+        &["convert", "ok.txt", "dw.floppy.yaml:0:", "--device", "pc1500"]
     )
     .contains("PC-1600"));
-    assert!(fails(
-        &dir,
-        &["get", "dw.floppy.yaml:A:BIO.BAS", "--port", "/dev/null"]
-    )
-    .contains("--port"));
+    assert!(fails(&dir, &["put", "ok.txt", "dw.floppy.yaml:0:"])
+        .contains("written with convert: sde convert ok.txt dw.floppy.yaml:0:"));
+    assert!(fails(&dir, &["get", "dw.floppy.yaml:0:BIO.BAS", "out/"])
+        .contains("written with convert: sde convert dw.floppy.yaml:0:BIO.BAS out/"));
+    assert!(fails(&dir, &["put", "ok.txt", "globus.bas"]).contains("put takes one file; 2 were given"));
     assert_eq!(std::fs::read(&img).unwrap(), before);
 
     // --force replaces.
-    ok(&dir, &["put", "globus.bas", "dw.floppy.yaml:A:", "--force"]);
-    let out = ok(&dir, &["dir", "dw.floppy.yaml:A"]);
+    ok(&dir, &["convert", "globus.bas", "dw.floppy.yaml:0:", "--force"]);
+    let out = ok(&dir, &["dir", "dw.floppy.yaml:0:"]);
     assert!(
         out.contains("GLOBUS.BAS") && out.contains("59392 bytes free"),
         "{out}"
@@ -293,8 +317,8 @@ fn number_column_data_file_stays_text() {
         dir.join("ATLANTIS.PUN"),
     )
     .unwrap();
-    ok(&dir, &["put", "ATLANTIS.PUN", "formatted.floppy.yaml:A:"]);
-    let out = ok(&dir, &["dir", "formatted.floppy.yaml:A"]);
+    ok(&dir, &["convert", "ATLANTIS.PUN", "formatted.floppy.yaml:0:"]);
+    let out = ok(&dir, &["dir", "formatted.floppy.yaml:0:"]);
     assert!(
         out.contains("ATLANTIS.PUN") && out.contains("text"),
         "{out}"
@@ -302,8 +326,8 @@ fn number_column_data_file_stays_text() {
     ok(
         &dir,
         &[
-            "get",
-            "formatted.floppy.yaml:A:ATLANTIS.PUN",
+            "convert",
+            "formatted.floppy.yaml:0:ATLANTIS.PUN",
             "raw.pun",
             "--raw",
         ],
@@ -315,7 +339,7 @@ fn number_column_data_file_stays_text() {
     std::fs::create_dir(dir.join("out")).unwrap();
     let got = ok(
         &dir,
-        &["get", "formatted.floppy.yaml:A:ATLANTIS.PUN", "out"],
+        &["convert", "formatted.floppy.yaml:0:ATLANTIS.PUN", "out"],
     );
     let want = std::path::Path::new("out")
         .join("ATLANTIS.PUN")
@@ -326,14 +350,14 @@ fn number_column_data_file_stays_text() {
     ok(
         &dir,
         &[
-            "put",
+            "convert",
             "ATLANTIS.PUN",
-            "formatted.floppy.yaml:A:",
+            "formatted.floppy.yaml:0:",
             "-f",
             "binary",
         ],
     );
-    let out = ok(&dir, &["dir", "formatted.floppy.yaml:A"]);
+    let out = ok(&dir, &["dir", "formatted.floppy.yaml:0:"]);
     assert!(
         out.contains("ATLANTIS.BAS") && out.contains("BASIC"),
         "{out}"
@@ -372,20 +396,20 @@ fn ok2(dir: &Path, args: &[&str]) -> (String, String) {
 #[test]
 fn pc1403_and_pc1600_files_on_one_floppy() {
     let dir = scratch("mixed");
-    std::fs::write(dir.join("globe.bas"), "10 PSET (1,2)\n").unwrap();
+    std::fs::write(dir.join("globe.bas"), "10 PSET (1,2)\n20 PRINT TIME$\n").unwrap();
     std::fs::write(dir.join("charset.bas"), "10 A=DECI 255\n20 PRINT \"√\";A\n").unwrap();
     let (_, err) = ok2(
         &dir,
         &[
-            "put",
+            "convert",
             "globe.bas",
             "charset.bas",
-            "formatted.floppy.yaml:A:",
+            "formatted.floppy.yaml:0:",
         ],
     );
     assert!(
         err.contains(
-            "globe.bas: BASIC listing → PC-1600 (keywords: PSET) → floppy formatted.floppy.yaml:A:"
+            "globe.bas: BASIC listing → PC-1600 (keywords: PSET, TIME$) → floppy formatted.floppy.yaml:0:"
         ),
         "{err}"
     );
@@ -406,7 +430,7 @@ fn pc1403_and_pc1600_files_on_one_floppy() {
         charset.windows(3).any(|w| w == b"\"\xfc\""),
         "√ is FC on the PC-1403"
     );
-    let listing = ok(&dir, &["dir", "formatted.floppy.yaml:A"]);
+    let listing = ok(&dir, &["dir", "formatted.floppy.yaml:0:"]);
     assert!(
         listing.contains("CHARSET.BAS") && listing.contains("GLOBE.BAS"),
         "{listing}"
@@ -419,7 +443,7 @@ fn pc1403_and_pc1600_files_on_one_floppy() {
     std::fs::create_dir(dir.join("out")).unwrap();
     ok(
         &dir,
-        &["get", "formatted.floppy.yaml:A:*.BAS", "out", "--eol", "lf"],
+        &["convert", "formatted.floppy.yaml:0:*.BAS", "out", "--eol", "lf"],
     );
     assert_eq!(
         std::fs::read_to_string(dir.join("out/CHARSET.bas")).unwrap(),
@@ -430,11 +454,11 @@ fn pc1403_and_pc1600_files_on_one_floppy() {
     assert!(fails(
         &dir,
         &[
-            "put",
+            "convert",
             "-d",
             "pc1500",
             "globe.bas",
-            "formatted.floppy.yaml:A:"
+            "formatted.floppy.yaml:0:"
         ]
     )
     .contains("no disk drive"));
@@ -443,13 +467,13 @@ fn pc1403_and_pc1600_files_on_one_floppy() {
         dir.join("dep.bin"),
     )
     .unwrap();
-    assert!(fails(&dir, &["put", "dep.bin", "formatted.floppy.yaml:A:"])
+    assert!(fails(&dir, &["convert", "dep.bin", "formatted.floppy.yaml:0:"])
         .contains("the PC-1500 has no disk drive"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Files the PC-1403 ROM saved on Calc-U-1403's host drive (fixtures/pc1403/disk), taken
-/// off the folder with `get <folder>:<pattern>`.
+/// off the folder with `convert host:<folder>:<pattern>`.
 #[test]
 fn pc1403_rom_files_off_a_host_drive() {
     let dir = scratch("hd1403");
@@ -459,7 +483,7 @@ fn pc1403_rom_files_off_a_host_drive() {
         std::fs::copy(fixture_dir().join("pc1403/disk").join(f), hd.join(f)).unwrap();
     }
     std::fs::create_dir(dir.join("out")).unwrap();
-    let out = ok(&dir, &["get", "hd:*.BAS", "out", "--eol", "lf"]);
+    let out = ok(&dir, &["convert", "host:hd:*.BAS", "out", "--eol", "lf"]);
     let sep = std::path::MAIN_SEPARATOR;
     assert!(
         out.contains(&format!("CAL.BAS -> out{sep}CAL.bas"))
@@ -478,12 +502,12 @@ fn pc1403_rom_files_off_a_host_drive() {
         want.replace("REM ", "REM  ")
     );
     // -f binary keeps the SAVE file; machine code keeps its header (SAVE M) by default.
-    ok(&dir, &["get", "-f", "binary", "hd:cal.bas", "out"]);
+    ok(&dir, &["convert", "-f", "binary", "host:hd:cal.bas", "out"]);
     assert_eq!(
         std::fs::read(dir.join("out/CAL.bbas")).unwrap(),
         pc1403_fixture("disk/CAL.BAS")
     );
-    ok(&dir, &["get", "hd:AE.BIN", "out"]);
+    ok(&dir, &["convert", "host:hd:AE.BIN", "out"]);
     assert_eq!(
         std::fs::read(dir.join("out/AE.BIN")).unwrap(),
         pc1403_fixture("disk/AE.BIN")
@@ -491,7 +515,7 @@ fn pc1403_rom_files_off_a_host_drive() {
     // Text in the PC-1403's characters with -d pc1403.
     ok(
         &dir,
-        &["get", "-d", "pc1403", "--eol", "lf", "hd:D.TXT", "d.txt"],
+        &["convert", "-d", "pc1403", "--eol", "lf", "host:hd:D.TXT", "d.txt"],
     );
     assert_eq!(
         std::fs::read_to_string(dir.join("d.txt")).unwrap(),
@@ -511,7 +535,7 @@ fn pc1403_rom_files_off_a_host_drive() {
 /// sde stores what the ROM stores: a listing, its tape image and the ROM's own file give
 /// the same `SAVE` bytes; `-f ascii` gives `SAVE …,A`; machine code `SAVE M`.
 #[test]
-fn pc1403_puts_match_the_rom() {
+fn pc1403_files_stored_match_the_rom() {
     let dir = scratch("put1403");
     let hd = dir.join("hd");
     std::fs::create_dir(&hd).unwrap();
@@ -532,7 +556,7 @@ fn pc1403_puts_match_the_rom() {
         dir.join("csave.tap"),
     )
     .unwrap();
-    ok(&dir, &["put", "-d", "pc1403", "cal.bas", "csave.tap", "hd"]);
+    ok(&dir, &["convert", "-d", "pc1403", "cal.bas", "csave.tap", "host:hd:"]);
     assert_eq!(
         std::fs::read(hd.join("CAL.BAS")).unwrap(),
         pc1403_fixture("disk/CAL.BAS")
@@ -543,7 +567,7 @@ fn pc1403_puts_match_the_rom() {
     );
     ok(
         &dir,
-        &["put", "-d", "pc1403", "-f", "ascii", "cala.bas", "hd"],
+        &["convert", "-d", "pc1403", "-f", "ascii", "cala.bas", "host:hd:"],
     );
     assert_eq!(
         std::fs::read(hd.join("CALA.BAS")).unwrap(),
@@ -552,7 +576,7 @@ fn pc1403_puts_match_the_rom() {
     ok(
         &dir,
         &[
-            "put",
+            "convert",
             "-d",
             "pc1403",
             "--start-address",
@@ -560,7 +584,7 @@ fn pc1403_puts_match_the_rom() {
             "--run-address",
             "0x8102",
             "ae.bin",
-            "hd",
+            "host:hd:",
         ],
     );
     assert_eq!(
@@ -568,10 +592,95 @@ fn pc1403_puts_match_the_rom() {
         pc1403_fixture("disk/AE.BIN")
     );
     // A tape image is certain evidence: no -d needed.
-    let (_, err) = ok2(&dir, &["put", "--force", "csave.tap", "hd"]);
+    let (_, err) = ok2(&dir, &["convert", "--force", "csave.tap", "host:hd:"]);
     assert!(
-        err.contains("csave.tap: PC-1403 BASIC → PC-1403 → host drive hd"),
+        err.contains("csave.tap: PC-1403 BASIC → PC-1403 → host drive hd:"),
         "{err}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `host:` alone is the host drive of the settings: `host.ce1600f` for PC-1600 files,
+/// `host.ce140f` for PC-1403 ones; unset, the current folder; set but missing, an error.
+#[test]
+fn the_default_host_drive() {
+    let dir = scratch("defaulthost");
+    std::fs::create_dir_all(dir.join("pc1600/s3")).unwrap();
+    std::fs::create_dir_all(dir.join("pc1403")).unwrap();
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/globe.bas"), "10 PSET (1,2)\n").unwrap();
+    std::fs::write(dir.join("src/charset.bas"), "10 A=DECI 255\n").unwrap();
+    // Unset: the current folder.
+    ok(&dir, &["convert", "src/globe.bas", "host:"]);
+    assert!(dir.join("GLOBE.BAS").exists());
+    // HOME is the scratch folder, so `~` is it.
+    ok(&dir, &["config", "set", "host.ce1600f", "~/pc1600/s3"]);
+    ok(&dir, &["config", "set", "host.ce140f", "~/pc1403"]);
+    ok(&dir, &["convert", "--force", "src/globe.bas", "src/charset.bas", "host:"]);
+    assert!(dir.join("pc1600/s3/GLOBE.BAS").exists());
+    assert!(dir.join("pc1403/CHARSET.BAS").exists());
+    // dir and convert off it: -d picks the drive.
+    let listing = ok(&dir, &["dir", "-d", "pc1403", "host:"]);
+    assert!(listing.contains("CHARSET.BAS") && !listing.contains("GLOBE"), "{listing}");
+    ok(&dir, &["convert", "-d", "pc1600", "--eol", "lf", "host:GLOBE.BAS", "g.bas"]);
+    assert_eq!(std::fs::read_to_string(dir.join("g.bas")).unwrap(), "10 PSET (1,2)\n");
+    // A host drive written as a path: `~` is expanded there too; the `:` is needed.
+    let listing = ok(&dir, &["dir", "host:~/pc1600/s3:"]);
+    assert!(listing.contains("GLOBE.BAS"), "{listing}");
+    assert!(fails(&dir, &["dir", "host:~/pc1600/s3"]).contains("`:` after the folder is missing"));
+    // A setting whose folder is gone stops before anything is written.
+    std::fs::remove_dir_all(dir.join("pc1600")).unwrap();
+    let e = fails(&dir, &["convert", "--force", "src/charset.bas", "src/globe.bas", "host:"]);
+    assert!(e.contains("host.ce1600f: ~/pc1600/s3 doesn't exist"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Several inputs need a folder or a drive as the last argument; one input may name its
+/// file; a name ending in `/` is a folder that must exist.
+#[test]
+fn convert_locations_on_your_computer() {
+    let dir = scratch("locations");
+    std::fs::write(dir.join("a.bas"), "10 PRINT 1\n").unwrap();
+    std::fs::write(dir.join("b.bas"), "10 PRINT 2\n").unwrap();
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    std::fs::create_dir(dir.join("in")).unwrap();
+    std::fs::copy(dir.join("a.bas"), dir.join("in/c.bas")).unwrap();
+    // One input: to the current folder, whatever folder it is in.
+    ok(&dir, &["convert", "in/c.bas"]);
+    assert!(dir.join("c.bbas").exists() && !dir.join("in/c.bbas").exists());
+    ok(&dir, &["convert", "a.bas", "b.bas", "sub"]);
+    assert!(dir.join("sub/a.bbas").exists() && dir.join("sub/b.bbas").exists());
+    let e = fails(&dir, &["convert", "a.bas", "b.bas", "out.bbas"]);
+    assert!(e.contains("not a folder"), "{e}");
+    // A name ending in `/` is a folder, made if it isn't there.
+    ok(&dir, &["convert", "a.bas", "new/"]);
+    assert!(dir.join("new/a.bbas").exists());
+    ok(&dir, &["convert", "a.bas", "sub/one.bbas"]);
+    assert!(dir.join("sub/one.bbas").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A text file has two forms: on your computer and on a disk. convert turns the disk form
+/// into yours, refuses yours alone, and asks when it can't tell text from bytes.
+#[test]
+fn text_in_two_forms() {
+    let dir = scratch("text");
+    std::fs::create_dir(dir.join("in")).unwrap();
+    std::fs::write(dir.join("in/EOFT4.DAT"), b" 0.\r\n 1.\r\n 2.\r\n\x1A").unwrap();
+    ok(&dir, &["convert", "--eol", "lf", "in/EOFT4.DAT"]);
+    assert_eq!(std::fs::read(dir.join("EOFT4.DAT")).unwrap(), b" 0.\n 1.\n 2.\n");
+    let e = fails(&dir, &["convert", "EOFT4.DAT"]);
+    assert!(e.contains("already text in your computer's form"), "{e}");
+    // And back onto a host drive as the PC-1600 wrote it.
+    std::fs::create_dir(dir.join("hd")).unwrap();
+    ok(&dir, &["convert", "-d", "pc1600", "EOFT4.DAT", "host:hd:"]);
+    assert_eq!(std::fs::read(dir.join("hd/EOFT4.DAT")).unwrap(), b" 0.\r\n 1.\r\n 2.\r\n\x1A");
+    // CP437 bytes with line ends, no 1A: text or bytes?
+    std::fs::write(dir.join("in/x.dat"), b"A\x84\r\nB\r\n").unwrap();
+    let e = fails(&dir, &["convert", "in/x.dat"]);
+    assert!(e.contains("could be text or bytes without a header: give -f ascii or -f binary"), "{e}");
+    ok(&dir, &["convert", "-f", "ascii", "--eol", "lf", "in/x.dat"]);
+    assert_eq!(std::fs::read_to_string(dir.join("x.dat")).unwrap(), "Aä\nB\n");
+    assert!(fails(&dir, &["convert", "-f", "binary", "in/x.dat", "y.dat"]).contains("--start-address"));
     let _ = std::fs::remove_dir_all(&dir);
 }

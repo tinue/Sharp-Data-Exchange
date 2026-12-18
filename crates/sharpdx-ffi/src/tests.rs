@@ -1126,6 +1126,43 @@ fn pc1403_tokenize_detokenize_and_tape_image() {
 }
 
 #[test]
+fn pc1360_tokenize_detokenize_and_tape_image() {
+    let src = fixture("pc1360/program.bas");
+    let ram = fixture("pc1360/program.ram.bin");
+    // Bare: the program area's lines, as the PC-1360 ROM stores them (no FF markers).
+    let bare = ffi_tokenize(SdeDevice::Pc1360, 0, None, &src);
+    assert_eq!(bare, &ram[1..ram.len() - 1]);
+    // With the header: a PC-1360 CSAVE tape image (ID 72).
+    let tap = ffi_tokenize(SdeDevice::Pc1360, 1, Some("prog"), &src);
+    assert_eq!((tap[0], file_kind(&tap).as_str()), (0x72, "basic-pc1360"));
+    assert_eq!(ffi_payload(&tap).unwrap(), bare);
+    // The tape image names its computer, whatever device is passed; the bare lines need it.
+    let listing = ffi_detokenize(SdeDevice::Pc1403, &tap);
+    assert_eq!(ffi_detokenize(SdeDevice::Pc1360, &bare), listing);
+    assert_eq!(ffi_detokenize(SdeDevice::Pc1360k, &ram), listing);
+    assert!(
+        listing.starts_with("10 REMPC-1360 TEST\n20 CLEAR:DIM A$(10)*16\n"),
+        "{listing}"
+    );
+    let mut kind = SdeContent::Unknown;
+    assert_eq!(
+        unsafe { sde_detect(tap.as_ptr(), tap.len(), &mut kind) },
+        SDE_OK
+    );
+    assert!(matches!(kind, SdeContent::Pc1360Basic));
+    // The kanji words are tokens only for the PC-1360K.
+    let k = b"10 A=KLEN(\"X\")\n";
+    assert_eq!(
+        &ffi_tokenize(SdeDevice::Pc1360k, 0, None, k)[5..7],
+        &[0xFE, 0xD3]
+    );
+    assert_eq!(
+        &ffi_tokenize(SdeDevice::Pc1360, 0, None, k)[5..8],
+        &[b'K', 0xFE, 0xD2]
+    );
+}
+
+#[test]
 fn pc1403_tape_image_info() {
     let tap = fixture("pc1403/tap/CHRONO.tap");
     let mut t: SdeTapeImage = unsafe { std::mem::zeroed() };

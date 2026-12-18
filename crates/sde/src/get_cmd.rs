@@ -46,7 +46,8 @@ pub struct Outcome {
 }
 
 pub fn run_get(opts: &GetOptions) -> Result<String> {
-    if opts.raw && opts.output_file.is_none() {
+    let dest = crate::paths::Dest::of(opts.output_file.as_deref())?;
+    if opts.raw && dest.is_dir() {
         bail!("--raw requires an explicit output file");
     }
 
@@ -91,7 +92,8 @@ fn write_received_tape(
     let device = opts.device.to_registry_device();
     let files = crate::wav_cmd::tape_files_from(raw, "unnamed", device, None, None, tape)?;
     let header = header::find(raw);
-    let path = resolve_output_path(opts.output_file.as_deref(), header.as_ref(), "wav");
+    let dest = crate::paths::Dest::of(opts.output_file.as_deref())?;
+    let path = resolve_output_path(&dest, header.as_ref(), "wav");
     crate::wav_cmd::write_tape(
         &files,
         std::path::Path::new(&path),
@@ -188,7 +190,8 @@ fn process_normal(raw: &[u8], opts: &GetOptions) -> Result<Outcome> {
     }
     let content = extracted.content;
     let bytes = extracted.bytes;
-    let path = resolve_output_path(opts.output_file.as_deref(), header.as_ref(), extracted.ext);
+    let dest = crate::paths::Dest::of(opts.output_file.as_deref())?;
+    let path = resolve_output_path(&dest, header.as_ref(), extracted.ext);
 
     Ok(Outcome {
         path,
@@ -197,22 +200,23 @@ fn process_normal(raw: &[u8], opts: &GetOptions) -> Result<Outcome> {
     })
 }
 
-/// The output file name: the given one, else the header's, else `unnamed`; `ext` is
-/// appended when the name has none.
-fn resolve_output_path(given: Option<&str>, header: Option<&ParsedHeader>, ext: &str) -> String {
-    if let Some(name) = given {
-        return filename::append_ext_if_missing(name, ext);
+/// The output file name: the given file, else in the folder the header's name, else
+/// `unnamed`; `ext` is appended when the name has none.
+fn resolve_output_path(dest: &crate::paths::Dest, header: Option<&ParsedHeader>, ext: &str) -> String {
+    if let crate::paths::Dest::File(_) = dest {
+        return dest.path("", ext).to_string_lossy().into_owned();
     }
     let derived = header
         .and_then(|h| h.filename.clone())
         .filter(|n| !n.trim().is_empty());
-    match derived {
+    let name = match derived {
         Some(name) => filename::append_ext_if_missing(&name, ext),
         None => {
             eprintln!("WARNING: No filename provided on command line or in header, saving to unnamed.{ext}");
             format!("unnamed.{ext}")
         }
-    }
+    };
+    dest.path(&name, ext).to_string_lossy().into_owned()
 }
 
 #[cfg(test)]
@@ -294,7 +298,7 @@ mod tests {
 
     #[test]
     fn output_filename_falls_back_to_unnamed_without_header_filename() {
-        let path = resolve_output_path(None, None, "bin");
+        let path = resolve_output_path(&crate::paths::Dest::Dir(".".into()), None, "bin");
         assert_eq!(path, "unnamed.bin");
     }
 
@@ -310,13 +314,13 @@ mod tests {
             run_addr: 0,
             filename: Some("MYPROG".to_string()),
         };
-        let path = resolve_output_path(None, Some(&h), "bas");
+        let path = resolve_output_path(&crate::paths::Dest::Dir(".".into()), Some(&h), "bas");
         assert_eq!(path, "MYPROG.bas");
     }
 
     #[test]
     fn output_filename_cli_arg_wins_and_keeps_existing_extension() {
-        let path = resolve_output_path(Some("out.txt"), None, "bas");
+        let path = resolve_output_path(&crate::paths::Dest::File("out.txt".into()), None, "bas");
         assert_eq!(path, "out.txt");
     }
 

@@ -47,10 +47,11 @@ impl Side {
         }
     }
 
+    /// `0` or `1`; the older `A` and `B` (either case) are still read.
     pub fn from_str_ci(s: &str) -> Option<Side> {
         match s {
-            "A" | "a" => Some(Side::A),
-            "B" | "b" => Some(Side::B),
+            "0" | "A" | "a" => Some(Side::A),
+            "1" | "B" | "b" => Some(Side::B),
             _ => None,
         }
     }
@@ -69,8 +70,8 @@ impl Side {
 impl std::fmt::Display for Side {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Side::A => "A",
-            Side::B => "B",
+            Side::A => "0",
+            Side::B => "1",
         })
     }
 }
@@ -86,7 +87,7 @@ pub struct FloppyImage {
     pub is_template: bool,
     /// `saved:` timestamp as read (ISO-8601 UTC), if present.
     pub saved: Option<String>,
-    /// Side A and side B, [`SIDE_SIZE`] bytes each.
+    /// Side 0 and side 1, [`SIDE_SIZE`] bytes each.
     pub sides: [Vec<u8>; 2],
 }
 
@@ -133,6 +134,7 @@ pub fn parse(text: &str) -> Result<FloppyImage> {
             "description",
             "insert-notice",
             "template",
+            "menu-sort",
             "saved",
             "sides",
         ])?;
@@ -150,6 +152,13 @@ pub fn parse(text: &str) -> Result<FloppyImage> {
         Some("true") => true,
         Some(v) => bail!("'template' must be true or false, not {v:?}"),
     };
+    // A bundled template's place in the emulator's picker: checked, not kept, as Calc-U's
+    // own writer never writes it.
+    if let Some(v) = root.scalar("menu-sort")? {
+        if parse_int(&v).is_none() {
+            bail!("'menu-sort' is not an integer: {v:?}");
+        }
+    }
     let saved = root.scalar("saved")?;
 
     let sides = root
@@ -795,6 +804,11 @@ mod tests {
         assert_eq!((img.sides[0][0xFFFF], img.sides[1][0]), (1, 0));
         let again = format_with_saved(&img, "2026-01-01T00:00:00Z").unwrap();
         assert_eq!(again, v3.replace("Calc-U-1403", "Sharp-Data-Exchange"));
+        // `menu-sort` (a bundled template's place in the picker) is read and not written.
+        let sorted = v3.replace("template: true\n", "template: true\nmenu-sort: 20\n");
+        assert_eq!(parse(&sorted).unwrap(), img);
+        let bad = sorted.replace("menu-sort: 20", "menu-sort: x");
+        assert!(format!("{:#}", parse(&bad).unwrap_err()).contains("'menu-sort'"));
         let v2 = format!("format: ce1600f-floppy\nformat-version: 2\n{body}");
         assert_eq!(parse(&v2).unwrap(), img);
         assert!(format!(

@@ -35,13 +35,28 @@
 //!   `LOAD` and `CHAIN`, and no `EF` table (`PC1401_SET`).
 //! * Characters: 20–5F, `5C` shown as `¥` (`\` is read as `¥` as well), and `π` and `√`
 //!   (FB, FC); no lower case, so lower case in a string or after `REM` is refused.
+//!
+//! The PC-1421 ([`Dialect::Pc1421`]) is a PC-1401 with financial BASIC (checked against its
+//! ROM, `tests/fixtures/pc1421/README.md`):
+//!
+//! * Keywords: `PC1421_SET`, one byte each; `EF` is `FV`, not a prefix.
+//! * `n` and `i`, the number of periods and the interest rate, are variables stored as the
+//!   single bytes 6E and 69 (its keys n and i). In a listing, a lower-case `n` or `i` that
+//!   stands alone (no letter right before or after it) is one of them; `N` and `I`, and
+//!   lower case within a word (`print`), are letters as on the other machines. They are
+//!   listed like keywords, with a space between them and a letter.
+//! * `DAYSI` and `DAYSII` end in the Roman numerals Ⅰ and Ⅱ (7B, 7C), which its printer
+//!   prints; a listing writes them with the letter I (`DAYSⅠ`, `DAYSⅡ` are read too).
+//!   On the machine they come from their keys: its own letters D A Y S I stay letters.
+//! * Characters: those of the PC-1401 without `π` (its keyboard has none), and `n`, `i`,
+//!   `Ⅰ`, `Ⅱ`.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use anyhow::{bail, Result};
 
-use crate::keywords::{Keyword, Kind, PC1401_SET, PC1403_SET};
+use crate::keywords::{Keyword, Kind};
 use crate::registry::Device;
 
 /// Which machine's BASIC: the keywords and characters it has.
@@ -51,6 +66,8 @@ pub enum Dialect {
     Pc1403,
     /// PC-1401 / PC-1402.
     Pc1401,
+    /// PC-1421: the PC-1401 with financial BASIC.
+    Pc1421,
 }
 
 impl Dialect {
@@ -59,52 +76,51 @@ impl Dialect {
         match device {
             Device::Pc1403 => Some(Dialect::Pc1403),
             Device::Pc1401 => Some(Dialect::Pc1401),
-            Device::Pc1500 | Device::Pc1600 => None,
+            Device::Pc1421 => Some(Dialect::Pc1421),
+            Device::Pc1500 | Device::Pc1600 | Device::Pc1360 | Device::Pc1360K => None,
         }
     }
 
-    /// The machine's name in messages: `PC-1403` or `PC-1401`.
+    fn device(self) -> Device {
+        match self {
+            Dialect::Pc1403 => Device::Pc1403,
+            Dialect::Pc1401 => Device::Pc1401,
+            Dialect::Pc1421 => Device::Pc1421,
+        }
+    }
+
+    /// The machine's name in messages: `PC-1403`.
     pub fn name(self) -> &'static str {
-        match self {
-            Dialect::Pc1403 => "PC-1403",
-            Dialect::Pc1401 => "PC-1401",
-        }
+        crate::decide::computer_name(self.device())
     }
 
-    fn keywords(self) -> &'static [Keyword] {
+    /// The characters outside the ASCII range the machine shows.
+    fn extra_chars(self) -> &'static [(u8, char)] {
         match self {
-            Dialect::Pc1403 => PC1403_SET,
-            Dialect::Pc1401 => PC1401_SET,
+            Dialect::Pc1403 => &HIGH_CHARS,
+            Dialect::Pc1401 => &PC1401_HIGH_CHARS,
+            Dialect::Pc1421 => &PC1421_CHARS,
         }
     }
 
     /// The byte this machine stores for `c`, or `None` if it has no such character.
     pub fn char_to_byte(self, c: char) -> Option<u8> {
-        match self {
-            Dialect::Pc1403 => char_to_byte(c),
-            Dialect::Pc1401 => match c {
-                '¥' | '\\' => Some(YEN),
-                ' '..='_' => Some(c as u8),
-                _ => PC1401_HIGH_CHARS
-                    .iter()
-                    .find(|&&(_, ch)| ch == c)
-                    .map(|&(b, _)| b),
-            },
+        match (self, c) {
+            (Dialect::Pc1403, ' '..='~') => Some(c as u8),
+            (Dialect::Pc1401 | Dialect::Pc1421, '¥') => Some(YEN),
+            (_, ' '..='_') => Some(c as u8),
+            _ => self.extra_chars().iter().find(|&&(_, ch)| ch == c).map(|&(b, _)| b),
         }
     }
 
-    /// The character this machine shows for byte `b` outside the tokens, or `None`.
+    /// The character this machine shows for byte `b` of a string, `REM` text or a non-token
+    /// position, or `None`.
     pub fn byte_to_char(self, b: u8) -> Option<char> {
-        match self {
-            Dialect::Pc1403 => byte_to_char(b),
-            Dialect::Pc1401 => match b {
-                YEN => Some('¥'),
-                0x20..=0x5F => Some(b as char),
-                _ => PC1401_HIGH_CHARS
-                    .iter()
-                    .find(|&&(x, _)| x == b)
-                    .map(|&(_, c)| c),
-            },
+        match (self, b) {
+            (Dialect::Pc1403, 0x20..=0x7E) => Some(b as char),
+            (Dialect::Pc1401 | Dialect::Pc1421, YEN) => Some('¥'),
+            (_, 0x20..=0x5F) => Some(b as char),
+            _ => self.extra_chars().iter().find(|&&(x, _)| x == b).map(|&(_, c)| c),
         }
     }
 }
@@ -118,7 +134,7 @@ pub const EF_PREFIX: u8 = 0xEF;
 pub const END_MARKER: u8 = 0xFF;
 /// The `REM` token: the rest of the line is stored as typed.
 const REM: u8 = 0xD7;
-const CR: u8 = 0x0D;
+pub(crate) const CR: u8 = 0x0D;
 /// The length byte counts the body and the `0D`.
 const MAX_BODY: usize = 254;
 
@@ -136,24 +152,30 @@ const HIGH_CHARS: [(u8, char); 8] = [
 
 /// The PC-1401's characters above 5F: π and √.
 const PC1401_HIGH_CHARS: [(u8, char); 2] = [(0xFB, 'π'), (0xFC, '√')];
+/// The PC-1421's characters outside 20–5F: `n`, `i` (the financial variables), the Roman
+/// numerals of `DAYSI` and `DAYSII`, and √.
+const PC1421_CHARS: [(u8, char); 5] = [
+    (FIN_N, 'n'),
+    (FIN_I, 'i'),
+    (0x7B, 'Ⅰ'),
+    (0x7C, 'Ⅱ'),
+    (0xFC, '√'),
+];
+/// The PC-1421's financial variables `n` and `i`.
+const FIN_N: u8 = 0x6E;
+const FIN_I: u8 = 0x69;
 /// The PC-1401 shows `5C` as the yen sign.
 const YEN: u8 = 0x5C;
 
 /// The byte the PC-1403 stores for `c`, or `None` if it has no such character.
 pub fn char_to_byte(c: char) -> Option<u8> {
-    match c {
-        ' '..='~' => Some(c as u8),
-        _ => HIGH_CHARS.iter().find(|&&(_, ch)| ch == c).map(|&(b, _)| b),
-    }
+    Dialect::Pc1403.char_to_byte(c)
 }
 
 /// The character for byte `b` of a string, `REM` text or a non-token position, or `None`
 /// if the PC-1403 shows none (00–1F, 7F, 80–F4 outside the tokens, FD–FF).
 pub fn byte_to_char(b: u8) -> Option<char> {
-    match b {
-        0x20..=0x7E => Some(b as char),
-        _ => HIGH_CHARS.iter().find(|&&(x, _)| x == b).map(|&(_, c)| c),
-    }
+    Dialect::Pc1403.byte_to_char(b)
 }
 
 struct Tables {
@@ -169,9 +191,11 @@ fn tables(dialect: Dialect) -> &'static Tables {
     use std::sync::OnceLock;
     static PC1403: OnceLock<Tables> = OnceLock::new();
     static PC1401: OnceLock<Tables> = OnceLock::new();
+    static PC1421: OnceLock<Tables> = OnceLock::new();
     let cell = match dialect {
         Dialect::Pc1403 => &PC1403,
         Dialect::Pc1401 => &PC1401,
+        Dialect::Pc1421 => &PC1421,
     };
     cell.get_or_init(|| {
         let mut t = Tables {
@@ -181,7 +205,7 @@ fn tables(dialect: Dialect) -> &'static Tables {
         };
         // The set lists the main table first, then the EF table (PC-1403 only), each in
         // ROM order.
-        for kw in dialect.keywords() {
+        for kw in dialect.device().keyword_set() {
             let first = kw.name.as_bytes()[0];
             assert!(
                 first.is_ascii_uppercase(),
@@ -214,7 +238,7 @@ fn match_keyword(dialect: Dialect, text: &[char]) -> Option<(&'static Keyword, u
         return None;
     }
     'entries: for &kw in &tables(dialect).by_letter[(first as u8 - b'A') as usize] {
-        let name = kw.name.as_bytes();
+        let name: Vec<char> = rom_name(dialect, kw).chars().collect();
         let (mut j, mut k) = (0usize, 0usize);
         loop {
             if k == name.len() {
@@ -226,9 +250,22 @@ fn match_keyword(dialect: Dialect, text: &[char]) -> Option<(&'static Keyword, u
             let Some(&c) = text.get(j) else {
                 continue 'entries;
             };
-            if c.to_ascii_uppercase() as u32 == name[k] as u32 {
+            let upper = c.to_ascii_uppercase();
+            if upper == name[k] {
                 k += 1;
                 j += 1;
+            } else if name[k] == 'Ⅰ' && upper == 'I' && !is_letter_at(text, j + 1) {
+                // DAYSI's numeral written as the letter I, which ends the word (`DAYSII` is
+                // DAYSII's, `DAYSINTE` letters and `SINTE`, as the machine stores them).
+                k += 1;
+                j += 1;
+            } else if name[k] == 'Ⅱ'
+                && upper == 'I'
+                && text.get(j + 1).is_some_and(|n| n.eq_ignore_ascii_case(&'I'))
+                && !is_letter_at(text, j + 2)
+            {
+                k += 1;
+                j += 2;
             } else if c == '.' && k > 0 {
                 return Some((kw, j + 1));
             } else {
@@ -239,7 +276,29 @@ fn match_keyword(dialect: Dialect, text: &[char]) -> Option<(&'static Keyword, u
     None
 }
 
-fn is_blank(c: char) -> bool {
+/// A keyword's name as the machine's table holds it: the PC-1421's `DAYSI` and `DAYSII` end
+/// in the Roman numerals 7B and 7C.
+fn rom_name(dialect: Dialect, kw: &Keyword) -> &'static str {
+    match (dialect, kw.code) {
+        (Dialect::Pc1421, 0xBE) => "DAYSⅠ",
+        (Dialect::Pc1421, 0xBF) => "DAYSⅡ",
+        _ => kw.name,
+    }
+}
+
+/// A PC-1421 `n` or `i` at `chars[i]`: lower case, with no letter right before or after it.
+fn is_fin_var(dialect: Dialect, chars: &[char], i: usize) -> bool {
+    dialect == Dialect::Pc1421
+        && matches!(chars[i], 'n' | 'i')
+        && !(i > 0 && chars[i - 1].is_ascii_alphabetic())
+        && !chars.get(i + 1).is_some_and(|c| c.is_ascii_alphabetic())
+}
+
+fn is_letter_at(text: &[char], j: usize) -> bool {
+    text.get(j).is_some_and(char::is_ascii_alphabetic)
+}
+
+pub(crate) fn is_blank(c: char) -> bool {
     c == ' ' || c == '\t'
 }
 
@@ -315,7 +374,7 @@ fn bad_char(dialect: Dialect, line: usize, col: usize, c: char) -> anyhow::Error
 
 /// The line number (digits, spaces between them skipped) and where the body starts (after
 /// one optional `:`).
-fn line_number(chars: &[char]) -> (u32, usize) {
+pub(crate) fn line_number(chars: &[char]) -> (u32, usize) {
     let mut number: u32 = 0;
     let mut i = 0;
     while i < chars.len() {
@@ -365,6 +424,10 @@ fn scan_body(dialect: Dialect, chars: &[char]) -> Result<Vec<u8>, (usize, char)>
                 state = State::String;
                 i += 1;
             }
+            State::Normal if is_fin_var(dialect, chars, i) => {
+                out.push(if c == 'n' { FIN_N } else { FIN_I });
+                i += 1;
+            }
             State::Normal if c.is_ascii_alphabetic() => match match_keyword(dialect, &chars[i..]) {
                 Some((kw, used)) => {
                     kw.write_to(&mut out);
@@ -406,12 +469,12 @@ impl std::fmt::Display for Line {
 }
 
 /// A stored line: its number and body without the `0D`.
-type RawLine<'a> = (u16, &'a [u8]);
+pub(crate) type RawLine<'a> = (u16, &'a [u8]);
 
 /// The lines of a program area from `pos` (line number, length byte, body ending in
 /// `0D`): each line's number and body without the `0D`, and where they stop (at the end,
 /// or at an `FF` where a line would start).
-fn split_lines(data: &[u8], mut pos: usize) -> Result<(Vec<RawLine<'_>>, usize)> {
+pub(crate) fn split_lines(data: &[u8], mut pos: usize) -> Result<(Vec<RawLine<'_>>, usize)> {
     let mut lines = Vec::new();
     while pos < data.len() && data[pos] != END_MARKER {
         if pos + 3 > data.len() {
@@ -530,6 +593,18 @@ fn detokenize_body(dialect: Dialect, body: &[u8]) -> Result<String> {
                         bail!("byte EF at offset {i} is not followed by a known second-table token")
                     }
                 }
+            }
+            FIN_N | FIN_I if dialect == Dialect::Pc1421 => {
+                // Listed like a keyword: a letter beside it would join it into a word.
+                if s.chars().last().is_some_and(|c| c.is_ascii_alphanumeric() || c == '$') {
+                    s.push(' ');
+                }
+                s.push(b as char);
+                if body.get(i + 1).is_some_and(|n| n.is_ascii_alphanumeric() || *n == b'.') {
+                    s.push(' ');
+                }
+                i += 1;
+                continue;
             }
             _ => match t.main[b as usize] {
                 Some(kw) => (kw, 1),
@@ -700,5 +775,26 @@ mod tests {
         assert!(detokenize(&[0, 10, 2, b'A', b'B']).is_err());
         assert!(detokenize(&[0, 10, 2, 0xEF, 13]).is_err());
         assert!(detokenize(&[0, 10, 2, 0x01, 13]).is_err());
+    }
+
+    /// The Abbrev column follows from the table order: for every keyword, the shortest
+    /// prefix `p` such that `p.` tokenizes to that keyword (the name if there is none).
+    #[test]
+    fn abbrevs_follow_table_order() {
+        for dialect in [Dialect::Pc1403, Dialect::Pc1401] {
+            for kw in dialect.device().keyword_set() {
+                let name: Vec<char> = kw.name.chars().collect();
+                let derived = (1..name.len())
+                    .map(|n| &name[..n])
+                    .find(|p| {
+                        let text: Vec<char> = p.iter().copied().chain(['.']).collect();
+                        match_keyword(dialect, &text).is_some_and(|(hit, used)| {
+                            hit.code == kw.code && hit.len == kw.len && used == text.len()
+                        })
+                    })
+                    .map_or(kw.name.to_string(), |p| p.iter().collect());
+                assert_eq!(kw.abbrev, derived, "{} {}", dialect.name(), kw.name);
+            }
+        }
     }
 }

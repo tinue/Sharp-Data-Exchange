@@ -130,16 +130,18 @@ int32_t sde_convert(SdeDevice device, const char *name,
 
 * **`sde_tokenize`** — ASCII BASIC → tokenized payload. `with_header != 0`
   prepends the serial header (CE-158 for `SDE_DEVICE_PC1500`, PC-1600 header for
-  `SDE_DEVICE_PC1600`); for `SDE_DEVICE_PC1403` and `SDE_DEVICE_PC1401` it writes a
-  PC-1403 tape image (see [PC-1403](#pc-1403)). Fails if the input is not ASCII BASIC. `segment_marker`
+  `SDE_DEVICE_PC1600`); for `SDE_DEVICE_PC1403`, `SDE_DEVICE_PC1401` and `SDE_DEVICE_PC1421` it writes a
+  PC-1403 tape image (see [PC-1403](#pc-1403)), for `SDE_DEVICE_PC1360` and
+  `SDE_DEVICE_PC1360K` a PC-1360 one (`CSAVE` ID 72). Fails if the input is not ASCII BASIC. `segment_marker`
   picks how a `#SEGMENT` line is stored: `SDE_SEGMENT_MARKER_WIRE` (`FF 00 00`, what
   `SAVE "COM1:"` sends) or `SDE_SEGMENT_MARKER_MEMORY` (the bare `FF` the ROM keeps in
   its program area — for poking a program straight into RAM).
 * **`sde_detokenize`** — tokenized bytes → ASCII BASIC (UTF-8). A CE-158 /
-  PC-1600 header or a PC-1403 tape image is detected automatically and the device is
-  then taken *from the header* (a tape image does not say whether a PC-1403 or a PC-1401
-  wrote it: `SDE_DEVICE_PC1401` reads it with the PC-1401's keywords, any other device
-  with the PC-1403's); a bare headerless payload is decoded with the `device` argument.
+  PC-1600 header or a PC-1403 or PC-1360 tape image is detected automatically and the
+  device is then taken *from the header* (a PC-1360 program has its own tape IDs, 72 and
+  73; a PC-1403 tape image does not say whether a PC-1403, PC-1401 or PC-1421 wrote it:
+  `SDE_DEVICE_PC1401` reads it with the PC-1401's keywords, `SDE_DEVICE_PC1421` with the
+  PC-1421's, any other device with the PC-1403's); a bare headerless payload is decoded with the `device` argument.
 * **`sde_convert`** — content-driven, mirrors the CLI: it inspects the input and
   picks the direction. `out_kind` (may be `NULL`) receives the detected input
   kind. This is the entry point most embedders want.
@@ -156,8 +158,12 @@ int32_t sde_convert(SdeDevice device, const char *name,
   password, start address. See [PC-1403](#pc-1403).
 
 `SdeDevice` is `SDE_DEVICE_PC1500` (0), `SDE_DEVICE_PC1600` (1), `SDE_DEVICE_PC1403`
-(2) or `SDE_DEVICE_PC1401` (3, also the PC-1402). `SdeContent` is `UNKNOWN` / `ASCII_BASIC` / `CE158_BASIC` / `PC1600_BASIC` / `TEXT`
-(plain text that is not a BASIC listing) / `PC1403_BASIC` (5, a PC-1403 tape image).
+(2), `SDE_DEVICE_PC1401` (3, also the PC-1402), `SDE_DEVICE_PC1360` (4, also the PC-1365) or
+`SDE_DEVICE_PC1360K` (5, the PC-1360K and PC-1365K: their tokenizer also knows the kanji
+keywords) or `SDE_DEVICE_PC1421` (6, the PC-1421: its financial keywords, `n` and `i` as the
+bytes `6E` and `69`). `SdeContent` is `UNKNOWN` / `ASCII_BASIC` / `CE158_BASIC` / `PC1600_BASIC` / `TEXT`
+(plain text that is not a BASIC listing) / `PC1403_BASIC` (5, a PC-1403 tape image) /
+`PC1360_BASIC` (6, a PC-1360 tape image or disk file).
 
 ### File kind (program loaders)
 
@@ -171,9 +177,10 @@ be added:
 | `basic-pc1500` | tokenized BASIC behind a CE-158 header |
 | `basic-pc1600` | tokenized BASIC behind a PC-1600 header |
 | `basic-pc1403` | tokenized PC-1403 BASIC in a tape image (`.tap`, `CSAVE`) |
+| `basic-pc1360` | tokenized PC-1360 BASIC in a tape image (`.tap`, `CSAVE`, ID 72 or 73) |
 | `ml-lh5801` | machine code behind a CE-158 header |
 | `ml-z80` | machine code behind a PC-1600 header |
-| `ml-sc61860` | SC61860 machine code in a PC-1403 tape image (`.tap`, `CSAVE M`) |
+| `ml-sc61860` | SC61860 machine code in a PC-1403 tape image (`.tap`, `CSAVE M`; the PC-1360 writes the same) |
 | `data-pc1403` | variables saved by `PRINT#` in a PC-1403 tape image (`.tap`) |
 | `raw-lh5801` / `raw-z80` | headerless binary whose code looks like that CPU's (a **heuristic guess**) |
 | `raw` | headerless binary, CPU not recognized |
@@ -182,6 +189,7 @@ be added:
 | `text` | plain text |
 | `empty` | nothing (`in_len == 0`; `in` may then be `NULL`) |
 | `wav-pc1500` / `wav-pc1600` / `wav-pc1403` | a cassette WAV with PC-1500 (CE-150) / PC-1600 (CE-1600P) / PC-1403 (CE-126P) files |
+| `wav-pc1360` | a cassette WAV whose first file is PC-1360 BASIC (its `CSAVE M` and `PRINT#` files are `wav-pc1403`) |
 | `wav` | a WAV file with no decodable tape on it |
 | `damaged` | a file with a fatal problem (below) |
 
@@ -364,7 +372,7 @@ int32_t sde_disk_format(uint8_t *side, size_t side_len);
 ```
 
 The caller owns the container — for Calc-U, the in-memory disk image — and passes
-**one side** of it: `SDE_DISK_SIDE_SIZE` (65536) bytes, side A at offset 0 and side B at
+**one side** of it: `SDE_DISK_SIDE_SIZE` (65536) bytes, side 0 at offset 0 and side 1 at
 offset 65536 of the 128 KB image. The library never sees the `.floppy.yaml` file.
 The calls that write change the buffer in place, and only on success. The CE-140F
 (PC-1403) takes the same disk: the layout's 62 464 bytes and 48 files per side are its.

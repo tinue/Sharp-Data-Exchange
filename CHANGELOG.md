@@ -6,6 +6,24 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-18
+- **Formats Manual** (`docs/formats.md`): how the PC-1500, PC-1600 and PC-1403 write a program to tape, serial and
+  floppy (headers, checksums, the ROMs' own bytes), and how Sharp-Data-Exchange converts between its files.
+- **Tape images for the PC-1500 and PC-1600:** `convert -f tap` writes the `.tap` of any program or WAV (all three
+  machines), and a PocketTools PC-1500 or PC-1600 `.tap` converts, plays, goes onto a disk and shows in `info` as its WAV does.
+- **PC-1360, PC-1365 and their K models** (`-d pc1360`, `pc1360k`, `pc1365`, `pc1365k`): tokenizing, tape images, WAVs,
+  CE-140F disk files and autodetection as for the PC-1403, byte for byte as its ROM writes them; `SDE_DEVICE_PC1360`.
+- **`put` and `get` only talk to the pocket computer; `convert` writes floppy sides (`0`, `1`) and host drives
+  (`host:<folder>:`, `host:`).** PC-1403/1360 machine code becomes `.ce140f.bin` with its run address; `--clean` is gone.
+- **PC-1401, PC-1402 and PC-1421** (`-d pc1401`, `pc1402`, `pc1421`): tokenizing as their ROMs do, the PC-1421's
+  financial keywords, `n` and `i` included, and autodetection; `SDE_DEVICE_PC1421`.
+- **Settings for one computer** (`pc1600.format`) also count when `put` or `get` finds the computer itself, without `-d`.
+- **A link the computer doesn't have** (`link = serial` and a PC-1403) is an error; `convert hello` reads `hello`, no
+  longer `hello.bas`.
+- **`pc1500a` is only another name for `pc1500`**, as `pc1402` is for `pc1401`: `pc1500a.port` and the like are refused
+  with the name to use (in `~/.sderc`: a warning, and the line is ignored).
+- **Floppy images with `menu-sort`**, as the current emulators' bundled disks have it, are read again.
+
 ## [1.0.0] - 2026-12-14
 - **First stable release:** the C ABI and the Rust API stay compatible within a major version (library.md, *Versioning
   and ABI stability*). `sde` and the library themselves are unchanged against 0.9.5.
@@ -116,7 +134,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [0.1.0] - 2026-09-08
 - First version: `sde convert` tokenizes and de-tokenizes PC-1500 / PC-1600 BASIC; the C library `libsharpdx`.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.5...v1.0.0
 [0.9.5]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.3...v0.9.4

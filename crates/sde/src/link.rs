@@ -9,35 +9,7 @@ use sharpdx::config::{Config, CE158EMUL_SOCKET_FILENAME, PC1600EMUL_SOCKET_FILEN
 use sharpdx::decide::{computer_key, computer_name, Clue, COMPUTERS};
 use sharpdx::registry::Device;
 
-/// A way to reach a pocket computer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Link {
-    /// A USB serial port (CE-158X, FTDI cable).
-    Serial,
-    /// Calc-U-1600's serial socket.
-    Emulator,
-    /// The cassette interface, through the audio output.
-    Audio,
-}
-
-impl Link {
-    pub fn key(self) -> &'static str {
-        match self {
-            Link::Serial => "serial",
-            Link::Emulator => "emulator",
-            Link::Audio => "audio",
-        }
-    }
-
-    pub(crate) fn from_key(k: &str) -> Option<Link> {
-        Some(match k {
-            "serial" => Link::Serial,
-            "emulator" => Link::Emulator,
-            "audio" => Link::Audio,
-            _ => return None,
-        })
-    }
-}
+pub use sharpdx::registry::Link;
 
 /// What is connected right now.
 pub trait Probe {
@@ -49,15 +21,29 @@ pub trait Probe {
     fn audio_devices(&self, inputs: bool) -> Result<Vec<(String, bool)>>;
 }
 
-/// The links of `d` in order: the setting `link` for it, else the built-in list.
+/// The links of `d` in order: those of the setting `link` that it has, else the built-in
+/// list. Empty when the setting names only links it doesn't have ([`check_links`]).
 pub fn links_for(d: Device, config: &Config) -> Vec<Link> {
-    if let Some(v) = config.get_for("link", Some(computer_key(d))) {
-        return v.split(", ").filter_map(Link::from_key).collect();
+    let has = d.links();
+    match config.get_for("link", Some(computer_key(d))) {
+        Some(v) => v
+            .split(", ")
+            .filter_map(Link::from_key)
+            .filter(|l| has.available.contains(l))
+            .collect(),
+        None => has.built_in.to_vec(),
     }
-    match d {
-        Device::Pc1500 | Device::Pc1600 => vec![Link::Serial, Link::Emulator],
-        Device::Pc1403 | Device::Pc1401 => vec![Link::Audio],
+}
+
+/// An error when the setting `link` leaves `d` without a link it has.
+pub fn check_links(d: Device, config: &Config) -> Result<()> {
+    if !links_for(d, config).is_empty() {
+        return Ok(());
     }
+    let has = Link::list(d.links().available);
+    let (name, key) = (computer_name(d), computer_key(d));
+    let set = config.get_for("link", Some(key)).unwrap_or_default();
+    bail!("the {name} has no {set} link (setting link), only {has}: `sde config set {key}.link {has}`")
 }
 
 /// The emulator's socket for `d`, by interface: the PC-1600's RS-232C
@@ -67,7 +53,7 @@ pub fn emulator_socket(d: Device, config: &Config) -> Option<String> {
     let name = match d {
         Device::Pc1500 => CE158EMUL_SOCKET_FILENAME,
         Device::Pc1600 => PC1600EMUL_SOCKET_FILENAME,
-        Device::Pc1403 | Device::Pc1401 => return None,
+        _ => return None,
     };
     Some(format!(
         "{}/{name}",
@@ -343,7 +329,13 @@ pub fn route(
                     ));
                 }
             }
-            Link::Audio => return audio_route(d, typed_port, config, probe, false),
+            Link::Audio => {
+                let out = audio_device(d, typed_port, config, probe, false)?;
+                return Ok(Route::Audio {
+                    output: out.id,
+                    name: out.name,
+                });
+            }
         }
     }
     bail!(
@@ -353,16 +345,25 @@ pub fn route(
     )
 }
 
+/// An audio output or input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AudioDevice {
+    /// The device to open; `None` for the system default.
+    pub id: Option<String>,
+    /// Its name for messages.
+    pub name: String,
+}
+
 /// The audio output (`inputs`: input) for `d`: `--port`, else the setting `audio.output`,
 /// else the system default. A name that matches no connected device stops sde with the
 /// list: a tape must not play through the wrong speakers.
-pub fn audio_route(
+pub fn audio_device(
     d: Device,
     typed: Option<&str>,
     config: &Config,
     probe: &dyn Probe,
     inputs: bool,
-) -> Result<Route> {
+) -> Result<AudioDevice> {
     let key = if inputs {
         "audio.input"
     } else {
@@ -388,11 +389,11 @@ pub fn audio_route(
                 .iter()
                 .find(|(_, def)| *def)
                 .map_or("system default".to_string(), |(n, _)| n.clone());
-            Ok(Route::Audio { output: None, name })
+            Ok(AudioDevice { id: None, name })
         }
         Some((w, how)) => match match_name(&w, &names) {
-            Ok(n) => Ok(Route::Audio {
-                output: Some(n.clone()),
+            Ok(n) => Ok(AudioDevice {
+                id: Some(n.clone()),
                 name: n.clone(),
             }),
             Err(m) if m.is_empty() => bail!(
@@ -711,29 +712,50 @@ mod tests {
     }
 
     #[test]
+    fn links_a_computer_does_not_have() {
+        // For one computer the setting itself is refused.
+        for key in ["pc1403.link", "pc1360.link"] {
+            let e = sharpdx::config::normalize(key, "audio, serial").unwrap_err();
+            assert!(e.to_string().contains("has no serial link, only audio"), "{e}");
+        }
+        assert!(sharpdx::config::normalize("pc1600.link", "audio, serial").is_ok());
+        // For all computers: each takes the links it has, and needs one.
+        let c = cfg("link = serial, audio\n");
+        assert_eq!(links_for(Device::Pc1500, &c), [Link::Serial, Link::Audio]);
+        assert_eq!(links_for(Device::Pc1403, &c), [Link::Audio]);
+        let c = cfg("link = serial\n");
+        assert!(check_links(Device::Pc1600, &c).is_ok());
+        let e = check_links(Device::Pc1403, &c).unwrap_err();
+        assert!(e.to_string().contains("the PC-1403 has no serial link"), "{e}");
+    }
+
+    #[test]
     fn the_ports_clue() {
-        // No serial port: only the PC-1403 (audio) is left.
+        // No serial port: only the tape computers (audio) are left.
         let clue = ports_clue(None, &cfg(""), &fake(&[])).unwrap();
-        assert_eq!(clue.keeps, [Device::Pc1403]);
+        assert_eq!(
+            clue.keeps,
+            [Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
+        );
         // One port, unassigned: everyone can be reached.
         assert!(ports_clue(None, &cfg(""), &fake(&[A])).is_none());
         // The only port is the PC-1600's: the PC-1500 is out.
         let c = cfg("pc1500.port = D30IUOSH\npc1600.port = FTD4RJIR\n");
         assert_eq!(
             ports_clue(None, &c, &fake(&[B])).unwrap().keeps,
-            [Device::Pc1600, Device::Pc1403]
+            [Device::Pc1600, Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
         );
         // The emulator's RS-232C socket keeps the PC-1600, its CE-158 the PC-1500.
         let mut p = fake(&[]);
         p.sockets = vec![RS232C];
         assert_eq!(
             ports_clue(None, &cfg(""), &p).unwrap().keeps,
-            [Device::Pc1600, Device::Pc1403]
+            [Device::Pc1600, Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
         );
         p.sockets = vec![CE158];
         assert_eq!(
             ports_clue(None, &cfg(""), &p).unwrap().keeps,
-            [Device::Pc1500, Device::Pc1403]
+            [Device::Pc1500, Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
         );
         // Both (a PC-1600 with its CE-158 powered): the clue leaves both.
         p.sockets = vec![RS232C, CE158];

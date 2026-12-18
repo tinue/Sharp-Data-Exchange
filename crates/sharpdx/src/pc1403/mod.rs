@@ -18,12 +18,26 @@ pub fn tape_name(name: Option<&str>) -> String {
 
 /// Tokenized BASIC lines as a `CSAVE` tape image.
 pub fn basic_tape(lines: &[u8], name: Option<&str>) -> Result<Vec<u8>> {
-    tape::build(tape::TapeType::Basic, &tape_name(name), None, None, lines)
+    basic_tape_for(tape::Series::New, lines, name)
+}
+
+/// [`basic_tape`] with `series`' ID: 70 (PC-1403, PC-1401) or 72 (PC-1360).
+pub fn basic_tape_for(series: tape::Series, lines: &[u8], name: Option<&str>) -> Result<Vec<u8>> {
+    tape::build_for(series, tape::TapeType::Basic, &tape_name(name), None, None, lines)
+}
+
+/// Whether `data` is bare program lines in the token format of `series`' computers.
+pub fn is_bare_program_for(series: tape::Series, data: &[u8]) -> bool {
+    match series {
+        tape::Series::New => basic::is_bare_program(data),
+        tape::Series::Pc1360 => crate::pc1360::basic::detokenize(data).is_ok(),
+    }
 }
 
 /// Headerless machine code as a `CSAVE M` tape image loading at `start`. The header's
 /// four unsettled bytes are written as `00` (see [`tape::MachineHeader::reserved`]). The
-/// PC-1403 tape format has no run address.
+/// tape format has no run address. The file (ID 76) is the same on the PC-1360 (its ROM,
+/// bank 4 at 616B).
 pub fn machine_tape(
     payload: &[u8],
     name: Option<&str>,
@@ -31,10 +45,10 @@ pub fn machine_tape(
     run: Option<u32>,
 ) -> Result<Vec<u8>> {
     if run.is_some() {
-        bail!("a PC-1403 tape file has no run address (CSAVE M saves only the start address and length)");
+        bail!("a CSAVE M tape file has no run address (it saves only the start address and length)");
     }
     if start > 0xFFFF {
-        bail!("start address {start:#X} does not fit in 16 bits (PC-1403 address)");
+        bail!("start address {start:#X} does not fit in 16 bits (the address space)");
     }
     if start as usize + payload.len() > 0x1_0000 {
         bail!("{} bytes from {start:#06X} run past FFFF", payload.len());

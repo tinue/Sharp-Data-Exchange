@@ -203,10 +203,13 @@ impl Setup<'_> {
     fn computers(&mut self) -> Result<Vec<Device>> {
         self.heading("Pocket computers")?;
         let options: Vec<(String, String)> = [
-            // The two are never told apart (`pc1500a` takes the `pc1500.` keys).
+            // The two are never told apart (`pc1500a` is an alias).
             ("pc1500", "PC-1500 / PC-1500A"),
             ("pc1600", "PC-1600 (also Calc-U-1600)"),
             ("pc1403", "PC-1403 / PC-1403H"),
+            ("pc1360", "PC-1360 / PC-1365 (K)"),
+            ("pc1401", "PC-1401 / PC-1402"),
+            ("pc1421", "PC-1421"),
         ]
         .iter()
         .map(|(k, n)| (k.to_string(), n.to_string()))
@@ -248,22 +251,34 @@ impl Setup<'_> {
                 ("emulator", "Calc-U-1600, its RS-232C"),
                 ("audio", "tapes, through the audio output (CE-1600P)"),
             ],
-            Device::Pc1403 | Device::Pc1401 => &[],
+            _ => &[],
         };
         let links = if options.is_empty() {
             writeln!(
                 self.out,
                 "Tapes, through the audio output and input (CE-126P)."
             )?;
-            links_for(d, self.config)
+            let mut links = links_for(d, self.config);
+            if links.is_empty() {
+                // The `link` for all computers names none it has: it needs its own.
+                links = d.links().built_in.to_vec();
+                let current = self.current("link", Some(key));
+                self.record(
+                    &format!("{key}.link"),
+                    current.as_deref(),
+                    Some(Link::list(&links)),
+                    None,
+                )?;
+            }
+            links
         } else {
             let options: Vec<(String, String)> = options
                 .iter()
                 .map(|(k, n)| (k.to_string(), n.to_string()))
                 .collect();
-            let builtin = keys(&links_for(d, &Config::from_text("")));
+            let builtin = Link::list(d.links().built_in);
             let current = self.current("link", Some(key));
-            let shown = keys(&links_for(d, self.config));
+            let shown = Link::list(&links_for(d, self.config));
             match self.ask(
                 "How is it connected? Preferred first",
                 &options,
@@ -462,11 +477,6 @@ impl Setup<'_> {
     }
 }
 
-/// The settings names of `links`, joined as the file stores them.
-fn keys(links: &[Link]) -> String {
-    links.iter().map(|l| l.key()).collect::<Vec<_>>().join(", ")
-}
-
 /// Ask the questions; returns the changes to write (none if nothing changed or the user
 /// said no). Writing them is the caller's business.
 pub fn run(
@@ -622,7 +632,10 @@ mod tests {
         let rc = "device = pc1403\naudio.output = TS4 Out\n";
         // device back to the built-in order; PC-1500 link, port, emulator folder; PC-1600
         // link, port, RTS; output system default; input; format; verbose; write.
-        let (r, out) = setup(rc, &["1,2,3", "", "", "", "", "", "", "3", "", "", "", ""]);
+        let (r, out) = setup(
+            rc,
+            &["1,2,3,4,5,6", "", "", "", "", "", "", "3", "", "", "", ""],
+        );
         assert!(
             out.contains("[pc1403]"),
             "the current value is shown: {out}"
@@ -637,7 +650,7 @@ mod tests {
     #[test]
     fn wrong_answers_are_asked_again() {
         let (r, out) = setup("", &["9", "1,1", "3", "", "", "", "", "", "", ""]);
-        assert!(out.contains("not a number from 1 to 3"), "{out}");
+        assert!(out.contains("not a number from 1 to 6"), "{out}");
         assert!(out.contains("given twice"), "{out}");
         assert_eq!(r.unwrap(), vec![change("device", Some("pc1403"))]);
     }
@@ -657,6 +670,22 @@ mod tests {
                 change("emulator.dir", Some("~/emu")),
                 change("pc1600.link", Some("emulator")),
             ]
+        );
+    }
+
+    /// `link = serial` for all computers leaves the PC-1403 without a link: it gets its own.
+    #[test]
+    fn a_tape_computer_under_a_serial_link_for_all() {
+        // pc1403; output, input; format, verbose; write.
+        let (r, out) = setup("link = serial\n", &["3", "2", "", "", "", ""]);
+        assert_eq!(
+            r.unwrap(),
+            vec![
+                change("device", Some("pc1403")),
+                change("pc1403.link", Some("audio")),
+                change("audio.output", Some("TS4 Out")),
+            ],
+            "{out}"
         );
     }
 

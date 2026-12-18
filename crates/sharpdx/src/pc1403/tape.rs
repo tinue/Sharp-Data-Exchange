@@ -6,7 +6,7 @@
 //!
 //! | Part | Bytes |
 //! |---|---|
-//! | ID | `70` BASIC, `71` BASIC with password, `74` data (`PRINT#`), `76` machine code |
+//! | ID | `70` BASIC, `71` BASIC with password, `74` data (`PRINT#`), `76` machine code; the PC-1360 writes `72`/`73` for BASIC ([`Series`]) |
 //! | Name | 8 bytes: the name field (`F5`, up to 7 characters, `00` padding) in reverse, each byte nibble-swapped (the tape sends it low nibble first); then its checksum |
 //! | Password (`71`) | 8 bytes in the same form; then its checksum |
 //! | Header (`76`) | 8 bytes, nibble-swapped: 4 bytes of unsettled meaning, start address high, low, length − 1 high, low; then its checksum |
@@ -45,22 +45,63 @@ pub enum TapeType {
     Machine,
 }
 
-impl TapeType {
-    pub fn id(self) -> u8 {
+/// Whose IDs a BASIC tape file carries. Data (`74`) and machine code (`76`) have the same
+/// ID on every machine of the format, and count as [`Series::New`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Series {
+    /// `70`/`71`: the PC-1403, PC-1401 and the other new-series machines.
+    #[default]
+    New,
+    /// `72`/`73`: the PC-1360 (its ROM, bank 4 at 689F; the PC-1475 and PC-1280 too, by
+    /// PocketTools).
+    Pc1360,
+}
+
+impl Series {
+    /// The computer whose BASIC files carry this series: the PC-1403 or the PC-1360.
+    pub fn device(self) -> crate::registry::Device {
         match self {
-            TapeType::Basic => 0x70,
-            TapeType::BasicPassword => 0x71,
+            Series::New => crate::registry::Device::Pc1403,
+            Series::Pc1360 => crate::registry::Device::Pc1360,
+        }
+    }
+
+    /// `PC-1403` or `PC-1360`.
+    pub fn computer(self) -> &'static str {
+        crate::decide::computer_name(self.device())
+    }
+}
+
+impl TapeType {
+    /// The ID of this type on the new series.
+    pub fn id(self) -> u8 {
+        self.id_for(Series::New)
+    }
+
+    /// The ID of this type on `series`.
+    pub fn id_for(self, series: Series) -> u8 {
+        let ext = u8::from(series == Series::Pc1360) * 2;
+        match self {
+            TapeType::Basic => 0x70 + ext,
+            TapeType::BasicPassword => 0x71 + ext,
             TapeType::Data => 0x74,
             TapeType::Machine => 0x76,
         }
     }
 
     pub fn from_id(id: u8) -> Option<Self> {
+        Self::from_id_series(id).map(|(t, _)| t)
+    }
+
+    /// The type and series of an ID.
+    pub fn from_id_series(id: u8) -> Option<(Self, Series)> {
         match id {
-            0x70 => Some(TapeType::Basic),
-            0x71 => Some(TapeType::BasicPassword),
-            0x74 => Some(TapeType::Data),
-            0x76 => Some(TapeType::Machine),
+            0x70 => Some((TapeType::Basic, Series::New)),
+            0x71 => Some((TapeType::BasicPassword, Series::New)),
+            0x72 => Some((TapeType::Basic, Series::Pc1360)),
+            0x73 => Some((TapeType::BasicPassword, Series::Pc1360)),
+            0x74 => Some((TapeType::Data, Series::New)),
+            0x76 => Some((TapeType::Machine, Series::New)),
             _ => None,
         }
     }
@@ -142,6 +183,8 @@ impl DataBlock {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TapeFile {
     pub kind: TapeType,
+    /// [`Series::Pc1360`] for the IDs 72 and 73.
+    pub series: Series,
     /// The file name (up to 7 characters), `""` for none.
     pub name: String,
     /// The password of a `71` file.
@@ -348,9 +391,10 @@ pub fn parse(data: &[u8]) -> Option<TapeFile> {
     if !looks_like_tape(data) {
         return None;
     }
-    let kind = TapeType::from_id(data[0])?;
+    let (kind, series) = TapeType::from_id_series(data[0])?;
     let mut f = TapeFile {
         kind,
+        series,
         name: decode_name(&data[1..9]),
         password: None,
         machine: None,
@@ -609,7 +653,19 @@ pub fn build(
     machine: Option<MachineHeader>,
     payload: &[u8],
 ) -> Result<Vec<u8>> {
-    let mut out = vec![kind.id()];
+    build_for(Series::New, kind, name, password, machine, payload)
+}
+
+/// [`build`] with the IDs of `series` (`72`/`73` for a PC-1360 program).
+pub fn build_for(
+    series: Series,
+    kind: TapeType,
+    name: &str,
+    password: Option<&str>,
+    machine: Option<MachineHeader>,
+    payload: &[u8],
+) -> Result<Vec<u8>> {
+    let mut out = vec![kind.id_for(series)];
     let block = |out: &mut Vec<u8>, b: &[u8]| {
         out.extend_from_slice(b);
         out.push(checksum(b));
@@ -782,12 +838,14 @@ mod tests {
         assert_eq!(parse(&img).unwrap().problems, []);
     }
 
-    /// Every ROM-made fixture parses without a problem and builds back to the same bytes.
+    /// Every fixture the PC-1403 and PC-1360 ROMs made parses without a problem and
+    /// builds back to the same bytes.
     #[test]
     fn rom_fixtures_parse_and_build_back() {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pc1403/wav");
+        let dirs = ["pc1403", "pc1360"]
+            .map(|m| format!("{}/tests/fixtures/{m}/wav", env!("CARGO_MANIFEST_DIR")));
         let mut seen = 0;
-        for e in std::fs::read_dir(dir).unwrap() {
+        for e in dirs.iter().flat_map(|d| std::fs::read_dir(d).unwrap()) {
             let path = e.unwrap().path();
             if path.extension().and_then(|x| x.to_str()) != Some("tap")
                 || path.ends_with("two-files.tap")
@@ -803,12 +861,19 @@ mod tests {
             );
             let back = match f.kind {
                 TapeType::Data => build_data(&f.name, &f.blocks),
-                k => build(k, &f.name, f.password.as_deref(), f.machine, &f.payload),
+                k => build_for(
+                    f.series,
+                    k,
+                    &f.name,
+                    f.password.as_deref(),
+                    f.machine,
+                    &f.payload,
+                ),
             };
             assert_eq!(back.unwrap(), img, "{path:?}");
             seen += 1;
         }
-        assert!(seen >= 10);
+        assert!(seen >= 20);
     }
 
     #[test]

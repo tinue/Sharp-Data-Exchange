@@ -53,7 +53,7 @@ which end `FF FF cs` with no block checksum. sde's `crates/sharpdx/src/pc1403/ta
 after a cold boot in the emulator; a real PC-1403H wrote `33 32 32 34` and `33 34 30 35` (PC-1403-Ref). sde reads
 them without insisting on a value, reports them (`sde info`, `SdeTapeImage::reserved`) and writes `00 00 00 00`.
 
-**Recognition:** ID 70, 71, 74 or 76, byte 8 = `5F`, and a matching name checksum. A bare program would need a line
+**Recognition:** ID 70, 71, 72, 73, 74 or 76, byte 8 = `5F`, and a matching name checksum. A bare program would need a line
 number of 28672 or more and both of the other matches; sde then walks the body and checks every checksum.
 
 **Samples:** SharpManager-Updated `examples/` (`CHRONO.tap`, two `TEST.tap`; Apache 2.0, in `crates/sharpdx/tests/fixtures/pc1403/tap/`);
@@ -72,7 +72,8 @@ line format is that of every new-series Sharp and of the PC-1500, and the tokens
 sde rules out the machines whose token format the lines don't follow (the `structure` clue, see the
 [manual](manual.md#273-which-pocket-computer)), and `--device` names the machine; 0–2 trailing `FF` are accepted.
 Under another extension `sde info` only notes "bare tokenized program lines". The C ABI's
-`sde_detokenize` takes it with `SDE_DEVICE_PC1403`.
+`sde_detokenize` takes it with `SDE_DEVICE_PC1403`, or `SDE_DEVICE_PC1360` for PC-1360 lines (`FE xx` tokens, which
+the `structure` clue tells apart).
 
 ## Model differences
 
@@ -80,11 +81,17 @@ Under another extension `sde info` only notes "bare tokenized program lines". Th
 |---|---|---|---|---|
 | PC-1245 … 1255 (old series) | 20 / 26 | checksum every 8 bytes, sum reset every 80 | `F0` | old 1-byte set, old character set |
 | PC-1260/61/62, 1350, 1401/02, 1421, 1403/03H, 1425, 1450, 1460 | 70 / 76 | checksum every 120 | `FF FF` cs | 1 byte 80–EF; the PC-1403/1425 also `EF xx`; the PC-1421 its own table |
-| PC-1360, 1475, 1280 | 72 / 76 | checksum every 120 | `FF FF` cs | always `FE xx` |
+| PC-1360, 1475, 1280 | 72 / 76 | checksum every 120 | `FF FF` cs | always `FE xx`; line numbers after jumps as `1F hi lo` |
 
 A PC-1401/1402 `.tap` has the same layout as a PC-1403 one, and sde reads it, but its tokens are the PC-1401's: the
 PC-1401 has no `EF` table and lacks a few keywords. The `sde` program reads it with the PC-1403's keywords, the
-library with the PC-1401's when it gets `SDE_DEVICE_PC1401`. PT's default load addresses for a `76` file
+library with the PC-1401's when it gets `SDE_DEVICE_PC1401`.
+
+The PC-1360 row is checked against the PC-1360 ROM in Calc-U-1403 (`crates/sharpdx/tests/fixtures/pc1360/`): its
+`CSAVE` writes 72 (73 with a password), and its `CSAVE M` and `PRINT#` tapes are the PC-1403's 76 and 74 byte for
+byte, framing included, so they load on either machine. sde reads and writes the PC-1360's tapes; the PC-1475 and
+PC-1280 share the IDs but not yet a keyword table in sde. On a CE-140F disk the PC-1360 writes the PC-1403's
+16-byte header with `30` in byte 1 (`FF 30 …`), and its `LOAD` refuses the PC-1403's `FF 20 …` with `ERROR 9`. PT's default load addresses for a `76` file
 without `-a`: PC-1403 E030, PC-1401 3800 (old ROM) / 2000, PC-1350 2030.
 
 ## Checked against PocketTools

@@ -32,6 +32,11 @@ pub enum Content {
     /// Variables saved by `PRINT#` in a PC-1403 tape image (tape ID 74). `info` shows the
     /// blocks; `convert` has nothing to turn them into.
     Pc1403Data,
+    /// Tokenized BASIC in a PC-1360 tape image (`.tap`: tape ID 72 or 73) or disk file.
+    Pc1360Basic,
+    /// SC61860 machine code in a PC-1360 disk file (`SAVE M`). A `CSAVE M` tape image is
+    /// [`Content::Pc1403Machine`]: the two machines write the same.
+    Pc1360Machine,
     /// Plain UTF-8 text that is not a BASIC listing or marker format (assembler
     /// source, config files, …). Every character maps to the Sharp (CP437) set.
     Text,
@@ -40,6 +45,32 @@ pub enum Content {
 }
 
 impl Content {
+    /// Tokenized BASIC behind a header or in a tape or disk file.
+    pub fn is_basic(self) -> bool {
+        matches!(
+            self,
+            Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic | Content::Pc1360Basic
+        )
+    }
+
+    /// Machine code behind a header or in a tape or disk file.
+    pub fn is_machine(self) -> bool {
+        matches!(
+            self,
+            Content::Ce158Machine | Content::Pc1600Machine | Content::Pc1403Machine | Content::Pc1360Machine
+        )
+    }
+
+    /// The series of an SC61860 computer's tape or disk file, else `None`.
+    pub fn tape_series(self) -> Option<crate::pc1403::tape::Series> {
+        use crate::pc1403::tape::Series;
+        match self {
+            Content::Pc1403Basic | Content::Pc1403Machine | Content::Pc1403Data => Some(Series::New),
+            Content::Pc1360Basic | Content::Pc1360Machine => Some(Series::Pc1360),
+            _ => None,
+        }
+    }
+
     pub fn describe(self) -> &'static str {
         match self {
             Content::AsciiBasic => "ASCII BASIC",
@@ -52,6 +83,8 @@ impl Content {
             Content::Pc1403Basic => "tokenized BASIC (PC-1403)",
             Content::Pc1403Machine => "machine language (PC-1403)",
             Content::Pc1403Data => "PRINT# data (PC-1403 tape image)",
+            Content::Pc1360Basic => "tokenized BASIC (PC-1360)",
+            Content::Pc1360Machine => "machine language (PC-1360)",
             Content::Text => "text",
             Content::Unknown => "unrecognized content",
         }
@@ -82,22 +115,25 @@ pub fn detect_from_header(header: Option<&header::ParsedHeader>, data: &[u8]) ->
                     unreachable!("PC-1600 headers never decode to Reserve/Variables")
                 }
             },
-            Device::Pc1403 | Device::Pc1401 => {
-                unreachable!("header::find never returns a PC-1403 header")
-            }
+            _ => unreachable!("header::find returns only CE-158 and PC-1600 headers"),
         };
     }
-    if crate::pc1403::disk::is_disk_file(data) {
-        return match crate::pc1403::disk::parse(data) {
-            Ok(crate::pc1403::disk::DiskFile::Machine { .. }) => Content::Pc1403Machine,
-            Ok(_) => Content::Pc1403Basic,
-            Err(_) => Content::Unknown,
+    if let Some(series) = crate::pc1403::disk::series(data) {
+        use crate::pc1403::{disk::DiskFile, tape::Series};
+        return match (crate::pc1403::disk::parse(data), series) {
+            (Ok(DiskFile::Machine { .. }), Series::New) => Content::Pc1403Machine,
+            (Ok(DiskFile::Machine { .. }), Series::Pc1360) => Content::Pc1360Machine,
+            (Ok(_), Series::New) => Content::Pc1403Basic,
+            (Ok(_), Series::Pc1360) => Content::Pc1360Basic,
+            (Err(_), _) => Content::Unknown,
         };
     }
     if crate::pc1403::tape::looks_like_tape(data) {
-        return match crate::pc1403::tape::TapeType::from_id(data[0]) {
-            Some(crate::pc1403::tape::TapeType::Machine) => Content::Pc1403Machine,
-            Some(crate::pc1403::tape::TapeType::Data) => Content::Pc1403Data,
+        use crate::pc1403::tape::{Series, TapeType};
+        return match TapeType::from_id_series(data[0]) {
+            Some((TapeType::Machine, _)) => Content::Pc1403Machine,
+            Some((TapeType::Data, _)) => Content::Pc1403Data,
+            Some((_, Series::Pc1360)) => Content::Pc1360Basic,
             _ => Content::Pc1403Basic,
         };
     }
@@ -135,7 +171,7 @@ fn first_non_blank_line(data: &[u8]) -> Option<String> {
 }
 
 /// Control bytes other than TAB/LF/CR/SUB, i.e. the data is binary, not text.
-fn has_binary_controls(data: &[u8]) -> bool {
+pub(crate) fn has_binary_controls(data: &[u8]) -> bool {
     data.iter()
         .any(|&b| b < 0x20 && !matches!(b, 0x09 | 0x0A | 0x0D | 0x1A))
 }

@@ -217,15 +217,13 @@ pub fn build(device: Device, name: Option<&str>, payload_len: usize) -> Vec<u8> 
 /// Build a serial header per `spec`. See [`BuildHeader`].
 ///
 /// # Panics
-/// For [`Device::Pc1403`], which has no serial header (its files are tape images:
+/// For an SC61860 computer, which has no serial header (its files are tape images:
 /// [`crate::pc1403::tape::build`]).
 pub fn build_header(spec: BuildHeader) -> Vec<u8> {
     match spec.device {
         Device::Pc1500 => build_ce158(spec),
         Device::Pc1600 => build_pc1600(spec),
-        Device::Pc1403 | Device::Pc1401 => {
-            panic!("the PC-1403 has no serial header; build a tape image with pc1403::tape::build")
-        }
+        _ => panic!("the SC61860 computers have no serial header; build a tape image with pc1403::tape::build"),
     }
 }
 

@@ -1,7 +1,7 @@
 # Sharp-Data-Exchange
 
 Sharp-Data-Exchange moves programs and files between your computer and a Sharp pocket computer: the PC-1500,
-PC-1500A, PC-1600, PC-1403 and PC-1403H. It sends and receives over a USB serial cable, through the Calc-U-1600
+PC-1500A, PC-1600, PC-1403, PC-1403H, PC-1401, PC-1402, PC-1421, PC-1360 and PC-1365. It sends and receives over a USB serial cable, through the Calc-U-1600
 emulator or as a cassette tape through your audio output and input. It also reads and writes the floppy images and
 host drives of the Calc-U emulators and cassette recordings, and it converts BASIC listings and machine code without
 a pocket computer. The command is `sde`, one program with no runtime to install, for macOS, Linux and Windows.
@@ -25,6 +25,8 @@ from the [releases page](https://github.com/tinue/Sharp-Data-Exchange/releases);
 - [Sharp-Data-Exchange Manual](docs/manual.md): install, tutorial, how-to guides for each machine, and the
   reference of every command, option and setting. The PDF is attached to each
   [release](https://github.com/tinue/Sharp-Data-Exchange/releases).
+- [Formats Manual](docs/formats.md): how each machine writes a program to tape, serial and floppy, with or
+  without header and checksums, and how Sharp-Data-Exchange converts between its files.
 - [Library guide](library.md): the C library `libsharpdx`, for embedding the conversions in your own program.
 - [Hardware notes](docs/HardwareNotes.md): the cables and adapters, with photos.
 - [Calc-U-Asm](https://github.com/tinue/Calc-U-Asm): the assembler that Sharp-Data-Exchange uses for `.asm`

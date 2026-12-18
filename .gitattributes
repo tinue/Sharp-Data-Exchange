@@ -13,3 +13,6 @@ crates/sharpdx/tests/fixtures/pc1403/disk/** binary
 
 # Shell scripts stay LF and executable.
 *.sh text eol=lf
+# Files and listings the PC-1360 ROM wrote: CRLF and the 1A end byte are the content.
+crates/sharpdx/tests/fixtures/pc1360/disk/** binary
+crates/sharpdx/tests/fixtures/pc1360/*.lst binary

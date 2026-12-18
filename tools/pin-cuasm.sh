@@ -10,7 +10,7 @@
 #        tools/pin-cuasm.sh --local PATH
 #
 # --local points the builds at the Calc-U-Asm checkout PATH instead, for trying a cuasm change
-# before its release (ReleaseIt's `release train local`, release.yaml's `local`): it writes
+# before its release (ReleaseIt's `release train --local`, release.yaml's `local`): it writes
 # target/train-local/cuasm-patch.toml, a cargo `[patch]` of Calc-U-Asm's cuasm with PATH/crates/cuasm,
 # which tools/build-local.sh and Calc-U's tools/sharpdx/refresh.sh --local pass to cargo
 # (`--config`). The pin, the manifests and Cargo.lock stay as they are.
@@ -49,6 +49,9 @@ for f in crates/sde/Cargo.toml crates/sharpdx-ffi/Cargo.toml; do
     [ "$n" = 1 ] || fail "$f: expected one cuasm line on $repo, found $n"
     sed -i.bak -E "s|(\"$repo\", tag = \")[^\"]+\"|\1$tag\"|" "$f" && rm "$f.bak"
 done
+# A Cargo.lock committed during a local build names cuasm without its source, and `cargo update -p`
+# then finds no such package: let cargo resolve the manifests first.
+cargo metadata --format-version 1 --quiet >/dev/null
 cargo update -p cuasm --quiet
 
 want="git+$repo?tag=$tag#$have"

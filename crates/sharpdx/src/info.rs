@@ -61,10 +61,15 @@ pub enum FileKind {
     MlSc61860,
     /// `data-pc1403`: variables saved by `PRINT#` in a PC-1403 tape image (ID 74).
     DataPc1403,
+    /// `basic-pc1360`: tokenized PC-1360 BASIC in a tape image (`.tap`, tape ID 72/73).
+    BasicPc1360,
+    /// `wav-pc1360`: a cassette WAV whose first file is PC-1360 BASIC (IDs 72/73). Its
+    /// `CSAVE M` and `PRINT#` files are the PC-1403's: `wav-pc1403`.
+    WavPc1360,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 21] = [
+    pub const ALL: [FileKind; 23] = [
         FileKind::BasicAscii,
         FileKind::BasicPc1500,
         FileKind::BasicPc1600,
@@ -86,6 +91,8 @@ impl FileKind {
         FileKind::BasicPc1403,
         FileKind::MlSc61860,
         FileKind::DataPc1403,
+        FileKind::BasicPc1360,
+        FileKind::WavPc1360,
     ];
 
     /// The token. Part of the stable API: never renamed.
@@ -117,6 +124,8 @@ impl FileKind {
             FileKind::BasicPc1403 => c"basic-pc1403",
             FileKind::MlSc61860 => c"ml-sc61860",
             FileKind::DataPc1403 => c"data-pc1403",
+            FileKind::BasicPc1360 => c"basic-pc1360",
+            FileKind::WavPc1360 => c"wav-pc1360",
         }
     }
 }
@@ -329,9 +338,7 @@ fn analyze_headered<'a>(a: &mut Analysis<'a>, data: &'a [u8], h: &ParsedHeader) 
             s.kind = match h.device {
                 Device::Pc1500 => FileKind::BasicPc1500,
                 Device::Pc1600 => FileKind::BasicPc1600,
-                Device::Pc1403 | Device::Pc1401 => {
-                    unreachable!("PC-1403 tape images are analysed by analyze_tape")
-                }
+                _ => unreachable!("tape images are analysed by analyze_tape"),
             };
             a.decoded = match detokenize::detokenize(a.payload, reg) {
                 Ok(lines) => Decoded::Lines(lines),
@@ -344,9 +351,7 @@ fn analyze_headered<'a>(a: &mut Analysis<'a>, data: &'a [u8], h: &ParsedHeader) 
             s.kind = match h.device {
                 Device::Pc1500 => FileKind::MlLh5801,
                 Device::Pc1600 => FileKind::MlZ80,
-                Device::Pc1403 | Device::Pc1401 => {
-                    unreachable!("PC-1403 tape images are analysed by analyze_tape")
-                }
+                _ => unreachable!("tape images are analysed by analyze_tape"),
             };
             s.load_addr = h.start_addr;
             s.run_addr = h.run_addr;
@@ -392,10 +397,22 @@ fn analyze_tape(a: &mut Analysis, f: Pc1403Tape) {
             s.load_addr = h.start as u32;
         }
         None => {
-            s.kind = FileKind::BasicPc1403;
+            let pc1360 = f.series == pc1403::tape::Series::Pc1360;
+            s.kind = if pc1360 { FileKind::BasicPc1360 } else { FileKind::BasicPc1403 };
             if s.problems & problem::FATAL == 0 {
-                a.decoded = match pc1403::basic::detokenize(&f.payload) {
-                    Ok(lines) => Decoded::Lines(lines.iter().map(ToString::to_string).collect()),
+                let lines = if pc1360 {
+                    crate::pc1360::basic::detokenize(&f.payload)
+                        .map(|l| l.iter().map(ToString::to_string).collect())
+                } else {
+                    // A PC-1403, PC-1401 or PC-1421 program: listed in the first whose
+                    // BASIC fits its tokens.
+                    let d = crate::decide::new_series_basic_devices(&f.payload)[0];
+                    let dialect = pc1403::basic::Dialect::of(d).expect("a PC-1403-format computer");
+                    pc1403::basic::detokenize_as(dialect, &f.payload)
+                        .map(|l| l.iter().map(ToString::to_string).collect())
+                };
+                a.decoded = match lines {
+                    Ok(lines) => Decoded::Lines(lines),
                     Err(e) => Decoded::Failed(format!("payload does not de-tokenize: {e:#}")),
                 };
             }
@@ -452,7 +469,7 @@ pub fn describe_file(
     config: &crate::config::Config,
 ) -> FileInfo {
     use crate::decide;
-    if data.is_empty() || wav::is_wav(data) {
+    if data.is_empty() || wav::is_recording(data) {
         return describe(data);
     }
     let kind = decide::kind_of(Some(path), data, config);
@@ -481,7 +498,7 @@ pub fn describe_file(
     if kind.content == Content::AsciiBasic || kind.bare_basic {
         info.details
             .retain(|(k, v)| !(k == "note" && v.starts_with("bare tokenized program lines")));
-        match decide::decide_device(&kind, data, None, None, &decide::COMPUTERS, &[], config) {
+        match decide::decide_device(&kind, data, None, &[], &decide::COMPUTERS, &[], config) {
             Ok(d) => {
                 info.detail("computer", d.describe());
                 info.evidence.extend(d.detail);
@@ -496,6 +513,9 @@ pub fn describe_file(
 pub fn describe(data: &[u8]) -> FileInfo {
     if wav::is_wav(data) {
         return describe_wav(data);
+    }
+    if wav::is_recording(data) {
+        return describe_tap(data);
     }
     describe_as(data, None)
 }
@@ -549,20 +569,26 @@ fn describe_as(data: &[u8], content: Option<Content>) -> FileInfo {
         FileKind::BasicPc1403 => "PC-1403 tokenized BASIC program, PC-1403 tape image".into(),
         FileKind::MlSc61860 => "SC61860 machine code, PC-1403 tape image (CSAVE M)".into(),
         FileKind::DataPc1403 => "PC-1403 variables saved by PRINT#, PC-1403 tape image".into(),
-        FileKind::WavPc1500 | FileKind::WavPc1600 | FileKind::WavPc1403 | FileKind::Wav => {
+        FileKind::BasicPc1360 => "PC-1360 tokenized BASIC program, PC-1360 tape image".into(),
+        FileKind::WavPc1500
+        | FileKind::WavPc1600
+        | FileKind::WavPc1403
+        | FileKind::WavPc1360
+        | FileKind::Wav => {
             unreachable!("handled by describe_wav")
         }
     };
-    if let Ok(file) = pc1403::disk::parse(data) {
+    if let (Ok(file), Some(series)) = (pc1403::disk::parse(data), pc1403::disk::series(data)) {
+        let computer = series.computer();
         info.summary = match file {
             pc1403::disk::DiskFile::Basic(_) => {
-                "PC-1403 tokenized BASIC program, disk file (SAVE)".into()
+                format!("{computer} tokenized BASIC program, disk file (SAVE)")
             }
             pc1403::disk::DiskFile::Machine { .. } => {
-                "SC61860 machine code, PC-1403 disk file (SAVE M)".into()
+                format!("SC61860 machine code, {computer} disk file (SAVE M)")
             }
         };
-        info.detail("header", "PC-1403 disk header, 16 bytes");
+        info.detail("header", format!("{computer} disk header, 16 bytes"));
         match file {
             pc1403::disk::DiskFile::Basic(lines) => {
                 info.detail("payload", format!("{} bytes", lines.len()))
@@ -688,7 +714,7 @@ fn warnings(a: &Analysis, data: &[u8]) -> Vec<String> {
 }
 
 fn tape_details(info: &mut FileInfo, f: &Pc1403Tape) {
-    info.detail("tape ID", format!("{:02X}", f.kind.id()));
+    info.detail("tape ID", format!("{:02X}", f.kind.id_for(f.series)));
     if let Some(pw) = &f.password {
         info.detail("password", pw.clone());
     }
@@ -711,7 +737,16 @@ fn tape_details(info: &mut FileInfo, f: &Pc1403Tape) {
                 info.detail(&format!("block {}", i + 1), data_block_text(b));
             }
         }
-        None => info.detail("payload", format!("{} bytes", f.payload.len())),
+        None => {
+            info.detail("payload", format!("{} bytes", f.payload.len()));
+            if f.series == pc1403::tape::Series::New {
+                let names: Vec<&str> = crate::decide::new_series_basic_devices(&f.payload)
+                    .into_iter()
+                    .map(crate::decide::computer_name)
+                    .collect();
+                info.detail("for", names.join(", "));
+            }
+        }
     }
 }
 
@@ -799,19 +834,15 @@ fn evidence(g: &CpuGuess) -> Vec<String> {
 
 fn listing_details(info: &mut FileInfo, data: &[u8]) {
     eol_details(info, data);
-    let fits: Vec<&str> = [
-        (Device::Pc1500, "PC-1500"),
-        (Device::Pc1600, "PC-1600"),
-        (Device::Pc1403, "PC-1403"),
-    ]
-    .into_iter()
-    .filter(|&(d, _)| convert::tokenize_listing(data, d, None, false, SegmentMarker::Wire).is_ok())
-    .map(|(_, n)| n)
-    .collect();
+    let fits: Vec<&str> = crate::decide::COMPUTERS
+        .into_iter()
+        .filter(|&d| convert::tokenize_listing(data, d, None, false, SegmentMarker::Wire).is_ok())
+        .map(crate::decide::computer_name)
+        .collect();
     info.detail(
         "tokenizes for",
         if fits.is_empty() {
-            "none of PC-1500, PC-1600, PC-1403".into()
+            "none of the computers".into()
         } else {
             fits.join(", ")
         },
@@ -896,6 +927,9 @@ fn wav_summary(data: &[u8], r: &Result<DecodeReport, TapeError>) -> FileSummary 
         Some(TapeFormat::Pc1403Ce126p) => s.kind = FileKind::WavPc1403,
         None => {}
     }
+    if r.files.first().is_some_and(wav::TapeFile::is_pc1360_basic) {
+        s.kind = FileKind::WavPc1360;
+    }
     match r.files.first() {
         Some(f) => {
             s.payload_len = f.payload.len();
@@ -949,7 +983,11 @@ fn describe_wav(data: &[u8]) -> FileInfo {
         ),
     );
     info.detail("level", format!("{:.1} dBFS", r.level_dbfs));
-    let fmt = r.format().map(TapeFormat::describe);
+    // A PC-1360 BASIC file names its computer (IDs 72/73).
+    let fmt = match r.files.first() {
+        Some(f) if r.format() == Some(f.format) => Some(f.describe_tape()),
+        _ => r.format().map(TapeFormat::describe),
+    };
     info.summary = match (fmt, r.files.as_slice()) {
         (None, _) => "WAV file, no PC-1500 / PC-1600 tape signal found".into(),
         (Some(fmt), []) => format!("{fmt} cassette WAV, no file decoded safely"),
@@ -957,7 +995,10 @@ fn describe_wav(data: &[u8]) -> FileInfo {
         (Some(fmt), files) => format!("{fmt} cassette WAV, {} files", files.len()),
     };
     match r.files.as_slice() {
-        [f] => tape_file_details(&mut info, f),
+        [f] => {
+            info.detail("tape speed", format!("{:+.1} %", f.speed_percent()));
+            tape_file_details(&mut info, f)
+        }
         files => {
             for (i, f) in files.iter().enumerate() {
                 info.detail(
@@ -989,10 +1030,35 @@ fn file_line(f: &TapeFile) -> String {
     format!("{}{name}, {} bytes", f.kind.describe(), f.payload.len())
 }
 
+/// A PC-1500 or PC-1600 tape image: its files, as a cassette WAV's are shown.
+fn describe_tap(data: &[u8]) -> FileInfo {
+    let mut info = FileInfo::default();
+    let fmt = wav::tap_format(data).map_or("", TapeFormat::describe);
+    info.detail("file size", format!("{} bytes", data.len()));
+    match wav::decode_tap(data, None) {
+        Err(e) => {
+            info.summary = format!("{fmt} tape image, not readable");
+            info.warnings.push(e.to_string());
+        }
+        Ok(files) => match files.as_slice() {
+            [f] => {
+                info.summary = format!("{fmt} tape image: {}", file_line(f));
+                tape_file_details(&mut info, f);
+            }
+            files => {
+                info.summary = format!("{fmt} tape image, {} files", files.len());
+                for (i, f) in files.iter().enumerate() {
+                    info.detail(&format!("file {}", i + 1), file_line(f));
+                }
+            }
+        },
+    }
+    info
+}
+
 /// A single tape file's details: tape facts, then what its payload is (the same details
 /// `sde info` shows for the serial image).
 fn tape_file_details(info: &mut FileInfo, f: &TapeFile) {
-    info.detail("tape speed", format!("{:+.1} %", f.speed_percent()));
     if f.format == TapeFormat::Pc1600Ce1600p && f.header.len() >= 0x1D {
         let d = &f.header[0x19..0x1D];
         info.detail(
@@ -1060,7 +1126,10 @@ mod tests {
     fn ascii_listing() {
         let i = describe(&fixture("depreciation.bas"));
         assert_eq!(i.summary, "ASCII BASIC listing");
-        assert_eq!(get(&i, "tokenizes for"), "PC-1500, PC-1600, PC-1403");
+        assert_eq!(
+            get(&i, "tokenizes for"),
+            "PC-1500, PC-1600, PC-1403, PC-1360, PC-1401, PC-1421"
+        );
         let tokenized = describe(&fixture("depreciation-tokenized-ce158header.bin"));
         assert_eq!(get(&i, "lines"), get(&tokenized, "lines"));
         assert_eq!(get(&i, "line numbers"), get(&tokenized, "line numbers"));

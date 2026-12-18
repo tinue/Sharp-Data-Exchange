@@ -12,7 +12,7 @@ fn scratch(test: &str) -> PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("globe.bas"),
-        "10 PSET (1,2)\n20 LLINE (0,0)-(5,5)\n",
+        "10 PSET (1,2)\n20 LLINE (0,0)-(5,5)\n30 PRINT TIME$\n",
     )
     .unwrap();
     std::fs::write(
@@ -24,8 +24,8 @@ fn scratch(test: &str) -> PathBuf {
     dir
 }
 
-/// stdout and stderr of a successful `sde`.
-fn ok(dir: &Path, args: &[&str]) -> (String, String) {
+/// Whether `sde` succeeded, its stdout and its stderr.
+fn sde(dir: &Path, args: &[&str]) -> (bool, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_sde"))
         .args(args)
         .current_dir(dir)
@@ -33,12 +33,65 @@ fn ok(dir: &Path, args: &[&str]) -> (String, String) {
         .env("USERPROFILE", dir)
         .output()
         .unwrap();
-    let (stdout, stderr) = (
+    (
+        out.status.success(),
         String::from_utf8_lossy(&out.stdout).into_owned(),
         String::from_utf8_lossy(&out.stderr).into_owned(),
-    );
-    assert!(out.status.success(), "sde {args:?} failed: {stderr}");
+    )
+}
+
+/// stdout and stderr of a successful `sde`.
+fn ok(dir: &Path, args: &[&str]) -> (String, String) {
+    let (success, stdout, stderr) = sde(dir, args);
+    assert!(success, "sde {args:?} failed: {stderr}");
     (stdout, stderr)
+}
+
+/// stderr of a failing `sde`.
+fn fails(dir: &Path, args: &[&str]) -> String {
+    let (success, _, stderr) = sde(dir, args);
+    assert!(!success, "sde {args:?} should have failed");
+    stderr
+}
+
+/// `link = serial` is no way to a computer that only has the cassette interface.
+#[test]
+fn a_link_the_computer_does_not_have() {
+    let d = scratch("nolink");
+    let serial = ["--set", "link=serial"];
+    let put = ["put", "hello.bas", "-d", "pc1403", "--dry-run"];
+    for args in [&put[..], &["get", "-d", "pc1403", "--dry-run"]] {
+        let err = fails(&d, &[args, &serial[..]].concat());
+        assert!(err.contains("the PC-1403 has no serial link"), "{err}");
+    }
+    // A tape needs no link setting.
+    ok(&d, &[&put[..], &["-f", "wav"], &serial[..]].concat());
+}
+
+/// `convert` reads the file that was named, whatever it becomes.
+#[test]
+fn an_input_without_an_extension() {
+    let d = scratch("noext");
+    std::fs::write(d.join("noext"), "10 PRINT 1\n").unwrap();
+    std::fs::write(d.join("noext.bas"), "10 PRINT \"THE OTHER FILE\"\n").unwrap();
+    ok(&d, &["convert", "-d", "pc1500", "noext", "a.bbas"]);
+    ok(&d, &["convert", "-d", "pc1500", "noext", "b.wav", "-f", "wav"]);
+    assert!(std::fs::read(d.join("a.bbas")).unwrap().len() < 40);
+    let (info, _) = ok(&d, &["info", "b.wav"]);
+    assert!(!info.contains("OTHER"), "{info}");
+    let err = fails(&d, &["convert", "-d", "pc1500", "hello"]);
+    assert!(err.contains("hello"), "{err}");
+}
+
+/// A setting for one computer counts when sde finds that computer itself, not only with -d.
+#[test]
+fn settings_of_the_decided_computer() {
+    let d = scratch("scoped");
+    let set = ["--set", "pc1600.format=ascii"];
+    let (out, _) = ok(&d, &[&["put", "globe.bas", "--dry-run"], &set[..]].concat());
+    assert!(out.contains("3 ASCII lines"), "{out}");
+    let (out, _) = ok(&d, &[&["put", "hello.bas", "--dry-run"], &set[..]].concat());
+    assert!(!out.contains("ASCII lines"), "{out}");
 }
 
 #[test]
@@ -46,13 +99,13 @@ fn keywords_decide_the_computer() {
     let d = scratch("keywords");
     let (out, err) = ok(&d, &["put", "globe.bas", "--dry-run"]);
     assert!(
-        err.starts_with("globe.bas: BASIC listing → PC-1600 (keywords: PSET, LLINE) → "),
+        err.starts_with("globe.bas: BASIC listing → PC-1600 (keywords: PSET, LLINE, TIME$) → "),
         "{err}"
     );
     assert!(out.contains("Dry run: would send"), "{out}");
     let (out, err) = ok(&d, &["put", "charset.bas", "--dry-run"]);
     assert!(
-        err.starts_with("charset.bas: BASIC listing → PC-1403 (keywords: DECI) → tape via \""),
+        err.starts_with("charset.bas: BASIC listing → PC-1403 (setting device) → tape via \""),
         "{err}"
     );
     assert!(
@@ -141,7 +194,7 @@ fn links_and_outputs() {
         ],
     );
     assert!(
-        err.contains("→ PC-1600 (keywords: PSET, LLINE) → tape via"),
+        err.contains("→ PC-1600 (keywords: PSET, LLINE, TIME$) → tape via"),
         "{err}"
     );
     let (_, err) = ok(

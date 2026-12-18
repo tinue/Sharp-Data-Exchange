@@ -16,6 +16,7 @@ pub mod keywords;
 /// The loadable file of an assembled program (cuasm's plain output plus the header).
 pub mod loadable;
 /// PC-1403 / PC-1403H BASIC lines and tape-file images.
+pub mod pc1360;
 pub mod pc1403;
 pub mod registry;
 pub mod reserve;

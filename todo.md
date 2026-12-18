@@ -40,6 +40,10 @@ support abbreviations. Same research as item 2, for the PC-1600:
 - [ ] Load assembly programs on both PC-1600 and PC-1500.
 - [ ] Clean/fix the serial setup on PC-1600 for both emulation (no flow control) and real
       hardware; store this information in an easy-to-reach location (real hardware: S2-Card).
+- [ ] PC-1360 on real hardware: `put`/`get` through a CE-126P, and a CE-140F disk (the emulator
+      checks are done).
+- [ ] PC-1475 and PC-1280: same tape IDs as the PC-1360 (72/76); add them once Sharp-BASIC-Ref
+      has their keyword tables.
 
 ## 5. Disk/card images: open items
 
@@ -165,10 +169,6 @@ would change behaviour or is too large for a cleanup pass. Grouped by why it was
       even with `--dry-run` just to report seconds, and `run_play`'s dry run calls
       `encode_samples` for the same reason. Fix: a duration-only mode in `Synth` (advance
       `t` without pushing samples), then return early on dry run.
-- [ ] **`put -f wav` with a WAV input reads the file twice.** `run_play` runs
-      `decode_source` (read and full decode, for the description and warnings), then
-      reads and parses it again via `wav::read_samples`. Fix: decode from one parsed
-      `Pcm` that keeps its samples.
 - [ ] **One `-f wav` decision for `get`.** Serial and disk `get` carry
       `format: Option<Format>` and `tape: Option<TapeOptions>` side by side and branch
       internally; `put` and `convert` branch in `main.rs`. Fix:
@@ -239,47 +239,58 @@ alone, for the same reasons as §7.
 
 ### 8b. Too large for a cleanup pass
 
-- [ ] **`put` with a WAV input decodes it two or three times.** `put_input` (main.rs)
-      runs `wav::decode_files` only to learn the computer. Then `run_play` →
-      `decode_source` decodes again (and `read_samples` parses it a third time), and on
-      serial `read_put_input` → `decode_source` decodes again. Fix: decode once in
-      `put_input` and pass the `DecodeReport` down (supersedes the §7b `put -f wav` item).
-- [ ] **Audio devices listed twice.** `link::audio_route` lists them (`device_names`),
+- [ ] **Audio devices listed twice.** `link::audio_device` lists them (`device_names`),
       then `Input::open` / `Output::open` list them again to find the one by name (slow
       on ALSA). Fix: the route keeps the `cpal::Device` it matched.
 - [ ] **Header family type.** `ParsedHeader.device` / `BuildHeader.device` are
       `registry::Device`, but a serial header is only CE-158 or PC-1600: seven
       `Pc1403 => unreachable!` arms and one `panic!` (header.rs, detect.rs, info.rs,
       put_cmd.rs, paths.rs, wav/mod.rs). Fix: `header::Family { Ce158, Pc1600 }`.
-- [ ] **Computer facts on `registry::Device`.** Names and keys (`decide::computer_name`,
-      `computer_key`/`computer_from_key`, `DeviceArg::scope`/`from_scope`, a list in
-      info.rs), "has a disk drive" (main.rs and disk_cmd.rs, same error text), disk
-      time stamps (disk_cmd.rs), default links and emulator socket (link.rs), setup
-      options and the keyword pool by index (decide/mod.rs). Fix: `Device::ALL`,
-      `name()`, `key()`, `has_disk()`, `default_links()`, …
+- [ ] **Computer facts on `registry::Device`.** `has_ce140f`, `has_disk_drive` and `keyword_set` are there; names
+      and keys (`decide::computer_name`, `computer_key`/`computer_from_key`, `DeviceArg::scope`), default links and
+      emulator socket (link.rs) and the setup options are not. Fix: `Device::ALL`, `name()`, `key()`, `links()`, …
 - [ ] **One file-form wrapper per computer.** "CE-158 header, PC-1600 header or PC-1403
       tape image" is decided branch by branch (convert.rs `tokenize_listing`, paths.rs
       extension/tag picks, transfer.rs). Fix: `wrap_basic(device, name, payload)` next
       to `add_machine_header`, with the extension and description beside it. Pairs with
       the §7a machine-header builder.
-- [ ] **`PocketDevice` built three ways** (`From<DeviceArg>`, and separate `match`es in
-      `get` and `put`). The `unreachable!` in `From<DeviceArg>` claims
-      `reject_convert_only` runs first, which only rejects `-f img`. Fix: one
-      `PocketDevice::new(device, link, pc1500a)`.
 - [ ] **The PC-1403 `PRINT#` rule** ("blocks, no end mark: complete when the signal
       ends") is written in `wav_cmd` and in `wav::live::waits_for_end`. Fix:
       `TapeFile::open_ended()` (and `set_name()` for the name inside the image).
 
-Kept on purpose: `prepare_disk_puts` repeats `check_disk_options`' PC-1500 rejection;
-`run_put_disk` / `run_put_dir` are library functions and keep their own guard.
-
 ## 9. From the 0.9.0 cleanup (2026-12-08)
 
 - [ ] `sde put X.tap --run-address …` asks for `--start-address` too, although the tape carries its load address.
-- [ ] The tree is not rustfmt-clean; CI's fmt check is advisory.
+- [ ] The tree is not rustfmt-clean; nothing checks it.
 - [ ] To decide: `docs/Autodetection-Design.md` (a design record: as-is, proposal, decisions 2026-12-02): delete it
       (Manual.md is the spec; its "Still open" items into this file first), keep it as a record, or rewrite it.
 - [ ] To decide: `tools/e2e_floppy.sh` drives the old `../Calc-U-1600` checkout (`pc1600_cli`): port it to Calc-U's
       harness or delete it (and reword `diskfs/mod.rs`'s reference).
 - [ ] To decide: compatibility code (`pc1600emul.port`, the `yes` key, `computer_from_key("pc1600emul")`, floppy
       format versions 1–2): drop any in a release? sde is public.
+
+## 10. Code-quality follow-ups (skipped by the 2026-12-18 `/simplify` pass)
+
+### 10a. Would change behaviour: decide first, then do
+
+- [ ] **`convert tape.wav -f ascii|binary`** ignores the format without a word.
+- [ ] **`del` with several targets** deletes host drive files while it still parses the later ones.
+- [ ] **`wav::read_samples`** has no caller left, but is public in 1.0.0: deprecate, remove in 2.0.
+
+### 10b. Needs a design first
+
+- [ ] **One encoder for all targets.** `paths::run_convert`, `transfer::build_put`, `build_disk_put` and
+      `wav_cmd::tape_files_from` each turn an input into what the target takes, and treat an existing header with
+      `--start-address` differently (an error, or ignored over serial). `tape_files_from` belongs into `sharpdx`.
+- [ ] **`convert` reads an input two or three times** (`convert_file`, `tape_source`, `paths::run_convert`). `put`'s
+      `wav_cmd::Source` could serve it.
+- [ ] **Module boundaries.** `main.rs` still holds the bodies of `get`, `put` and `convert`; `paths.rs` the `convert` verb;
+      `disk_cmd.rs` matches floppy or host drive in four places.
+- [ ] **One dialect type for the SC61860 computers.** `pc1360::basic` (with its `kanji: bool`) beside
+      `pc1403::basic::Dialect`: callers branch, and the line loops of `tokenize_as` are nearly the same.
+
+### 10c. Not done here
+
+- [ ] Shared helpers for the ROM tests (`tests/pc1401.rs`, `pc1403.rs`, `pc1421.rs`) and for running `sde` in
+      `crates/sde/tests`; one `make_fixtures.py` for the PC-1401 and PC-1421 (needs the Calc-U harness to check).
+- [ ] `release.yml` runs `cargo test --release` without `--target`, so every job compiles the dependencies twice.
