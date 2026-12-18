@@ -258,7 +258,19 @@ impl Setup<'_> {
                 self.out,
                 "Tapes, through the audio output and input (CE-126P)."
             )?;
-            links_for(d, self.config)
+            let mut links = links_for(d, self.config);
+            if links.is_empty() {
+                // The `link` for all computers names none it has: it needs its own.
+                links = d.links().built_in.to_vec();
+                let current = self.current("link", Some(key));
+                self.record(
+                    &format!("{key}.link"),
+                    current.as_deref(),
+                    Some(Link::list(&links)),
+                    None,
+                )?;
+            }
+            links
         } else {
             let options: Vec<(String, String)> = options
                 .iter()
@@ -658,6 +670,22 @@ mod tests {
                 change("emulator.dir", Some("~/emu")),
                 change("pc1600.link", Some("emulator")),
             ]
+        );
+    }
+
+    /// `link = serial` for all computers leaves the PC-1403 without a link: it gets its own.
+    #[test]
+    fn a_tape_computer_under_a_serial_link_for_all() {
+        // pc1403; output, input; format, verbose; write.
+        let (r, out) = setup("link = serial\n", &["3", "2", "", "", "", ""]);
+        assert_eq!(
+            r.unwrap(),
+            vec![
+                change("device", Some("pc1403")),
+                change("pc1403.link", Some("audio")),
+                change("audio.output", Some("TS4 Out")),
+            ],
+            "{out}"
         );
     }
 
