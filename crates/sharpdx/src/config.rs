@@ -33,14 +33,34 @@ pub const KEY_VERBOSE: &str = "verbose";
 pub const KEY_HINTS: &str = "hints";
 /// The key up to 0.8 for "don't wait for Enter" (the reverse of `hints`); still read.
 pub const LEGACY_KEY_YES: &str = "yes";
-/// The key up to 1.0 for playing a freshly encoded tape; now always so.
-pub const LEGACY_KEY_CLEAN: &str = "clean";
+/// The setting of the default host drive of the CE-1600F (PC-1600).
+pub const KEY_HOST_CE1600F: &str = "host.ce1600f";
+/// The setting of the default host drive of the CE-140F (PC-1403, PC-1360).
+pub const KEY_HOST_CE140F: &str = "host.ce140f";
 
 /// The computers a key can be scoped to (`pc1600.eol`).
 pub const DEVICES: &[&str] = &[
     "pc1500", "pc1500a", "pc1600", "pc1403", "pc1401", "pc1402", "pc1421", "pc1360", "pc1360k",
     "pc1365", "pc1365k",
 ];
+
+/// The home folder: `$HOME`, on Windows `%USERPROFILE%`.
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+}
+
+/// `p` with a `~` or `~/…` at the start replaced by the home folder.
+pub fn expand_home(p: &str) -> PathBuf {
+    let rest = match p {
+        "~" => Some(""),
+        _ => p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")),
+    };
+    match (rest, home_dir()) {
+        (Some(""), Some(home)) => home,
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => PathBuf::from(p),
+    }
+}
 
 /// Options that are not settings: each belongs to one file.
 pub const NOT_SETTINGS: &[&str] = &["start-address", "run-address", "raw", "force", "name"];
@@ -130,8 +150,8 @@ pub const SPECS: &[Spec] = &[
         DEFAULT_PC1600EMUL_DIR,
         false,
     ),
-    spec("host.ce1600f", ValueType::Path, "(the current folder)", false),
-    spec("host.ce140f", ValueType::Path, "(the current folder)", false),
+    spec(KEY_HOST_CE1600F, ValueType::Path, "(the current folder)", false),
+    spec(KEY_HOST_CE140F, ValueType::Path, "(the current folder)", false),
     spec("audio.output", ValueType::Name, "(system default)", true),
     spec("audio.input", ValueType::Name, "(system default)", true),
     spec(
@@ -290,13 +310,9 @@ impl Config {
     /// The settings file: `~/.sderc` (`%USERPROFILE%\.sderc` on Windows). It need not
     /// exist.
     pub fn path() -> Result<PathBuf> {
-        let home = if cfg!(windows) {
-            std::env::var("USERPROFILE")
-        } else {
-            std::env::var("HOME")
-        }
-        .context("could not determine home directory ($HOME / %USERPROFILE% not set)")?;
-        Ok(PathBuf::from(home).join(".sderc"))
+        let home = home_dir()
+            .context("could not determine home directory ($HOME / %USERPROFILE% not set)")?;
+        Ok(home.join(".sderc"))
     }
 
     /// Load the settings file and apply `--set key=value` entries. A bad `--set` is an
@@ -350,7 +366,7 @@ impl Config {
                 }
                 continue;
             }
-            if k == LEGACY_KEY_CLEAN || k.ends_with(".clean") {
+            if k == "clean" || k.ends_with(".clean") {
                 problems.push(format!("{k} is gone: put always plays a freshly encoded tape; ignored (`sde config unset {k}` removes it)"));
                 continue;
             }
@@ -445,20 +461,7 @@ impl Config {
     /// `emulator.dir`, or its default, with a leading `~` replaced by the home folder.
     pub fn emulator_dir(&self) -> String {
         let dir = self.get(KEY_EMULATOR_DIR).unwrap_or(DEFAULT_PC1600EMUL_DIR);
-        match dir.strip_prefix('~') {
-            Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-                let home = if cfg!(windows) {
-                    std::env::var("USERPROFILE")
-                } else {
-                    std::env::var("HOME")
-                };
-                match home {
-                    Ok(h) => format!("{}{rest}", h.trim_end_matches('/')),
-                    Err(_) => dir.to_string(),
-                }
-            }
-            _ => dir.to_string(),
-        }
+        expand_home(dir).to_string_lossy().into_owned()
     }
 
     /// The setting `device`: the computers in order of preference.

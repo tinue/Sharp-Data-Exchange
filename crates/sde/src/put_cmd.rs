@@ -57,13 +57,7 @@ pub fn resolve_effective_device(
             Some(PocketDevice::Pc1600Emul) => Ok(PocketDevice::Pc1600Emul),
             _ => Ok(PocketDevice::Pc1600),
         },
-        sharpdx::registry::Device::Pc1403
-        | sharpdx::registry::Device::Pc1401
-        | sharpdx::registry::Device::Pc1421
-        | sharpdx::registry::Device::Pc1360
-        | sharpdx::registry::Device::Pc1360K => {
-            unreachable!("header::find never returns a PC-1403 header")
-        }
+        _ => unreachable!("header::find returns only CE-158 and PC-1600 headers"),
     }
 }
 

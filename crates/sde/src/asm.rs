@@ -13,6 +13,7 @@ use std::sync::Mutex;
 
 use anyhow::{anyhow, bail, Context, Result};
 use cuasm::{Diagnostic, FileOptions, FilesError, Options, Resolver, SourceText};
+use sharpdx::filename;
 
 /// What the assembler gets from the command line.
 #[derive(Clone, Debug, Default)]
@@ -152,14 +153,11 @@ pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Load
     let start = StartInfo {
         entry,
         usage: asm.usage.into_iter().map(|(l, _)| l).collect(),
-        series: asm.machines.first().and_then(|m| {
-            use sharpdx::pc1403::tape::Series;
-            match m.as_str() {
-                "pc1360" | "pc1360k" | "pc1365" | "pc1365k" => Some(Series::Pc1360),
-                "pc1401" | "pc1402" | "pc1403" | "pc1403h" | "pc1421" => Some(Series::New),
-                _ => None,
-            }
-        }),
+        series: asm
+            .machines
+            .first()
+            .and_then(|m| sharpdx::decide::computer_of_machine(m))
+            .and_then(sharpdx::registry::Device::tape_series),
     };
     Ok((files, start))
 }
@@ -193,9 +191,7 @@ pub fn run_convert(source: &str, dest: &crate::paths::Dest, o: &AsmOptions) -> R
             .collect(),
     };
     for (path, _) in &targets {
-        if crate::paths::same_file(Path::new(source), Path::new(path)) {
-            bail!("output {path} would overwrite the input file; give a different output file");
-        }
+        crate::paths::refuse_overwrite(Path::new(source), Path::new(path))?;
     }
     let mut written = Vec::new();
     for (path, bytes) in &targets {
@@ -225,7 +221,7 @@ fn ce140f_file(
     // A CSAVE M tape is the same on both computers; the `.machine` names whose file it is.
     let bytes = sharpdx::pc1403::disk::build_machine_for(series, &tape.payload, start, entry)?;
     Ok(Loadable {
-        path: format!("{stem}.{}.bin", crate::paths::CE140F_TAG),
+        path: format!("{stem}.{}.{}", filename::CE140F_TAG, filename::MACHINE_EXT),
         bytes,
     })
 }

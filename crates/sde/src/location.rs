@@ -5,13 +5,13 @@
 //! * `host:<folder>:[NAME|pattern]`: the folder runs from `host:` to the last `:`, so
 //!   `host:C:\pc\s3:` works on Windows; a leading `~` is the home folder.
 //! * `host:` and `host:NAME`: the default host drive, from the setting `host.ce1600f` or
-//!   `host.ce140f` ([`default_host`]).
+//!   `host.ce140f` ([`default_host_for`]).
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Result};
 
-use sharpdx::config::Config;
+use sharpdx::config::{expand_home, Config, KEY_HOST_CE1600F, KEY_HOST_CE140F};
 use sharpdx::floppy_image::{Side, FILE_SUFFIX};
 use sharpdx::registry::Device;
 
@@ -132,22 +132,6 @@ fn parse_floppy(arg: &str) -> Result<Option<DiskAddr>> {
     }))
 }
 
-/// `~` or `~/…` at the start: the home folder.
-pub fn expand_home(p: &str) -> PathBuf {
-    let home = || std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
-    if p == "~" {
-        if let Some(h) = home() {
-            return PathBuf::from(h);
-        }
-    }
-    if let Some(rest) = p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")) {
-        if let Some(h) = home() {
-            return PathBuf::from(h).join(rest);
-        }
-    }
-    PathBuf::from(p)
-}
-
 // ── Patterns in file names of your computer ────────────────────────────
 
 /// A file argument of your computer, expanded. The shell expands `*` and `?` everywhere
@@ -208,19 +192,23 @@ fn wildcard_match(pattern: &str, name: &str) -> bool {
 
 // ── The default host drive ──────────────────────────────────────────────
 
-/// The setting of the default host drive of the CE-1600F (PC-1600).
-pub const KEY_HOST_CE1600F: &str = "host.ce1600f";
-/// The setting of the default host drive of the CE-140F (PC-1403, PC-1360).
-pub const KEY_HOST_CE140F: &str = "host.ce140f";
-
 /// The setting that names the default host drive of `device`'s floppy drive, or `None`
 /// for a computer without one.
 pub fn host_key(device: Device) -> Option<&'static str> {
     match device {
         Device::Pc1600 => Some(KEY_HOST_CE1600F),
-        Device::Pc1403 | Device::Pc1360 | Device::Pc1360K => Some(KEY_HOST_CE140F),
-        Device::Pc1500 | Device::Pc1401 | Device::Pc1421 => None,
+        d => d.has_ce140f().then_some(KEY_HOST_CE140F),
     }
+}
+
+/// [`host_key`], or the error for a computer without a disk drive.
+pub fn require_drive(device: Device) -> Result<&'static str> {
+    host_key(device).ok_or_else(|| {
+        anyhow::anyhow!(
+            "the {} has no disk drive: floppy images and host drives are for the PC-1600, the PC-1403 and the PC-1360",
+            sharpdx::decide::computer_name(device)
+        )
+    })
 }
 
 /// The folder of the default host drive named by `key`: the setting's folder, which must
@@ -241,13 +229,7 @@ pub fn host_folder(key: &str, config: &Config) -> Result<PathBuf> {
 /// The default host drive's folder for files written for `device` (the machine of each
 /// file decides).
 pub fn default_host_for(device: Device, config: &Config) -> Result<PathBuf> {
-    let Some(key) = host_key(device) else {
-        bail!(
-            "the {} has no disk drive: floppy images and host drives are for the PC-1600, the PC-1403 and the PC-1360",
-            sharpdx::decide::computer_name(device)
-        );
-    };
-    host_folder(key, config)
+    host_folder(require_drive(device)?, config)
 }
 
 /// The default host drive's folder for reading (`convert` from `host:`, `dir`, `del`):
@@ -283,14 +265,6 @@ pub fn host_to_read(folder: &Option<PathBuf>, typed: Option<Device>, config: &Co
             Ok(f.clone())
         }
         None => default_host_to_read(typed, config),
-    }
-}
-
-/// How a host drive is named in messages: `host:<folder>:`, or `host:` for the default.
-pub fn describe_host(folder: &Option<PathBuf>, resolved: &Path) -> String {
-    match folder {
-        Some(f) => format!("{HOST_PREFIX}{}:", f.display()),
-        None => format!("{HOST_PREFIX} ({})", resolved.display()),
     }
 }
 

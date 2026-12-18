@@ -82,13 +82,8 @@ pub fn after_put(device: Device, what: What, entry: Option<u32>, usage: &[String
             .chain(usage.iter().map(|l| format!("  {l}")))
             .collect();
     }
-    match (device, entry) {
-        (Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K, Some(e)) => {
-            vec![format!(
-                "To start it, type CALL {}",
-                address(e)
-            )]
-        }
+    match entry {
+        Some(e) if device.is_sc61860() => vec![format!("To start it, type CALL {}", address(e))],
         _ => Vec::new(),
     }
 }
@@ -112,8 +107,8 @@ pub fn wait_for_enter() {
 fn cassette_interface(device: Device) -> &'static str {
     match device {
         Device::Pc1600 => "CE-1600P",
-        Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K => "CE-126P",
         Device::Pc1500 => "CE-150",
+        _ => "CE-126P",
     }
 }
 
@@ -184,7 +179,7 @@ fn load_command(device: Device, link: Link, what: What) -> Option<&'static str> 
 
 fn save_command(device: Device, link: Link) -> &'static str {
     match (device, link) {
-        (Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K, _) => "CSAVE (CSAVE M <start>,<end> for machine code, PRINT# for data)",
+        (d, _) if d.is_sc61860() => "CSAVE (CSAVE M <start>,<end> for machine code, PRINT# for data)",
         (Device::Pc1600, Link::Audio) => "CSAVE (CSAVE M for machine code)",
         (Device::Pc1600, _) => {
             r#"SAVE "COM1:" (SAVE "COM1:",A as text; BSAVE "COM1:",#<bank>,<start>,<end>[,<run>] for machine code)"#

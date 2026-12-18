@@ -251,7 +251,7 @@ impl Setup<'_> {
                 ("emulator", "Calc-U-1600, its RS-232C"),
                 ("audio", "tapes, through the audio output (CE-1600P)"),
             ],
-            Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K => &[],
+            _ => &[],
         };
         let links = if options.is_empty() {
             writeln!(

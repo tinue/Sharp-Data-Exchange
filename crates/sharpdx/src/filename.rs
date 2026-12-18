@@ -16,6 +16,27 @@ pub const TAP_EXT: &str = "tap";
 /// Bare program lines, no header (PocketTools' `.img`).
 pub const IMG_EXT: &str = "img";
 
+/// Tags before the extension of machine code (`NAME.pure.bin`): the header stripped, or the
+/// header the file has (`.ce140f.bin`: that of `SAVE M` on the PC-1403 and PC-1360).
+pub const PURE_TAG: &str = "pure";
+pub const CE158_TAG: &str = "ce158";
+pub const PC1600_TAG: &str = "pc1600";
+pub const CE140F_TAG: &str = "ce140f";
+
+/// The file stem of `p` without a header tag (`prog.pure.bin`, `prog.ce158.bin` -> `prog`).
+pub fn base_stem(p: &Path) -> &str {
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    let is_tag = |t: &str| {
+        [PURE_TAG, CE158_TAG, PC1600_TAG, CE140F_TAG]
+            .iter()
+            .any(|tag| t.eq_ignore_ascii_case(tag))
+    };
+    match stem.rsplit_once('.') {
+        Some((base, t)) if is_tag(t) && !base.is_empty() => base,
+        _ => stem,
+    }
+}
+
 /// The host extension for a file of `file_type` written in `format`: `.bas` / `.bbas`
 /// for BASIC, `.sdar` / `.bsdar` for Reserve Area, `.sdav` / `.bsdav` for Variables,
 /// `.bin` for machine code. Input files are recognized by content, never by these.

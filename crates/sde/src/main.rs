@@ -24,7 +24,7 @@ use std::io::{Read, Write};
 use anyhow::{bail, Context, Result};
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
-use sde::disk_cmd;
+use sde::disk_cmd::{self, StoreInput};
 use sde::get_cmd::{self, GetOptions};
 use sde::link::{self, Link};
 use sde::pocket_device::PocketDevice;
@@ -1180,14 +1180,6 @@ struct ConvertArgs {
     raw: bool,
 }
 
-/// An input of `convert`, once its patterns are expanded.
-enum ConvertInput {
-    /// A file of your computer, or `tape.wav[:NAME]`.
-    Host(String),
-    /// A file off a floppy side or a host drive.
-    Disk(disk_cmd::DiskFile),
-}
-
 /// `sde convert <input>... [<file or location>]`: every input to the location.
 fn run_convert_command(args: Vec<String>, c: ConvertArgs, config: &Config) -> Result<()> {
     if args.is_empty() {
@@ -1213,12 +1205,12 @@ fn run_convert_command(args: Vec<String>, c: ConvertArgs, config: &Config) -> Re
         match sde::location::parse(a)? {
             Some(addr) => {
                 for f in disk_cmd::read_files(a, &addr, c.typed, config, c.verbose)? {
-                    inputs.push(ConvertInput::Disk(f));
+                    inputs.push(StoreInput::Disk(f));
                 }
             }
             None => {
                 for p in sde::location::expand_pattern(a)? {
-                    inputs.push(ConvertInput::Host(p));
+                    inputs.push(StoreInput::Host(p));
                 }
             }
         }
@@ -1241,7 +1233,7 @@ fn run_convert_command(args: Vec<String>, c: ConvertArgs, config: &Config) -> Re
     }
     for input in &inputs {
         let msg = match input {
-            ConvertInput::Disk(f) => {
+            StoreInput::Disk(f) => {
                 if matches!(c.format, Some(FormatArg::Img | FormatArg::Tap)) {
                     bail!("-f img and -f tap don't apply to a file off a floppy side or a host drive");
                 }
@@ -1260,7 +1252,7 @@ fn run_convert_command(args: Vec<String>, c: ConvertArgs, config: &Config) -> Re
                 };
                 disk_cmd::write_off(f, &dest, &o)?
             }
-            ConvertInput::Host(path) => convert_file(path, &dest, &c, config)?,
+            StoreInput::Host(path) => convert_file(path, &dest, &c, config)?,
         };
         println!("{msg}");
     }
@@ -1269,7 +1261,7 @@ fn run_convert_command(args: Vec<String>, c: ConvertArgs, config: &Config) -> Re
 
 /// `convert` onto a floppy side or a host drive: every input stored as its machine saves it.
 fn convert_onto_drive(
-    inputs: Vec<ConvertInput>,
+    inputs: Vec<StoreInput>,
     arg: &str,
     addr: &sde::location::DiskAddr,
     c: &ConvertArgs,
@@ -1290,13 +1282,6 @@ fn convert_onto_drive(
         force: c.force,
         verbose: c.verbose,
     };
-    let inputs = inputs
-        .into_iter()
-        .map(|i| match i {
-            ConvertInput::Host(p) => disk_cmd::StoreInput::Host(p),
-            ConvertInput::Disk(f) => disk_cmd::StoreInput::Disk(f),
-        })
-        .collect();
     println!("{}", disk_cmd::run_store(inputs, arg, addr, &opts, config)?);
     Ok(())
 }
@@ -1375,7 +1360,15 @@ fn convert_file(
         } else {
             wav_cmd::run_convert_to_wav
         };
-        return run(input, dest, device, start_address, c.run_address, &t, verbose);
+        return run(&wav_cmd::ToTape {
+            infile: input,
+            dest,
+            device,
+            start_address,
+            run_address: c.run_address,
+            tape: &t,
+            verbose,
+        });
     }
     // A cassette WAV converts to the files on it (`tape.wav:NAME`: that one).
     if let Some(src) = wav_cmd::tape_source(input) {
