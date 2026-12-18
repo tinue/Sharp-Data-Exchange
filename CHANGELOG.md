@@ -22,6 +22,7 @@ change (C ABI and Rust API included) raises the major version. The `release` com
   longer `hello.bas`.
 - **`pc1500a` is only another name for `pc1500`**, as `pc1402` is for `pc1401`: `pc1500a.port` and the like are refused
   with the name to use (in `~/.sderc`: a warning, and the line is ignored).
+- **Floppy images with `menu-sort`**, as the current emulators' bundled disks have it, are read again.
 
 ## [1.0.0] - 2026-12-14
 - **First stable release:** the C ABI and the Rust API stay compatible within a major version (library.md, *Versioning
