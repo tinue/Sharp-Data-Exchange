@@ -74,7 +74,13 @@ fn names_and_addresses_off_a_drive() {
     assert!(info.contains("\"C\""), "{info}");
     // A name without an extension stays as given.
     ok(&d, &["convert", "host:hd:NOTE.TXT", "note"]);
-    assert!(d.join("note").is_file() && !d.join("note.").exists());
+    // By the folder's entries: to Windows, `note.` and `note` are the same file.
+    let names: Vec<_> = std::fs::read_dir(&d)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert!(names.iter().any(|n| n == "note"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "note."), "{names:?}");
 }
 
 /// The image text without its `saved:` line.
