@@ -713,8 +713,8 @@ mod tests {
 
     #[test]
     fn links_a_computer_does_not_have() {
-        // For one computer the setting itself is refused, under its other name too.
-        for key in ["pc1403.link", "pc1365.link"] {
+        // For one computer the setting itself is refused.
+        for key in ["pc1403.link", "pc1360.link"] {
             let e = sharpdx::config::normalize(key, "audio, serial").unwrap_err();
             assert!(e.to_string().contains("has no serial link, only audio"), "{e}");
         }

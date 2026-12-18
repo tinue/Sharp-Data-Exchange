@@ -38,11 +38,24 @@ pub const KEY_HOST_CE1600F: &str = "host.ce1600f";
 /// The setting of the default host drive of the CE-140F (PC-1403, PC-1360).
 pub const KEY_HOST_CE140F: &str = "host.ce140f";
 
-/// The computers a key can be scoped to (`pc1600.eol`).
+/// The names of the computers. A key can be scoped to each (`pc1600.eol`) but the [`ALIASES`].
 pub const DEVICES: &[&str] = &[
     "pc1500", "pc1500a", "pc1600", "pc1403", "pc1401", "pc1402", "pc1421", "pc1360", "pc1360k",
     "pc1365", "pc1365k",
 ];
+
+/// Names that only stand for another computer: `-d` and the setting `device` take them, a key
+/// is scoped to the computer itself.
+const ALIASES: &[(&str, &str)] = &[
+    ("pc1402", "pc1401"),
+    ("pc1365", "pc1360"),
+    ("pc1365k", "pc1360k"),
+];
+
+/// The computer `name` is an alias of.
+fn alias_of(name: &str) -> Option<&'static str> {
+    ALIASES.iter().find(|(a, _)| *a == name).map(|(_, d)| *d)
+}
 
 /// The home folder: `$HOME`, on Windows `%USERPROFILE%`.
 fn home_dir() -> Option<PathBuf> {
@@ -204,13 +217,28 @@ pub fn spec_for(key: &str) -> Option<(Spec, Option<&'static str>)> {
         return ok.then_some((spec("ext.*", ValueType::Choice(EXT_KINDS), "", false), None));
     }
     let (dev, rest) = key.split_once('.')?;
-    let dev = DEVICES.iter().find(|d| **d == dev)?;
+    let dev = DEVICES
+        .iter()
+        .find(|d| **d == dev && alias_of(d).is_none())?;
     let s = SPECS.iter().find(|s| s.key == rest && s.per_device)?;
     Some((*s, Some(*dev)))
 }
 
 /// [`spec_for`], with the error for an unknown key.
 pub fn known_spec(key: &str) -> Result<(Spec, Option<&'static str>)> {
+    if let Some((name, rest)) = key.split_once('.') {
+        if let Some(d) = alias_of(name) {
+            let meant = format!("{d}.{rest}");
+            if spec_for(&meant).is_some() {
+                let show = |n: &str| n.to_ascii_uppercase().replace("PC", "PC-");
+                bail!(
+                    "{key}: did you mean {meant}? {} is only another name for the {}",
+                    show(name),
+                    show(d)
+                );
+            }
+        }
+    }
     match spec_for(key) {
         Some(s) => Ok(s),
         None => bail!("unknown setting {key:?} (`sde config list` shows them all)"),
@@ -436,7 +464,7 @@ impl Config {
     /// and where it comes from. `None` when only the built-in default applies. A PC-1500A
     /// also takes the PC-1500's keys.
     pub fn lookup(&self, key: &str, device: Option<&str>) -> Option<(&str, Source)> {
-        let scoped: Vec<String> = match device {
+        let scoped: Vec<String> = match device.map(|d| alias_of(d).unwrap_or(d)) {
             Some("pc1500a") => vec!["pc1500a".into(), "pc1500".into()],
             Some(d) => vec![d.to_string()],
             None => vec![],
@@ -766,6 +794,30 @@ mod tests {
             Config::from_text("device = pc1403\n").device_order(),
             ["pc1403"]
         );
+    }
+
+    #[test]
+    fn aliases_have_no_settings_of_their_own() {
+        for (alias, device) in ALIASES {
+            assert!(DEVICES.contains(alias) && DEVICES.contains(device));
+            assert_eq!(
+                crate::decide::computer_from_key(alias),
+                crate::decide::computer_from_key(device)
+            );
+        }
+        let e = normalize("pc1402.leader", "20").unwrap_err().to_string();
+        assert_eq!(
+            e,
+            "pc1402.leader: did you mean pc1401.leader? PC-1402 is only another name for the PC-1401"
+        );
+        let e = normalize("pc1402.colour", "1").unwrap_err().to_string();
+        assert!(e.contains("unknown setting"), "{e}");
+        // In the file: ignored with the same message.
+        let c = Config::from_text("pc1365.leader = 20\npc1360.leader = 10\n");
+        assert!(c.problems()[0].contains("did you mean pc1360.leader?"));
+        // `-d pc1365` uses the PC-1360's settings; `device` takes the name.
+        assert_eq!(c.get_for("leader", Some("pc1365")), Some("10"));
+        assert!(normalize("device", "pc1402, pc1600").is_ok());
     }
 
     #[test]

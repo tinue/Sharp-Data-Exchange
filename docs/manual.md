@@ -1563,6 +1563,10 @@ machines (`eol = crlf`) or to one (`pc1600.eol = crlf`). For each value, the fir
 
 A PC-1500A also takes the PC-1500's keys: `pc1500a.eol`, else `pc1500.eol`, else `eol`.
 
+`pc1402`, `pc1365` and `pc1365k` are only other names for `pc1401`, `pc1360` and `pc1360k`. `-d` and the setting
+`device` take them, but a key for one machine needs the machine's own name: `pc1402.leader` is an error that names
+`pc1401.leader`.
+
 #### 26.2 All settings
 
 | Setting | Values | Built-in | Per machine |

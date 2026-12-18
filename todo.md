@@ -273,9 +273,8 @@ alone, for the same reasons as §7.
 
 ### 10a. Would change behaviour: decide first, then do
 
-- [ ] **Settings of a computer's other name.** `pc1402.*`, `pc1365.*` and `pc1365k.*` are accepted but mostly not read,
-      `pc1500a.*` only by parts of `put` and `get` (the manual, 26.1, promises it); `pc1360k` doesn't fall back to
-      `pc1360.*`. Keep the typed key beside `Device`, or refuse the keys.
+- [ ] **Settings of the PC-1500A.** `pc1500a.*` is read only by parts of `put` and `get`, though the manual (26.1)
+      promises it before `pc1500.*`: most code looks settings up by `Device`, which has no PC-1500A.
 - [ ] **`convert tape.wav -f ascii|binary`** ignores the format without a word.
 - [ ] **`del` with several targets** deletes host drive files while it still parses the later ones.
 - [ ] **`wav::read_samples`** has no caller left, but is public in 1.0.0: deprecate, remove in 2.0.
