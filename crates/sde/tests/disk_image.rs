@@ -56,6 +56,27 @@ fn fails(dir: &Path, args: &[&str]) -> String {
     stderr
 }
 
+/// What a file keeps of its name and its missing run address on the way off a drive.
+#[test]
+fn names_and_addresses_off_a_drive() {
+    let d = scratch("off");
+    std::fs::create_dir(d.join("hd")).unwrap();
+    std::fs::write(d.join("c.bin"), [1, 2, 3]).unwrap();
+    std::fs::write(d.join("note.txt"), "hello\n").unwrap();
+    ok(&d, &["convert", "-d", "pc1403", "c.bin", "host:hd:", "--start-address", "E030"]);
+    ok(&d, &["convert", "-d", "pc1600", "note.txt", "host:hd:"]);
+
+    let dir = ok(&d, &["dir", "host:hd:"]);
+    assert!(dir.contains("machine, load 00E030\n"), "{dir}");
+    // The tape file is named after the file on the drive.
+    ok(&d, &["convert", "host:hd:C.BIN", "c.wav", "-f", "wav"]);
+    let info = ok(&d, &["info", "c.wav"]);
+    assert!(info.contains("\"C\""), "{info}");
+    // A name without an extension stays as given.
+    ok(&d, &["convert", "host:hd:NOTE.TXT", "note"]);
+    assert!(d.join("note").is_file() && !d.join("note.").exists());
+}
+
 /// The image text without its `saved:` line.
 fn without_saved(p: &Path) -> String {
     std::fs::read_to_string(p)

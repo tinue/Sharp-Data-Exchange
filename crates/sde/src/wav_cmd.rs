@@ -287,11 +287,7 @@ pub fn tape_files_from(
             bail!("{source_name} already has a CE-140F header: leave out --start-address");
         }
         let file = sharpdx::pc1403::disk::parse(raw).with_context(|| source_name.to_string())?;
-        let name = opts.name.clone().unwrap_or_else(|| {
-            // `p.ce140f.bin` is named P on the tape, as `p.bin` is.
-            let stem = filename::base_stem(Path::new(source_name));
-            filename::synth_basename(&format!("{stem}.{}", filename::MACHINE_EXT))
-        });
+        let name = opts.name.clone().unwrap_or_else(|| filename::synth_basename(source_name));
         let name = sharpdx::pc1403::tape_name(Some(&name));
         let (tap, _) = sharpdx::pc1403::disk::to_tap(&file, &name, series)?;
         return Ok(vec![wav::from_image(&tap, None)?]);

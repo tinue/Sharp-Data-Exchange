@@ -41,6 +41,17 @@ fn ok(dir: &Path, args: &[&str]) -> (String, String) {
     (stdout, stderr)
 }
 
+/// A setting for one computer counts when sde finds that computer itself, not only with -d.
+#[test]
+fn settings_of_the_decided_computer() {
+    let d = scratch("scoped");
+    let set = ["--set", "pc1600.format=ascii"];
+    let (out, _) = ok(&d, &[&["put", "globe.bas", "--dry-run"], &set[..]].concat());
+    assert!(out.contains("3 ASCII lines"), "{out}");
+    let (out, _) = ok(&d, &[&["put", "hello.bas", "--dry-run"], &set[..]].concat());
+    assert!(!out.contains("ASCII lines"), "{out}");
+}
+
 #[test]
 fn keywords_decide_the_computer() {
     let d = scratch("keywords");

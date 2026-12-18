@@ -290,10 +290,7 @@ fn convert_text(
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("text.txt");
-    let out_path = match dest {
-        Dest::File(p) => p.clone(),
-        Dest::Dir(_) => dest.path(name, ""),
-    };
+    let out_path = dest.path(name, "");
     write_output(in_path, &out_path, text.as_bytes(), opts.verbose)?;
     Ok(format!(
         "Converted {} -> {} (text in your computer's form)",

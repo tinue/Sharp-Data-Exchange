@@ -132,7 +132,7 @@ fn dir_host(dir: &Path, pattern: Option<&Pattern>) -> Result<String> {
         let attrs = if e.meta.permissions().readonly() { "P--" } else { "---" };
         // The folder may hold anything: a huge file is none of a pocket computer's.
         let kind = if e.meta.len() > crate::wav_cmd::MAX_IMAGE {
-            describe_kind(DiskFileKind::Unknown)
+            "unknown".into()
         } else {
             kind_column(std::fs::read(&e.path))
         };
@@ -150,7 +150,7 @@ fn dir_line(name: &FileName, size: impl Display, time: impl Display, attrs: impl
 /// What a file is, from its bytes, or why it can't be read.
 fn kind_column(bytes: Result<Vec<u8>, impl Display>) -> String {
     match bytes {
-        Ok(b) => describe_kind(transfer::classify_disk_file(&b)),
+        Ok(b) => describe_kind(&b),
         Err(e) => format!("? ({e})"),
     }
 }
@@ -199,11 +199,13 @@ fn dir_floppy(image: &Path, side: Option<Side>, pattern: Option<&Pattern>) -> Re
     Ok(out.trim_end().to_string())
 }
 
-fn describe_kind(kind: DiskFileKind) -> String {
-    match kind {
+fn describe_kind(bytes: &[u8]) -> String {
+    use sharpdx::pc1403::disk;
+    match transfer::classify_disk_file(bytes) {
         DiskFileKind::Basic { .. } => "BASIC".into(),
         DiskFileKind::Machine { load, run, .. } => {
-            if !transfer::is_autorun(run) {
+            // No run address: `0000` in a CE-140F header, `FFFF` in a PC-1600 one.
+            if !transfer::is_autorun(run) || (run == 0 && disk::is_disk_file(bytes)) {
                 format!("machine, load {load:06X}")
             } else {
                 format!("machine, load {load:06X}, run {run:06X}")
@@ -295,8 +297,7 @@ pub fn write_off(file: &DiskFile, dest: &Dest, o: &DiskGetOptions) -> Result<Str
     let device = stored_device.or(o.device);
     if let Some(tape) = &o.tape {
         let device = device.unwrap_or(Device::Pc1600);
-        let data = sharpdx::pc1403::disk::tape_form(stored);
-        let files = crate::wav_cmd::tape_files_from(&data, &name.stem(), device, None, None, tape)
+        let files = crate::wav_cmd::tape_files_from(stored, &name.stem(), device, None, None, tape)
             .with_context(|| name.to_string())?;
         let path = dest.path(&format!("{}.wav", name.stem()), "wav");
         return crate::wav_cmd::write_tape(&files, &path, tape, false, o.verbose);

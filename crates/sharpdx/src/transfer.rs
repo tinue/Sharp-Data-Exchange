@@ -103,17 +103,7 @@ pub fn build_put(
 
     // `--start-address` makes any headerless input machine code.
     if let Some(start) = spec.start_address {
-        let run = spec.run_address.unwrap_or(0xFFFF);
-        let name = filename::synth_basename(spec.source_name);
-        return Ok(wrap(
-            spec.device,
-            FileType::Machine,
-            &name,
-            raw,
-            start,
-            run,
-            PutKind::MachineWrapped,
-        ));
+        return wrap_machine(raw, start, spec);
     }
 
     if content == Content::AsciiBasic || forced_basic(content, spec) {
@@ -246,25 +236,7 @@ fn build_disk_put(
         });
     }
     if let Some(start) = spec.start_address {
-        if start > 0xFF_FFFF {
-            bail!("--start-address {start:#X} does not fit in 24 bits (bank + 16-bit address)");
-        }
-        let run = spec
-            .run_address
-            .unwrap_or((start & 0xFF_0000) | PC1600_NO_AUTORUN);
-        if run > 0xFF_FFFF {
-            bail!("--run-address {run:#X} does not fit in 24 bits (bank + 16-bit address)");
-        }
-        let name = filename::synth_basename(spec.source_name);
-        return Ok(wrap(
-            Device::Pc1600,
-            FileType::Machine,
-            &name,
-            raw,
-            start,
-            run,
-            PutKind::MachineWrapped,
-        ));
+        return wrap_machine(raw, start, spec);
     }
     match content {
         Content::AsciiBasic if spec.format == Some(Format::Ascii) => {
@@ -520,6 +492,17 @@ fn wrap(
         header_len,
         kind,
     }
+}
+
+/// Headerless machine code behind the header of `spec`'s computer.
+fn wrap_machine(raw: &[u8], start: u32, spec: &PutSpec) -> Result<PutBytes> {
+    let name = filename::synth_basename(spec.source_name);
+    let bytes = crate::convert::add_machine_header(raw, spec.device, Some(&name), start, spec.run_address)?;
+    Ok(PutBytes {
+        header_len: bytes.len() - raw.len(),
+        bytes,
+        kind: PutKind::MachineWrapped,
+    })
 }
 
 /// How a received / stored byte sequence is turned into a host file.
@@ -799,6 +782,29 @@ fn apply_eol(s: &str, eol: LineEnding) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without a run address a PC-1600 program doesn't start: `FFFF` in its own bank, over
+    /// serial as on a disk.
+    #[test]
+    fn machine_code_without_a_run_address() {
+        for endpoint in [Endpoint::Serial, Endpoint::Disk] {
+            let mut spec = PutSpec {
+                source_name: "m.bin",
+                device: Device::Pc1600,
+                format: None,
+                start_address: Some(0x01_C000),
+                run_address: None,
+                raw: false,
+                endpoint,
+            };
+            let out = build_put(&[1, 2, 3], None, Content::Unknown, &spec).unwrap();
+            let h = header::find(&out.bytes).unwrap();
+            assert_eq!((h.start_addr, h.run_addr), (0x01_C000, 0x01_FFFF));
+            assert_eq!(&out.bytes[out.header_len..], [1, 2, 3]);
+            spec.start_address = Some(0x100_0000);
+            assert!(build_put(&[1, 2, 3], None, Content::Unknown, &spec).is_err());
+        }
+    }
 
     #[test]
     fn encode_text_converts_charset_and_line_endings() {

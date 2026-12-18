@@ -879,6 +879,8 @@ fn get_by_serial(a: GetArgs, g: GetSettings, config: &Config) -> Result<()> {
     };
     let dev = pocket.to_registry_device();
     let s = Settings::of(config, dev);
+    // Without -d the port named the computer: its settings count, not the expected one's.
+    let g = if a.device.is_none() { a.settle(&s)? } else { g };
     let no_flow_control = no_flow_control(a.no_flowcontrol, pocket, &s);
     if a.hints.resolve(&s) {
         let (via, flow) = serial_link(pocket, no_flow_control);
@@ -924,13 +926,7 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
     if a.yes {
         bail!("-y/--yes is gone: --no-hints sends at once, without hints or waiting for Enter (for good: sde config set hints false)");
     }
-    let s = Settings {
-        config,
-        scope: a.device.map(DeviceArg::scope),
-    };
     let verbose = a.verbosity.resolve(config);
-    let format = s.format(a.format);
-    let dry_run = s.flag(a.dry_run, "dry-run");
     if let Some(cmd) = disk_command_for(&a.inputs, true) {
         bail!("floppy images and host drives are written with convert: {cmd}");
     }
@@ -944,7 +940,7 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
     // The computers that could have written a recording's file.
     let certain = source.files.as_ref().map(|f| f[0].devices()).unwrap_or_default();
     let typed: Option<Device> = a.device.map(Into::into);
-    let forced = if format == Some(FormatArg::Wav) {
+    let forced = if a.format == Some(FormatArg::Wav) {
         Some(Link::Audio)
     } else if a.device.is_some_and(DeviceArg::is_emulator) {
         Some(Link::Emulator)
@@ -967,6 +963,12 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
         &clues,
         config,
     )?;
+    let s = Settings {
+        config,
+        scope: Some(a.device.map_or(decide::computer_key(d.device), DeviceArg::scope)),
+    };
+    let format = s.format(a.format);
+    let dry_run = s.flag(a.dry_run, "dry-run");
     // ③ and ④: the link, and its port or output.
     let (route, unreachable) = match link::route(d.device, forced, a.port.as_deref(), config, &probe) {
         Ok(r) => (r, None),
