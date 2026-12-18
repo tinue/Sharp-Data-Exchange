@@ -6,7 +6,7 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [Unreleased]
 
-## [1.1.0] - WIP
+## [1.1.0] - 2026-12-18
 - **Formats Manual** (`docs/formats.md`): how the PC-1500, PC-1600 and PC-1403 write a program to tape, serial and
   floppy (headers, checksums, the ROMs' own bytes), and how Sharp-Data-Exchange converts between its files.
 - **Tape images for the PC-1500 and PC-1600:** `convert -f tap` writes the `.tap` of any program or WAV (all three
