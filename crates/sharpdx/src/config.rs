@@ -734,14 +734,15 @@ mod tests {
         assert_eq!(c.emulator_dir(), "/new");
         let c = Config::from_text("pc1600emul.port = /old\nemulator.dir = /new\n");
         assert_eq!(c.emulator_dir(), "/new");
-        let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap();
+        // As paths: the home folder is joined with `\` on Windows.
+        let home = home_dir().unwrap();
         assert_eq!(
-            Config::from_text("").emulator_dir(),
-            format!("{}/Calc-U-1600", home.trim_end_matches('/'))
+            PathBuf::from(Config::from_text("").emulator_dir()),
+            home.join("Calc-U-1600")
         );
         assert_eq!(
-            Config::from_text("emulator.dir = ~/x\n").emulator_dir(),
-            format!("{}/x", home.trim_end_matches('/'))
+            PathBuf::from(Config::from_text("emulator.dir = ~/x\n").emulator_dir()),
+            home.join("x")
         );
         assert_eq!(
             Config::from_text("emulator.dir = ~x\n").emulator_dir(),

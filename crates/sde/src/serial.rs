@@ -514,7 +514,8 @@ mod tests {
         let port =
             crate::link::emulator_socket(sharpdx::registry::Device::Pc1600, &config).unwrap();
         assert!(
-            port.ends_with("/Calc-U-1600/calcu1600-rs232c.serial"),
+            // By path component: the home folder is joined with `\` on Windows.
+            std::path::Path::new(&port).ends_with("Calc-U-1600/calcu1600-rs232c.serial"),
             "{port}"
         );
     }
