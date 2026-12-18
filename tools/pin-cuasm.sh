@@ -1,12 +1,15 @@
 #!/bin/sh
-# Pins cuasm to the release TAG: both crates' git dependency on Calc-U-Asm and Cargo.lock.
-# ReleaseIt's `release pin cuasm` runs it (release.yaml, pins).
+# Pins cuasm to the build of the release TAG: both crates' git dependency on Calc-U-Asm (`rev`, with
+# TAG as a comment) and Cargo.lock. ReleaseIt's `release pin cuasm` runs it (release.yaml, pins).
+#
+# The commit is what counts. TAG is the final one from the start: a pre-release is under the tag
+# FROM (vX.Y.Z-pre) until it is released, and the pin is right before and after that.
 #
 # Verifies before it writes, and after:
-# - Calc-U-Asm has TAG, at COMMIT when given (the tag's commit on GitHub);
-# - Cargo.lock then names exactly that commit for TAG, and the workspace builds.
+# - Calc-U-Asm has FROM, at COMMIT when given (the tag's commit on GitHub);
+# - Cargo.lock then names exactly that commit, and the workspace builds.
 #
-# Usage: tools/pin-cuasm.sh TAG [COMMIT]
+# Usage: tools/pin-cuasm.sh TAG [COMMIT [FROM]]     FROM: default TAG
 #        tools/pin-cuasm.sh --local PATH
 #
 # --local points the builds at the Calc-U-Asm checkout PATH instead, for trying a cuasm change
@@ -30,32 +33,34 @@ if [ "${1:-}" = --local ]; then
     exit 0
 fi
 
-tag=${1:?usage: tools/pin-cuasm.sh TAG [COMMIT]}
+tag=${1:?usage: tools/pin-cuasm.sh TAG [COMMIT [FROM]]}
 commit=${2:-}
+from=${3:-$tag}
 cd "$(git rev-parse --show-toplevel)"
 fail() { echo "pin-cuasm: $*" >&2; exit 1; }
 
 grep -q "^\[patch\.\"$repo\"\]" Cargo.toml &&
     fail "Cargo.toml patches cuasm to a local path; remove the [patch] first"
 
-refs=$(git ls-remote "$repo.git" "refs/tags/$tag" "refs/tags/$tag^{}")
-have=$(printf '%s\n' "$refs" | awk -v t="refs/tags/$tag^{}" '$2 == t { print $1 }')
-[ -n "$have" ] || have=$(printf '%s\n' "$refs" | awk -v t="refs/tags/$tag" '$2 == t { print $1 }')
-[ -n "$have" ] || fail "Calc-U-Asm has no tag $tag"
-[ -z "$commit" ] || [ "$have" = "$commit" ] || fail "Calc-U-Asm's $tag is $have, not $commit"
+refs=$(git ls-remote "$repo.git" "refs/tags/$from" "refs/tags/$from^{}")
+have=$(printf '%s\n' "$refs" | awk -v t="refs/tags/$from^{}" '$2 == t { print $1 }')
+[ -n "$have" ] || have=$(printf '%s\n' "$refs" | awk -v t="refs/tags/$from" '$2 == t { print $1 }')
+[ -n "$have" ] || fail "Calc-U-Asm has no tag $from"
+[ -z "$commit" ] || [ "$have" = "$commit" ] || fail "Calc-U-Asm's $from is $have, not $commit"
 
 for f in crates/sde/Cargo.toml crates/sharpdx-ffi/Cargo.toml; do
-    n=$(grep -c "\"$repo\", tag = \"" "$f" || true)
+    n=$(grep -Ec "\"$repo\", (tag|rev) = \"" "$f" || true)
     [ "$n" = 1 ] || fail "$f: expected one cuasm line on $repo, found $n"
-    sed -i.bak -E "s|(\"$repo\", tag = \")[^\"]+\"|\1$tag\"|" "$f" && rm "$f.bak"
+    sed -i.bak -E "s|(\"$repo\", )(tag\|rev) = \"[^\"]+\"([^}]*}).*|\1rev = \"$have\"\3 # $tag|" "$f" && rm "$f.bak"
+    grep -q "\"$repo\", rev = \"$have\".* # $tag\$" "$f" || fail "$f: the cuasm line did not take"
 done
 # A Cargo.lock committed during a local build names cuasm without its source, and `cargo update -p`
 # then finds no such package: let cargo resolve the manifests first.
 cargo metadata --format-version 1 --quiet >/dev/null
 cargo update -p cuasm --quiet
 
-want="git+$repo?tag=$tag#$have"
-got=$(grep -o "git+$repo?tag=[^\"]*" Cargo.lock | sort -u)
+want="git+$repo?rev=$have#$have"
+got=$(grep -o "git+$repo?[^\"]*" Cargo.lock | sort -u)
 [ "$got" = "$want" ] || fail "Cargo.lock names $got, not $want"
 cargo check --workspace --all-features --quiet
 echo "pin-cuasm: cuasm $tag ($have)"

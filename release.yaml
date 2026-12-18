@@ -17,16 +17,18 @@ changelog:
   insert_next: after-unreleased
   compare_links: https://github.com/tinue/Sharp-Data-Exchange
 
-# cuasm, through its SHA-1 mirror: `release pin cuasm` once Calc-U-Asm has its release.
+# cuasm's source, by its commit: the same for a pre-release and its release, so releasing cuasm changes
+# nothing here. The tag behind it is only a label. The commit is on Calc-U-Asm's dev-X.Y.Z branch: keep those.
 pins:
   - name: cuasm
     repo: tinue/Calc-U-Asm
+    by: build
     read:
       file: crates/sde/Cargo.toml
-      regex: 'Calc-U-Asm", tag = "([^"]+)"'
-      commit: 'Calc-U-Asm\?tag=[^#]+#([0-9a-f]+)'
+      regex: 'Calc-U-Asm", rev = .* # (\S+)'
+      commit: 'Calc-U-Asm\?rev=[^#]+#([0-9a-f]+)'
       commit_file: Cargo.lock
-    update: tools/pin-cuasm.sh {tag} {commit}
+    update: tools/pin-cuasm.sh {tag} {commit} {from}
     files: [crates/sde/Cargo.toml, crates/sharpdx-ffi/Cargo.toml, Cargo.lock]
     # `release train --local`: build against the Calc-U-Asm checkout (a git-ignored cargo patch)
     local: tools/pin-cuasm.sh --local {path}
