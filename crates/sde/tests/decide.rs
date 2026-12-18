@@ -41,6 +41,35 @@ fn ok(dir: &Path, args: &[&str]) -> (String, String) {
     (stdout, stderr)
 }
 
+/// `link = serial` is no way to a computer that only has the cassette interface.
+#[test]
+fn a_link_the_computer_does_not_have() {
+    let d = scratch("nolink");
+    let serial = ["--set", "link=serial"];
+    let put = ["put", "hello.bas", "-d", "pc1403", "--dry-run"];
+    for args in [&put[..], &["get", "-d", "pc1403", "--dry-run"]] {
+        let err = fails(&d, &[args, &serial[..]].concat());
+        assert!(err.contains("the PC-1403 has no serial link"), "{err}");
+    }
+    // A tape needs no link setting.
+    ok(&d, &[&put[..], &["-f", "wav"], &serial[..]].concat());
+}
+
+/// `convert` reads the file that was named, whatever it becomes.
+#[test]
+fn an_input_without_an_extension() {
+    let d = scratch("noext");
+    std::fs::write(d.join("noext"), "10 PRINT 1\n").unwrap();
+    std::fs::write(d.join("noext.bas"), "10 PRINT \"THE OTHER FILE\"\n").unwrap();
+    ok(&d, &["convert", "-d", "pc1500", "noext", "a.bbas"]);
+    ok(&d, &["convert", "-d", "pc1500", "noext", "b.wav", "-f", "wav"]);
+    assert!(std::fs::read(d.join("a.bbas")).unwrap().len() < 40);
+    let (info, _) = ok(&d, &["info", "b.wav"]);
+    assert!(!info.contains("OTHER"), "{info}");
+    let err = fails(&d, &["convert", "-d", "pc1500", "hello"]);
+    assert!(err.contains("hello"), "{err}");
+}
+
 /// A setting for one computer counts when sde finds that computer itself, not only with -d.
 #[test]
 fn settings_of_the_decided_computer() {
@@ -50,6 +79,19 @@ fn settings_of_the_decided_computer() {
     assert!(out.contains("3 ASCII lines"), "{out}");
     let (out, _) = ok(&d, &[&["put", "hello.bas", "--dry-run"], &set[..]].concat());
     assert!(!out.contains("ASCII lines"), "{out}");
+}
+
+/// stderr of a failing `sde`.
+fn fails(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_sde"))
+        .args(args)
+        .current_dir(dir)
+        .env("HOME", dir)
+        .env("USERPROFILE", dir)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "sde {args:?} should have failed");
+    String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
 #[test]

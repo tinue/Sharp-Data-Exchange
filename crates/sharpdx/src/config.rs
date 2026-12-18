@@ -217,6 +217,25 @@ pub fn known_spec(key: &str) -> Result<(Spec, Option<&'static str>)> {
     }
 }
 
+/// `<computer>.link` may only name links the computer has.
+fn check_links(key: &str, words: &[&str]) -> Result<()> {
+    let Some(d) = key
+        .strip_suffix(".link")
+        .and_then(crate::decide::computer_from_key)
+    else {
+        return Ok(());
+    };
+    let has: Vec<&str> = d.links().available.iter().map(|l| l.key()).collect();
+    if let Some(w) = words.iter().find(|w| !has.contains(w)) {
+        bail!(
+            "{key}: the {} has no {w} link, only {}",
+            crate::decide::computer_name(d),
+            has.join(", ")
+        );
+    }
+    Ok(())
+}
+
 /// Check `value` for `key` and return it in its stored form (lower case words, lists
 /// joined with `, `). The error says what the key takes.
 pub fn normalize(key: &str, value: &str) -> Result<String> {
@@ -255,6 +274,7 @@ pub fn normalize(key: &str, value: &str) -> Result<String> {
             if out.is_empty() && !empty_ok {
                 bail!("{key}: give at least one of {}", of.join(", "));
             }
+            check_links(key, &out)?;
             Ok(out.join(", "))
         }
         ValueType::Leader => match lower.as_str() {

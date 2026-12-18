@@ -273,17 +273,9 @@ alone, for the same reasons as §7.
 
 ### 10a. Would change behaviour: decide first, then do
 
-- [ ] **The `structure` clue never keeps the PC-1401 and PC-1421.** `decide::bare_lines_fit` checks them for the PC-1500's
-      two-byte tokens, so an `.img` with `PMT` fits no computer, even with `device = pc1421` (`-d pc1421` works).
-      De-tokenizing with their dialect is not enough: the PC-1421's one-byte tokens cover nearly every byte, so PC-1500
-      lines fit it too, and with no serial port plugged in the PC-1421 is then the only one left.
-- [ ] **A link the computer doesn't have.** `link = serial` in `~/.sderc` sends a PC-1403 file over serial as a PC-1500
-      (`link::links_for` takes the setting unfiltered). Error, or skip links the computer lacks?
 - [ ] **Settings of a computer's other name.** `pc1402.*`, `pc1365.*` and `pc1365k.*` are accepted but mostly not read,
       `pc1500a.*` only by parts of `put` and `get` (the manual, 26.1, promises it); `pc1360k` doesn't fall back to
       `pc1360.*`. Keep the typed key beside `Device`, or refuse the keys.
-- [ ] **An input without an extension.** `convert noext` reads `noext.bas` (as the manual says), `convert noext -f wav`
-      reads `noext` if it exists. One rule in `paths`.
 - [ ] **`convert tape.wav -f ascii|binary`** ignores the format without a word.
 - [ ] **`del` with several targets** deletes host drive files while it still parses the later ones.
 - [ ] **`wav::read_samples`** has no caller left, but is public in 1.0.0: deprecate, remove in 2.0.
@@ -294,7 +286,7 @@ alone, for the same reasons as §7.
       `wav_cmd::tape_files_from` each turn an input into what the target takes, and treat an existing header with
       `--start-address` differently (an error, or ignored over serial). `tape_files_from` belongs into `sharpdx`.
 - [ ] **`convert` reads an input two or three times** (`convert_file`, `tape_source`, `paths::run_convert`). `put`'s
-      `wav_cmd::Source` could serve it, together with the extension rule above.
+      `wav_cmd::Source` could serve it.
 - [ ] **Module boundaries.** `main.rs` still holds the bodies of `get`, `put` and `convert`; `paths.rs` the `convert` verb;
       `disk_cmd.rs` matches floppy or host drive in four places.
 - [ ] **One dialect type for the SC61860 computers.** `pc1360::basic` (with its `kanji: bool`) beside

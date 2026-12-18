@@ -811,11 +811,11 @@ fn run_get_command(a: GetArgs, config: &Config) -> Result<()> {
     }
     // -d for a computer whose first link is audio (the PC-1403; the PC-1600 with
     // `pc1600.link = audio`): record the tape from the audio input. Never without -d.
-    let audio = a
-        .device
-        .filter(|d| !d.is_emulator())
-        .map(Device::from)
-        .filter(|d| link::links_for(*d, config).first() == Some(&Link::Audio));
+    let typed = a.device.filter(|d| !d.is_emulator()).map(Device::from);
+    if let Some(d) = typed {
+        link::check_links(d, config)?;
+    }
+    let audio = typed.filter(|d| link::links_for(*d, config).first() == Some(&Link::Audio));
     match audio {
         Some(d) => get_by_audio(d, a, g, config),
         None => get_by_serial(a, g, config),
@@ -970,6 +970,9 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
     let format = s.format(a.format);
     let dry_run = s.flag(a.dry_run, "dry-run");
     // ③ and ④: the link, and its port or output.
+    if forced.is_none() {
+        link::check_links(d.device, config)?;
+    }
     let (route, unreachable) = match link::route(d.device, forced, a.port.as_deref(), config, &probe) {
         Ok(r) => (r, None),
         Err(e) if dry_run => (unreachable_route(d.device, forced, config), Some(e)),
@@ -1255,7 +1258,7 @@ fn convert_file(
     // Steps ① and ② for an input file (a cassette WAV carries its own computer).
     let mut kind = None;
     let mut decided = None;
-    let path = sde::paths::append_bas_if_missing(input);
+    let path = std::path::PathBuf::from(input);
     // A WAV is not read here: it can be long, and it names its own computer (as does a
     // tape image, once read).
     let data = if wav_cmd::is_wav_file(&path) {

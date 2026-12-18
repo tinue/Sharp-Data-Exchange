@@ -34,7 +34,63 @@ pub enum Device {
     Pc1360K,
 }
 
+/// A way to reach a pocket computer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Link {
+    /// A USB serial port (CE-158X, FTDI cable).
+    Serial,
+    /// Calc-U-1600's serial socket.
+    Emulator,
+    /// The cassette interface, through the audio output.
+    Audio,
+}
+
+impl Link {
+    /// Its name in the setting `link`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Link::Serial => "serial",
+            Link::Emulator => "emulator",
+            Link::Audio => "audio",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<Link> {
+        [Link::Serial, Link::Emulator, Link::Audio]
+            .into_iter()
+            .find(|l| l.key() == k)
+    }
+}
+
+/// The links of a computer ([`Device::links`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Links {
+    /// Every link it has.
+    pub available: &'static [Link],
+    /// The ones used without the setting `link`, in order.
+    pub built_in: &'static [Link],
+}
+
 impl Device {
+    /// The table of links: which ones a computer has, and which are used by default.
+    pub fn links(self) -> Links {
+        use Link::{Audio, Emulator, Serial};
+        match self {
+            Device::Pc1500 | Device::Pc1600 => Links {
+                available: &[Serial, Emulator, Audio],
+                built_in: &[Serial, Emulator],
+            },
+            Device::Pc1403
+            | Device::Pc1401
+            | Device::Pc1421
+            | Device::Pc1360
+            | Device::Pc1360K => Links {
+                available: &[Audio],
+                built_in: &[Audio],
+            },
+        }
+    }
+
     /// The tape series of an SC61860 computer (PC-1403, PC-1401, PC-1360 and their
     /// variants); `None` for the PC-1500 and PC-1600.
     pub fn tape_series(self) -> Option<Series> {

@@ -540,14 +540,9 @@ fn input_stem(p: &Path) -> &str {
 }
 
 impl ToTape<'_> {
-    /// The input's path, its bytes, and the files that go on the tape (an input name without
-    /// an extension is read as `NAME.bas`).
+    /// The input's path, its bytes, and the files that go on the tape.
     fn input(&self) -> Result<(PathBuf, Vec<u8>, Vec<TapeFile>)> {
-        let in_path = if Path::new(self.infile).exists() {
-            PathBuf::from(self.infile)
-        } else {
-            crate::paths::append_bas_if_missing(self.infile)
-        };
+        let in_path = PathBuf::from(self.infile);
         let raw = crate::paths::read_input(&in_path)?;
         let name = in_path.to_string_lossy().to_string();
         let files = tape_files_from(&raw, &name, self.device, self.start_address, self.run_address, self.tape)?;

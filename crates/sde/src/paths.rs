@@ -53,7 +53,7 @@ pub struct ConvertOptions {
 /// The input is recognized by content; its extension is only narrated when it disagrees.
 /// The output never overwrites the input file.
 pub fn run_convert(infile: &str, dest: &Dest, opts: &ConvertOptions) -> Result<String> {
-    let in_path = append_bas_if_missing(infile);
+    let in_path = PathBuf::from(infile);
     let raw = read_input(&in_path)?;
     narrate(
         opts.verbose,
@@ -624,11 +624,6 @@ fn derive_machine_output(dest: &Dest, in_path: &Path, tag: &str) -> Result<PathB
     Ok(p)
 }
 
-/// The input file `convert` reads for `file`: `.bas` is appended when it has no extension.
-pub fn append_bas_if_missing(file: &str) -> PathBuf {
-    PathBuf::from(sharpdx::filename::append_ext_if_missing(file, ASCII_EXT))
-}
-
 fn ext_of(p: &Path) -> Option<String> {
     p.extension()
         .and_then(|s| s.to_str())
@@ -650,13 +645,6 @@ fn derive_convert_output(dest: &Dest, in_path: &Path, target_ext: &str) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn append_bas() {
-        assert_eq!(append_bas_if_missing("prog"), Path::new("prog.bas"));
-        assert_eq!(append_bas_if_missing("prog.bbas"), Path::new("prog.bbas"));
-        assert_eq!(append_bas_if_missing("dir/prog"), Path::new("dir/prog.bas"));
-    }
 
     #[test]
     fn derive_output() {

@@ -9,35 +9,7 @@ use sharpdx::config::{Config, CE158EMUL_SOCKET_FILENAME, PC1600EMUL_SOCKET_FILEN
 use sharpdx::decide::{computer_key, computer_name, Clue, COMPUTERS};
 use sharpdx::registry::Device;
 
-/// A way to reach a pocket computer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Link {
-    /// A USB serial port (CE-158X, FTDI cable).
-    Serial,
-    /// Calc-U-1600's serial socket.
-    Emulator,
-    /// The cassette interface, through the audio output.
-    Audio,
-}
-
-impl Link {
-    pub fn key(self) -> &'static str {
-        match self {
-            Link::Serial => "serial",
-            Link::Emulator => "emulator",
-            Link::Audio => "audio",
-        }
-    }
-
-    pub(crate) fn from_key(k: &str) -> Option<Link> {
-        Some(match k {
-            "serial" => Link::Serial,
-            "emulator" => Link::Emulator,
-            "audio" => Link::Audio,
-            _ => return None,
-        })
-    }
-}
+pub use sharpdx::registry::Link;
 
 /// What is connected right now.
 pub trait Probe {
@@ -49,15 +21,29 @@ pub trait Probe {
     fn audio_devices(&self, inputs: bool) -> Result<Vec<(String, bool)>>;
 }
 
-/// The links of `d` in order: the setting `link` for it, else the built-in list.
+/// The links of `d` in order: those of the setting `link` that it has, else the built-in
+/// list. Empty when the setting names only links it doesn't have ([`check_links`]).
 pub fn links_for(d: Device, config: &Config) -> Vec<Link> {
-    if let Some(v) = config.get_for("link", Some(computer_key(d))) {
-        return v.split(", ").filter_map(Link::from_key).collect();
+    let has = d.links();
+    match config.get_for("link", Some(computer_key(d))) {
+        Some(v) => v
+            .split(", ")
+            .filter_map(Link::from_key)
+            .filter(|l| has.available.contains(l))
+            .collect(),
+        None => has.built_in.to_vec(),
     }
-    match d {
-        Device::Pc1500 | Device::Pc1600 => vec![Link::Serial, Link::Emulator],
-        _ => vec![Link::Audio],
+}
+
+/// An error when the setting `link` leaves `d` without a link it has.
+pub fn check_links(d: Device, config: &Config) -> Result<()> {
+    if !links_for(d, config).is_empty() {
+        return Ok(());
     }
+    let has = d.links().available.iter().map(|l| l.key()).collect::<Vec<_>>().join(", ");
+    let (name, key) = (computer_name(d), computer_key(d));
+    let set = config.get_for("link", Some(key)).unwrap_or_default();
+    bail!("the {name} has no {set} link (setting link), only {has}: `sde config set {key}.link {has}`")
 }
 
 /// The emulator's socket for `d`, by interface: the PC-1600's RS-232C
@@ -723,6 +709,24 @@ mod tests {
                 .link(),
             Link::Audio
         );
+    }
+
+    #[test]
+    fn links_a_computer_does_not_have() {
+        // For one computer the setting itself is refused, under its other name too.
+        for key in ["pc1403.link", "pc1365.link"] {
+            let e = sharpdx::config::normalize(key, "audio, serial").unwrap_err();
+            assert!(e.to_string().contains("has no serial link, only audio"), "{e}");
+        }
+        assert!(sharpdx::config::normalize("pc1600.link", "audio, serial").is_ok());
+        // For all computers: each takes the links it has, and needs one.
+        let c = cfg("link = serial, audio\n");
+        assert_eq!(links_for(Device::Pc1500, &c), [Link::Serial, Link::Audio]);
+        assert_eq!(links_for(Device::Pc1403, &c), [Link::Audio]);
+        let c = cfg("link = serial\n");
+        assert!(check_links(Device::Pc1600, &c).is_ok());
+        let e = check_links(Device::Pc1403, &c).unwrap_err();
+        assert!(e.to_string().contains("the PC-1403 has no serial link"), "{e}");
     }
 
     #[test]

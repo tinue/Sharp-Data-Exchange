@@ -1113,8 +1113,8 @@ error that says so. When Sharp-Data-Exchange can't tell whether a file is text o
 and asks for `-f ascii` (text) or `-f binary` (bytes).
 
 Reserve Area and Variables files are refused, and so is a `.tap` with `PRINT#` data, except with `-f wav`. A
-machine-code header that records a shorter length than the file has drops the bytes after it. An input name without
-an extension is read as `NAME.bas`.
+machine-code header that records a shorter length than the file has drops the bytes after it. The input is the file
+you name: `sde convert hello` reads `hello`, not `hello.bas`.
 
 Each result file is named after its input, with the extension from [Files](#28-files). An existing file of that name
 is replaced. A file name you give is taken as given, with two exceptions: `.bas` and `.bbas` are refused when the
@@ -1591,7 +1591,8 @@ A PC-1500A also takes the PC-1500's keys: `pc1500a.eol`, else `pc1500.eol`, else
 - `device` is the order of preference: when several machines fit a file, the first one in this list that is
   still possible wins. It never contradicts a file.
 - `link` is the order of links for a machine. The built-in order is `serial, emulator` for the PC-1500 and the
-  PC-1600, and `audio` for the PC-1403 and the PC-1360.
+  PC-1600, and `audio` for every other machine. A setting for one machine takes only the links it has
+  ([Which link and which port](#274-which-link-and-which-port)).
 - `true` and `false` may also be written `yes`/`no`, `on`/`off` or `1`/`0`. Words are stored in lower case, and lists
   as `a, b, c`.
 - These options are not settings: `--start-address`, `--run-address`, `--raw`, `--force`, `--name`, `-I`
@@ -1787,13 +1788,14 @@ line says `PC-1403 (setting device)`.
 
 Each machine has a list of links, and Sharp-Data-Exchange uses the first one that is available:
 
-| Machine | Links, in order | Available when |
-|---|---|---|
-| PC-1500, PC-1500A | serial, emulator | serial: a USB serial port is plugged in; emulator: Calc-U-1600's CE-158 socket exists |
-| PC-1600 | serial, emulator | serial: a USB serial port is plugged in; emulator: Calc-U-1600's RS-232C socket exists |
-| PC-1403, PC-1360, PC-1401, PC-1421 | audio | always |
+| Machine | Links, in order | Also possible | Available when |
+|---|---|---|---|
+| PC-1500, PC-1500A | serial, emulator | audio | serial: a USB serial port is plugged in; emulator: Calc-U-1600's CE-158 socket exists |
+| PC-1600 | serial, emulator | audio | serial: a USB serial port is plugged in; emulator: Calc-U-1600's RS-232C socket exists |
+| PC-1403, PC-1360, PC-1401, PC-1421 | audio | – | always |
 
-The setting `link` changes the list for a machine. `-f wav` replaces the list: it plays a tape for any machine.
+The setting `link` changes the list for a machine. With `link` for all machines, each one skips the links it doesn't
+have; if none is left (`link = serial` and a PC-1403), `put` and `get` stop with an error. `-f wav` replaces the list: it plays a tape for any machine.
 `convert` onto a floppy side or a host drive uses no link; the decision line names the location instead.
 
 - **Serial port:** `--port`; else the port the setting `<machine>.port` names; else the only port plugged in that

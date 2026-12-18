@@ -18,6 +18,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 - **PC-1401, PC-1402 and PC-1421** (`-d pc1401`, `pc1402`, `pc1421`): tokenizing as their ROMs do, the PC-1421's
   financial keywords, `n` and `i` included, and autodetection; `SDE_DEVICE_PC1421`.
 - **Settings for one computer** (`pc1600.format`) also count when `put` or `get` finds the computer itself, without `-d`.
+- **A link the computer doesn't have** (`link = serial` and a PC-1403) is an error; `convert hello` reads `hello`, no
+  longer `hello.bas`.
 
 ## [1.0.0] - 2026-12-14
 - **First stable release:** the C ABI and the Rust API stay compatible within a major version (library.md, *Versioning
