@@ -1,0 +1,106 @@
+/* Sharp-Data-Exchange GUI colours, fonts and key styles.
+   Taken from the Calc-U-1600 site (calc-u.org/1600), which samples the PC-1600 faceplate.
+   Light is the default; dark swaps only colours, never layout, type or spacing. */
+
+:root {
+  /* ground and surfaces */
+  --ground: #bcc1c6;        /* brushed aluminium */
+  --panel: #dcdfe2;         /* panels, tables */
+  --field: #eef0f2;         /* inputs, selected card */
+  --well: #cfd3d7;          /* unselected cards, drop zone */
+  --well-2: #c3c7cb;        /* segmented-control track, format pills, picture well */
+  --disabled: #d0d3d6;
+  --divider: #b4b8bd;
+  --hair: #9a9ea3;          /* panel borders */
+  --edge: #7f848a;          /* bezel grey, band edge */
+
+  /* display band: header, footer, table heads */
+  --band: #443a31;
+  --band-2: #2b2622;        /* selected row, dark selects in the band */
+  --band-ink: #ecebe7;
+  --band-ink-2: #c9c2b8;
+
+  /* text */
+  --fg: #161616;
+  --fg-2: #2b2f33;
+  --fg-3: #3a3e43;
+
+  /* accents */
+  --accent: #d4683a;        /* SHIFT orange: main action, selection, target side */
+  --accent-hi: #e0784a;
+  --on-accent: #151210;
+  --legend: #8f2a22;        /* eyebrows, small red text */
+  --link: #7a2418;
+
+  /* LCD: decision lines, commands, logs, notes */
+  --lcd: #a6b19e;
+  --lcd-2: #9ca895;
+  --lcd-ink: #202818;
+  --lcd-frame: #80858a;
+
+  /* states in the target list */
+  --new-bg: #c9d3c2;   --new-dot: #3d6b2f;   --ok-ink: #2f5e24;
+  --repl-bg: #e8cdbd;  --repl-dot: #d4683a;
+  --err-bg: #efcdb8;   --err-dot: #8f2a22;
+
+  /* file-kind chips: background / text */
+  --chip-basic: #a6b19e;  --chip-basic-ink: #202818;
+  --chip-tok: #c9c2b8;    --chip-tok-ink: #2b2622;
+  --chip-asm: #cfc3d6;    --chip-asm-ink: #3c1f4a;   /* assembly source, machine code */
+  --chip-bin: #efcdb8;    --chip-bin-ink: #7a2418;   /* bytes without header */
+  --chip-tape: #b7c7ae;   --chip-tape-ink: #1f3a1a;
+  --chip-text: #c3c7cb;   --chip-text-ink: #2b2f33;
+
+  --font-body: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-keycap: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-mono: "IBM Plex Mono", Menlo, Consolas, monospace;
+  --radius-key: 6px; --radius-btn: 7px; --radius-panel: 10px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #1c1916;
+    --panel: #2a2521;
+    --field: #36302a;
+    --well: #231f1c;
+    --well-2: #1f1b18;
+    --disabled: #2f2a25;
+    --divider: #463e36;
+    --hair: #4f463d;
+    --edge: #5c5249;
+    --band: #443a31;          /* unchanged */
+    --band-2: #4b3426;        /* selected row */
+    --fg: #ecebe7;
+    --fg-2: #d6d0c6;
+    --fg-3: #b3aca1;
+    --legend: #e8846a;
+    --link: #f0936a;
+    --new-bg: #2c3a27;   --new-dot: #7fbf6a;   --ok-ink: #8fd07a;
+    --repl-bg: #4a2e20;
+    --err-bg: #5c2e1e;
+    --chip-tok: #4a4038;    --chip-tok-ink: #e6ddd0;
+    --chip-asm: #43354d;    --chip-asm-ink: #e3d3ee;
+    --chip-bin: #5c2e1e;    --chip-bin-ink: #f6c4a8;
+    --chip-tape: #2f4229;   --chip-tape-ink: #cfe3c3;
+    --chip-text: #3a3530;   --chip-text-ink: #d6d0c6;
+    /* accent, LCD, basic chip, keycaps and band ink stay as in light */
+  }
+}
+
+/* Buttons and keycaps, as on the site */
+.btn { min-height: 44px; padding: 10px 18px; border-radius: var(--radius-btn); border: 0;
+  font: 700 13px var(--font-body); letter-spacing: .08em; text-transform: uppercase; }
+.btn.primary { background: linear-gradient(180deg, #e0784a, #c85e30); color: #151210;
+  box-shadow: 0 1px 0 #7a3a1a, 0 2px 4px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.3); }
+.btn.dark { background: linear-gradient(180deg, #2a2622, #151210); color: #f4f2ee;
+  box-shadow: 0 1px 0 #000, 0 2px 4px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.08); }
+.btn.grey { background: linear-gradient(180deg, #c6c8ca, #a7a9ac); color: #101010;
+  box-shadow: 0 1px 0 #686a6d, 0 2px 3px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.5); }
+.k { min-width: 34px; height: 26px; padding: 0 8px; border-radius: var(--radius-key);
+  font: 700 13px var(--font-keycap); letter-spacing: .04em; text-transform: uppercase; }
+.k.blk { background: linear-gradient(180deg, #2c2723, #151210); color: #f4f2ee; }
+.k.gry { background: linear-gradient(180deg, #a7a9ac, #94969a); color: #101010; }
+.k.org { background: linear-gradient(180deg, #e0784a, #d4683a); color: #151210; }
+.lcd { background: linear-gradient(180deg, var(--lcd), var(--lcd-2)); color: var(--lcd-ink);
+  border: 6px solid var(--lcd-frame); border-radius: var(--radius-panel);
+  box-shadow: inset 0 2px 6px rgba(0,0,0,.25), 0 0 0 1px #5e6268; font-family: var(--font-mono); }

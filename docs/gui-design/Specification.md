@@ -1,0 +1,159 @@
+# Sharp-Data-Exchange GUI: specification
+
+Status: complete, 2026-12-18. The one place for decisions and open items. [README.md](README.md)
+describes the screens and follows these decisions; where the two differ, this document wins.
+
+A new question goes under "Open items" and moves up to "Decisions" once it is settled. "(was O…)"
+gives the number an item had while it was open.
+
+## Decisions
+
+### D1. Shortcuts follow the platform; Norton Commander keys are an option
+
+- Default: a modern GUI adapted to the platform, with that platform's own shortcuts.
+- Optional: a setting turns on the Norton Commander style keys (F3 info, F5 convert, F6
+  rename, F8 delete, F9 settings).
+
+### D2. Qt 6, on macOS, Windows and Linux (was O1)
+
+One GUI for all three platforms, built with Qt 6. The HTML/CSS of the design is a specification, not
+code to reuse.
+
+### D3. Qt Widgets (was O1)
+
+As in the Calc-U apps; no QML. The design's own parts (conversion cards, LCD panels, chips) are styled
+or painted widgets.
+
+### D4. One shared library, reached through the existing C binding (was O2)
+
+The GUI is an alternative to the `sde` command line, on the same library. It repeats no rules.
+
+- Today serial, audio, port and link choice, put/get, reading and writing files, and the steps on the
+  pocket computer are in the `sde` crate. They move into a Rust library layer on top of `sharpdx`
+  (the transfer layer). `sde` keeps its arguments, prompts and text output.
+- The existing C binding (`sharpdx-ffi`) gets that layer as an optional feature, off by default, as
+  cuasm is with the feature `asm`. The GUI builds with it.
+- The emulators build without it and get no serial or audio code.
+
+### D5. Converting is a plan, then its execution (was O3)
+
+The shared layer splits convert into a plan (structured data) and its execution. The GUI shows the plan
+as "What will happen" and as new / replaces / refused; `sde convert --dry-run` (new) prints it.
+
+### D6. Calc-U look, native dialogs and fields (was O8)
+
+Panels, headers, conversion cards, LCD panels and the main button follow the design, light and dark.
+Menus, file pickers, message dialogs, text fields, drop-downs, checkboxes and scroll bars are native.
+
+### D7. This repository, one release with `sde` (was O12)
+
+Same version number as `sde` and the library. Qt parts wanted from Calc-U are copied.
+
+### D8. First version: Convert and Put · Get (was O12)
+
+Build order: 1. move the shared layer out of `sde`, whose behaviour stays the same; 2. Convert between
+folders; 3. floppy images and host drives; 4. Put · Get. No GUI is published before step 4. The changes
+to `sde`'s behaviour (D5, D17, D19) are made separately, after step 1.
+
+### D9. File selection follows the platform (was O7)
+
+Click selects one file, Shift-click a range, Cmd/Ctrl-click adds one; the checkboxes stay. The key bar
+shows only with Norton Commander keys on. Every action is in the menu bar, file actions also in a
+context menu.
+
+### D10. Replacing files is off by default (was O5)
+
+An existing file in the target is then marked "refused", and "Same as" names only the files that will be
+converted. With the option on it is marked "replaces", and the command gets `--force` for floppy images
+and host drives. The behaviour of `sde convert` stays: into a folder it replaces without asking, on
+disks only with `--force`.
+
+### D11. Rename and delete work in all three locations (was O5)
+
+In a folder or host drive, delete moves the file to the system trash. On a floppy image the GUI asks
+first. `sde` gets no rename command; the shared layer is enough.
+
+### D12. Both addresses of an `.asm` source can be changed (was O6)
+
+Some code is relocatable or runs in another bank. A changed load or run address goes only into the
+target's header: the source file is not modified and the code is not assembled for the new address.
+A field that differs from the source stands out visually as a warning, and the note under it names
+the source's value. Where the target holds no run address, that field stays off; which targets do is a rule of the library,
+by machine and format (D18), not of the GUI.
+
+### D13. Settings are shared with `sde` (was O10)
+
+The GUI reads and writes `~/.sderc`. Settings that only concern the GUI (window size, last folders,
+Norton Commander keys) are stored separately.
+
+### D14. Every transfer can be cancelled (was O4)
+
+The shared layer reports progress events and takes a cancel signal. Send and Get have a Cancel button. A
+cancelled Get writes no file. After a cancelled Send the GUI says that the pocket computer may still be
+waiting or hold an incomplete program, and how to stop it there.
+
+### D15. One window layout, usable by keyboard (was O11)
+
+A fixed minimum size that fits a 1280 × 800 screen; the file lists scroll, the panels can be resized, and
+"What will happen" can be collapsed. Everything works by keyboard and is labelled for screen readers.
+
+### D16. Name and language (was O13)
+
+"Sharp-Data-Exchange", in English only for now.
+
+### D17. `.asm` sources get the missing options in `sde` (was O6)
+
+So that "Same as" always shows a command that works: `--start-address` and `--run-address` change the target's
+header (D12); `-f wav` makes a tape from the source; `-f binary` assembles it onto a floppy image or host
+drive, where the default stays text. "Copy unchanged" shows no command.
+
+### D18. The library says which target holds a run address (was O14)
+
+| Machine | Tape (WAV, `.tap`) | File with header |
+|---|---|---|
+| PC-1500, PC-1600 | load and run | load and run |
+| PC-1403, PC-1360 | load only | load and run |
+| PC-1401, PC-1402, PC-1421 | load only | none (D19) |
+
+The GUI asks the library and holds no such rule. The design as drawn (no tape holds one) is wrong for the
+PC-1500 and PC-1600.
+
+### D19. No file with a full header for the PC-1401, PC-1402 and PC-1421 (was O14)
+
+These machines have no drive and no serial link, so a real one can never load such a file. `sde` 1.2.0 writes a
+`.ce140f.bin` for them, from an `.asm` source and with `--start-address`; this changes in `sde` itself, not only
+in the GUI. Dropping the `.asm` file on an emulator still works: the library's loadable file for it is
+already a `.tap`.
+
+### D20. Screens to draw: Settings and the transfer states (was O9)
+
+Drawn before programming: Settings (ports, default machine, Norton Commander keys) and a transfer running,
+finished and failed. Described in this document only: file info, errors, first start, empty folder or image, a new
+floppy image, playing and recording a tape.
+
+### D21. `sde` writes a `.tap` for the PC-1401 family (was O15)
+
+For the PC-1401, PC-1402 and PC-1421, `sde convert` writes a `.tap` from an `.asm` source and from bytes with
+`--start-address`; `--run-address` is an error that gives the reason. A source that also names a machine with a
+drive (`.machine pc1401, pc1403`) keeps the `.ce140f.bin`. Machine code decoded from a tape stays
+`.ce140f.bin`, as the tape does not say which machine it is for, unless `-d` names one of the three.
+
+### D22. Packaged as the Calc-U apps (was O16)
+
+`.dmg` (Apple Silicon), Windows setup (x86_64, arm64), AppImage (x86_64, aarch64), separate from today's `sde`
+archives and `.pkg`. The app works without `sde` and does not install it.
+
+### D23. Put sends one file at a time (was O17)
+
+Convert handles several files at once.
+
+### D24. The library says what can be done with a file (was O18)
+
+The converter offers what the plan (D5) reports for each file, not a fixed table in the GUI. This also covers
+tape images (`.tap`), bare program lines (`.img`), machine code with its header (`.ce158.bin`, `.pc1600.bin`,
+`.ce140f.bin`), and PC-1500 Reserve Area and variables files, which the design does not show. The
+README's table gives examples.
+
+## Open items
+
+None.

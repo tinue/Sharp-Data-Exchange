@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sharp-Data-Exchange — Convert (dark)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&amp;family=Barlow+Condensed:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#1c1916}
+.c16{font-family:"Archivo","Helvetica Neue",Arial,sans-serif;color:#ecebe7;background:#1c1916;background-image:repeating-linear-gradient(0deg,rgba(255,255,255,.018) 0 1px,rgba(0,0,0,.08) 1px 2px,transparent 2px 3px);-webkit-font-smoothing:antialiased}
+.c16 *{box-sizing:border-box}
+.c16 a{color:#f0936a}.c16 a:hover{color:#ffb08a}
+.mono{font-family:"IBM Plex Mono",Menlo,Consolas,monospace}
+.hdr{background:#443a31;background-image:linear-gradient(180deg,rgba(255,255,255,.05),rgba(0,0,0,.12));border-bottom:3px solid #5c5249;color:#ecebe7}
+.nav a{color:#ecebe7!important;text-decoration:none;padding:9px 14px;border-radius:6px;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.nav a.on{background:rgba(212,104,58,.16);box-shadow:inset 0 -2px 0 #d4683a}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:10px 18px;border-radius:7px;border:0;font:700 13px "Archivo",sans-serif;letter-spacing:.08em;text-transform:uppercase;text-decoration:none!important;cursor:pointer}
+.btn.primary{background:linear-gradient(180deg,#e0784a,#c85e30);color:#151210!important;box-shadow:0 1px 0 #7a3a1a,0 2px 4px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.3)}
+.btn.dark{background:linear-gradient(180deg,#2a2622,#151210);color:#f4f2ee!important;box-shadow:0 1px 0 #000,0 2px 4px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.08)}
+.btn.grey{background:linear-gradient(180deg,#c6c8ca,#a7a9ac);color:#101010!important;box-shadow:0 1px 0 #686a6d,0 2px 3px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.5)}
+.k{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:26px;padding:0 8px;border-radius:6px;font:700 13px "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.k.blk{background:linear-gradient(180deg,#2c2723,#151210);color:#f4f2ee;box-shadow:0 1px 0 #000,0 1px 2px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.1)}
+.k.gry{background:linear-gradient(180deg,#a7a9ac,#94969a);color:#101010;box-shadow:0 1px 0 #686a6d,0 1px 2px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.45)}
+.k.org{background:linear-gradient(180deg,#e0784a,#d4683a);color:#151210;box-shadow:0 1px 0 #8a3e18,0 1px 2px rgba(0,0,0,.3)}
+.panel{background:#2a2521;border:1px solid #4f463d;border-radius:10px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 1px 2px rgba(0,0,0,.12)}
+.lcd{background:linear-gradient(180deg,#a6b19e,#9ca895);color:#202818;border:6px solid #80858a;border-radius:10px;box-shadow:inset 0 2px 6px rgba(0,0,0,.25),0 0 0 1px #5e6268;font-family:"IBM Plex Mono",Menlo,monospace}
+.eyebrow{margin:0;font-weight:600;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#e8846a}
+.h2{margin:0;font-weight:700;font-size:15px;letter-spacing:.08em;text-transform:uppercase}
+.field{background:#36302a;border:1px solid #4f463d;border-radius:6px;color:#ecebe7;padding:8px 10px;font:500 13px "Archivo",sans-serif;min-height:36px}
+</style>
+</helmet>
+<div class="c16" style="min-height: 1090px; display: flex; flex-direction: column">
+
+<header class="hdr" style="display: flex; align-items: center; gap: 12px 28px; padding: 10px 20px; flex-wrap: wrap">
+<div style="display: flex; flex-direction: column; line-height: 1">
+<span style="font-weight: 700; font-size: 18px; letter-spacing: .04em; text-transform: uppercase">Sharp-Data-<span style="color: #e0784a">Exchange</span></span>
+<span style="font-size: 10px; letter-spacing: .22em; text-transform: uppercase; color: #c9c2b8; margin-top: 5px">Programs to and from pocket computers</span>
+</div>
+<nav class="nav" aria-label="Mode" style="display: flex; gap: 2px">
+<a class="on" href="convert-dark.dc.html">Convert</a>
+<a href="put-get-dark.dc.html">Put · Get</a>
+</nav>
+<div style="flex-grow: 1"></div>
+<span style="font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: #c9c2b8">Files on your computer, floppy images and host drives</span>
+</header>
+
+<main style="display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; flex-grow: 1">
+<div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: stretch">
+
+<section class="panel" aria-label="Source" style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; overflow: hidden; border-top: 3px solid #443a31">
+<div style="display: flex; align-items: center; gap: 10px; padding: 12px; border-bottom: 1px solid #463e36; flex-wrap: wrap">
+<h2 class="h2" style="margin-right: 4px">Source</h2>
+<div role="group" aria-label="Source location type" style="display: flex; background: #1f1b18; border-radius: 7px; padding: 3px">
+<sc-for list="{{sTabs}}" as="t" hint-placeholder-count="3">
+<button onClick="{{t.pick}}" aria-pressed="{{t.pressed}}" style="{{t.style}}">{{t.label}}</button>
+</sc-for>
+</div>
+<input class="field mono" aria-label="Source location" value="{{sPath}}" style="flex: 1 1 140px; min-width: 0">
+</div>
+<div style="display: grid; grid-template-columns: 24px minmax(0, 1fr) 140px 56px 84px; gap: 8px; padding: 8px 12px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; background: #443a31; color: #ecebe7">
+<span></span><span>Name</span><span>Holds</span><span style="text-align: right">Size</span><span>For</span>
+</div>
+<div style="display: flex; flex-direction: column; padding: 4px 0; flex-grow: 1">
+<sc-for list="{{left}}" as="r" hint-placeholder-count="7">
+<button class="mono" onClick="{{r.pick}}" aria-pressed="{{r.pressed}}" style="{{r.rowStyle}}">
+<span style="width: 16px; height: 16px; border-radius: 4px; border: 1px solid {{r.boxBorder}}; background: {{r.boxBg}}; display: flex; align-items: center; justify-content: center">
+<sc-if value="{{r.sel}}" hint-placeholder-val="{{false}}"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2l2 2L8 3" fill="none" stroke="#151210" stroke-width="1.8"></path></svg></sc-if>
+</span>
+<span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: {{r.nameColor}}; font-weight: {{r.weight}}">{{r.n}}</span>
+<span style="font-family: Archivo, sans-serif; font-size: 12px"><span style="padding: 2px 8px; border-radius: 999px; background: {{r.chipBg}}; color: {{r.chipFg}}; white-space: nowrap">{{r.label}}</span></span>
+<span style="text-align: right; color: {{r.subColor}}">{{r.s}}</span>
+<span style="font-family: Archivo, sans-serif; font-size: 12px; color: {{r.mColor}}; white-space: nowrap; font-weight: {{r.mWeight}}">{{r.m}}</span>
+</button>
+</sc-for>
+</div>
+<div style="padding: 10px 12px; border-top: 1px solid #463e36; font-size: 12px; color: #b3aca1; display: flex; justify-content: space-between; gap: 8px">
+<span>{{selCount}}</span><span>{{sRule}}</span>
+</div>
+</section>
+
+<section class="panel" aria-label="Converter" style="flex: 0 1 360px; min-width: 300px; padding: 14px; display: flex; flex-direction: column; gap: 12px; border-top: 3px solid #5c5249">
+<div style="display: flex; justify-content: space-between; align-items: center">
+<h2 class="h2">Converter</h2>
+<button class="btn grey" onClick="{{swap}}" title="Swap source and target (Ctrl+U)" style="min-height: 32px; padding: 4px 12px; font-size: 11px"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 4.5h9.5M9 2l2.5 2.5L9 7M12 9.5H2.5M5 7L2.5 9.5 5 12" fill="none" stroke="currentColor" stroke-width="1.6"></path></svg>Swap</button>
+</div>
+<div style="display: flex; align-items: center; gap: 8px">
+<span style="flex: 1 1 0; min-width: 0; text-align: center; padding: 6px 8px; border-radius: 6px; background: #1f1b18; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{fromLabel}}</span>
+<span class="k org" aria-hidden="true">→</span>
+<span style="flex: 1 1 0; min-width: 0; text-align: center; padding: 6px 8px; border-radius: 6px; background: #1f1b18; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{toLabel}}</span>
+</div>
+<sc-if value="{{noSel}}" hint-placeholder-val="{{false}}">
+<p style="margin: 0; padding: 18px 12px; border: 1px dashed #5c5249; border-radius: 10px; font-size: 13px; color: #d6d0c6; text-align: center">Select one or more files on the left.</p>
+</sc-if>
+<div role="radiogroup" aria-label="Conversion" style="display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{convs}}" as="c" hint-placeholder-count="4">
+<button role="radio" aria-checked="{{c.on}}" onClick="{{c.pick}}" style="{{c.style}}">
+<span style="width: 16px; height: 16px; border-radius: 99px; border: 2px solid {{c.ring}}; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px; background: #36302a"><span style="width: 6px; height: 6px; border-radius: 99px; background: {{c.dot}}"></span></span>
+<span style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex-grow: 1">
+<span style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 13px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase">{{c.t}}</span><span class="mono" style="font-size: 11px; color: #b3aca1; white-space: nowrap">{{c.ext}}</span></span>
+<span style="font-size: 12px; color: #d6d0c6">{{c.d}}</span>
+</span>
+</button>
+</sc-for>
+</div>
+<p style="margin: 0; font-size: 12px; color: #b3aca1; line-height: 1.45">{{convNote}}</p>
+<div style="border: 1px solid #4f463d; border-radius: 10px; background: #231f1c; padding: 10px; display: flex; flex-direction: column; gap: 8px; margin-top: auto">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px">
+<p class="eyebrow" style="font-size: 11px">Pocket computer</p>
+<span style="font-size: 11px; color: #b3aca1">{{machState}}</span>
+</div>
+<div style="display: flex; gap: 8px; min-height: 62px; align-items: center">
+<sc-for list="{{machPics}}" as="p" hint-placeholder-count="1">
+<span style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px">
+<img src="{{p.img}}" alt="{{p.alt}}" style="width: 100%; max-width: {{p.maxW}}; height: auto; display: block; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.3)">
+<sc-if value="{{p.caption}}" hint-placeholder-val="{{false}}"><span style="font-size: 11px; font-weight: 600">{{p.name}}</span></sc-if>
+</span>
+</sc-for>
+</div>
+<select class="field" aria-label="Pocket computer" title="{{machTip}}" disabled="{{machOff}}" value="{{machVal}}" onChange="{{onMach}}" style="min-height: 34px; padding: 5px 8px; font-weight: 700; opacity: {{machOpacity}}">
+<sc-for list="{{machOpts}}" as="o" hint-placeholder-count="1">
+<option value="{{o.v}}">{{o.l}}</option>
+</sc-for>
+</select>
+<span style="font-size: 12px; color: #d6d0c6; line-height: 1.4">{{machWhy}}</span>
+</div>
+<div style="display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px 10px; align-items: center; font-size: 13px">
+<label for="cv-load" style="color: #d6d0c6">Load address</label>
+<input id="cv-load" class="field mono" title="{{loadTip}}" disabled="{{loadOff}}" readOnly="{{addrRO}}" value="{{loadVal}}" onChange="{{onLoad}}" placeholder="{{loadPh}}" style="min-height: 32px; padding: 5px 8px; opacity: {{loadOpacity}}; background: {{addrBg}}">
+<label for="cv-run" style="color: #d6d0c6">Run address</label>
+<input id="cv-run" class="field mono" title="{{runTip}}" disabled="{{runOff}}" readOnly="{{addrRO}}" value="{{runVal}}" onChange="{{onRun}}" placeholder="{{runPh}}" style="min-height: 32px; padding: 5px 8px; opacity: {{runOpacity}}; background: {{addrBg}}">
+<span></span><span style="font-size: 12px; color: #b3aca1; line-height: 1.4">{{addrNote}}</span>
+</div>
+<label style="display: flex; align-items: center; gap: 8px; font-size: 13px"><input type="checkbox" checked style="accent-color: #d4683a; width: 16px; height: 16px"> Replace existing files</label>
+<button class="btn primary" style="min-height: 48px; font-size: 14px">{{goLabel}}</button>
+</section>
+
+<section class="panel" aria-label="Target" style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; overflow: hidden; border-top: 3px solid #d4683a">
+<div style="display: flex; align-items: center; gap: 10px; padding: 12px; border-bottom: 1px solid #463e36; flex-wrap: wrap">
+<h2 class="h2" style="margin-right: 4px">Target</h2>
+<div role="group" aria-label="Target location type" style="display: flex; background: #1f1b18; border-radius: 7px; padding: 3px">
+<sc-for list="{{tTabs}}" as="t" hint-placeholder-count="3">
+<button onClick="{{t.pick}}" aria-pressed="{{t.pressed}}" disabled="{{t.off}}" title="{{t.tip}}" style="{{t.style}}">{{t.label}}</button>
+</sc-for>
+</div>
+<input class="field mono" aria-label="Target location" value="{{tPath}}" style="flex: 1 1 120px; min-width: 0">
+</div>
+<div class="lcd" style="margin: 10px 12px 0; padding: 8px 12px; border-width: 4px; font-size: 12px; line-height: 1.5; min-height: 52px">{{tNote}}</div>
+<div style="display: grid; grid-template-columns: 24px minmax(0, 1fr) 150px 56px 70px; gap: 8px; padding: 8px 12px; margin-top: 10px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; background: #443a31; color: #ecebe7">
+<span></span><span>Name</span><span>Holds</span><span style="text-align: right">Size</span><span>State</span>
+</div>
+<div style="display: flex; flex-direction: column; padding: 4px 0; flex-grow: 1">
+<sc-for list="{{right}}" as="r" hint-placeholder-count="5">
+<div class="mono" style="display: grid; grid-template-columns: 24px minmax(0, 1fr) 150px 56px 70px; gap: 8px; align-items: center; padding: 7px 12px; font-size: 13px; background: {{r.bg}}">
+<span style="width: 8px; height: 8px; border-radius: 99px; background: {{r.dot}}; margin-left: 4px"></span>
+<span style="font-weight: {{r.weight}}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{r.n}}</span>
+<span style="font-family: Archivo, sans-serif; font-size: 12px; overflow: hidden"><span style="padding: 2px 8px; border-radius: 999px; background: {{r.chipBg}}; color: {{r.chipFg}}; white-space: nowrap">{{r.k}}</span></span>
+<span style="text-align: right; color: #d6d0c6">{{r.s}}</span>
+<span style="font-family: Archivo, sans-serif; font-size: 12px; color: {{r.stateColor}}; font-weight: 600">{{r.state}}</span>
+</div>
+</sc-for>
+</div>
+<div style="padding: 10px 12px; border-top: 1px solid #463e36; font-size: 12px; color: #b3aca1; display: flex; justify-content: space-between; gap: 8px">
+<span>{{tCount}}</span><span>{{tRule}}</span>
+</div>
+</section>
+</div>
+
+<section class="panel" aria-label="What will happen" style="padding: 14px 16px; display: flex; flex-direction: column; gap: 12px">
+<h2 class="h2">What will happen</h2>
+<div class="lcd" style="padding: 12px 16px; font-size: 13px; line-height: 1.7; overflow-x: auto; min-height: 60px">
+<sc-for list="{{decisions}}" as="d" hint-placeholder-count="2">
+<div style="white-space: nowrap"><strong style="font-weight: 600">{{d.file}}</strong>: {{d.text}}</div>
+</sc-for>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px">
+<span style="color: #b3aca1">Same as</span>
+<code class="mono" style="background: #a6b19e; color: #202818; padding: 3px 8px; border-radius: 4px; border: 1px solid rgba(32,40,24,.18); font-size: 12px">{{command}}</code>
+<button class="btn grey" style="min-height: 32px; padding: 4px 12px; font-size: 11px">Copy</button>
+</div>
+</section>
+</main>
+
+<footer class="hdr" style="border-bottom: 0; border-top: 3px solid #5c5249; display: flex; gap: 6px 14px; padding: 10px 20px; flex-wrap: wrap; align-items: center">
+<sc-for list="{{keys}}" as="f" hint-placeholder-count="7">
+<span style="display: flex; align-items: center; gap: 7px; font-size: 13px; color: #ecebe7"><span class="k {{f.c}}">{{f.k}}</span>{{f.l}}</span>
+</sc-for>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1090}}'>
+class Component extends DCLogic {
+constructor(props) { super(props); this.state = { src: { type: 'folder', folder: '~/sharp/progs' }, dst: { type: 'folder', folder: '~/sharp/out' }, sel: { lander: true }, conv: 'wav' }; }
+renderVals() {
+const chip = {
+basic: ['#a6b19e', '#202818'], tok: ['#4a4038', '#e6ddd0'], asm: ['#43354d', '#e3d3ee'],
+bin: ['#5c2e1e', '#f6c4a8'], tape: ['#2f4229', '#cfe3c3'], text: ['#3a3530', '#d6d0c6'], mc: ['#43354d', '#e3d3ee']
+};
+const KIND = { bas: ['BASIC listing', 'basic'], bbas: ['Tokenized program', 'tok'], asm: ['Assembly source', 'asm'], bin: ['Bytes, no header', 'bin'], wav: ['Cassette recording', 'tape'], txt: ['Text', 'text'], mc: ['Machine code', 'mc'],
+dbas: ['Tokenized program', 'tok'], dtxt: ['Text, Sharp form', 'text'], dmc: ['Machine code', 'mc'] };
+const ALL = ['PC-1500', 'PC-1600', 'PC-1403', 'PC-1360', 'PC-1401', 'PC-1421'];
+const DISKM = ['PC-1600', 'PC-1403', 'PC-1360'];
+const P16 = { fixed: 'PC-1600', m: 'PC-1600' };
+const DATA = {
+progs: [
+{ id: 'globe', n: 'globe.bas', k: 'bas', s: '1.1 KB', m: 'PC-1600', fixed: 'PC-1600', why: 'keywords: CLS, PSET, LLINE' },
+{ id: 'hello', n: 'hello.bas', k: 'bas', s: '46 B', m: 'any of 6', fits: ALL },
+{ id: 'lander', n: 'lander.bbas', k: 'bbas', s: '2.4 KB', m: 'PC-1500', fixed: 'PC-1500', why: 'CE-158 header' },
+{ id: 'passes', n: 'passes.asm', k: 'asm', s: '812 B', m: 'PC-1500', fixed: 'PC-1500', why: '.machine pc1500', load: '40C5', run: '40C5', asmExt: '.ce158.bin' },
+{ id: 'mon', n: 'mon.asm', k: 'asm', s: '1.3 KB', m: 'PC-1600', fixed: 'PC-1600', why: '.machine pc1600, .cpu z80', load: '1C000', run: '1C000', asmExt: '.pc1600.bin' },
+{ id: 'prog', n: 'prog.bin', k: 'bin', s: '7 B', m: 'needs address', warn: true, fits: ALL },
+{ id: 'tape', n: 'tape.wav', k: 'wav', s: '168 KB', m: 'PC-1403', fixed: 'PC-1403', why: 'tape signal' },
+{ id: 'notes', n: 'notes.txt', k: 'txt', s: '25 B', m: 'PC-1600', fixed: 'PC-1600', why: 'only the PC-1600 takes text' }
+],
+out: [
+{ id: 'o1', n: 'globe.bbas', k: 'bbas', s: '1.0 KB', ...P16, why: 'PC-1600 header' },
+{ id: 'o2', n: 'lander.wav', k: 'wav', s: '421 KB', m: 'PC-1500', fixed: 'PC-1500', why: 'tape signal' },
+{ id: 'o3', n: 'notes.txt', k: 'txt', s: '25 B', ...P16, why: 'only the PC-1600 takes text' }
+],
+floppy: [
+{ id: 'f1', n: 'HELLO.BAS', k: 'dbas', s: '51 B', ...P16, why: 'PC-1600 header' },
+{ id: 'f2', n: 'NOTES.TXT', k: 'dtxt', s: '25 B', ...P16, why: 'text on a CE-1600F disk' },
+{ id: 'f3', n: 'MON.BIN', k: 'dmc', s: '23 B', ...P16, why: 'PC-1600 header' }
+],
+host: [
+{ id: 'h1', n: 'GLOBE.BAS', k: 'dbas', s: '62 B', ...P16, why: 'PC-1600 header' },
+{ id: 'h2', n: 'SCORES.DAT', k: 'dtxt', s: '120 B', ...P16, why: 'text on a CE-1600F disk' },
+{ id: 'h3', n: 'MON.BIN', k: 'dmc', s: '23 B', ...P16, why: 'PC-1600 header' }
+]
+};
+const IMG = { 'PC-1500': '../images/pc1500.webp', 'PC-1600': '../images/pc1600.webp', 'PC-1403': '../images/pc1403.webp', 'PC-1360': '../images/pc1360.webp', 'PC-1401': '../images/pc1401.webp', 'PC-1421': '../images/pc1421.webp' };
+const C = {
+tok: { t: 'Tokenize', d: 'Listing to tokenized program with header', to: 'Tokenized program', tk: 'bbas', ext: '.bbas / .tap', mach: true },
+detok: { t: 'List', d: 'Tokenized program to a listing you can edit', to: 'BASIC listing', tk: 'bas', ext: '.bas' },
+asm: { t: 'Assemble', d: 'Source to machine code; .machine sets the header', to: 'Machine code', tk: 'mc', ext: '.ce158 / .pc1600.bin' },
+hdr: { t: 'Add header', d: 'Bare bytes to machine code with load address', to: 'Machine code', tk: 'mc', ext: '.ce158.bin', mach: true, addr: true },
+dec: { t: 'Decode tape', d: 'Every file on the recording', to: 'Files from the tape', tk: 'bas', ext: 'per file' },
+clean: { t: 'Re-encode', d: 'A clean copy of the recording', to: 'Cassette recording', tk: 'wav', ext: '-clean.wav' },
+wav: { t: 'Make tape', d: 'A recording to play into CLOAD', to: 'Cassette recording', tk: 'wav', ext: '.wav', mach: true, flag: ' -f wav' },
+tap: { t: 'Tape image', d: 'The tape’s bytes and checksums, no sound', to: 'Tape image', tk: 'bbas', ext: '.tap', mach: true, flag: ' -f tap' },
+img: { t: 'Bare lines', d: 'Tokenized lines without a header', to: 'Bare program lines', tk: 'bbas', ext: '.img', mach: true, flag: ' -f img' },
+copy: { t: 'Copy unchanged', d: 'Same bytes, same name', to: 'Same format', tk: 'txt', ext: 'same' },
+rom: { t: 'Store as SAVE', d: 'Tokenized, the way SAVE writes it', to: 'Disk file, tokenized', tk: 'bbas', ext: 'NAME.BAS', mach: true },
+ascii: { t: 'Store as SAVE …,A', d: 'The listing as Sharp text', to: 'Disk file, text', tk: 'txt', ext: 'NAME.BAS', mach: true, flag: ' -f ascii' },
+dasm: { t: 'Assemble', d: 'Machine code, as BSAVE or SAVE M writes it', to: 'Disk file, machine code', tk: 'mc', ext: 'NAME.BIN', mach: true },
+stext: { t: 'Store as Sharp text', d: 'CR LF line ends and a final 1A', to: 'Disk file, text', tk: 'txt', ext: 'NAME.EXT' },
+bsave: { t: 'Store as BSAVE', d: 'Machine code with the disk header', to: 'Disk file, machine code', tk: 'mc', ext: 'NAME.BIN', mach: true, addr: true },
+ddec: { t: 'Decode onto the disk', d: 'Each file on the tape as a disk file', to: 'Disk files', tk: 'bbas', ext: 'per file' },
+keep: { t: 'Keep as stored', d: 'With its header, the way the disk holds it', to: 'Same format', tk: 'bbas', ext: 'same name', flag: ' -f binary' },
+dtext: { t: 'Your computer’s text', d: 'Your line ends, without the final 1A', to: 'Text', tk: 'txt', ext: 'same name' },
+dcopy: { t: 'Copy as stored', d: 'From one disk to another, unchanged', to: 'Same format', tk: 'txt', ext: 'same name' },
+raw: { t: 'Copy bytes as they are', d: 'No conversion at all (--raw)', to: 'Same bytes', tk: 'txt', ext: 'same name', flag: ' --raw' }
+};
+const src = this.state.src, dst = this.state.dst;
+const locKey = (side) => side.type === 'folder' ? (side.folder === '~/sharp/progs' ? 'progs' : 'out') : side.type;
+const pathOf = (side) => side.type === 'folder' ? side.folder : (side.type === 'floppy' ? 'Progs.floppy.yaml : side 0' : '~/pc1600/s3');
+const argOf = (side) => side.type === 'folder' ? side.folder + '/' : (side.type === 'floppy' ? 'Progs.floppy.yaml:0:' : 'host:~/pc1600/s3:');
+const F = DATA[locKey(src)];
+const srcDisk = src.type !== 'folder';
+const selF = F.filter((f) => this.state.sel[f.id]);
+
+const fitsOf = (f) => f.fits || [f.fixed];
+const choosable = selF.filter((f) => !f.fixed);
+const fixedF = selF.filter((f) => f.fixed);
+let common = choosable.length ? fitsOf(choosable[0]) : [];
+choosable.forEach((f) => { common = common.filter((m) => fitsOf(f).indexOf(m) >= 0); });
+const canChoose = choosable.length > 0 && fixedF.length === 0 && common.length > 1;
+const follow = fixedF.length && common.indexOf(fixedF[0].fixed) >= 0 ? fixedF[0].fixed : null;
+const pickM = follow || ((canChoose && this.state.mach && common.indexOf(this.state.mach) >= 0) ? this.state.mach : common[0]);
+const machOf = (f) => f.fixed ? f.fixed : pickM;
+const whyOf = (f) => f.fixed ? f.why : (follow ? 'follows ' + fixedF[0].n : (common.length === 1 ? 'the only fit' : (this.state.mach === pickM ? 'your choice' : 'setting device')));
+const machs = []; selF.forEach((f) => { const m = machOf(f); if (m && machs.indexOf(m) < 0) machs.push(m); });
+const noDiskM = machs.filter((m) => DISKM.indexOf(m) < 0);
+const diskOK = noDiskM.length === 0;
+const noDiskWhy = 'the ' + noDiskM.join(' and the ') + (noDiskM.length > 1 ? ' have' : ' has') + ' no disk drive';
+const tgtType = diskOK ? dst.type : 'folder';
+const tgtSide = { ...dst, type: tgtType };
+const disk = tgtType !== 'folder';
+
+const PER = srcDisk
+? (disk ? {} : { dbas: ['detok', 'keep'], dtxt: ['dtext'], dmc: ['keep'] })
+: (disk
+? { bas: ['rom', 'ascii'], bbas: [], asm: ['dasm', 'stext'], bin: ['bsave'], wav: ['ddec'], txt: ['stext'] }
+: { bas: ['tok', 'wav', 'tap', 'img'], bbas: ['detok', 'wav', 'tap'], asm: ['asm', 'wav'], bin: ['hdr', 'wav'], wav: ['dec', 'clean', 'tap'], txt: [] });
+const last = srcDisk ? (disk ? 'dcopy' : 'raw') : (disk ? 'raw' : 'copy');
+let ids = [];
+if (selF.length) {
+ids = (PER[selF[0].k] || []).slice();
+selF.forEach((f) => { ids = ids.filter((i) => (PER[f.k] || []).indexOf(i) >= 0); });
+ids.push(last);
+}
+const cur = ids.indexOf(this.state.conv) >= 0 ? this.state.conv : ids[0];
+const cv = cur ? C[cur] : null;
+
+const kinds = {}; selF.forEach((f) => { kinds[f.k] = true; });
+const aF = selF.filter((f) => f.k === 'asm' || f.k === 'bin');
+const fmtA = ['asm', 'dasm', 'hdr', 'bsave'].indexOf(cur) >= 0 ? 'both' : (['wav', 'tap'].indexOf(cur) >= 0 ? 'load' : 'none');
+const one = aF.length === 1 ? aF[0] : null;
+const fromSrc = !!(one && one.k === 'asm');
+const loadOn = !!one && fmtA !== 'none';
+const runOn = !!one && fmtA === 'both';
+const offWhy = !aF.length ? 'Only machine code has addresses' : (aF.length > 1 ? 'Several files: each keeps its own addresses' : 'This target format holds no addresses');
+const userLoad = this.state.load === undefined ? '38C5' : this.state.load;
+const userRun = this.state.run || '';
+const srcLoad = fromSrc ? (this.state.aload === undefined ? one.load : this.state.aload) : '';
+const srcRun = fromSrc ? (this.state.arun === undefined ? one.run : this.state.arun) : '';
+const overridden = fromSrc && loadOn && (srcLoad !== one.load || (runOn && srcRun !== one.run));
+const needAddr = (loadOn && !fromSrc) || overridden;
+const flagLoad = fromSrc ? srcLoad : userLoad, flagRun = fromSrc ? srcRun : userRun;
+const nKinds = Object.keys(kinds).length;
+const card = (on) => 'display: flex; gap: 10px; align-items: flex-start; text-align: left; width: 100%; padding: 9px 10px; border-radius: 8px; color: #ecebe7; font-family: Archivo, sans-serif; cursor: pointer; border: 1px solid ' + (on ? '#d4683a' : '#4f463d') + '; background: ' + (on ? '#36302a' : '#231f1c') + '; box-shadow: ' + (on ? '0 0 0 1px #d4683a' : 'none');
+const convs = ids.map((id) => ({ ...C[id], on: id === cur ? 'true' : 'false', style: card(id === cur), ring: id === cur ? '#d4683a' : '#5c5249', dot: id === cur ? '#d4683a' : 'transparent', pick: () => this.setState({ conv: id }) }));
+
+const left = F.map((r) => {
+const sel = !!this.state.sel[r.id];
+return {
+...r, sel, pressed: sel ? 'true' : 'false', label: KIND[r.k][0],
+pick: () => { const s = { ...this.state.sel }; if (s[r.id]) delete s[r.id]; else s[r.id] = true; this.setState({ sel: s }); },
+rowStyle: 'display: grid; grid-template-columns: 24px minmax(0, 1fr) 140px 56px 84px; gap: 8px; align-items: center; padding: 7px 12px; font-size: 13px; width: 100%; text-align: left; border: 0; cursor: pointer; color: inherit; font-family: inherit;' + (sel ? ' background: #4b3426; color: #ffffff;' : ' background: transparent;'),
+boxBorder: sel ? '#d4683a' : '#5c5249', boxBg: sel ? '#d4683a' : 'transparent',
+nameColor: sel ? '#ffffff' : '#ecebe7', weight: sel ? '600' : '400', subColor: sel ? '#c9c2b8' : '#d6d0c6',
+chipBg: chip[KIND[r.k][1]][0], chipFg: chip[KIND[r.k][1]][1],
+mColor: r.warn ? '#e8846a' : (sel ? '#ecebe7' : '#d6d0c6'), mWeight: r.warn ? '600' : '400'
+};
+});
+
+const base = (f) => f.n.replace(/\.[^.]*$/, '');
+const ext = (f) => f.n.replace(/^.*\./, '');
+const outs = (f) => {
+const b = base(f), B = b.toUpperCase();
+switch (cur) {
+case 'tok': return [b + (['PC-1403', 'PC-1360', 'PC-1401', 'PC-1421'].indexOf(machOf(f)) >= 0 ? '.tap' : '.bbas')];
+case 'detok': return [b + '.bas'];
+case 'asm': return [b + (f.asmExt || '.ce158.bin')];
+case 'hdr': { const m = machOf(f); return [b + (m === 'PC-1600' ? '.pc1600.bin' : (m === 'PC-1500' ? '.ce158.bin' : '.ce140f.bin'))]; }
+case 'dec': return ['P1.bas', 'M1.ce140f.bin'];
+case 'clean': return [b + '-clean.wav'];
+case 'wav': return [b + '.wav'];
+case 'tap': return [b + '.tap'];
+case 'img': return [b + '.img'];
+case 'copy': case 'keep': case 'dtext': case 'dcopy': return [f.n];
+case 'rom': case 'ascii': return [B + '.BAS'];
+case 'stext': return [B + '.' + ext(f).toUpperCase()];
+case 'bsave': case 'dasm': return [B + '.BIN'];
+case 'ddec': return ['P1.BAS', 'M1.BIN'];
+case 'raw': return [disk ? f.n.toUpperCase() : f.n];
+}
+return [];
+};
+const err = (f, name) => (disk && (name.split('.')[0].length > 8 || (name.split('.')[1] || '').length > 3)) ? 'not an 8.3 name; give one' : '';
+
+const EX = DATA[locKey(tgtSide)];
+const news = [];
+const decisions = [];
+selF.forEach((f) => {
+const os = outs(f);
+const mach = machOf(f);
+os.forEach((o) => { news.push({ n: o, k: C[cur].to, tk: C[cur].tk, e: err(f, o) }); });
+const e = os.map((o) => err(f, o)).filter((x) => x)[0];
+decisions.push({ file: f.n, text: e
+? KIND[f.k][0] + ' → ' + C[cur].t.toLowerCase() + ' → ' + os.join(', ') + ': ' + e
+: KIND[f.k][0] + ' → ' + mach + ' (' + whyOf(f) + ') → ' + C[cur].t.toLowerCase() + ' → ' + os.join(', ') });
+});
+const low = (s) => s.toLowerCase();
+const right = [];
+EX.forEach((x) => {
+const hit = news.find((n) => low(n.n) === low(x.n));
+if (!hit) right.push({ n: x.n, k: KIND[x.k][0], tk: x.k, s: x.s, state: '', bg: 'transparent', dot: '#4f463d', weight: '400', stateColor: '#b3aca1' });
+});
+news.forEach((n) => {
+const rep = EX.find((x) => low(x.n) === low(n.n));
+right.push({ n: n.n, k: n.k, tk: n.tk, s: '—', state: n.e ? 'refused' : (rep ? 'replaces' : 'new'),
+bg: n.e ? '#5c2e1e' : (rep ? '#4a2e20' : '#2c3a27'), dot: n.e ? '#e8846a' : (rep ? '#d4683a' : '#7fbf6a'), weight: '600', stateColor: n.e ? '#e8846a' : (rep ? '#f0936a' : '#8fd07a') });
+});
+right.forEach((r) => { const c = chip[KIND[r.tk] ? KIND[r.tk][1] : 'text']; r.chipBg = c[0]; r.chipFg = c[1]; });
+
+const tabStyle = (on, off, dark) => 'padding: 6px 12px; border-radius: 5px; border: 0; cursor: ' + (off ? 'not-allowed; opacity: .45' : 'pointer') + '; font: ' + (on ? '700' : '500') + ' 12px Archivo, sans-serif; background: ' + (on ? (dark ? '#443a31' : '#d4683a') : 'none') + '; color: ' + (on ? (dark ? '#ecebe7' : '#151210') : '#d6d0c6');
+const TYPES = [['folder', 'Folder'], ['floppy', 'Floppy image'], ['host', 'Host drive']];
+const sTabs = TYPES.map(([id, label]) => ({ label, pressed: src.type === id ? 'true' : 'false', style: tabStyle(src.type === id, false, true), pick: () => this.setState({ src: { ...src, type: id }, sel: {} }) }));
+const tTabs = TYPES.map(([id, label]) => { const off = id !== 'folder' && !diskOK; return { label, off, tip: off ? noDiskWhy.charAt(0).toUpperCase() + noDiskWhy.slice(1) : '', pressed: tgtType === id ? 'true' : 'false', style: tabStyle(tgtType === id, off, false), pick: () => this.setState({ dst: { ...dst, type: id } }) }; });
+const nNew = news.filter((n) => !n.e).length;
+const srcPre = src.type === 'folder' ? (src.folder === '~/sharp/progs' ? '' : src.folder + '/') : argOf(src);
+const names = selF.map((f) => srcPre + f.n).join(' ');
+const command = !selF.length ? '—' : (cur === 'copy' ? 'cp ' + names + ' ' + argOf(tgtSide) : 'sde convert ' + names + (cv.flag || '') + (canChoose && this.state.mach === pickM ? ' -d ' + pickM.replace('-', '').toLowerCase() : '') + (needAddr && flagLoad ? ' --start-address ' + flagLoad : '') + (needAddr && runOn && flagRun ? ' --run-address ' + flagRun : '') + ' ' + argOf(tgtSide));
+
+return {
+left, convs, right, decisions: decisions.length ? decisions : [{ file: 'nothing selected', text: 'select files in the source' }],
+noSel: !selF.length,
+swap: () => this.setState({ src: dst, dst: src, sel: {} }),
+sTabs, sPath: pathOf(src),
+selCount: selF.length + ' of ' + F.length + ' selected',
+sRule: srcDisk ? 'Files as the pocket computer saved them' : 'Click a file to select it',
+fromLabel: !selF.length ? '—' : (nKinds === 1 ? KIND[selF[0].k][0] : nKinds + ' kinds of file'),
+toLabel: cv ? cv.to : '—',
+convNote: !selF.length ? '' : (nKinds > 1 ? 'Different kinds of file: only what fits all of them is offered.' : (srcDisk ? (disk ? 'Between two disks, files are copied as stored.' : 'Off a disk: back into your computer’s form, or as stored.') : (disk ? 'A disk takes files as the pocket computer’s ROM saves them.' : 'Pick what the target file should hold.'))),
+machPics: machs.slice(0, 3).map((m) => ({ img: IMG[m], alt: m + ' faceplate', name: m, caption: machs.length > 1, maxW: machs.length > 1 ? '96px' : '220px' })),
+machState: !selF.length ? '' : (machs.length > 1 ? machs.length + ' machines' : (canChoose ? 'you can choose' : 'fixed by the file')),
+machOpts: canChoose ? common.map((m) => ({ v: m, l: m })) : [{ v: '-', l: !selF.length ? '—' : (machs.length > 1 ? 'Per file: ' + machs.join(', ') : machs[0]) }],
+machVal: canChoose ? pickM : '-',
+onMach: (e) => this.setState({ mach: e.target.value }),
+machOff: !canChoose, machOpacity: canChoose ? '1' : '.75',
+machTip: canChoose ? 'The files fit several machines' : 'The source files decide the machine',
+machWhy: !selF.length ? 'Shown when files are selected.'
+: (machs.length > 1 ? 'Each file goes to its own machine: ' + selF.map((f) => f.n + ' → ' + machOf(f)).join(', ') + '.'
+: (canChoose ? (choosable.length === 1 ? choosable[0].n + ' fits ' : 'These files fit ') + common.length + ' machines; ' + (this.state.mach === pickM ? 'you picked ' + pickM + '.' : 'the setting device picks ' + pickM + '.')
+: (fixedF.length ? fixedF[0].n + ': ' + fixedF[0].why + (choosable.length ? '; the others follow it.' : '.') : (choosable.length && common.length === 1 ? choosable[0].n + ' fits only the ' + pickM + '.' : '')))),
+loadOff: !loadOn, runOff: !runOn, addrRO: false,
+loadOpacity: loadOn ? '1' : '.5', runOpacity: runOn ? '1' : '.5',
+addrBg: '#36302a',
+loadVal: loadOn ? (fromSrc ? srcLoad : userLoad) : '', runVal: runOn ? (fromSrc ? srcRun : userRun) : '',
+loadPh: loadOn ? 'required, hex' : '—', runPh: runOn ? 'none (no auto-start)' : '—',
+onLoad: (e) => this.setState(fromSrc ? { aload: e.target.value } : { load: e.target.value }), onRun: (e) => this.setState(fromSrc ? { arun: e.target.value } : { run: e.target.value }),
+loadTip: loadOn ? (fromSrc ? 'From .org in ' + one.n + '; type to override' : 'Where the bytes load (--start-address)') : offWhy,
+runTip: runOn ? (fromSrc ? 'From .entry in ' + one.n + '; type to override' : 'Where the program starts (--run-address)') : (loadOn ? 'A tape holds no run address' : offWhy),
+addrNote: fromSrc && loadOn ? (overridden ? 'Overrides ' + one.n + ' (.org &' + one.load + (runOn ? ', .entry &' + one.run : '') + ').' : 'From ' + one.n + ': .org &' + one.load + (runOn ? ', .entry &' + one.run : '') + '. Type to override.') + (runOn ? '' : ' A tape holds no run address.')
+: (loadOn ? 'Bytes without a header: give the load address' + (runOn ? ', and a run address if it should start by itself.' : '. A tape holds no run address.') : offWhy + '.'),
+goLabel: !selF.length ? 'Convert' : (['copy', 'raw', 'dcopy', 'keep'].indexOf(cur) >= 0 ? 'Copy ' : 'Convert ') + selF.length + (selF.length === 1 ? ' file →' : ' files →'),
+tTabs, tPath: pathOf(tgtSide),
+tNote: !diskOK ? 'Floppy image and host drive are off: ' + noDiskWhy + '. ' + (canChoose ? 'Pick a machine with a drive in the converter to store files there.' : 'Its files go to a folder.') : disk ? 'Stored as the ROM saves them: 8.3 upper-case names, BASIC tokenized as NAME.BAS, text with CR LF and a final 1A.' : 'Your computer’s form: listings and text in UTF-8 with your line ends, programs with their header.',
+tCount: EX.length + ' files · ' + nNew + ' new or replaced',
+tRule: disk ? 'Only 8.3 names are listed' : 'Names from the source',
+command,
+keys: [
+{ k: 'Space', l: 'Select', c: 'gry' }, { k: 'F3', l: 'Info', c: 'gry' }, { k: 'F5', l: 'Convert', c: 'org' }, { k: 'Ctrl U', l: 'Swap', c: 'gry' }, { k: 'F6', l: 'Rename', c: 'gry' },
+{ k: 'F8', l: 'Delete', c: 'blk' }, { k: 'Tab', l: 'Source / target', c: 'gry' }, { k: 'F9', l: 'Settings', c: 'gry' }
+]
+};
+}
+}
+</script>
+</body>
+</html>
