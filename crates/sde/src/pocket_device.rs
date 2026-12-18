@@ -1,4 +1,4 @@
-//! The five `get`/`put` transport targets.
+//! The four `get`/`put` transport targets.
 //!
 //! This is a strict superset of [`sharpdx::registry::Device`]: the pure tokenizer/header
 //! core only needs to know "CE-158 flavor" vs. "PC-1600 flavor" (`registry::Device`),
@@ -12,7 +12,6 @@ use sharpdx::registry::Device;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PocketDevice {
     Pc1500,
-    Pc1500a,
     Pc1600,
     Pc1600Emul,
     /// A PC-1500 in Calc-U-1600, or a PC-1600 there as a PC-1500: the emulated CE-158's
@@ -22,7 +21,7 @@ pub enum PocketDevice {
 
 impl PocketDevice {
     pub fn is_pc1500_family(self) -> bool {
-        matches!(self, Self::Pc1500 | Self::Pc1500a | Self::Pc1500Emul)
+        matches!(self, Self::Pc1500 | Self::Pc1500Emul)
     }
 
     pub fn is_pc1600_family(self) -> bool {
@@ -94,7 +93,6 @@ impl PocketDevice {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Pc1500 => "pc1500",
-            Self::Pc1500a => "pc1500a",
             Self::Pc1600 => "pc1600",
             Self::Pc1600Emul => "pc1600emul",
             Self::Pc1500Emul => "pc1500emul",
@@ -114,20 +112,19 @@ mod tests {
 
     #[test]
     fn pc1500_family_facts() {
-        for d in [PocketDevice::Pc1500, PocketDevice::Pc1500a] {
-            assert!(d.is_pc1500_family());
-            assert!(!d.is_pc1600_family());
-            assert!(!d.is_emulator());
-            for no_fc in [false, true] {
-                assert!(!d.uses_hardware_flow_control(no_fc));
-                assert!(d.is_paced_send(no_fc));
-            }
-            assert!(d.check_no_flow_control(true).is_err());
-            assert_eq!(d.baud_rate(), 19200);
-            assert_eq!(d.idle_timeout_ms(), 5000);
-            assert_eq!(d.to_registry_device(), Device::Pc1500);
-            assert_eq!(d.addr_hex_width(), 4);
+        let d = PocketDevice::Pc1500;
+        assert!(d.is_pc1500_family());
+        assert!(!d.is_pc1600_family());
+        assert!(!d.is_emulator());
+        for no_fc in [false, true] {
+            assert!(!d.uses_hardware_flow_control(no_fc));
+            assert!(d.is_paced_send(no_fc));
         }
+        assert!(d.check_no_flow_control(true).is_err());
+        assert_eq!(d.baud_rate(), 19200);
+        assert_eq!(d.idle_timeout_ms(), 5000);
+        assert_eq!(d.to_registry_device(), Device::Pc1500);
+        assert_eq!(d.addr_hex_width(), 4);
     }
 
     #[test]
@@ -176,7 +173,6 @@ mod tests {
     #[test]
     fn display_matches_cli_spelling() {
         assert_eq!(PocketDevice::Pc1500.to_string(), "pc1500");
-        assert_eq!(PocketDevice::Pc1500a.to_string(), "pc1500a");
         assert_eq!(PocketDevice::Pc1600.to_string(), "pc1600");
         assert_eq!(PocketDevice::Pc1600Emul.to_string(), "pc1600emul");
         assert_eq!(PocketDevice::Pc1500Emul.to_string(), "pc1500emul");

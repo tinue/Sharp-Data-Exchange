@@ -277,8 +277,8 @@ mod tests {
     #[test]
     fn resolve_device_keeps_explicit_choice_without_header() {
         assert_eq!(
-            resolve_effective_device(Some(PocketDevice::Pc1500a), None).unwrap(),
-            PocketDevice::Pc1500a
+            resolve_effective_device(Some(PocketDevice::Pc1600), None).unwrap(),
+            PocketDevice::Pc1600
         );
     }
 

@@ -864,11 +864,11 @@ fn get_by_serial(a: GetArgs, g: GetSettings, config: &Config) -> Result<()> {
             "Waiting on {socket} ({} in Calc-U-1600) …",
             decide::computer_name(dev)
         );
-        (pocket_device(dev, Link::Emulator, a.device), socket)
+        (pocket_device(dev, Link::Emulator), socket)
     } else {
         let (port, dev, how) =
             link::get_route(a.port.as_deref(), typed, config, &link::RealProbe::default())?;
-        let pocket = pocket_device(dev, Link::Serial, a.device);
+        let pocket = pocket_device(dev, Link::Serial);
         eprintln!(
             "Waiting on {} ({} ({how}), {} baud) …",
             link::port_basename(&port),
@@ -903,14 +903,12 @@ fn get_by_serial(a: GetArgs, g: GetSettings, config: &Config) -> Result<()> {
     Ok(())
 }
 
-/// The transport target of `d` on a serial line or the emulator's socket; `typed` tells a
-/// PC-1500A from a PC-1500.
-fn pocket_device(d: Device, link: Link, typed: Option<DeviceArg>) -> PocketDevice {
+/// The transport target of `d` on a serial line or the emulator's socket.
+fn pocket_device(d: Device, link: Link) -> PocketDevice {
     match (d, link) {
         (Device::Pc1600, Link::Emulator) => PocketDevice::Pc1600Emul,
         (_, Link::Emulator) => PocketDevice::Pc1500Emul,
         (Device::Pc1600, _) => PocketDevice::Pc1600,
-        _ if matches!(typed, Some(DeviceArg::Pc1500a)) => PocketDevice::Pc1500a,
         _ => PocketDevice::Pc1500,
     }
 }
@@ -979,7 +977,7 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
         Err(e) => return Err(e),
     };
     let s = Settings::of(config, d.device);
-    let pocket = pocket_device(d.device, route.link(), a.device);
+    let pocket = pocket_device(d.device, route.link());
     let no_flow_control = no_flow_control(a.no_flowcontrol, pocket, &s);
     let mut line = format!("{}: {}", source.name, describe_kind(&kind, &source.bytes));
     if let Some((ext, _)) = &kind.ext_ignored {
@@ -1339,7 +1337,7 @@ fn convert_file(
 
 /// `sde config …`.
 fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
-    use sharpdx::config::{known_spec, ValueType};
+    use sharpdx::config::{known_spec, ValueType, ALIASES};
     match action {
         ConfigAction::List => {
             let rows = config.list();
@@ -1396,19 +1394,18 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
                     w.iter().map(|w| (w.to_string(), String::new())).collect(),
                     false,
                 ),
-                // One entry for the PC-1500 and PC-1500A, which are never told apart.
+                // A computer with several names is one entry.
                 (ValueType::List { of, .. }, "device") => (
                     of.iter()
-                        .filter(|w| **w != "pc1500a")
+                        .filter(|w| ALIASES.iter().all(|(a, _)| a != *w))
                         .map(|w| {
-                            (
-                                w.to_string(),
-                                if *w == "pc1500" {
-                                    "PC-1500 / PC-1500A".into()
-                                } else {
-                                    String::new()
-                                },
-                            )
+                            let also: Vec<&str> =
+                                ALIASES.iter().filter(|(_, d)| d == w).map(|(a, _)| *a).collect();
+                            let note = match also[..] {
+                                [] => String::new(),
+                                _ => format!("also {}", also.join(", ")),
+                            };
+                            (w.to_string(), note)
                         })
                         .collect(),
                     true,

@@ -203,7 +203,7 @@ impl Setup<'_> {
     fn computers(&mut self) -> Result<Vec<Device>> {
         self.heading("Pocket computers")?;
         let options: Vec<(String, String)> = [
-            // The two are never told apart (`pc1500a` takes the `pc1500.` keys).
+            // The two are never told apart (`pc1500a` is an alias).
             ("pc1500", "PC-1500 / PC-1500A"),
             ("pc1600", "PC-1600 (also Calc-U-1600)"),
             ("pc1403", "PC-1403 / PC-1403H"),

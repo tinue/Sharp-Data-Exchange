@@ -46,7 +46,8 @@ pub const DEVICES: &[&str] = &[
 
 /// Names that only stand for another computer: `-d` and the setting `device` take them, a key
 /// is scoped to the computer itself.
-const ALIASES: &[(&str, &str)] = &[
+pub const ALIASES: &[(&str, &str)] = &[
+    ("pc1500a", "pc1500"),
     ("pc1402", "pc1401"),
     ("pc1365", "pc1360"),
     ("pc1365k", "pc1360k"),
@@ -461,18 +462,11 @@ impl Config {
     }
 
     /// The value of `key` for `device` (a [`DEVICES`] name, or `None` for no computer),
-    /// and where it comes from. `None` when only the built-in default applies. A PC-1500A
-    /// also takes the PC-1500's keys.
+    /// and where it comes from. `None` when only the built-in default applies. One of the
+    /// [`ALIASES`] has the settings of the computer it stands for.
     pub fn lookup(&self, key: &str, device: Option<&str>) -> Option<(&str, Source)> {
-        let scoped: Vec<String> = match device.map(|d| alias_of(d).unwrap_or(d)) {
-            Some("pc1500a") => vec!["pc1500a".into(), "pc1500".into()],
-            Some(d) => vec![d.to_string()],
-            None => vec![],
-        }
-        .into_iter()
-        .map(|d| format!("{d}.{key}"))
-        .collect();
-        let keys: Vec<&str> = scoped.iter().map(String::as_str).chain([key]).collect();
+        let scoped = device.map(|d| format!("{}.{key}", alias_of(d).unwrap_or(d)));
+        let keys: Vec<&str> = scoped.as_deref().into_iter().chain([key]).collect();
         for k in &keys {
             if let Some(v) = self.overrides.get(*k) {
                 return Some((v, Source::Set((*k).to_string())));
@@ -711,7 +705,7 @@ mod tests {
             c.lookup("eol", None),
             Some(("crlf", Source::File("eol".into())))
         );
-        // A PC-1500A takes the PC-1500's keys.
+        // `-d pc1500a` uses the PC-1500's keys.
         assert!(!c.flag("hints", Some("pc1500a")));
         assert!(c.flag("hints", Some("pc1600")));
         // --set beats the file, even the file's key for the computer.
