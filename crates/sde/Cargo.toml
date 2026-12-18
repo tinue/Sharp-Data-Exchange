@@ -33,7 +33,7 @@ cpal = { version = "0.18.2", optional = true, features = ["pulseaudio"] }
 
 [features]
 default = ["cli"]
-# The `sde` binary: `get`/`put` over serial, disk-image verbs, the argument parser,
+# The `sde` binary: `get`/`put` over serial, floppy images and host drives, the argument parser,
 # the local clock (disk directory timestamps) and `put -f wav` audio playback.
 cli = ["serial", "audio", "dep:clap", "dep:chrono"]
 # `get`/`put` serial transport modules.

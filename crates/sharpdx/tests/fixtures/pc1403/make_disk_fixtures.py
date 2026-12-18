@@ -14,7 +14,7 @@ lands in the folder is copied to disk/ as it is:
     python3 crates/sharpdx/tests/fixtures/pc1403/make_disk_fixtures.py --check FOLDER
     python3 crates/sharpdx/tests/fixtures/pc1403/make_disk_fixtures.py --check IMAGE.floppy.yaml:0
 
-`--check` is the other direction: FOLDER (the host drive) or side A of the floppy image (in
+`--check` is the other direction: FOLDER (the host drive) or side 0 of the floppy image (in
 the CE-140F) holds files sde stored (`sde convert … host:FOLDER:`, `… IMAGE.floppy.yaml:0:`); the ROM
 loads each `.BAS` and runs it, and `LOAD M`s each `.BIN`; what it shows is printed.
 """

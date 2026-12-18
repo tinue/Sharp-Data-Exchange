@@ -13,7 +13,7 @@ saved with the ROM's own disk commands, and what lands in the folder is copied t
     python3 crates/sharpdx/tests/fixtures/pc1360/make_disk_fixtures.py [--calcu DIR] [--calcu-bin FILE]
     python3 crates/sharpdx/tests/fixtures/pc1360/make_disk_fixtures.py --check FOLDER|IMAGE.floppy.yaml:0
 
-`--check` loads each `.BAS` sde stored in FOLDER (the host drive) or on side A of the floppy image
+`--check` loads each `.BAS` sde stored in FOLDER (the host drive) or on side 0 of the floppy image
 and runs it, and `LOAD M`s each `.BIN`; what the ROM shows is printed.
 """
 import argparse, os, shutil, subprocess, sys, tempfile

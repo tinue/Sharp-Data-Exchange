@@ -17,6 +17,7 @@ change (C ABI and Rust API included) raises the major version. The `release` com
   (`host:<folder>:`, `host:`).** PC-1403/1360 machine code becomes `.ce140f.bin` with its run address; `--clean` is gone.
 - **PC-1401, PC-1402 and PC-1421** (`-d pc1401`, `pc1402`, `pc1421`): tokenizing as their ROMs do, the PC-1421's
   financial keywords, `n` and `i` included, and autodetection; `SDE_DEVICE_PC1421`.
+- **Settings for one computer** (`pc1600.format`) also count when `put` or `get` finds the computer itself, without `-d`.
 
 ## [1.0.0] - 2026-12-14
 - **First stable release:** the C ABI and the Rust API stay compatible within a major version (library.md, *Versioning

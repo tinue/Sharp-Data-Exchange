@@ -69,8 +69,10 @@ git submodule update --init                 # in an existing clone
   `SHARP_BASIC_REF=/path/to/Sharp-BASIC-Ref`.
 - **Take a new table version:** `git -C external/Sharp-BASIC-Ref pull origin main`, run `cargo test`, then commit
   the new submodule pointer.
-- **Add a BASIC dialect:** add a ``## Table `Id` `` section and a row in its Sets table in Sharp-BASIC-Ref, add a
-  `Device` variant for the new set in `crates/sharpdx/src/registry.rs`, then update the submodule pointer.
+- **Add a BASIC dialect:** add a ``## Table `Id` `` section (or a tagged column, `Id/tag`, in an existing
+  table) and a row in its Sets table in Sharp-BASIC-Ref, add a `Device` variant for the new set in
+  `crates/sharpdx/src/registry.rs` and its facts there (`tape_series`, `has_ce140f`, `keyword_set`), then update the
+  submodule pointer.
 
 ## The manual
 

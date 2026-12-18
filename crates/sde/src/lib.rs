@@ -1,5 +1,5 @@
 //! The `sde` program's modules: the serial and audio transports, the `get`/`put`/
-//! `dir`/`del` orchestration and the host-file glue. The formats themselves live in the
+//! `convert`/`dir`/`del` orchestration and the host-file glue. The formats themselves live in the
 //! `sharpdx` library; this crate is a library only so its integration tests can reach
 //! these modules.
 
@@ -38,7 +38,7 @@ pub mod wav_cmd;
 
 #[cfg(feature = "audio")]
 pub mod audio_in;
-/// `dir`/`del` and the disk-image forms of `get`/`put`.
+/// `dir`/`del`, and `convert` onto and off floppy images and host drives.
 #[cfg(feature = "cli")]
 pub mod disk_cmd;
 /// Numbers with the platform's thousands separator (the audio receive status line).
