@@ -280,7 +280,7 @@ Kept on purpose: `prepare_disk_puts` repeats `check_disk_options`' PC-1500 rejec
 ## 9. From the 0.9.0 cleanup (2026-12-08)
 
 - [ ] `sde put X.tap --run-address …` asks for `--start-address` too, although the tape carries its load address.
-- [ ] The tree is not rustfmt-clean; CI's fmt check is advisory.
+- [ ] The tree is not rustfmt-clean; nothing checks it.
 - [ ] To decide: `docs/Autodetection-Design.md` (a design record: as-is, proposal, decisions 2026-12-02): delete it
       (Manual.md is the spec; its "Still open" items into this file first), keep it as a record, or rewrite it.
 - [ ] To decide: `tools/e2e_floppy.sh` drives the old `../Calc-U-1600` checkout (`pc1600_cli`): port it to Calc-U's

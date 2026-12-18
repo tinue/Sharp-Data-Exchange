@@ -39,7 +39,7 @@ cargo test          # byte-parity, round-trip, unit, and C-ABI tests (whole work
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
-The tree is not kept rustfmt-clean (CI's `cargo fmt --check` is advisory); format only the code you change, not the
+The tree is not kept rustfmt-clean (nothing checks it); format only the code you change, not the
 whole tree.
 
 The byte-parity test compares `convert` output with the Java tool's fixtures. The CE-158 header's filename field is
