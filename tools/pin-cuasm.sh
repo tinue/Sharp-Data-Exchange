@@ -49,6 +49,9 @@ for f in crates/sde/Cargo.toml crates/sharpdx-ffi/Cargo.toml; do
     [ "$n" = 1 ] || fail "$f: expected one cuasm line on $repo, found $n"
     sed -i.bak -E "s|(\"$repo\", tag = \")[^\"]+\"|\1$tag\"|" "$f" && rm "$f.bak"
 done
+# A Cargo.lock committed during a local build names cuasm without its source, and `cargo update -p`
+# then finds no such package: let cargo resolve the manifests first.
+cargo metadata --format-version 1 --quiet >/dev/null
 cargo update -p cuasm --quiet
 
 want="git+$repo?tag=$tag#$have"
