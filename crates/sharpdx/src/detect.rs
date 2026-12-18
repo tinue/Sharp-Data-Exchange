@@ -45,6 +45,32 @@ pub enum Content {
 }
 
 impl Content {
+    /// Tokenized BASIC behind a header or in a tape or disk file.
+    pub fn is_basic(self) -> bool {
+        matches!(
+            self,
+            Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic | Content::Pc1360Basic
+        )
+    }
+
+    /// Machine code behind a header or in a tape or disk file.
+    pub fn is_machine(self) -> bool {
+        matches!(
+            self,
+            Content::Ce158Machine | Content::Pc1600Machine | Content::Pc1403Machine | Content::Pc1360Machine
+        )
+    }
+
+    /// The series of an SC61860 computer's tape or disk file, else `None`.
+    pub fn tape_series(self) -> Option<crate::pc1403::tape::Series> {
+        use crate::pc1403::tape::Series;
+        match self {
+            Content::Pc1403Basic | Content::Pc1403Machine | Content::Pc1403Data => Some(Series::New),
+            Content::Pc1360Basic | Content::Pc1360Machine => Some(Series::Pc1360),
+            _ => None,
+        }
+    }
+
     pub fn describe(self) -> &'static str {
         match self {
             Content::AsciiBasic => "ASCII BASIC",
@@ -89,9 +115,7 @@ pub fn detect_from_header(header: Option<&header::ParsedHeader>, data: &[u8]) ->
                     unreachable!("PC-1600 headers never decode to Reserve/Variables")
                 }
             },
-            Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K => {
-                unreachable!("header::find never returns a PC-1403 or PC-1360 header")
-            }
+            _ => unreachable!("header::find returns only CE-158 and PC-1600 headers"),
         };
     }
     if let Some(series) = crate::pc1403::disk::series(data) {
@@ -147,7 +171,7 @@ fn first_non_blank_line(data: &[u8]) -> Option<String> {
 }
 
 /// Control bytes other than TAB/LF/CR/SUB, i.e. the data is binary, not text.
-fn has_binary_controls(data: &[u8]) -> bool {
+pub(crate) fn has_binary_controls(data: &[u8]) -> bool {
     data.iter()
         .any(|&b| b < 0x20 && !matches!(b, 0x09 | 0x0A | 0x0D | 0x1A))
 }

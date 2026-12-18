@@ -11,6 +11,10 @@ pub const BASIC_ASCII_EXT: &str = "bas";
 pub const BASIC_BINARY_EXT: &str = "bbas";
 /// Machine code, and data that is not recognized.
 pub const MACHINE_EXT: &str = "bin";
+/// A tape image (BASIC or machine code).
+pub const TAP_EXT: &str = "tap";
+/// Bare program lines, no header (PocketTools' `.img`).
+pub const IMG_EXT: &str = "img";
 
 /// The host extension for a file of `file_type` written in `format`: `.bas` / `.bbas`
 /// for BASIC, `.sdar` / `.bsdar` for Reserve Area, `.sdav` / `.bsdav` for Variables,

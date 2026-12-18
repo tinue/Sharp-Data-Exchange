@@ -64,9 +64,7 @@ impl TapeFormat {
             Device::Pc1600 => TapeFormat::Pc1600Ce1600p,
             // The PC-1401 and the PC-1360 write the PC-1403's tapes (the PC-1360 its own
             // BASIC IDs, 72/73).
-            Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K => {
-                TapeFormat::Pc1403Ce126p
-            }
+            _ => TapeFormat::Pc1403Ce126p,
         }
     }
 
@@ -185,15 +183,33 @@ impl TapeFile {
 
     /// The computer that wrote this file, the first of [`TapeFile::devices`].
     pub fn device(&self) -> Device {
-        self.devices()[0]
+        self.device_for(None)
+    }
+
+    /// The computer to take this file for: `wanted` if it could have written it, else the
+    /// first of [`TapeFile::devices`].
+    pub fn device_for(&self, wanted: Option<Device>) -> Device {
+        let all = self.devices();
+        wanted
+            .filter(|d| all.contains(&crate::decide::base_computer(*d)))
+            .unwrap_or(all[0])
+    }
+
+    /// A PC-1360 BASIC file, by its ID byte (72, 73).
+    pub(crate) fn is_pc1360_basic(&self) -> bool {
+        use crate::pc1403::tape::{Series, TapeType};
+        self.format == TapeFormat::Pc1403Ce126p
+            && self.kind == TapeKind::Basic
+            && self.header.first().and_then(|&id| TapeType::from_id_series(id)).is_some_and(|(_, s)| s == Series::Pc1360)
     }
 
     /// The tape for messages: `PC-1360 (CE-126P)` for a PC-1360 BASIC file, else the
     /// format's [`TapeFormat::describe`].
     pub fn describe_tape(&self) -> &'static str {
-        match self.devices().as_slice() {
-            [Device::Pc1360] => "PC-1360 (CE-126P)",
-            _ => self.format.describe(),
+        if self.is_pc1360_basic() {
+            "PC-1360 (CE-126P)"
+        } else {
+            self.format.describe()
         }
     }
 }

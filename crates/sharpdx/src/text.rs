@@ -79,9 +79,7 @@ pub fn text_form(data: &[u8]) -> TextForm {
     let body = before_eof(data);
     let has_eof = body.len() < data.len();
     if body.iter().all(|b| b.is_ascii_whitespace())
-        || body
-            .iter()
-            .any(|&b| b < 0x20 && !matches!(b, 0x09 | 0x0A | 0x0D))
+        || crate::detect::has_binary_controls(body)
     {
         return TextForm::NotText;
     }

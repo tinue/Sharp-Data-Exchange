@@ -132,12 +132,8 @@ pub fn convert_with(
         Content::Pc1403Basic | Content::Pc1360Basic => {
             // The tape image does not say whether a PC-1403, PC-1401 or PC-1421 (a PC-1360 or a
             // PC-1360K) wrote it: the caller's device does, within the file's series.
-            let device = match (content, device) {
-                (Content::Pc1403Basic, d @ (Device::Pc1401 | Device::Pc1421)) => d,
-                (Content::Pc1403Basic, _) => Device::Pc1403,
-                (_, Device::Pc1360K) => Device::Pc1360K,
-                _ => Device::Pc1360,
-            };
+            let series = content.tape_series().expect("a tape image");
+            let device = if device.tape_series() == Some(series) { device } else { series.device() };
             let tap = pc1403::disk::tape_form(input);
             let f = pc1403::tape::read(&tap)?;
             let listing = detokenize_payload(&f.payload, device, eol)?;
@@ -176,9 +172,6 @@ pub fn add_machine_header(
     }
     // (address limit, its description, run address for "no auto-start", length limit)
     let (max, what, no_autorun, max_len) = match device {
-        Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K => {
-            return pc1403::machine_tape(payload, name, start_addr, run_addr)
-        }
         Device::Pc1500 => (0xFFFF, "16 bits (PC-1500 address)", 0xFFFF, 0x1_0000),
         Device::Pc1600 => (
             0xFF_FFFF,
@@ -186,6 +179,7 @@ pub fn add_machine_header(
             (start_addr & 0xFF_0000) | crate::transfer::PC1600_NO_AUTORUN,
             0xFF_FFFF,
         ),
+        _ => return pc1403::machine_tape(payload, name, start_addr, run_addr),
     };
     let run_addr = run_addr.unwrap_or(no_autorun);
     if start_addr > max {

@@ -226,10 +226,7 @@ fn build_disk_put(
             kind: PutKind::Raw,
         });
     }
-    if matches!(
-        spec.device,
-        Device::Pc1403 | Device::Pc1360 | Device::Pc1360K
-    ) {
+    if spec.device.has_ce140f() {
         return build_disk_put_pc1403(raw, header, content, spec);
     }
     if let Some(h) = header {
@@ -327,13 +324,7 @@ fn build_disk_put_pc1403(
         );
     }
     let addresses = spec.start_address.is_some() || spec.run_address.is_some();
-    let ours = matches!(
-        content,
-        Content::Pc1403Basic
-            | Content::Pc1403Machine
-            | Content::Pc1360Basic
-            | Content::Pc1360Machine
-    );
+    let ours = content.is_basic() || content.is_machine();
     match content {
         _ if ours && addresses => {
             bail!("file is already {computer} {}; --start-address/--run-address cannot override it", content.describe())
@@ -562,14 +553,7 @@ pub fn extract(raw: &[u8], spec: &GetSpec) -> Result<Extracted> {
 pub fn extract_for(raw: &[u8], spec: &GetSpec, device: Option<Device>) -> Result<Extracted> {
     let header = header::find(raw);
     let mut content = crate::detect::detect_from_header(header.as_ref(), raw);
-    if matches!(
-        content,
-        Content::Pc1403Basic
-            | Content::Pc1403Machine
-            | Content::Pc1403Data
-            | Content::Pc1360Basic
-            | Content::Pc1360Machine
-    ) {
+    if content.tape_series().is_some() {
         return extract_pc1403(raw, content, spec, device);
     }
     let file_type = header.as_ref().map(|h| h.file_type);
@@ -686,7 +670,7 @@ fn extract_pc1403(
     } else {
         &raw[..raw.len() - f.trailing]
     };
-    let basic = matches!(content, Content::Pc1403Basic | Content::Pc1360Basic);
+    let basic = content.is_basic();
     let format = spec
         .format
         .unwrap_or(if basic { Format::Ascii } else { Format::Binary });
@@ -716,7 +700,7 @@ fn extract_pc1403(
             );
             (
                 f.payload.clone(),
-                if basic { "img" } else { filename::MACHINE_EXT },
+                if basic { filename::IMG_EXT } else { filename::MACHINE_EXT },
             )
         }
         Format::Binary if disk => (
@@ -727,7 +711,7 @@ fn extract_pc1403(
                 filename::MACHINE_EXT
             },
         ),
-        Format::Binary => (raw.to_vec(), "tap"),
+        Format::Binary => (raw.to_vec(), filename::TAP_EXT),
     };
     Ok(Extracted {
         bytes,
@@ -794,9 +778,7 @@ pub fn looks_like_device_text(bytes: &[u8]) -> bool {
     let body = crate::text::before_eof(bytes);
     body.iter().any(|b| !b.is_ascii_whitespace())
         && body.first() != Some(&0xFF)
-        && body
-            .iter()
-            .all(|&b| b >= 0x20 || matches!(b, 0x09 | 0x0A | 0x0D))
+        && !crate::detect::has_binary_controls(body)
 }
 
 /// Decode a device ASCII file to host text: CP437 → UTF-8, cut at the first `1A`, every

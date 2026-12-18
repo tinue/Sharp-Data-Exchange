@@ -50,9 +50,27 @@ impl Device {
         self.tape_series().is_some()
     }
 
-    /// The PC-1360 or PC-1360K.
-    pub fn is_pc1360(self) -> bool {
-        self.tape_series() == Some(Series::Pc1360)
+    /// Has a CE-140F floppy drive (and Calc-U-1403's host drive, which stands in for it).
+    pub fn has_ce140f(self) -> bool {
+        matches!(self, Device::Pc1403 | Device::Pc1360 | Device::Pc1360K)
+    }
+
+    /// Has a disk drive: the PC-1600's CE-1600F or a CE-140F.
+    pub fn has_disk_drive(self) -> bool {
+        self == Device::Pc1600 || self.has_ce140f()
+    }
+
+    /// The keywords of this computer's BASIC, in lookup order.
+    pub fn keyword_set(self) -> &'static [Keyword] {
+        match self {
+            Device::Pc1500 => keywords::PC1500_SET,
+            Device::Pc1600 => keywords::PC1600_SET,
+            Device::Pc1403 => keywords::PC1403_SET,
+            Device::Pc1401 => keywords::PC1401_SET,
+            Device::Pc1421 => keywords::PC1421_SET,
+            Device::Pc1360 => keywords::PC1360_SET,
+            Device::Pc1360K => keywords::PC1360K_SET,
+        }
     }
 
     /// Name of this family's file header: `CE-158`, `PC-1600` or `PC-1403 tape` (the
@@ -70,13 +88,8 @@ impl Device {
     /// (24-bit, bank in the top byte).
     pub fn addr_hex_width(self) -> usize {
         match self {
-            Device::Pc1500
-            | Device::Pc1403
-            | Device::Pc1401
-            | Device::Pc1421
-            | Device::Pc1360
-            | Device::Pc1360K => 4,
             Device::Pc1600 => 6,
+            _ => 4,
         }
     }
 }
@@ -112,7 +125,8 @@ impl Registry {
         }
     }
 
-    fn build(device: Device, pool: &'static [Keyword]) -> Registry {
+    fn build(device: Device) -> Registry {
+        let pool = device.keyword_set();
         let mut by_name = HashMap::new();
         let mut by_code = HashMap::new();
         let mut high_bytes = HashSet::new();
@@ -208,22 +222,22 @@ fn all_abbreviations(kw: &Keyword) -> Vec<String> {
 }
 
 macro_rules! lazy_registry {
-    ($fn_name:ident, $device:expr, $pool:expr) => {
+    ($fn_name:ident, $device:expr) => {
         pub fn $fn_name() -> &'static Registry {
             use std::sync::OnceLock;
             static CELL: OnceLock<Registry> = OnceLock::new();
-            CELL.get_or_init(|| Registry::build($device, $pool))
+            CELL.get_or_init(|| Registry::build($device))
         }
     };
 }
 
-lazy_registry!(pc1500, Device::Pc1500, keywords::PC1500_SET);
-lazy_registry!(pc1600, Device::Pc1600, keywords::PC1600_SET);
-lazy_registry!(pc1403, Device::Pc1403, keywords::PC1403_SET);
-lazy_registry!(pc1401, Device::Pc1401, keywords::PC1401_SET);
-lazy_registry!(pc1421, Device::Pc1421, keywords::PC1421_SET);
-lazy_registry!(pc1360, Device::Pc1360, keywords::PC1360_SET);
-lazy_registry!(pc1360k, Device::Pc1360K, keywords::PC1360K_SET);
+lazy_registry!(pc1500, Device::Pc1500);
+lazy_registry!(pc1600, Device::Pc1600);
+lazy_registry!(pc1403, Device::Pc1403);
+lazy_registry!(pc1401, Device::Pc1401);
+lazy_registry!(pc1421, Device::Pc1421);
+lazy_registry!(pc1360, Device::Pc1360);
+lazy_registry!(pc1360k, Device::Pc1360K);
 
 #[cfg(test)]
 mod tests {

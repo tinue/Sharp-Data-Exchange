@@ -31,7 +31,7 @@ pub const COMPUTERS: [Device; 6] = [
     Device::Pc1421,
 ];
 
-/// `PC-1500`, `PC-1600`, `PC-1403`, `PC-1401`, `PC-1360`, `PC-1360K`.
+/// The name of a computer in messages: `PC-1500`, `PC-1360K`.
 pub fn computer_name(d: Device) -> &'static str {
     match d {
         Device::Pc1500 => "PC-1500",
@@ -72,6 +72,16 @@ pub fn computer_key(d: Device) -> &'static str {
     }
 }
 
+/// The computer a source's `.machine` names ([`crate::loadable`]): the settings names and
+/// `pc1403h`, but no emulator.
+pub fn computer_of_machine(name: &str) -> Option<Device> {
+    match name {
+        "pc1403h" => Some(Device::Pc1403),
+        "pc1600emul" => None,
+        _ => computer_from_key(name),
+    }
+}
+
 /// The computer of [`COMPUTERS`] a device counts as: the PC-1360K is a PC-1360.
 pub fn base_computer(d: Device) -> Device {
     match d {
@@ -91,30 +101,22 @@ pub const SHARED_TAPE: [Device; 4] = [Device::Pc1403, Device::Pc1360, Device::Pc
 /// them; failing that, the PC-1403, whose reading then says what is wrong.
 pub fn new_series_basic_devices(lines: &[u8]) -> Vec<Device> {
     use crate::pc1403::basic::{detokenize_to_text_as, tokenize_as, Dialect};
-    const ALL: [(Device, Dialect); 3] = [
-        (Device::Pc1403, Dialect::Pc1403),
-        (Device::Pc1401, Dialect::Pc1401),
-        (Device::Pc1421, Dialect::Pc1421),
-    ];
-    let read: Vec<(Device, String)> = ALL
-        .iter()
-        .filter_map(|&(d, dialect)| {
-            detokenize_to_text_as(dialect, lines, crate::LineEnding::Lf)
-                .ok()
-                .map(|t| (d, t))
-        })
-        .collect();
-    let same: Vec<Device> = read
-        .iter()
-        .filter(|(d, text)| {
-            let dialect = crate::pc1403::basic::Dialect::of(*d).expect("a PC-1403-format computer");
-            tokenize_as(dialect, text).is_ok_and(|b| b == lines)
-        })
-        .map(|(d, _)| *d)
-        .collect();
+    let (mut read, mut same) = (Vec::new(), Vec::new());
+    for d in COMPUTERS {
+        let Some(dialect) = Dialect::of(d) else {
+            continue;
+        };
+        let Ok(text) = detokenize_to_text_as(dialect, lines, crate::LineEnding::Lf) else {
+            continue;
+        };
+        read.push(d);
+        if tokenize_as(dialect, &text).is_ok_and(|b| b == lines) {
+            same.push(d);
+        }
+    }
     match (same.is_empty(), read.is_empty()) {
         (false, _) => same,
-        (true, false) => read.into_iter().map(|(d, _)| d).collect(),
+        (true, false) => read,
         (true, true) => vec![Device::Pc1403],
     }
 }
@@ -298,10 +300,7 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
     let Some((ext_kind, ext)) = path.and_then(|p| ext_kind(p, config)) else {
         return from_content(None);
     };
-    let header_basic = matches!(
-        content,
-        Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic | Content::Pc1360Basic
-    );
+    let header_basic = content.is_basic();
     let fit = |content: Content, bare_basic: bool| Kind {
         content,
         bare_basic,
@@ -321,14 +320,7 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
         ExtKind::BasicTokenized if header_basic => Some(fit(content, false)),
         ExtKind::Machine
             if !recording
-                && matches!(
-                    content,
-                    Content::Ce158Machine
-                        | Content::Pc1600Machine
-                        | Content::Pc1403Machine
-                        | Content::Pc1360Machine
-                        | Content::Unknown
-                ) =>
+                && (content.is_machine() || content == Content::Unknown) =>
         {
             Some(fit(content, false))
         }
@@ -361,10 +353,7 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
 /// three of them or all) start with a line number. Looser than the check without an
 /// extension.
 pub fn looks_like_listing_relaxed(data: &[u8]) -> bool {
-    if data
-        .iter()
-        .any(|&b| b < 0x20 && !matches!(b, 0x09 | 0x0A | 0x0D | 0x1A))
-    {
+    if detect::has_binary_controls(data) {
         return false;
     }
     let text = crate::text::decode_bas_listing(data);
@@ -638,29 +627,9 @@ fn by_setting(
     )
 }
 
-/// The keyword names each computer knows.
-fn keyword_names(d: Device) -> &'static HashSet<&'static str> {
-    use std::sync::OnceLock;
-    static SETS: OnceLock<[HashSet<&'static str>; 6]> = OnceLock::new();
-    let sets = SETS.get_or_init(|| {
-        let names = |set: &'static [crate::keywords::Keyword]| set.iter().map(|k| k.name).collect();
-        [
-            names(crate::keywords::PC1500_SET),
-            names(crate::keywords::PC1600_SET),
-            names(crate::keywords::PC1403_SET),
-            names(crate::keywords::PC1401_SET),
-            names(crate::keywords::PC1360_SET),
-            names(crate::keywords::PC1421_SET),
-        ]
-    });
-    &sets[match d {
-        Device::Pc1500 => 0,
-        Device::Pc1600 => 1,
-        Device::Pc1403 => 2,
-        Device::Pc1401 => 3,
-        Device::Pc1360 | Device::Pc1360K => 4,
-        Device::Pc1421 => 5,
-    }]
+/// Whether `d`'s BASIC has the keyword `name`.
+fn knows_keyword(d: Device, name: &str) -> bool {
+    d.keyword_set().iter().any(|k| k.name == name)
 }
 
 /// The keywords a listing uses, in the order they first appear: upper-case words outside
@@ -669,7 +638,7 @@ fn keyword_names(d: Device) -> &'static HashSet<&'static str> {
 pub fn listing_keywords(text: &str) -> Vec<&'static str> {
     let mut all: Vec<&'static str> = COMPUTERS
         .iter()
-        .flat_map(|d| keyword_names(*d).iter().copied())
+        .flat_map(|d| d.keyword_set().iter().map(|k| k.name))
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
@@ -721,7 +690,7 @@ fn keyword_clue(text: &str) -> Option<Clue> {
         let knows: Vec<Device> = COMPUTERS
             .iter()
             .copied()
-            .filter(|d| keyword_names(*d).contains(k))
+            .filter(|d| knows_keyword(*d, k))
             .collect();
         // A word of two letters is also a variable name on the machines that lack it
         // (the PC-1421's PV, FV, MU, NI): no evidence.
@@ -742,8 +711,8 @@ fn keyword_clue(text: &str) -> Option<Clue> {
     })
 }
 
-/// The characters only the PC-1403 (its codes F5–FC) and the PC-1360 (π, √) show.
-const PC1403_ONLY_CHARS: [char; 8] = ['♠', '♥', '♦', '♣', '■', '□', 'π', '√'];
+/// CP437 characters of the SC61860 computers (F5–FC) that the PC-1600 doesn't show.
+const SC61860_ONLY_CHARS: [char; 8] = ['♠', '♥', '♦', '♣', '■', '□', 'π', '√'];
 
 /// characters: a computer that can't show a character of the listing is ruled out.
 fn character_clue(text: &str) -> Option<Clue> {
@@ -758,16 +727,10 @@ fn character_clue(text: &str) -> Option<Clue> {
             odd.iter().all(|&c| match d {
                 Device::Pc1500 => false,
                 Device::Pc1600 => {
-                    !PC1403_ONLY_CHARS.contains(&c) && crate::cp437::to_byte(c).is_some()
+                    !SC61860_ONLY_CHARS.contains(&c) && crate::cp437::to_byte(c).is_some()
                 }
-                Device::Pc1403 => crate::pc1403::basic::char_to_byte(c).is_some(),
-                Device::Pc1401 => crate::pc1403::basic::Dialect::Pc1401
-                    .char_to_byte(c)
-                    .is_some(),
-                Device::Pc1421 => crate::pc1403::basic::Dialect::Pc1421
-                    .char_to_byte(c)
-                    .is_some(),
                 Device::Pc1360 | Device::Pc1360K => crate::pc1360::basic::char_to_byte(c).is_some(),
+                _ => crate::pc1403::basic::Dialect::of(*d).is_some_and(|l| l.char_to_byte(c).is_some()),
             })
         })
         .collect();

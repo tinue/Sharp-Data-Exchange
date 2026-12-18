@@ -56,7 +56,7 @@ use std::fmt::Write as _;
 
 use anyhow::{bail, Result};
 
-use crate::keywords::{Keyword, Kind, PC1401_SET, PC1403_SET, PC1421_SET};
+use crate::keywords::{Keyword, Kind};
 use crate::registry::Device;
 
 /// Which machine's BASIC: the keywords and characters it has.
@@ -81,66 +81,46 @@ impl Dialect {
         }
     }
 
-    /// The machine's name in messages: `PC-1403` or `PC-1401`.
-    pub fn name(self) -> &'static str {
+    fn device(self) -> Device {
         match self {
-            Dialect::Pc1403 => "PC-1403",
-            Dialect::Pc1401 => "PC-1401",
-            Dialect::Pc1421 => "PC-1421",
+            Dialect::Pc1403 => Device::Pc1403,
+            Dialect::Pc1401 => Device::Pc1401,
+            Dialect::Pc1421 => Device::Pc1421,
         }
     }
 
-    fn keywords(self) -> &'static [Keyword] {
+    /// The machine's name in messages: `PC-1403`.
+    pub fn name(self) -> &'static str {
+        crate::decide::computer_name(self.device())
+    }
+
+    /// The characters outside the ASCII range the machine shows.
+    fn extra_chars(self) -> &'static [(u8, char)] {
         match self {
-            Dialect::Pc1403 => PC1403_SET,
-            Dialect::Pc1401 => PC1401_SET,
-            Dialect::Pc1421 => PC1421_SET,
+            Dialect::Pc1403 => &HIGH_CHARS,
+            Dialect::Pc1401 => &PC1401_HIGH_CHARS,
+            Dialect::Pc1421 => &PC1421_CHARS,
         }
     }
 
     /// The byte this machine stores for `c`, or `None` if it has no such character.
     pub fn char_to_byte(self, c: char) -> Option<u8> {
-        match self {
-            Dialect::Pc1403 => char_to_byte(c),
-            Dialect::Pc1401 => match c {
-                '¥' | '\\' => Some(YEN),
-                ' '..='_' => Some(c as u8),
-                _ => PC1401_HIGH_CHARS
-                    .iter()
-                    .find(|&&(_, ch)| ch == c)
-                    .map(|&(b, _)| b),
-            },
-            Dialect::Pc1421 => match c {
-                '¥' | '\\' => Some(YEN),
-                ' '..='_' => Some(c as u8),
-                _ => PC1421_CHARS
-                    .iter()
-                    .find(|&&(_, ch)| ch == c)
-                    .map(|&(b, _)| b),
-            },
+        match (self, c) {
+            (Dialect::Pc1403, ' '..='~') => Some(c as u8),
+            (Dialect::Pc1401 | Dialect::Pc1421, '¥') => Some(YEN),
+            (_, ' '..='_') => Some(c as u8),
+            _ => self.extra_chars().iter().find(|&&(_, ch)| ch == c).map(|&(b, _)| b),
         }
     }
 
-    /// The character this machine shows for byte `b` outside the tokens, or `None`.
+    /// The character this machine shows for byte `b` of a string, `REM` text or a non-token
+    /// position, or `None`.
     pub fn byte_to_char(self, b: u8) -> Option<char> {
-        match self {
-            Dialect::Pc1403 => byte_to_char(b),
-            Dialect::Pc1401 => match b {
-                YEN => Some('¥'),
-                0x20..=0x5F => Some(b as char),
-                _ => PC1401_HIGH_CHARS
-                    .iter()
-                    .find(|&&(x, _)| x == b)
-                    .map(|&(_, c)| c),
-            },
-            Dialect::Pc1421 => match b {
-                YEN => Some('¥'),
-                0x20..=0x5F => Some(b as char),
-                _ => PC1421_CHARS
-                    .iter()
-                    .find(|&&(x, _)| x == b)
-                    .map(|&(_, c)| c),
-            },
+        match (self, b) {
+            (Dialect::Pc1403, 0x20..=0x7E) => Some(b as char),
+            (Dialect::Pc1401 | Dialect::Pc1421, YEN) => Some('¥'),
+            (_, 0x20..=0x5F) => Some(b as char),
+            _ => self.extra_chars().iter().find(|&&(x, _)| x == b).map(|&(_, c)| c),
         }
     }
 }
@@ -189,19 +169,13 @@ const YEN: u8 = 0x5C;
 
 /// The byte the PC-1403 stores for `c`, or `None` if it has no such character.
 pub fn char_to_byte(c: char) -> Option<u8> {
-    match c {
-        ' '..='~' => Some(c as u8),
-        _ => HIGH_CHARS.iter().find(|&&(_, ch)| ch == c).map(|&(b, _)| b),
-    }
+    Dialect::Pc1403.char_to_byte(c)
 }
 
 /// The character for byte `b` of a string, `REM` text or a non-token position, or `None`
 /// if the PC-1403 shows none (00–1F, 7F, 80–F4 outside the tokens, FD–FF).
 pub fn byte_to_char(b: u8) -> Option<char> {
-    match b {
-        0x20..=0x7E => Some(b as char),
-        _ => HIGH_CHARS.iter().find(|&&(x, _)| x == b).map(|&(_, c)| c),
-    }
+    Dialect::Pc1403.byte_to_char(b)
 }
 
 struct Tables {
@@ -231,7 +205,7 @@ fn tables(dialect: Dialect) -> &'static Tables {
         };
         // The set lists the main table first, then the EF table (PC-1403 only), each in
         // ROM order.
-        for kw in dialect.keywords() {
+        for kw in dialect.device().keyword_set() {
             let first = kw.name.as_bytes()[0];
             assert!(
                 first.is_ascii_uppercase(),
@@ -808,7 +782,7 @@ mod tests {
     #[test]
     fn abbrevs_follow_table_order() {
         for dialect in [Dialect::Pc1403, Dialect::Pc1401] {
-            for kw in dialect.keywords() {
+            for kw in dialect.device().keyword_set() {
                 let name: Vec<char> = kw.name.chars().collect();
                 let derived = (1..name.len())
                     .map(|n| &name[..n])

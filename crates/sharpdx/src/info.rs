@@ -338,9 +338,7 @@ fn analyze_headered<'a>(a: &mut Analysis<'a>, data: &'a [u8], h: &ParsedHeader) 
             s.kind = match h.device {
                 Device::Pc1500 => FileKind::BasicPc1500,
                 Device::Pc1600 => FileKind::BasicPc1600,
-                Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K => {
-                    unreachable!("PC-1403 tape images are analysed by analyze_tape")
-                }
+                _ => unreachable!("tape images are analysed by analyze_tape"),
             };
             a.decoded = match detokenize::detokenize(a.payload, reg) {
                 Ok(lines) => Decoded::Lines(lines),
@@ -353,9 +351,7 @@ fn analyze_headered<'a>(a: &mut Analysis<'a>, data: &'a [u8], h: &ParsedHeader) 
             s.kind = match h.device {
                 Device::Pc1500 => FileKind::MlLh5801,
                 Device::Pc1600 => FileKind::MlZ80,
-                Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K => {
-                    unreachable!("PC-1403 tape images are analysed by analyze_tape")
-                }
+                _ => unreachable!("tape images are analysed by analyze_tape"),
             };
             s.load_addr = h.start_addr;
             s.run_addr = h.run_addr;
@@ -931,10 +927,7 @@ fn wav_summary(data: &[u8], r: &Result<DecodeReport, TapeError>) -> FileSummary 
         Some(TapeFormat::Pc1403Ce126p) => s.kind = FileKind::WavPc1403,
         None => {}
     }
-    if r.files
-        .first()
-        .is_some_and(|f| f.devices() == [Device::Pc1360])
-    {
+    if r.files.first().is_some_and(wav::TapeFile::is_pc1360_basic) {
         s.kind = FileKind::WavPc1360;
     }
     match r.files.first() {
