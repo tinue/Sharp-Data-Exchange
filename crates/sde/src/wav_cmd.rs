@@ -117,10 +117,13 @@ pub fn describe(f: &TapeFile) -> String {
 /// Decode a recording: every safely decoded file, or the one `:NAME` picks. Files of a
 /// WAV that failed their checks are reported on stderr; a tape image must pass whole.
 pub fn decode_source(src: &TapeSource, verbose: bool) -> Result<Vec<TapeFile>> {
-    let data =
-        std::fs::read(&src.path).with_context(|| format!("cannot read {}", src.path.display()))?;
-    if !wav::is_wav(&data) {
-        let files = wav::decode_tap(&data, None).with_context(|| src.path.display().to_string())?;
+    decode_files(src, &crate::paths::read_input(&src.path)?, verbose)
+}
+
+/// [`decode_source`] of `data`, the bytes of the file `src` names.
+fn decode_files(src: &TapeSource, data: &[u8], verbose: bool) -> Result<Vec<TapeFile>> {
+    if !wav::is_wav(data) {
+        let files = wav::decode_tap(data, None).with_context(|| src.path.display().to_string())?;
         narrate(
             verbose,
             format!(
@@ -136,7 +139,7 @@ pub fn decode_source(src: &TapeSource, verbose: bool) -> Result<Vec<TapeFile>> {
         }
         return Ok(files);
     }
-    let r = wav::decode(&data).with_context(|| src.path.display().to_string())?;
+    let r = wav::decode(data).with_context(|| src.path.display().to_string())?;
     narrate(
         verbose,
         format!(
@@ -194,44 +197,60 @@ fn pick(src: &TapeSource, mut files: Vec<TapeFile>) -> Result<Vec<TapeFile>> {
     Ok(files)
 }
 
-/// Read a `put` input. A WAV (`tape.wav` or `tape.wav:NAME`) becomes the serial image
-/// of its one file, plus the tape name to use as the source name; anything else is read
-/// unchanged.
-pub fn read_put_input(arg: &str, verbose: bool) -> Result<(Vec<u8>, Option<String>)> {
-    let Some(src) = tape_source(arg) else {
-        return Ok((
-            crate::asm::read(Path::new(arg)).with_context(|| format!("cannot read {arg}"))?,
-            None,
-        ));
-    };
-    let files = decode_source(&src, verbose)?;
-    if files.len() > 1 {
-        let names: Vec<String> = files.iter().map(|f| f.name.clone()).collect();
-        bail!(
-            "{arg} holds {} files; pick one with {}:NAME ({})",
-            files.len(),
-            src.path.display(),
-            names.join(", ")
-        );
+/// An input of `put`, or of `convert` onto a drive, read and (a recording) decoded once.
+pub struct Source {
+    /// The input as typed, or an assembled source's loadable file.
+    pub name: String,
+    /// The file: `name` without a recording's `:NAME`.
+    pub path: PathBuf,
+    pub bytes: Vec<u8>,
+    /// The files of a recording, or the one its `:NAME` picks; `None` for any other input.
+    pub files: Option<Vec<TapeFile>>,
+}
+
+impl Source {
+    pub fn read(arg: &str, verbose: bool) -> Result<Source> {
+        let src = tape_source(arg);
+        let path = src.as_ref().map_or_else(|| PathBuf::from(arg), |s| s.path.clone());
+        let bytes =
+            std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
+        let files = src.map(|s| decode_files(&s, &bytes, verbose)).transpose()?;
+        Ok(Source {
+            name: arg.to_string(),
+            path,
+            bytes,
+            files,
+        })
     }
-    let f = &files[0];
-    let image = wav::to_image(f).with_context(|| format!("{arg}: {}", describe(f)))?;
-    narrate(
-        verbose,
-        format!(
-            "{arg}: using {} as a {} image",
-            describe(f),
-            f.device().header_name()
-        ),
-    );
-    Ok((
-        image,
-        Some(if f.name.is_empty() {
-            "UNNAMED".into()
-        } else {
-            f.name.clone()
-        }),
-    ))
+
+    /// The bytes to send or store: a recording becomes the serial image of its one file, plus
+    /// the tape name to use as the source name; anything else is kept unchanged.
+    pub fn into_image(self, verbose: bool) -> Result<(Vec<u8>, Option<String>)> {
+        let Some(files) = self.files else {
+            return Ok((self.bytes, None));
+        };
+        let arg = self.name;
+        let [f] = files.as_slice() else {
+            let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+            bail!(
+                "{arg} holds {} files; pick one with {}:NAME ({})",
+                files.len(),
+                self.path.display(),
+                names.join(", ")
+            );
+        };
+        let image = wav::to_image(f).with_context(|| format!("{arg}: {}", describe(f)))?;
+        narrate(
+            verbose,
+            format!(
+                "{arg}: using {} as a {} image",
+                describe(f),
+                f.device().header_name()
+            ),
+        );
+        let name = if f.name.is_empty() { "UNNAMED" } else { &f.name };
+        Ok((image, Some(name.to_string())))
+    }
 }
 
 /// What goes on a tape for `raw`: the files of a WAV, or the one file `put` would send
@@ -594,7 +613,7 @@ pub fn check_run_address_fits(device: Device, run_address: Option<u32>) -> Resul
 #[cfg(feature = "audio")]
 pub struct PlayOptions {
     /// The computer the tape is for (inputs without a header are tokenized for it).
-    pub device: Option<Device>,
+    pub device: Device,
     /// The audio output, by name; `None` for the system default.
     pub output: Option<String>,
     pub start_address: Option<u32>,
@@ -614,48 +633,27 @@ pub struct PlayOptions {
 /// `sde put <input> -f wav`: play the input as a cassette tape through the default
 /// audio output, for a CE-150 / CE-152 / CE-1600P / CE-126P to `CLOAD`.
 #[cfg(feature = "audio")]
-pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
+pub fn run_play(source: Source, o: &PlayOptions) -> Result<String> {
     use std::io::Write;
 
-    // A recording is decoded and played as a freshly encoded tape, never as recorded: a
-    // WAV that doesn't decode is an error that names the damaged place.
-    let files = match tape_source(input) {
-        Some(src) => decode_source(&src, o.verbose)?,
-        None => {
-            let raw = crate::asm::read(Path::new(input))
-                .with_context(|| format!("cannot read {input}"))?;
-            if raw.is_empty() {
-                bail!("{input} is empty");
-            }
-            let device = o.device.unwrap_or(Device::Pc1500);
-            tape_files_from(&raw, input, device, o.start_address, o.run_address, &o.tape)?
-        }
+    // A recording is played as a freshly encoded tape, never as recorded: a WAV that doesn't
+    // decode is an error that names the damaged place.
+    let Source { name, bytes, files, .. } = source;
+    let files = match files {
+        Some(f) => f,
+        None => tape_files_from(&bytes, &name, o.device, o.start_address, o.run_address, &o.tape)?,
     };
-    let names = if files.is_empty() {
-        input.to_string()
-    } else {
-        files.iter().map(describe).collect::<Vec<_>>().join(", ")
+    drop(bytes);
+    let names = files.iter().map(describe).collect::<Vec<_>>().join(", ");
+    // There is always a file: an input without one is an error.
+    let first = &files[0];
+    let fmt = first.describe_tape();
+    let what = match first.kind {
+        wav::TapeKind::Machine => crate::hints::What::Machine,
+        wav::TapeKind::Data => crate::hints::What::Data,
+        _ => crate::hints::What::Basic,
     };
-    let fmt = files
-        .first()
-        .map(|f| f.describe_tape())
-        .unwrap_or("unknown");
-    let what = match files.first().map(|f| f.kind) {
-        Some(wav::TapeKind::Machine) => crate::hints::What::Machine,
-        Some(wav::TapeKind::Data) => crate::hints::What::Data,
-        Some(_) => crate::hints::What::Basic,
-        None => crate::hints::What::Other,
-    };
-    let device = files
-        .first()
-        .map(|f| {
-            let all = f.devices();
-            o.device
-                .filter(|d| all.contains(&sharpdx::decide::base_computer(*d)))
-                .unwrap_or(all[0])
-        })
-        .or(o.device)
-        .unwrap_or(Device::Pc1500);
+    let device = first.device_for(Some(o.device));
     let (hints, after) = if o.hints {
         let before = crate::hints::put(device, crate::link::Link::Audio, what, false);
         (
@@ -715,9 +713,8 @@ pub fn run_play(input: &str, o: &PlayOptions) -> Result<String> {
 pub struct AudioGetOptions {
     /// What to do on the pocket computer (empty: `--no-hints`).
     pub hints: Vec<String>,
-    /// The computer (`-d`) and the tape format to listen for (its).
+    /// The computer (`-d`), whose tape format to listen for.
     pub device: Device,
-    pub format: wav::TapeFormat,
     /// The audio input's name; `None` for the system default.
     pub input: Option<String>,
     pub output: Option<String>,
@@ -737,6 +734,7 @@ pub fn run_get_audio(o: &AudioGetOptions) -> Result<String> {
     let input = crate::audio_in::Input::open(o.input.as_deref())?;
     let rate = input.sample_rate();
     let computer = sharpdx::decide::computer_name(o.device);
+    let format = wav::TapeFormat::for_device(o.device);
     eprintln!(
         "Waiting for the tape on \"{}\" ({computer}) …",
         input.name()
@@ -746,11 +744,11 @@ pub fn run_get_audio(o: &AudioGetOptions) -> Result<String> {
         o.get.verbose,
         format!(
             "Recording at {rate} Hz, listening for a {} tape",
-            o.format.describe()
+            format.describe()
         ),
     );
     let tty = std::io::stderr().is_terminal();
-    let mut dec = LiveDecoder::new(o.format, rate);
+    let mut dec = LiveDecoder::new(format, rate);
     let mut outcome = None;
     let mut reported = false;
     let mut drawn = Instant::now() - Duration::from_secs(1);

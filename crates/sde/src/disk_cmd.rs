@@ -572,7 +572,7 @@ fn convert_for_disk(
     config: &Config,
     target: &str,
 ) -> Result<DiskPut> {
-    let (raw, tape_name) = crate::wav_cmd::read_put_input(input, o.verbose)?;
+    let (raw, tape_name) = crate::wav_cmd::Source::read(input, o.verbose)?.into_image(o.verbose)?;
     let from_tape = tape_name.is_some();
     let input = tape_name.unwrap_or_else(|| input.to_string());
     let h = header::find(&raw);

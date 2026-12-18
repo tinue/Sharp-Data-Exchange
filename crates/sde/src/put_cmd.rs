@@ -88,12 +88,9 @@ pub fn build_put_bytes(
     Ok((out.bytes, out.header_len))
 }
 
-pub fn run_put(opts: &PutOptions) -> Result<String> {
+pub fn run_put(source: crate::wav_cmd::Source, opts: &PutOptions) -> Result<String> {
     // A cassette WAV becomes the serial image of the file on it.
-    let (raw, _) = crate::wav_cmd::read_put_input(&opts.input_file, opts.verbose)?;
-    if raw.is_empty() {
-        bail!("{} is empty", opts.input_file);
-    }
+    let (raw, _) = source.into_image(opts.verbose)?;
 
     let header = header::find(&raw);
     let content = opts
@@ -131,7 +128,7 @@ pub fn run_put(opts: &PutOptions) -> Result<String> {
     // sends it line-by-line, untokenized, instead of the normal tokenized-binary path.
     // Reserve Area and Variables input has no equivalent "send as literal text" mode
     // (the device has no matching load command for either), so they always go through
-    // `build_put_bytes`'s tokenizing path below regardless of `--format`.
+    // tokenizing path below regardless of `--format`.
     if header.is_none() && content == Content::AsciiBasic && opts.format == Some(Format::Ascii) {
         return run_put_ascii_lines(&raw, opts, device);
     }
@@ -499,7 +496,8 @@ mod tests {
         let mut o = opts(dir.to_str().unwrap());
         o.format = Some(Format::Ascii);
         o.dry_run = true;
-        let msg = run_put(&o).unwrap();
+        let source = crate::wav_cmd::Source::read(&o.input_file, false).unwrap();
+        let msg = run_put(source, &o).unwrap();
         std::fs::remove_file(&dir).ok();
         assert!(
             msg.contains("ASCII lines"),

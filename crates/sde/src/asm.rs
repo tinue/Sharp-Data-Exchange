@@ -9,7 +9,6 @@
 //! written or sent.
 
 use std::path::Path;
-use std::sync::Mutex;
 
 use anyhow::{anyhow, bail, Context, Result};
 use cuasm::{Diagnostic, FileOptions, FilesError, Options, Resolver, SourceText};
@@ -226,15 +225,11 @@ fn ce140f_file(
     })
 }
 
-/// Loadable files `put` reads in place of a file of that name: an assembled source is
-/// sent from memory, never written.
-static STAND_INS: Mutex<Vec<(String, Vec<u8>)>> = Mutex::new(Vec::new());
-
-/// For `put`: assemble `source` into its one loadable file, which `put` then reads (see
-/// [`read`]) under its path beside the source, as `cuasm -f load` would write it. Returns
-/// that path and what the source says about starting it (`.usage`, `.entry`). A source
+/// For `put`: assemble `source` into its one loadable file, which `put` then sends
+/// from memory, under its path beside the source; nothing is written. Returns it and what
+/// the source says about starting it (`.usage`, `.entry`). A source
 /// with several outputs is refused: `put` sends one file.
-pub fn stand_in(source: &str, o: &AsmOptions) -> Result<(String, StartInfo)> {
+pub fn stand_in(source: &str, o: &AsmOptions) -> Result<(Loadable, StartInfo)> {
     let (mut files, start) = assemble(source, o, "nothing sent")?;
     if files.len() != 1 {
         let names: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
@@ -251,19 +246,7 @@ pub fn stand_in(source: &str, o: &AsmOptions) -> Result<(String, StartInfo)> {
         f.path,
         f.bytes.len()
     );
-    let mut s = STAND_INS.lock().unwrap_or_else(|e| e.into_inner());
-    s.retain(|(p, _)| *p != f.path);
-    s.push((f.path.clone(), f.bytes));
-    Ok((f.path, start))
-}
-
-/// Read a `put` input: an assembled source's loadable file (see [`stand_in`]), else the file.
-pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
-    let s = STAND_INS.lock().unwrap_or_else(|e| e.into_inner());
-    match s.iter().find(|(p, _)| Path::new(p) == path) {
-        Some((_, bytes)) => Ok(bytes.clone()),
-        None => std::fs::read(path),
-    }
+    Ok((f, start))
 }
 
 #[cfg(test)]
@@ -343,8 +326,8 @@ mod tests {
         let d = dir("put");
         std::fs::write(d.join("x.inc"), "X = 0x41\n").unwrap();
         std::fs::write(d.join("p.asm"), PC1403).unwrap();
-        let (path, start) = stand_in(&s(&d.join("p.asm")), &AsmOptions::default()).unwrap();
-        assert!(path.ends_with("/p.tap"), "{path}");
+        let (file, start) = stand_in(&s(&d.join("p.asm")), &AsmOptions::default()).unwrap();
+        assert!(file.path.ends_with("/p.tap"), "{}", file.path);
         assert_eq!(
             start,
             StartInfo {
@@ -352,10 +335,9 @@ mod tests {
                 ..StartInfo::default()
             }
         );
-        assert!(!Path::new(&path).exists(), "nothing written");
-        let bytes = read(Path::new(&path)).unwrap();
+        assert!(!Path::new(&file.path).exists(), "nothing written");
         assert_eq!(
-            sharpdx::pc1403::tape::parse(&bytes).unwrap().payload,
+            sharpdx::pc1403::tape::parse(&file.bytes).unwrap().payload,
             [0x02, 0x41, 0x37]
         );
 

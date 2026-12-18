@@ -343,7 +343,13 @@ pub fn route(
                     ));
                 }
             }
-            Link::Audio => return audio_route(d, typed_port, config, probe, false),
+            Link::Audio => {
+                let out = audio_device(d, typed_port, config, probe, false)?;
+                return Ok(Route::Audio {
+                    output: out.id,
+                    name: out.name,
+                });
+            }
         }
     }
     bail!(
@@ -353,16 +359,25 @@ pub fn route(
     )
 }
 
+/// An audio output or input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AudioDevice {
+    /// The device to open; `None` for the system default.
+    pub id: Option<String>,
+    /// Its name for messages.
+    pub name: String,
+}
+
 /// The audio output (`inputs`: input) for `d`: `--port`, else the setting `audio.output`,
 /// else the system default. A name that matches no connected device stops sde with the
 /// list: a tape must not play through the wrong speakers.
-pub fn audio_route(
+pub fn audio_device(
     d: Device,
     typed: Option<&str>,
     config: &Config,
     probe: &dyn Probe,
     inputs: bool,
-) -> Result<Route> {
+) -> Result<AudioDevice> {
     let key = if inputs {
         "audio.input"
     } else {
@@ -388,11 +403,11 @@ pub fn audio_route(
                 .iter()
                 .find(|(_, def)| *def)
                 .map_or("system default".to_string(), |(n, _)| n.clone());
-            Ok(Route::Audio { output: None, name })
+            Ok(AudioDevice { id: None, name })
         }
         Some((w, how)) => match match_name(&w, &names) {
-            Ok(n) => Ok(Route::Audio {
-                output: Some(n.clone()),
+            Ok(n) => Ok(AudioDevice {
+                id: Some(n.clone()),
                 name: n.clone(),
             }),
             Err(m) if m.is_empty() => bail!(
