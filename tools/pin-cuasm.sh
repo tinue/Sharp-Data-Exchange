@@ -10,7 +10,7 @@
 #        tools/pin-cuasm.sh --local PATH
 #
 # --local points the builds at the Calc-U-Asm checkout PATH instead, for trying a cuasm change
-# before its release (ReleaseIt's `release train local`, release.yaml's `local`): it writes
+# before its release (ReleaseIt's `release train --local`, release.yaml's `local`): it writes
 # target/train-local/cuasm-patch.toml, a cargo `[patch]` of Calc-U-Asm's cuasm with PATH/crates/cuasm,
 # which tools/build-local.sh and Calc-U's tools/sharpdx/refresh.sh --local pass to cargo
 # (`--config`). The pin, the manifests and Cargo.lock stay as they are.

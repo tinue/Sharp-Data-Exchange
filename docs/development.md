@@ -29,8 +29,8 @@ assembler of [cuasm](https://github.com/tinue/Calc-U-Asm): see [library.md](../l
 
 To build against a cuasm checkout instead of the pinned release (trying a cuasm change before it is released), run
 `tools/pin-cuasm.sh --local ../path/to/Calc-U-Asm` once, then `tools/build-local.sh`. The override is a cargo patch
-in `target/train-local/`. The pin and `Cargo.lock` stay as they are. ReleaseIt's `release train local`, run from
-Calc-U, does both steps for the whole chain.
+in `target/train-local/`. The pin and `Cargo.lock` stay as they are. ReleaseIt's `release --local` does
+both steps and installs `sde`; `release train --local` does them for the whole chain.
 
 ## Testing
 

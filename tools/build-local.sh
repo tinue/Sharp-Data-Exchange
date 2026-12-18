@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs a cargo command against the cuasm checkout that `tools/pin-cuasm.sh --local` named, for
-# trying a cuasm change before its release (ReleaseIt's `release train local`, release.yaml's
+# trying a cuasm change before its release (ReleaseIt's `release train --local`, release.yaml's
 # `local_build`; Calc-U's tools/sharpdx/refresh.sh --local). Without that patch file: against the
 # pinned cuasm.
 #
