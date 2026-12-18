@@ -213,18 +213,9 @@ pub fn run_put(opts: &PutOptions) -> Result<String> {
 pub fn loaded_at(bytes: &[u8]) -> String {
     match header::find(bytes) {
         Some(h) if h.file_type == header::FileType::Machine => {
-            format!(", loaded at {}", address(h.start_addr))
+            format!(", loaded at {}", crate::hints::address(h.start_addr))
         }
         _ => String::new(),
-    }
-}
-
-/// A load address as the pocket computer's BASIC writes it: `&40C5`; on the PC-1600 (bank in bits 16-23) with the
-/// bank when it is not 0: `&C000 in bank 3`.
-pub fn address(a: u32) -> String {
-    match a >> 16 {
-        0 => format!("&{:04X}", a & 0xFFFF),
-        bank => format!("&{:04X} in bank {bank}", a & 0xFFFF),
     }
 }
 

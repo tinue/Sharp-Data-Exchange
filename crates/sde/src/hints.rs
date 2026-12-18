@@ -26,6 +26,15 @@ pub enum What {
     Other,
 }
 
+/// A load address as the pocket computer's BASIC writes it: `&40C5`; on the PC-1600 (bank in bits 16-23) with the
+/// bank when it is not 0: `&C000 in bank 3`.
+pub fn address(a: u32) -> String {
+    match a >> 16 {
+        0 => format!("&{:04X}", a & 0xFFFF),
+        bank => format!("&{:04X} in bank {bank}", a & 0xFFFF),
+    }
+}
+
 /// The lines to show before a `put`.
 pub fn put(device: Device, link: Link, what: What, flow_control: bool) -> Vec<String> {
     let name = sharpdx::decide::computer_name(device);
@@ -77,7 +86,7 @@ pub fn after_put(device: Device, what: What, entry: Option<u32>, usage: &[String
         (Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1360 | Device::Pc1360K, Some(e)) => {
             vec![format!(
                 "To start it, type CALL {}",
-                crate::put_cmd::address(e)
+                address(e)
             )]
         }
         _ => Vec::new(),

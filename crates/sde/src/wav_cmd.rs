@@ -101,7 +101,7 @@ pub fn describe(f: &TapeFile) -> String {
         );
     }
     let at = if f.kind == wav::TapeKind::Machine {
-        format!(", at {}", crate::put_cmd::address(f.load))
+        format!(", at {}", crate::hints::address(f.load))
     } else {
         String::new()
     };
