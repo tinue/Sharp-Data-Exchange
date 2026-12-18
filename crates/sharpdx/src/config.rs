@@ -15,6 +15,9 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 
+use crate::decide::{computer_from_key, computer_name};
+use crate::registry::{Device, Link};
+
 /// Calc-U-1600's pseudo-terminal sockets inside `emulator.dir`, one per interface: the
 /// PC-1600's own RS-232C (there while the PC-1600 is the running model) …
 pub const PC1600EMUL_SOCKET_FILENAME: &str = "calcu1600-rs232c.serial";
@@ -54,7 +57,7 @@ pub const ALIASES: &[(&str, &str)] = &[
 ];
 
 /// The computer `name` is an alias of.
-fn alias_of(name: &str) -> Option<&'static str> {
+pub fn alias_of(name: &str) -> Option<&'static str> {
     ALIASES.iter().find(|(a, _)| *a == name).map(|(_, d)| *d)
 }
 
@@ -227,39 +230,26 @@ pub fn spec_for(key: &str) -> Option<(Spec, Option<&'static str>)> {
 
 /// [`spec_for`], with the error for an unknown key.
 pub fn known_spec(key: &str) -> Result<(Spec, Option<&'static str>)> {
+    if let Some(s) = spec_for(key) {
+        return Ok(s);
+    }
     if let Some((name, rest)) = key.split_once('.') {
-        if let Some(d) = alias_of(name) {
-            let meant = format!("{d}.{rest}");
-            if spec_for(&meant).is_some() {
-                let show = |n: &str| n.to_ascii_uppercase().replace("PC", "PC-");
-                bail!(
-                    "{key}: did you mean {meant}? {} is only another name for the {}",
-                    show(name),
-                    show(d)
-                );
-            }
+        let meant = alias_of(name).map(|d| (d, format!("{d}.{rest}")));
+        if let Some((d, meant)) = meant.filter(|(_, m)| spec_for(m).is_some()) {
+            bail!("{key}: did you mean {meant}? {name} is only another name for {d}");
         }
     }
-    match spec_for(key) {
-        Some(s) => Ok(s),
-        None => bail!("unknown setting {key:?} (`sde config list` shows them all)"),
-    }
+    bail!("unknown setting {key:?} (`sde config list` shows them all)")
 }
 
-/// `<computer>.link` may only name links the computer has.
-fn check_links(key: &str, words: &[&str]) -> Result<()> {
-    let Some(d) = key
-        .strip_suffix(".link")
-        .and_then(crate::decide::computer_from_key)
-    else {
-        return Ok(());
-    };
-    let has: Vec<&str> = d.links().available.iter().map(|l| l.key()).collect();
-    if let Some(w) = words.iter().find(|w| !has.contains(w)) {
+/// `key`, the setting `link` of the computer `d`, may only name links it has.
+fn check_link_words(key: &str, d: Device, words: &[&str]) -> Result<()> {
+    let has = d.links().available;
+    if let Some(w) = words.iter().find(|w| has.iter().all(|l| l.key() != **w)) {
         bail!(
             "{key}: the {} has no {w} link, only {}",
-            crate::decide::computer_name(d),
-            has.join(", ")
+            computer_name(d),
+            Link::list(has)
         );
     }
     Ok(())
@@ -268,7 +258,7 @@ fn check_links(key: &str, words: &[&str]) -> Result<()> {
 /// Check `value` for `key` and return it in its stored form (lower case words, lists
 /// joined with `, `). The error says what the key takes.
 pub fn normalize(key: &str, value: &str) -> Result<String> {
-    let (spec, _) = known_spec(key)?;
+    let (spec, scope) = known_spec(key)?;
     let v = value.trim();
     let lower = v.to_ascii_lowercase();
     let bad = |what: String| -> Result<String> { bail!("{key}: {v:?} is not {what}") };
@@ -303,7 +293,11 @@ pub fn normalize(key: &str, value: &str) -> Result<String> {
             if out.is_empty() && !empty_ok {
                 bail!("{key}: give at least one of {}", of.join(", "));
             }
-            check_links(key, &out)?;
+            if spec.key == "link" {
+                if let Some(d) = scope.and_then(computer_from_key) {
+                    check_link_words(key, d, &out)?;
+                }
+            }
             Ok(out.join(", "))
         }
         ValueType::Leader => match lower.as_str() {
@@ -561,8 +555,8 @@ impl Config {
         let path = Self::path()?;
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         // An unknown key can still be removed, if the file has it.
-        if spec_for(&key).is_none() && parse(&text).iter().all(|(k, _)| *k != key) {
-            bail!("unknown setting {key:?} (`sde config list` shows them all)");
+        if parse(&text).iter().all(|(k, _)| *k != key) {
+            known_spec(&key)?;
         }
         let legacy = (key == KEY_EMULATOR_DIR).then_some(LEGACY_KEY_PC1600EMUL_PORT);
         let new = with_key(&text, &key, None, legacy);
@@ -794,15 +788,11 @@ mod tests {
     fn aliases_have_no_settings_of_their_own() {
         for (alias, device) in ALIASES {
             assert!(DEVICES.contains(alias) && DEVICES.contains(device));
-            assert_eq!(
-                crate::decide::computer_from_key(alias),
-                crate::decide::computer_from_key(device)
-            );
         }
         let e = normalize("pc1402.leader", "20").unwrap_err().to_string();
         assert_eq!(
             e,
-            "pc1402.leader: did you mean pc1401.leader? PC-1402 is only another name for the PC-1401"
+            "pc1402.leader: did you mean pc1401.leader? pc1402 is only another name for pc1401"
         );
         let e = normalize("pc1402.colour", "1").unwrap_err().to_string();
         assert!(e.contains("unknown setting"), "{e}");

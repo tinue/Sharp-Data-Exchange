@@ -40,7 +40,7 @@ pub fn check_links(d: Device, config: &Config) -> Result<()> {
     if !links_for(d, config).is_empty() {
         return Ok(());
     }
-    let has = d.links().available.iter().map(|l| l.key()).collect::<Vec<_>>().join(", ");
+    let has = Link::list(d.links().available);
     let (name, key) = (computer_name(d), computer_key(d));
     let set = config.get_for("link", Some(key)).unwrap_or_default();
     bail!("the {name} has no {set} link (setting link), only {has}: `sde config set {key}.link {has}`")

@@ -60,6 +60,11 @@ impl Link {
             .into_iter()
             .find(|l| l.key() == k)
     }
+
+    /// The names of `links`, joined as the setting `link` stores them.
+    pub fn list(links: &[Link]) -> String {
+        links.iter().map(|l| l.key()).collect::<Vec<_>>().join(", ")
+    }
 }
 
 /// The links of a computer ([`Device::links`]).

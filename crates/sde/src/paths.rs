@@ -53,8 +53,8 @@ pub struct ConvertOptions {
 /// The input is recognized by content; its extension is only narrated when it disagrees.
 /// The output never overwrites the input file.
 pub fn run_convert(infile: &str, dest: &Dest, opts: &ConvertOptions) -> Result<String> {
-    let in_path = PathBuf::from(infile);
-    let raw = read_input(&in_path)?;
+    let in_path = Path::new(infile);
+    let raw = read_input(in_path)?;
     narrate(
         opts.verbose,
         format!("Read {} bytes from {}", raw.len(), in_path.display()),
@@ -80,7 +80,7 @@ pub fn run_convert(infile: &str, dest: &Dest, opts: &ConvertOptions) -> Result<S
     }
 
     if let Some(start) = opts.start_address {
-        return add_header(&in_path, dest, &raw, content, start, opts);
+        return add_header(in_path, dest, &raw, content, start, opts);
     }
 
     if opts.bare && content != Content::AsciiBasic {
@@ -101,8 +101,8 @@ pub fn run_convert(infile: &str, dest: &Dest, opts: &ConvertOptions) -> Result<S
             ),
         );
         let listing = sharpdx::convert::detokenize_payload(&raw, opts.device, opts.eol)?;
-        let out_path = derive_convert_output(dest, &in_path, ASCII_EXT)?;
-        write_output(&in_path, &out_path, listing.as_bytes(), opts.verbose)?;
+        let out_path = derive_convert_output(dest, in_path, ASCII_EXT)?;
+        write_output(in_path, &out_path, listing.as_bytes(), opts.verbose)?;
         return Ok(format!(
             "Converted {} -> {} (ASCII, {:?}, from bare program lines)",
             in_path.display(),
@@ -116,15 +116,15 @@ pub fn run_convert(infile: &str, dest: &Dest, opts: &ConvertOptions) -> Result<S
         Content::AsciiBasic => (TOKENIZED_EXT, true),
         c if c.is_basic() => (ASCII_EXT, false),
         Content::Ce158Machine | Content::Pc1600Machine => {
-            return strip_header(&in_path, dest, &raw, opts);
+            return strip_header(in_path, dest, &raw, opts);
         }
-        Content::Pc1403Machine | Content::Pc1360Machine => return strip_tape(&in_path, dest, &raw, opts),
+        Content::Pc1403Machine | Content::Pc1360Machine => return strip_tape(in_path, dest, &raw, opts),
         Content::Pc1403Data => bail!(
             "{} holds variables saved by PRINT# (PC-1403 tape ID 74); there is nothing to convert them to. \
              `sde info` lists them",
             in_path.display()
         ),
-        Content::Text | Content::Unknown => return convert_text(&in_path, dest, &raw, content, opts),
+        Content::Text | Content::Unknown => return convert_text(in_path, dest, &raw, content, opts),
         _ => bail!(
             "convert handles BASIC and machine language only; got {}",
             content.describe()
@@ -186,22 +186,22 @@ pub fn run_convert(infile: &str, dest: &Dest, opts: &ConvertOptions) -> Result<S
             SegmentMarker::Wire,
         )?
     };
-    let out_path = derive_convert_output(dest, &in_path, target_ext)?;
+    let out_path = derive_convert_output(dest, in_path, target_ext)?;
     // Tokenized `PROG.BAS` (a PC-1600 disk's naming): its listing's default name is the
     // input itself, so the input moves aside to `PROG.bbas`, sde's name for it.
-    let renamed = if !tokenizing && dest.is_dir() && same_file(&in_path, &out_path) {
-        Some(move_aside(&in_path, opts.verbose)?)
+    let renamed = if !tokenizing && dest.is_dir() && same_file(in_path, &out_path) {
+        Some(move_aside(in_path, opts.verbose)?)
     } else {
         None
     };
     if let Err(e) = write_output(
-        renamed.as_deref().unwrap_or(&in_path),
+        renamed.as_deref().unwrap_or(in_path),
         &out_path,
         &outcome.bytes,
         opts.verbose,
     ) {
         if let Some(aside) = &renamed {
-            let _ = std::fs::rename(aside, &in_path);
+            let _ = std::fs::rename(aside, in_path);
         }
         return Err(e);
     }

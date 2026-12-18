@@ -264,9 +264,9 @@ impl Setup<'_> {
                 .iter()
                 .map(|(k, n)| (k.to_string(), n.to_string()))
                 .collect();
-            let builtin = keys(&links_for(d, &Config::from_text("")));
+            let builtin = Link::list(d.links().built_in);
             let current = self.current("link", Some(key));
-            let shown = keys(&links_for(d, self.config));
+            let shown = Link::list(&links_for(d, self.config));
             match self.ask(
                 "How is it connected? Preferred first",
                 &options,
@@ -463,11 +463,6 @@ impl Setup<'_> {
         }
         Ok(yes)
     }
-}
-
-/// The settings names of `links`, joined as the file stores them.
-fn keys(links: &[Link]) -> String {
-    links.iter().map(|l| l.key()).collect::<Vec<_>>().join(", ")
 }
 
 /// Ask the questions; returns the changes to write (none if nothing changed or the user

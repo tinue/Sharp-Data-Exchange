@@ -44,17 +44,17 @@ pub fn computer_name(d: Device) -> &'static str {
     }
 }
 
-/// The settings name of a computer (`pc1600`); `pc1500a` is a PC-1500, `pc1365` a
-/// PC-1360, `pc1365k` a PC-1360K.
+/// The computer of a settings name (`pc1600`) or of one of its
+/// [aliases](crate::config::ALIASES) (`pc1500a`).
 pub fn computer_from_key(key: &str) -> Option<Device> {
-    match key {
-        "pc1500" | "pc1500a" => Some(Device::Pc1500),
+    match crate::config::alias_of(key).unwrap_or(key) {
+        "pc1500" => Some(Device::Pc1500),
         "pc1600" | "pc1600emul" => Some(Device::Pc1600),
         "pc1403" => Some(Device::Pc1403),
-        "pc1401" | "pc1402" => Some(Device::Pc1401),
+        "pc1401" => Some(Device::Pc1401),
         "pc1421" => Some(Device::Pc1421),
-        "pc1360" | "pc1365" => Some(Device::Pc1360),
-        "pc1360k" | "pc1365k" => Some(Device::Pc1360K),
+        "pc1360" => Some(Device::Pc1360),
+        "pc1360k" => Some(Device::Pc1360K),
         _ => None,
     }
 }

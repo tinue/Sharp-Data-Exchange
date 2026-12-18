@@ -24,8 +24,8 @@ fn scratch(test: &str) -> PathBuf {
     dir
 }
 
-/// stdout and stderr of a successful `sde`.
-fn ok(dir: &Path, args: &[&str]) -> (String, String) {
+/// Whether `sde` succeeded, its stdout and its stderr.
+fn sde(dir: &Path, args: &[&str]) -> (bool, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_sde"))
         .args(args)
         .current_dir(dir)
@@ -33,12 +33,25 @@ fn ok(dir: &Path, args: &[&str]) -> (String, String) {
         .env("USERPROFILE", dir)
         .output()
         .unwrap();
-    let (stdout, stderr) = (
+    (
+        out.status.success(),
         String::from_utf8_lossy(&out.stdout).into_owned(),
         String::from_utf8_lossy(&out.stderr).into_owned(),
-    );
-    assert!(out.status.success(), "sde {args:?} failed: {stderr}");
+    )
+}
+
+/// stdout and stderr of a successful `sde`.
+fn ok(dir: &Path, args: &[&str]) -> (String, String) {
+    let (success, stdout, stderr) = sde(dir, args);
+    assert!(success, "sde {args:?} failed: {stderr}");
     (stdout, stderr)
+}
+
+/// stderr of a failing `sde`.
+fn fails(dir: &Path, args: &[&str]) -> String {
+    let (success, _, stderr) = sde(dir, args);
+    assert!(!success, "sde {args:?} should have failed");
+    stderr
 }
 
 /// `link = serial` is no way to a computer that only has the cassette interface.
@@ -79,19 +92,6 @@ fn settings_of_the_decided_computer() {
     assert!(out.contains("3 ASCII lines"), "{out}");
     let (out, _) = ok(&d, &[&["put", "hello.bas", "--dry-run"], &set[..]].concat());
     assert!(!out.contains("ASCII lines"), "{out}");
-}
-
-/// stderr of a failing `sde`.
-fn fails(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_sde"))
-        .args(args)
-        .current_dir(dir)
-        .env("HOME", dir)
-        .env("USERPROFILE", dir)
-        .output()
-        .unwrap();
-    assert!(!out.status.success(), "sde {args:?} should have failed");
-    String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
 #[test]

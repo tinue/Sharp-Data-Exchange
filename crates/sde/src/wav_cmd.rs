@@ -528,10 +528,11 @@ pub struct ToTape<'a> {
 
 /// `sde convert <input> [output] -f wav`.
 pub fn run_convert_to_wav(c: &ToTape) -> Result<String> {
-    let (in_path, raw, files) = c.input()?;
+    let (raw, files) = c.input()?;
+    let in_path = Path::new(c.infile);
     let clean = if wav::is_wav(&raw) { "-clean" } else { "" };
-    let out = c.dest.path(&format!("{}{clean}.wav", input_stem(&in_path)), "wav");
-    crate::paths::refuse_overwrite(&in_path, &out)?;
+    let out = c.dest.path(&format!("{}{clean}.wav", input_stem(in_path)), "wav");
+    crate::paths::refuse_overwrite(in_path, &out)?;
     write_tape(&files, &out, c.tape, false, c.verbose)
 }
 
@@ -540,13 +541,11 @@ fn input_stem(p: &Path) -> &str {
 }
 
 impl ToTape<'_> {
-    /// The input's path, its bytes, and the files that go on the tape.
-    fn input(&self) -> Result<(PathBuf, Vec<u8>, Vec<TapeFile>)> {
-        let in_path = PathBuf::from(self.infile);
-        let raw = crate::paths::read_input(&in_path)?;
-        let name = in_path.to_string_lossy().to_string();
-        let files = tape_files_from(&raw, &name, self.device, self.start_address, self.run_address, self.tape)?;
-        Ok((in_path, raw, files))
+    /// The input's bytes, and the files that go on the tape.
+    fn input(&self) -> Result<(Vec<u8>, Vec<TapeFile>)> {
+        let raw = crate::paths::read_input(Path::new(self.infile))?;
+        let files = tape_files_from(&raw, self.infile, self.device, self.start_address, self.run_address, self.tape)?;
+        Ok((raw, files))
     }
 }
 
@@ -554,21 +553,22 @@ impl ToTape<'_> {
 /// record. One file is named after the input; several go into a folder, named after their
 /// tape names.
 pub fn run_convert_to_tap(c: &ToTape) -> Result<String> {
-    let (in_path, _, files) = c.input()?;
-    c.dest.require_folder_for(files.len(), &in_path.display().to_string())?;
+    let (_, files) = c.input()?;
+    let in_path = Path::new(c.infile);
+    c.dest.require_folder_for(files.len(), c.infile)?;
     let mut msgs = Vec::new();
     for f in &files {
         let image = wav::to_tap(f).with_context(|| describe(f))?;
         let stem = if files.len() > 1 {
             file_stem(&f.name)
         } else {
-            input_stem(&in_path).to_string()
+            input_stem(in_path).to_string()
         };
         let mut out = c.dest.path(&format!("{stem}.{}", filename::TAP_EXT), filename::TAP_EXT);
-        if c.dest.is_dir() && crate::paths::same_file(&in_path, &out) {
+        if c.dest.is_dir() && crate::paths::same_file(in_path, &out) {
             out = c.dest.path(&format!("{stem}-clean.{}", filename::TAP_EXT), filename::TAP_EXT);
         }
-        crate::paths::refuse_overwrite(&in_path, &out)?;
+        crate::paths::refuse_overwrite(in_path, &out)?;
         narrate(
             c.verbose,
             format!(

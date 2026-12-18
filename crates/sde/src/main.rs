@@ -339,7 +339,7 @@ enum DeviceArg {
 }
 
 impl DeviceArg {
-    /// The name settings are scoped with (`pc1600.eol`).
+    /// The name of the computer ([`sharpdx::config::DEVICES`]).
     fn scope(self) -> &'static str {
         match self {
             DeviceArg::Pc1500 | DeviceArg::Pc1500emul => "pc1500",
@@ -359,14 +359,6 @@ impl DeviceArg {
     /// In the emulator: a link, not a computer.
     fn is_emulator(self) -> bool {
         matches!(self, DeviceArg::Pc1600emul | DeviceArg::Pc1500emul)
-    }
-
-    /// The computer a settings name stands for.
-    fn from_scope(name: &str) -> Option<DeviceArg> {
-        DeviceArg::value_variants()
-            .iter()
-            .copied()
-            .find(|d| !d.is_emulator() && d.scope() == name)
     }
 }
 
@@ -780,18 +772,15 @@ impl GetArgs {
 fn run_get_command(a: GetArgs, config: &Config) -> Result<()> {
     reject_convert_only(a.format)?;
     // Without -d, the first computer of the setting `device` that has a serial port.
-    let expected = a.device.unwrap_or_else(|| {
+    let expected = a.device.map(Device::from).unwrap_or_else(|| {
         config
             .device_order()
             .iter()
-            .filter_map(|d| DeviceArg::from_scope(d))
-            .find(|d| !Device::from(*d).is_sc61860())
-            .unwrap_or(DeviceArg::Pc1500)
+            .filter_map(|d| decide::computer_from_key(d))
+            .find(|d| d.links().available.contains(&Link::Serial))
+            .unwrap_or(Device::Pc1500)
     });
-    let g = a.settle(&Settings {
-        config,
-        scope: Some(expected.scope()),
-    })?;
+    let g = a.settle(&Settings::of(config, expected))?;
     if g.tape.is_some() && (a.skip_header || a.raw) {
         bail!("--skip-header and --raw do not apply with -f wav");
     }
@@ -961,10 +950,7 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
         &clues,
         config,
     )?;
-    let s = Settings {
-        config,
-        scope: Some(a.device.map_or(decide::computer_key(d.device), DeviceArg::scope)),
-    };
+    let s = Settings::of(config, d.device);
     let format = s.format(a.format);
     let dry_run = s.flag(a.dry_run, "dry-run");
     // ③ and ④: the link, and its port or output.
@@ -976,7 +962,6 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
         Err(e) if dry_run => (unreachable_route(d.device, forced, config), Some(e)),
         Err(e) => return Err(e),
     };
-    let s = Settings::of(config, d.device);
     let pocket = pocket_device(d.device, route.link());
     let no_flow_control = no_flow_control(a.no_flowcontrol, pocket, &s);
     let mut line = format!("{}: {}", source.name, describe_kind(&kind, &source.bytes));
@@ -1256,19 +1241,19 @@ fn convert_file(
     // Steps ① and ② for an input file (a cassette WAV carries its own computer).
     let mut kind = None;
     let mut decided = None;
-    let path = std::path::PathBuf::from(input);
+    let path = std::path::Path::new(input);
     // A WAV is not read here: it can be long, and it names its own computer (as does a
     // tape image, once read).
-    let data = if wav_cmd::is_wav_file(&path) {
+    let data = if wav_cmd::is_wav_file(path) {
         None
     } else {
-        std::fs::read(&path)
+        std::fs::read(path)
             .ok()
             .filter(|d| !sharpdx::wav::is_recording(d))
     };
     if let Some(data) = data {
         if !data.is_empty() {
-            let k = decide::kind_of(Some(&path), &data, config);
+            let k = decide::kind_of(Some(path), &data, config);
             let d = decide::decide_device(&k, &data, typed, &[], &decide::COMPUTERS, &[], config)?;
             verbosity::narrate(
                 verbose,
@@ -1337,7 +1322,7 @@ fn convert_file(
 
 /// `sde config …`.
 fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
-    use sharpdx::config::{known_spec, ValueType, ALIASES};
+    use sharpdx::config::{alias_of, known_spec, ValueType};
     match action {
         ConfigAction::List => {
             let rows = config.list();
@@ -1397,10 +1382,10 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
                 // A computer with several names is one entry.
                 (ValueType::List { of, .. }, "device") => (
                     of.iter()
-                        .filter(|w| ALIASES.iter().all(|(a, _)| a != *w))
+                        .filter(|w| alias_of(w).is_none())
                         .map(|w| {
                             let also: Vec<&str> =
-                                ALIASES.iter().filter(|(_, d)| d == w).map(|(a, _)| *a).collect();
+                                of.iter().copied().filter(|a| alias_of(a) == Some(*w)).collect();
                             let note = match also[..] {
                                 [] => String::new(),
                                 _ => format!("also {}", also.join(", ")),
@@ -1677,9 +1662,6 @@ mod tests {
     fn device_scopes_are_setting_scopes() {
         for d in DeviceArg::value_variants() {
             assert!(sharpdx::config::DEVICES.contains(&d.scope()));
-            if !d.is_emulator() {
-                assert!(DeviceArg::from_scope(d.scope()).is_some());
-            }
         }
     }
 }
