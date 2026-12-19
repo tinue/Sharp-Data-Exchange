@@ -189,7 +189,14 @@ private slots:
         QVERIFY2(command().contains("--start-address E100"), qPrintable(command()));
         shot("override");
         pick("tape");
-        QVERIFY(!field("&Run address")->isEnabled());
+        QVERIFY(field("&Run address")->isReadOnly());
+        QCOMPARE(field("&Load address")->text(), QString("E100"));
+        // The copy shows the source's own; what was typed comes back.
+        pick("copy");
+        QVERIFY(field("&Load address")->isReadOnly());
+        QCOMPARE(field("&Load address")->text(), QString("E030"));
+        pick("tape");
+        QCOMPARE(field("&Load address")->text(), QString("E100"));
         QCOMPARE(states(), QStringList{"mon.wav new"});
     }
 
@@ -221,6 +228,10 @@ private slots:
         QCOMPARE(offered().first(), QString("strip-header"));
         QVERIFY2(said().startsWith("CHANGER.BIN: PC-1360 machine code, CE-140F header"), qPrintable(said()));
         shot("floppy-file");
+        pick("copy");
+        QCOMPARE(field("&Load address")->text() + ' ' + field("&Run address")->text(), QString("8030 8030"));
+        QVERIFY(field("&Load address")->isReadOnly() && field("&Run address")->isReadOnly());
+        shot("floppy-copy");
     }
 
     void severalFilesOfferWhatFitsAll() {

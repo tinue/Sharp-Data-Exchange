@@ -107,40 +107,81 @@ QList<Offer> offers(const QList<File>& files) {
     return result;
 }
 
-Addresses addresses(const QList<File>& files, const QString& conversion) {
-    Addresses a;
-    const File* code = nullptr;
-    int n = 0;
-    for (const File& f : files) {
-        if (f.isSource() || f.bareBytes()) {
-            code = &f;
-            ++n;
+// What becomes of the addresses in the files' own headers.
+static QString fate(const QList<const File*>& files, const QString& conversion) {
+    bool load = true, run = true, hasRun = false;
+    for (const File* f : files) {
+        const QString keeps = offerOf(*f, conversion)["keeps"].toString();
+        load = load && keeps != "none";
+        if (f->examined["run"].isDouble()) {
+            hasRun = true;
+            run = run && keeps == "load-run";
         }
     }
-    if (n == 0) {
-        a.why = "Only for assembly source and bytes without a header";
+    const bool one = files.size() == 1;
+    if (load && hasRun && !run)
+        return one ? "The load address will be copied, the run address will be stripped"
+                   : "The load addresses will be copied, the run addresses will be stripped";
+    return QString(one && !hasRun ? "The load address will be %1" : "The addresses will be %1").arg(load ? "copied" : "stripped");
+}
+
+Addresses addresses(const QList<File>& files, const QString& conversion) {
+    Addresses a;
+    QList<const File*> open, own;   // addresses can be given; a header has them
+    for (const File& f : files) {
+        if (f.isSource() || f.bareBytes()) open.append(&f);
+        else if (f.examined["load"].isDouble()) own.append(&f);
+    }
+    const auto hex = [](const File* f, const char* key) {
+        const QJsonValue v = f->examined[QLatin1String(key)];
+        return v.isDouble() ? formatAddress(quint32(v.toDouble())) : QString();
+    };
+    if (open.isEmpty() && own.isEmpty()) {
+        if (files.size() > 1) a.why = "These files have no addresses";
+        else if (files.size() == 1) {
+            const File& f = files[0];
+            if (offerOf(f, "decode")["writes"].toArray().size() > 1) a.why = "Several files on the tape: each keeps its own addresses";
+            else a.why = f.examined["problem"].isObject() ? "No addresses found" : "This file has no addresses";
+        }
         return a;
     }
-    if (n > 1) {
+    if (open.isEmpty()) {
+        a.why = fate(own, conversion);
+        if (own.size() == 1) {
+            a.name = own[0]->name;
+            a.ownLoad = hex(own[0], "load");
+            a.ownRun = hex(own[0], "run");
+            if (files.size() > 1) a.why = a.name + ": " + a.why;
+        }
+        return a;
+    }
+    if (open.size() > 1) {
         a.why = "Several files: each keeps its own addresses";
         return a;
     }
+    const File* code = open[0];
     const QString held = offerOf(*code, conversion)["addresses"].toString();
     a.name = code->name;
     a.load = held == "load" || held == "load-run";
     a.run = held == "load-run";
-    if (!a.load) a.why = code->isSource() && code->examined["load"].isNull() && conversion != "copy" ? "Each output of the source has its own addresses"
-                                                                            : "This target holds no addresses";
-    else if (!a.run) a.why = "This target holds no run address";
     a.required = a.load && code->bareBytes();
     a.fromSource = a.load && code->isSource();
+    if (code->isSource()) {
+        a.ownLoad = hex(code, "load");
+        a.ownRun = hex(code, "run");
+    }
     if (a.fromSource) {
-        const auto hex = [&](const char* key) {
-            const QJsonValue v = code->examined[QLatin1String(key)];
-            return v.isDouble() ? formatAddress(quint32(v.toDouble())) : QString();
-        };
-        a.loadDefault = hex("load");
-        a.runDefault = hex("run");
+        a.loadDefault = a.ownLoad;
+        a.runDefault = a.ownRun;
+    }
+    if (a.load) {
+        if (!a.run) a.why = "This target holds no run address";
+    } else if (code->bareBytes()) {
+        a.why = "Bytes without a header: no addresses are added";
+    } else if (!a.ownLoad.isEmpty()) {
+        a.why = "The addresses stay in the source";
+    } else {
+        a.why = code->examined["problem"].isObject() ? "The source does not assemble" : "Each output of the source has its own addresses";
     }
     return a;
 }

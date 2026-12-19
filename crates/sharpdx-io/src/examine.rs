@@ -125,6 +125,9 @@ pub struct Offer {
     /// `-f`; `None` for the default.
     pub format: Option<Output>,
     pub addresses: Addresses,
+    /// Which of the input's own addresses ([`Examined::addresses`], not those of a source)
+    /// the target still has.
+    pub keeps: Addresses,
     /// The load address has to be given.
     pub needs_load: bool,
     /// What it writes, by file name.
@@ -141,7 +144,8 @@ pub struct Examined {
     /// The computer it is converted for, and how it was found.
     pub device: Option<Device>,
     pub device_why: Option<Message>,
-    /// The addresses of an assembly source with one output: load, run.
+    /// The addresses of an assembly source with one output, of machine code with a header
+    /// or of a tape with one file: load, run (`None`: no auto-start, or no place for one).
     pub addresses: Option<(u32, Option<u32>)>,
     /// Bytes without a header: they need a load address.
     pub bare_bytes: bool,
@@ -262,6 +266,9 @@ fn file(input: &str, r: &Request, config: &Config, mon: &mut dyn Monitor) -> Res
         }
         Err(e) => x.problem = Some(e.message().clone()),
     }
+    if kind.content.is_machine() {
+        x.addresses = own_addresses(&data);
+    }
     let mut tries = Vec::new();
     if let Some(d) = x.device {
         x.bare_bytes = kind.content == Content::Unknown && !kind.bare_basic;
@@ -280,6 +287,38 @@ fn file(input: &str, r: &Request, config: &Config, mon: &mut dyn Monitor) -> Res
         }
     }
     Ok((x, tries))
+}
+
+/// The load and run address in the header of a machine code file (not a WAV).
+fn own_addresses(data: &[u8]) -> Option<(u32, Option<u32>)> {
+    use sharpdx::info::FileKind;
+    use sharpdx::pc1403::disk::{self, DiskFile};
+    if disk::is_disk_file(data) {
+        return match disk::parse(data) {
+            Ok(DiskFile::Machine { start, entry, .. }) => Some((start.into(), entry.map(u32::from))),
+            _ => None,
+        };
+    }
+    let s = sharpdx::info::classify(data);
+    matches!(s.kind, FileKind::MlLh5801 | FileKind::MlZ80 | FileKind::MlSc61860)
+        .then(|| (s.load_addr, s.autorun.then_some(s.run_addr)))
+}
+
+/// Which of `x`'s own addresses are still in what a conversion writes.
+fn kept(x: &Examined, conversion: Conversion, format: Option<Output>, writes: &[Write]) -> Addresses {
+    let Some((_, run)) = x.addresses else { return Addresses::None };
+    let held = match (conversion, writes) {
+        (Conversion::Copy, _) => Addresses::LoadAndRun,
+        (Conversion::StripHeader, _) => Addresses::None,
+        _ if matches!(format, Some(Output::Wav | Output::Tap)) => x.device.map_or(Addresses::None, held_by_tape),
+        (_, [w]) => match own_addresses(&w.bytes) {
+            Some((_, Some(_))) => Addresses::LoadAndRun,
+            Some(_) => Addresses::Load,
+            None => Addresses::None,
+        },
+        _ => Addresses::None,
+    };
+    if held == Addresses::LoadAndRun && run.is_none() { Addresses::Load } else { held }
 }
 
 /// What the file is, more exactly than the decision line needs it.
@@ -351,6 +390,11 @@ fn recording(
         x.device = Some(d);
         x.device_why = Some(if r.device == Some(d) { msg::device_typed(name) } else { msg::device_tape(name) });
     }
+    if let ([f], Some(d)) = (files.as_slice(), x.device) {
+        if f.kind == sharpdx::wav::TapeKind::Machine {
+            x.addresses = Some((f.load, (f.autorun() && !d.is_sc61860()).then_some(f.entry)));
+        }
+    }
     let (wav, tap) = if kind.wav {
         (Conversion::ReEncode, Conversion::TapeImage)
     } else {
@@ -375,6 +419,7 @@ fn offers(
 ) -> Result<()> {
     // A folder that can't exist: no file there is in the way.
     let nowhere = Dest::Dir(Path::new(input).join("examine"));
+    let is_source = asm::is_source(input);
     let copy = if tries.is_empty() { None } else { Some(std::fs::read(input).unwrap_or_default()) };
     for (i, (conversion, format, addresses)) in tries.into_iter().enumerate() {
         mon.check_cancelled()?;
@@ -383,7 +428,7 @@ fn offers(
         let r = Request {
             format,
             tape,
-            device: r.device.filter(|_| !asm::is_source(input)),
+            device: r.device.filter(|_| !is_source),
             // Any address will do to see whether it works.
             start_address: x.bare_bytes.then_some(0),
             run_address: None,
@@ -405,19 +450,23 @@ fn offers(
         if is_copy || x.offers.iter().any(|o| same(&o.writes, &writes)) {
             continue;
         }
+        let keeps = if is_source { Addresses::None } else { kept(x, conversion, format, &writes) };
         x.offers.push(Offer {
             conversion,
             format,
             addresses,
+            keeps,
             needs_load: x.bare_bytes,
             writes,
         });
     }
     mon.check_cancelled()?;
+    let keeps = if is_source { Addresses::None } else { kept(x, Conversion::Copy, None, &[]) };
     x.offers.push(Offer {
         conversion: Conversion::Copy,
         format: None,
         addresses: Addresses::None,
+        keeps,
         needs_load: false,
         writes: Vec::new(),
     });
@@ -586,6 +635,50 @@ mod tests {
         assert_eq!(look(&d.file("p.tap", &tap), None).kind, Some(msg::kind_basic_pc1403()));
         let saved = disk::from_tap(&tap, Series::New).unwrap();
         assert_eq!(look(&d.file("P.BAS", saved), None).kind, Some(msg::kind_basic_ce140f("PC-1403")));
+    }
+
+    #[test]
+    fn a_header_s_addresses_and_what_keeps_them() {
+        use sharpdx::convert::add_machine_header;
+        use sharpdx::pc1403::{disk, tape::Series};
+        let d = Scratch::new("own");
+        let code = [0x02, 0x01, 0x37];
+        let keeps = |x: &Examined| -> Vec<String> {
+            x.offers.iter().map(|o| format!("{} {}", o.conversion.key(), o.keeps.key())).collect()
+        };
+        // SAVE M with and without an entry address: a tape has no place for it.
+        let saved = disk::build_machine_for(Series::Pc1360, &code, 0x8030, Some(0x8031)).unwrap();
+        let x = look(&d.file("M.BIN", &saved), None);
+        assert_eq!(x.addresses, Some((0x8030, Some(0x8031))));
+        assert_eq!(keeps(&x), ["strip-header none", "tape load", "tape-image load", "copy load-run"]);
+        let x = look(&d.file("N.BIN", disk::build_machine_for(Series::New, &code, 0x8030, None).unwrap()), None);
+        assert_eq!(x.addresses, Some((0x8030, None)));
+        assert_eq!(keeps(&x), ["strip-header none", "tape load", "tape-image load", "copy load"]);
+        // CSAVE M, as a file for the drive and as a recording.
+        let (tap, _) = disk::to_tap(&disk::parse(&saved).unwrap(), "M", Series::New).unwrap();
+        let x = look(&d.file("m.tap", tap), Some(Device::Pc1403));
+        assert_eq!(x.addresses, Some((0x8030, None)));
+        assert_eq!(keeps(&x), ["drive-header load", "tape load", "copy load"]);
+        // CE-158 and PC-1600 headers, and their tapes, hold both.
+        for (device, run) in [(Device::Pc1500, Some(0x40C6)), (Device::Pc1600, None)] {
+            let f = d.file("c.bin", add_machine_header(&code, device, Some("C"), 0x40C5, run).unwrap());
+            let x = look(&f, None);
+            assert_eq!(x.addresses, Some((0x40C5, run)), "{device:?}");
+            let all = if run.is_some() { "load-run" } else { "load" };
+            assert_eq!(
+                keeps(&x),
+                ["strip-header none".into(), format!("tape {all}"), format!("tape-image {all}"), format!("copy {all}")]
+            );
+            let r = Request { format: Some(Output::Wav), ..Request::default() };
+            let p = convert::plan(&f, &Dest::Dir(d.0.clone()), &r, &Config::from_text(""), &mut Silent).unwrap();
+            let x = look(&d.file("t.wav", &p.writes[0].bytes), None);
+            assert_eq!(x.addresses, Some((0x40C5, run)), "{device:?} tape");
+            assert_eq!(keeps(&x)[0], format!("decode {all}"));
+        }
+        // The addresses of a source are not those of a file; BASIC has none.
+        let x = look(&d.file("a.asm", ".cpu sc61860\n.machine pc1403\n.org 0x8030\nrtn\n"), None);
+        assert!(x.offers.iter().all(|o| o.keeps == Addresses::None));
+        assert_eq!(look(&d.file("p.bas", "10 PRINT 1\n"), None).addresses, None);
     }
 
     #[test]

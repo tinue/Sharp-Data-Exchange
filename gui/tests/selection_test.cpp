@@ -73,6 +73,24 @@ private slots:
         QVERIFY(!addresses({source, bytes}, "tape").load);
         QVERIFY(!addresses({source}, "copy").load);
 
+        // What can't be changed is shown, with what becomes of it.
+        a = addresses({source}, "copy");
+        QCOMPARE(a.ownLoad, QString("8030"));
+        QCOMPARE(a.why, QString("The addresses stay in the source"));
+        const File saved = file("S.BIN", QByteArray("\xFF\x30\x00\x00\x10\x03\x00\x00\x30\x80\x00\x31\x80\x00\x00\x0F\x02\x01\x37", 19));
+        a = addresses({saved}, "copy");
+        QVERIFY(!a.load && !a.run);
+        QCOMPARE(a.ownLoad + ' ' + a.ownRun, QString("8030 8031"));
+        QCOMPARE(a.why, QString("The addresses will be copied"));
+        QCOMPARE(addresses({saved}, "strip-header").why, QString("The addresses will be stripped"));
+        QCOMPARE(addresses({saved}, "tape").why, QString("The load address will be copied, the run address will be stripped"));
+        const File basic = file("a.bas", "10 PRINT 1\n");
+        QCOMPARE(addresses({basic}, "tokenize").why, QString("This file has no addresses"));
+        QCOMPARE(addresses({basic, saved}, "copy").why, QString("S.BIN: The addresses will be copied"));
+        QCOMPARE(addresses({saved, saved}, "copy").why, QString("The addresses will be copied"));
+        const File bad = file("bad.asm", ".cpu sc61860\n.machine pc1403\n.org 0x8030\nnonsense Y\n");
+        QCOMPARE(addresses({bad}, "copy").why, QString("The source does not assemble"));
+
         // Only what differs from the source is asked for.
         a = addresses({source}, "assemble");
         QJsonObject r = request(source, {}, {"assemble", "8030", "&8031"}, a, "/out");

@@ -59,7 +59,8 @@ struct Addresses {
     bool required = false;      // the load address
     bool fromSource = false;    // the defaults are those of an assembly source
     QString loadDefault, runDefault;
-    QString why;                // why a field is off
+    QString ownLoad, ownRun;    // to show, not to change: what the file holds
+    QString why;                // why a field is off, or what becomes of the file's addresses
     QString name;               // the file they belong to
 };
 Addresses addresses(const QList<File>& files, const QString& conversion);

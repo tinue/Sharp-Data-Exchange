@@ -81,6 +81,9 @@ A field that differs from the source stands out visually as a warning, and the n
 the source's value. Where the target holds no run address, that field stays off; which targets do is a rule of the library,
 by machine and format (D18), not of the GUI.
 
+The addresses in a file's own header are shown but can't be changed. The note under them says what becomes of them in the
+chosen conversion: copied, stripped, or only the load address copied (user, 2026-12-19).
+
 ### D13. Settings are shared with `sde` (was O10)
 
 The GUI reads and writes `~/.sderc`. Settings that only concern the GUI (window size, last folders,

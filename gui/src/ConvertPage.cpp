@@ -241,7 +241,10 @@ Panel* ConvertPage::converterPanel() {
         field->setMaxLength(10);
         grid->addWidget(l, row, 0);
         grid->addWidget(field, row++, 1);
+        field->setMinimumHeight(field->sizeHint().height());   // the same without its frame
         connect(field, &QLineEdit::textEdited, this, [this] {
+            typedLoad_ = load_->text();
+            typedRun_ = run_->text();
             ready_ = false;
             showButton();
             typing_.start();
@@ -515,14 +518,22 @@ void ConvertPage::showAddresses() {
     // What was typed stays while the same file is selected.
     const QString of = a.load ? a.name + '\n' + a.loadDefault + '\n' + a.runDefault : QString();
     if (a.load && of != addressesOf_) {
-        load_->setText(a.loadDefault);
-        run_->setText(a.runDefault);
+        typedLoad_ = a.loadDefault;
+        typedRun_ = a.runDefault;
         addressesOf_ = of;
     }
-    load_->setEnabled(a.load);
-    run_->setEnabled(a.run);
+    // A field to type into, the file's own address to read, or nothing.
+    const auto show = [](QLineEdit* f, bool open, const QString& typed, const QString& own) {
+        const QString text = open ? typed : own;
+        if (f->text() != text) f->setText(text);
+        f->setEnabled(open || !own.isEmpty());
+        f->setReadOnly(!open);
+        f->setStyleSheet(open ? QString() : "QLineEdit { background: transparent; border: 0; }");
+    };
+    show(load_, a.load, typedLoad_, a.ownLoad);
+    show(run_, a.run, typedRun_, a.ownRun);
     load_->setPlaceholderText(a.load ? "required, hex" : "—");
-    run_->setPlaceholderText(a.run ? "none (no auto-start)" : "—");
+    run_->setPlaceholderText(a.run ? "none (no auto-start)" : a.ownLoad.isEmpty() ? "—" : "none");
     load_->setToolTip(a.load ? "Where the bytes load" : a.why);
     run_->setToolTip(a.run ? "Where the program starts" : a.why);
 }
@@ -563,7 +574,7 @@ void ConvertPage::plan() {
                                           : "From " + a.name + ": " + own + ". Type to override.")
                               + (a.run ? "" : " " + a.why + '.'));
     } else {
-        addressNote_->setText(files_.isEmpty() ? "" : a.load ? "Bytes without a header." + (a.run ? QString() : " " + a.why + '.') : a.why + '.');
+        addressNote_->setText(a.why.isEmpty() && !a.load ? "" : a.load ? "Bytes without a header." + (a.run ? QString() : " " + a.why + '.') : a.why + '.');
     }
     const bool alarm = overridden || (!error.isEmpty());
     addressNote_->setStyleSheet(alarm ? "color: " + theme::colours().legend.name() : QString());

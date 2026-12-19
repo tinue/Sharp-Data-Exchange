@@ -699,12 +699,14 @@ void sde_io_canceller_free(sde_io_canceller *cancel);
   `"brief": true` leaves out `offers`, which are planned one by one and take longer. The answer is `{"ok": true, "kind",
   "devices", "device", "device_why", "load", "run", "bare_bytes", "offers", "problem"}`. `devices` are all the
   computers the file fits (`{"key": "pc1600", "name": "PC-1600"}`), `device` the one it is converted for (`device` in the request chooses among them). `load` and
-  `run` are the addresses of an assembly source with one output. `bare_bytes` are bytes without a header. `kind` is `null` for a file that
+  `run` are the addresses of an assembly source with one output, of machine code with a header or of a tape with one
+  file, else `null`; `run` is also `null` without an auto-start. `bare_bytes` are bytes without a header. `kind` is `null` for a file that
   is too large for a pocket computer. `problem` is `null`, or the message why the default conversion doesn't work.
 - **An offer** is a conversion that works on the file, the default one first, `copy` last: `{"conversion", "title",
-  "about", "format", "addresses", "needs_load", "writes": [{"name", "what", "device", "size"}]}`. `format` goes into the
-  request of `sde_io_plan` as it is (for `copy`: `"copy": true`). `addresses` says which addresses the target holds:
-  `"none"`, `"load"` or `"load-run"`. With `needs_load` the request must have `start_address`.
+  "about", "format", "addresses", "keeps", "needs_load", "writes": [{"name", "what", "device", "size"}]}`. `format` goes into the
+  request of `sde_io_plan` as it is (for `copy`: `"copy": true`). `addresses` says which addresses can be given:
+  `"none"`, `"load"` or `"load-run"`. `keeps` says the same way which addresses in the file's own header the target
+  still has. With `needs_load` the request must have `start_address`.
 - **The plan's answer:** `{"ok": true, "kind", "device", "device_why", "writes": [{"path", "what", "device", "size",
   "replaces"}], "rename", "incomplete"}`. `kind`, `device` and `device_why` say what the input is and how its computer
   was recognized (`kind`, `device_why` and `what` are messages); they are `null` for a recording and an assembly source, whose `writes` name the computer. `rename`

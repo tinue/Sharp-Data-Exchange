@@ -218,7 +218,7 @@ fn describe_examined(x: &Examined) -> Value {
                 .collect();
             json!({"conversion": o.conversion.key(), "title": to_json(&o.conversion.term()),
                    "about": to_json(&o.conversion.about()), "format": o.format.map(format_key),
-                   "addresses": o.addresses.key(), "needs_load": o.needs_load, "writes": writes})
+                   "addresses": o.addresses.key(), "keeps": o.keeps.key(), "needs_load": o.needs_load, "writes": writes})
         })
         .collect();
     json!({

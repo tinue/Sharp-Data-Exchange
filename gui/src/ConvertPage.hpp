@@ -114,6 +114,7 @@ private:
     QString conversion_;                 // the user's last choice, kept while it is offered
     QString chosenMachine_;
     QString addressesOf_;                // the file the address fields were filled for
+    QString typedLoad_, typedRun_;   // kept while another conversion shows the file's own
     bool ready_ = false;                 // the preview is that of the choices shown
 
     QTimer typing_;
