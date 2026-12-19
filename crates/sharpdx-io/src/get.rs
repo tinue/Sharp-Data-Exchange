@@ -85,6 +85,8 @@ impl Request {
 /// How a file will be received.
 pub struct GetPlan {
     pub device: Device,
+    /// What a program is written as: a listing, tokenized, or a tape.
+    pub format: Output,
     /// How the computer was found.
     pub how: Message,
     pub route: Route,
@@ -98,6 +100,10 @@ pub struct GetPlan {
 enum Receive {
     Serial(GetOptions),
     Audio(AudioGetOptions),
+}
+
+fn written_as(g: &Settled) -> Output {
+    g.format.unwrap_or(Output::Ascii)
 }
 
 /// Decide everything about a `get`; nothing is opened yet.
@@ -169,6 +175,7 @@ fn plan_audio(
     let steps = Settings::of(config, d).hints(r.hints).then(|| hints::get(d, Link::Audio, false));
     Ok(GetPlan {
         device: d,
+        format: written_as(&g),
         how,
         unreachable,
         receive: Receive::Audio(AudioGetOptions {
@@ -209,6 +216,7 @@ fn plan_serial(
     let (link, flow) = serial_link(pocket, no_flow_control);
     Ok(GetPlan {
         device: d,
+        format: written_as(&g),
         how,
         steps: s.hints(r.hints).then(|| hints::get(d, link, flow)),
         unreachable,

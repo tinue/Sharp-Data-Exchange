@@ -382,7 +382,7 @@ fn file(path: &Path, data: &[u8], onto: bool, r: &Request, config: &Config) -> R
 }
 
 /// The load and run address in the header of a machine code file (not a WAV).
-fn own_addresses(data: &[u8]) -> Option<(u32, Option<u32>)> {
+pub(crate) fn own_addresses(data: &[u8]) -> Option<(u32, Option<u32>)> {
     use sharpdx::info::FileKind;
     use sharpdx::pc1403::disk::{self, DiskFile};
     if disk::is_disk_file(data) {

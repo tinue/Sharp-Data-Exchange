@@ -31,6 +31,8 @@ pub mod pocket_device;
 pub mod anywhere;
 /// What a command reports while it runs, and how it is stopped.
 pub mod monitor;
+/// The forms a `put` can send a file in.
+pub mod send_as;
 /// Options filled in from the settings of a computer.
 pub mod settings;
 /// The cassette-WAV forms of `get`/`put`/`convert`.

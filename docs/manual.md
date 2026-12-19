@@ -1556,8 +1556,9 @@ and a warning says so. Default: off. Setting: `skip-header`, which applies only 
 
 `--start-address <hex>`, for `put` and `convert`. The load address of machine code without a header; with it,
 Sharp-Data-Exchange adds a header. `0x` is optional. PC-1500 and PC-1403: 16 bits. PC-1600: 24 bits, with the bank
-in the top byte (`1C000` is `C000` in bank 1). With a file that has a header, a cassette WAV or an `.asm` source it
-is an error. Not a setting.
+in the top byte (`1C000` is `C000` in bank 1). For an `.asm` source it replaces `.org` in the header. `put` also
+accepts it for a file that has a PC-1500 or PC-1600 header: the file is sent with the new addresses, and without
+`--run-address` it no longer starts by itself. Not a setting.
 
 #### 25.18 `--verbose`, `--quiet`
 

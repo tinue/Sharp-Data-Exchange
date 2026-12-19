@@ -208,7 +208,7 @@ pub(crate) fn tape_of(name: Option<String>, sample_rate: Option<u32>, leader: Op
 }
 
 /// The request's word for `-f`.
-fn format_key(f: Output) -> &'static str {
+pub(crate) fn format_key(f: Output) -> &'static str {
     match f {
         Output::Ascii => "ascii",
         Output::Binary => "binary",

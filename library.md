@@ -758,14 +758,21 @@ Answers, messages, events and cancelling work as for conversions.
 - **The request of a transfer** has `put`, the file to send, or `get`, the file or folder to write to. Further keys:
   `device`, `link` (without it the first link that is there), `port` (the serial port, the socket or the audio device),
   `flow_control` (`true`, `false`), `dry_run`, `settings`, and as for a conversion `format`, `eol`, `start_address`,
-  `run_address`, `name`, `sample_rate`, `leader`, `include_dirs`. A dry run of a `put` sends nothing; a dry run of a `get`
+  `run_address`, `name`, `sample_rate`, `leader`, `include_dirs`, and `raw` (`true`: without a header). A dry run of a `put` sends nothing; a dry run of a `get`
   receives and writes nothing.
 - **The plan's answer:** `{"ok": true, "device", "device_why", "link", "port", "port_name", "port_why", "steps",
-  "unreachable", "setting"}`, for a `put` also `kind` and `start`. `steps` is what to do on the pocket computer, in order:
+  "unreachable", "setting"}`, for a `put` also `kind`, `start`, `form`, `forms`, `load` and `run`, for a `get` also
+  `format`, what a program is written as. `steps` is what to do on the pocket computer, in order:
   `{"action": "connect" | "set-up" | "type", "text", "typed"}`, `typed` being the lines to type, `text` what to connect or
   a remark. `start` is what to type to start machine code afterwards. `unreachable` is the message why the computer can't
   be reached now: for a `get`, or a `put` with `dry_run`; without `dry_run` it is the error of a `put`. `setting`
   (`"pc1500.link=audio"` or `null`) is what `sde` needs as `--set` to take the same link.
+- **What a file can be sent as:** `forms`, the usual one first, for this computer and link; `form` names the one in use.
+  Each is `{"form", "title", "about", "format", "raw", "addresses", "needs_load", "refused"}`. `form` is `tokenized`,
+  `text`, `as-is`, `assembled`, `add-header`, `raw`, `decoded` or `sharp-text`; `format` and `raw` are what a request
+  needs for it; `addresses` says which can be given (`none`, `load`, `load-run`); `refused` is the message why this form
+  can't be chosen, or `null`. `load` and `run` are the addresses machine code is sent with, or `null`. With `dry_run`, a
+  file that can't be sent as asked still has a plan, and running it gives the error.
 - **Running** blocks until the transfer has ended. A `get` waits for the pocket computer until it is cancelled. A `put`
   starts to send at once: the pocket computer must be waiting. A `get` that fails or is cancelled writes nothing.
 - **More events:** `{"event": "sent", "done", "total"}` and `{"event": "received", "done", "total"}` in bytes (`total` is

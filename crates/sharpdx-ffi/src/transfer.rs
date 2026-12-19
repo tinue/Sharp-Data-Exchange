@@ -19,11 +19,12 @@ use sharpdx_io::hints::{cassette_interface, Steps};
 use sharpdx_io::link::{self, Link, Probe, RealProbe, Route};
 use sharpdx_io::pocket_device::PocketDevice;
 use sharpdx_io::put::{self, PutPlan};
+use sharpdx_io::send_as::{Form, Offer};
 use sharpdx_io::settings::Output;
 use sharpdx_io::{Event, Monitor};
 
 use crate::io::{
-    answer, config_of, device_of, eol_of, format_of, sde_io_canceller, sde_io_event_fn, tape_of, CMonitor,
+    answer, config_of, device_of, eol_of, format_key, format_of, sde_io_canceller, sde_io_event_fn, tape_of, CMonitor,
 };
 use crate::message_json::to_json;
 
@@ -32,8 +33,8 @@ use crate::message_json::to_json;
 pub struct sde_io_transfer(Plan);
 
 enum Plan {
-    Put(PutPlan),
-    Get(GetPlan),
+    Put(Box<PutPlan>),
+    Get(Box<GetPlan>),
 }
 
 // A caller plans on one thread and runs on another.
@@ -107,6 +108,9 @@ struct Request {
     eol: Option<String>,
     #[serde(default)]
     start_address: Option<u32>,
+    /// Without a header.
+    #[serde(default)]
+    raw: bool,
     #[serde(default)]
     run_address: Option<u32>,
     #[serde(default)]
@@ -277,12 +281,12 @@ fn plan(request: &str, mon: &mut dyn Monitor) -> Result<(Plan, Config)> {
                 start_address: r.start_address,
                 run_address: r.run_address,
                 include_dirs: r.include_dirs,
-                raw: false,
+                raw: r.raw,
                 dry_run: r.dry_run,
                 no_flow_control,
                 hints: Some(true),
             };
-            Plan::Put(put::plan(request, &config, &*probe, mon)?)
+            Plan::Put(Box::new(put::plan(request, &config, &*probe, mon)?))
         }
         (None, Some(output)) => {
             let request = get::Request {
@@ -293,13 +297,13 @@ fn plan(request: &str, mon: &mut dyn Monitor) -> Result<(Plan, Config)> {
                 tape,
                 eol: eol_of(r.eol)?,
                 skip_header: false,
-                raw: false,
+                raw: r.raw,
                 dry_run: r.dry_run,
                 no_flow_control,
                 hints: Some(true),
                 output: Some(output),
             };
-            Plan::Get(get::plan(request, &config, &*probe, mon)?)
+            Plan::Get(Box::new(get::plan(request, &config, &*probe, mon)?))
         }
         _ => bail!(msg::request_put_or_get()),
     };
@@ -323,11 +327,26 @@ fn describe(plan: &Plan, config: &Config) -> Value {
     });
     let o = v.as_object_mut().expect("an object");
     o.extend(describe_route(route));
-    if let Plan::Put(p) = plan {
-        o.insert("kind".into(), to_json(&p.decision.kind.term()));
-        o.insert("start".into(), json!(p.start));
+    match plan {
+        Plan::Put(p) => {
+            o.insert("kind".into(), to_json(&p.decision.kind.term()));
+            o.insert("start".into(), json!(p.start));
+            o.insert("form".into(), json!(p.form.key()));
+            o.insert("forms".into(), p.forms.iter().map(describe_form).collect());
+            o.insert("load".into(), json!(p.addresses.map(|a| a.0)));
+            o.insert("run".into(), json!(p.addresses.and_then(|a| a.1)));
+        }
+        Plan::Get(p) => {
+            o.insert("format".into(), json!(format_key(p.format)));
+        }
     }
     v
+}
+
+fn describe_form(f: &Offer) -> Value {
+    json!({"form": f.form.key(), "title": to_json(&f.form.term()), "about": to_json(&f.form.about()),
+           "format": f.form.format().map(format_key), "raw": f.form == Form::Raw,
+           "addresses": f.addresses.key(), "needs_load": f.needs_load, "refused": f.refused.as_ref().map(to_json)})
 }
 
 fn describe_steps(s: &Steps) -> Vec<Value> {
@@ -456,6 +475,9 @@ mod tests {
         assert_eq!(actions, ["connect", "set-up", "type"]);
         assert_eq!(v["steps"][2]["typed"], json!(["LOAD \"COM1:\""]));
         assert_eq!((&v["unreachable"], &v["setting"]), (&json!(null), &json!(null)));
+        let forms: Vec<_> = v["forms"].as_array().unwrap().iter().map(|f| (f["form"].clone(), f["format"].clone())).collect();
+        assert_eq!(forms, [(json!("tokenized"), json!("binary")), (json!("text"), json!("ascii"))]);
+        assert_eq!((&v["form"], &v["forms"][1]["refused"], &v["load"]), (&json!("tokenized"), &json!(null), &json!(null)));
         let (v, _) = run(t, std::ptr::null());
         assert_eq!(v["report"][0]["code"], "put.would-send", "{v}");
         assert!(v["report"][0]["values"]["bytes"].as_u64().unwrap() > 16);

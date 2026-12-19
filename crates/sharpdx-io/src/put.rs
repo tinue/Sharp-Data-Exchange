@@ -9,6 +9,7 @@ use crate::link::{self, Link, Probe, Route};
 use crate::monitor::{Event, Monitor};
 use crate::plan::Decision;
 use crate::pocket_device::{no_flow_control, pocket_device, serial_link};
+use crate::send_as::{self, Form, Offer};
 use crate::put_cmd::{self, PutOptions};
 use crate::settings::{Output, Settings, TapeRequest};
 use crate::wav_cmd::{self, PlayOptions, Source};
@@ -29,6 +30,7 @@ pub struct Request {
     /// [`Output::Wav`]: as a tape through the audio output.
     pub format: Option<Output>,
     pub tape: TapeRequest,
+    /// For machine code: the header's load address. A file that has a header gets a new one.
     pub start_address: Option<u32>,
     pub run_address: Option<u32>,
     pub include_dirs: Vec<String>,
@@ -43,6 +45,12 @@ pub struct Request {
 /// What will be sent, and how.
 pub struct PutPlan {
     pub decision: Decision,
+    /// What the file is sent as.
+    pub form: Form,
+    /// The forms it could be sent in, for this computer and link.
+    pub forms: Vec<Offer>,
+    /// The load and run address of machine code, as it is sent.
+    pub addresses: Option<(u32, Option<u32>)>,
     pub route: Route,
     /// What to do on the pocket computer before sending; `None` without hints.
     pub steps: Option<Steps>,
@@ -57,6 +65,8 @@ pub struct PutPlan {
 }
 
 enum Send {
+    /// A dry run of what can't be sent.
+    Nothing(Error),
     Serial(Source, PutOptions),
     Tape(PlayOptions),
 }
@@ -68,6 +78,7 @@ pub fn plan(
     probe: &dyn Probe,
     mon: &mut dyn Monitor,
 ) -> Result<PutPlan> {
+    let assembled = asm::is_source(&r.input) && !r.raw;
     let (source, start) = read_source(&mut r, mon)?;
 
     // ① and ②: the file, and its computer.
@@ -118,7 +129,18 @@ pub fn plan(
     if pocket.uses_hardware_flow_control(no_flow_control) && route.link() == Link::Serial {
         via = msg::route_handshake(via);
     }
-    mon.status(msg::decision_route(&source.name, what, d.term(), via));
+    let forms = send_as::offers(&kind, assembled, device, route.link());
+    let form = match () {
+        _ if r.raw => Form::Raw,
+        _ if format == Some(Output::Ascii) && forms.iter().any(|f| f.form == Form::Text && f.refused.is_none()) => Form::Text,
+        _ => forms[0].form,
+    };
+    let addresses = match (form, r.start_address) {
+        (Form::AddHeader, Some(load)) => Some((load, r.run_address)),
+        (Form::AsIs | Form::Assembled, _) if !kind.recording => crate::examine::own_addresses(&source.bytes),
+        _ => None,
+    };
+    mon.status(msg::decision_send(&source.name, what, d.term(), form.term(), via));
     if let Some(e) = &unreachable {
         mon.warn(e.clone());
     }
@@ -138,7 +160,7 @@ pub fn plan(
             // A recording is played as a freshly encoded tape, never as recorded: a WAV that
             // doesn't decode is an error that names the damaged place.
             let files = match source.files {
-                Some(f) => f,
+                Some(f) => Ok(f),
                 None => wav_cmd::tape_files_from(
                     &source.bytes,
                     &source.name,
@@ -146,19 +168,26 @@ pub fn plan(
                     r.start_address,
                     r.run_address,
                     &tape,
-                )?,
+                ),
             };
-            let what = match files[0].kind {
-                sharpdx::wav::TapeKind::Machine => What::Machine,
-                sharpdx::wav::TapeKind::Data => What::Data,
-                _ => What::Basic,
+            let (what, send) = match files {
+                Ok(files) => {
+                    let what = match files[0].kind {
+                        sharpdx::wav::TapeKind::Machine => What::Machine,
+                        sharpdx::wav::TapeKind::Data => What::Data,
+                        _ => What::Basic,
+                    };
+                    let output = route.address().map(str::to_string);
+                    (what, Send::Tape(PlayOptions { files, output, tape }))
+                }
+                // Over a serial link, too, a dry run finds out when it is run.
+                Err(e) if dry_run => {
+                    let what = if form == Form::AddHeader { What::Machine } else { What::Other };
+                    (what, Send::Nothing(e))
+                }
+                Err(e) => return Err(e),
             };
-            let o = PlayOptions {
-                files,
-                output: route.address().map(str::to_string),
-                tape,
-            };
-            (what, Link::Audio, false, entry, Send::Tape(o))
+            (what, Link::Audio, false, entry, send)
         }
         Link::Serial | Link::Emulator => {
             r.tape.for_format(None, &s)?;
@@ -182,7 +211,7 @@ pub fn plan(
     // On a tape the file names the computer.
     let hinted = match &send {
         Send::Tape(o) => o.files[0].device_for(Some(device)),
-        Send::Serial(..) => device,
+        _ => device,
     };
     let after = match show_hints {
         true => hints::after_put(hinted, what, entry, &start.usage),
@@ -190,6 +219,9 @@ pub fn plan(
     };
     Ok(PutPlan {
         decision: Decision { kind, device: d },
+        form,
+        forms,
+        addresses,
         route,
         steps: show_hints.then(|| hints::put(hinted, via, what, flow)),
         start: hints::start(hinted, what, entry, &start.usage),
@@ -206,6 +238,7 @@ impl PutPlan {
     pub fn run(self, mon: &mut dyn Monitor) -> Result<()> {
         let hints = self.steps.as_ref().map(Steps::lines);
         match self.send {
+            Send::Nothing(e) => return Err(e),
             Send::Tape(o) if self.dry_run => {
                 let text = wav_cmd::describe_play(&o)?;
                 mon.event(Event::Hints(hints.unwrap_or_default()));
@@ -259,11 +292,30 @@ fn read_source(r: &mut Request, mon: &mut dyn Monitor) -> Result<(Source, StartI
         return Ok((source, start));
     }
     crate::convert::check_addresses(r.start_address, r.run_address)?;
-    let source = Source::read(&r.input, mon)?;
+    let mut source = Source::read(&r.input, mon)?;
     if source.bytes.is_empty() {
         bail!(msg::file_empty(&source.path));
     }
+    if let (Some(start), None, false) = (r.start_address, &source.files, r.raw) {
+        if let Some(bytes) = with_addresses(&source, start, r.run_address)? {
+            source.bytes = bytes;
+            (r.start_address, r.run_address) = (None, None);
+        }
+    }
     Ok((source, StartInfo::default()))
+}
+
+/// Machine code that has a PC-1500 or PC-1600 header, with a new one for these addresses;
+/// `None` for anything else.
+fn with_addresses(source: &Source, start: u32, run: Option<u32>) -> Result<Option<Vec<u8>>> {
+    use sharpdx::header::{self, FileType};
+    let Some(h) = header::find(&source.bytes).filter(|h| h.file_type == FileType::Machine) else {
+        return Ok(None);
+    };
+    let code = &source.bytes[h.payload_start()..];
+    let code = &code[..h.length.min(code.len())];
+    let name = h.filename.clone().unwrap_or_else(|| sharpdx::filename::synth_basename(&source.name));
+    Ok(Some(sharpdx::convert::add_machine_header(code, h.device, Some(&name), start, run)?))
 }
 
 /// For a dry run, which still answers "what would you do?" when the computer can't be
@@ -332,6 +384,7 @@ fn describe_kind(kind: &decide::Kind, data: &[u8]) -> Message {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monitor::Silent;
     use sharpdx::Code;
 
     /// One serial port, one audio output.
@@ -385,6 +438,7 @@ mod tests {
         assert_eq!(steps.steps.last().unwrap().typed, ["LOAD \"COM1:\""]);
         let by = msg::route_handshake(msg::route_serial("cu.usbserial-A"));
         assert_eq!(log.0[0].get("route"), Some(&by.into()));
+        assert_eq!(log.0[0].get("form"), Some(&msg::send_tokenized().into()));
         p.run(&mut log).unwrap();
         assert!(log.0[1].code() == Code::PutWouldSend, "{:?}", log.0);
     }
@@ -404,6 +458,74 @@ mod tests {
         assert!(p.steps.is_none());
         p.run(&mut log).unwrap();
         assert!(log.0[1].code() == Code::TapeWouldPlay, "{:?}", log.0);
+    }
+
+    /// What each file can be sent as; a form that is not possible says why.
+    #[test]
+    fn forms() {
+        let ask = |input: &str, link, f: &dyn Fn(&mut Request)| {
+            let mut r = Request {
+                input: input.into(),
+                device: Some(Device::Pc1600),
+                link: Some(link),
+                dry_run: true,
+                hints: Some(true),
+                ..Request::default()
+            };
+            f(&mut r);
+            plan(r, &Config::from_text(""), &Fake, &mut Silent).unwrap()
+        };
+        let list = |p: &PutPlan| -> Vec<String> {
+            p.forms.iter().map(|f| format!("{}{}", f.form.key(), if f.refused.is_some() { "!" } else { "" })).collect()
+        };
+        let bas = file("f.bas", "10 PRINT \"HI\"\n");
+        let p = ask(&bas, Link::Serial, &|_| {});
+        assert_eq!((p.form, list(&p)), (Form::Tokenized, vec!["tokenized".into(), "text".into()]));
+        assert_eq!(ask(&bas, Link::Serial, &|r| r.format = Some(Output::Ascii)).form, Form::Text);
+        let p = ask(&bas, Link::Audio, &|r| r.format = Some(Output::Ascii));
+        assert_eq!((p.form, list(&p)), (Form::Tokenized, vec!["tokenized".into(), "text!".into()]));
+
+        // Bytes need an address: without one the plan is there, and its dry run the error.
+        let bin = file("f.bin", "\u{1}\u{2}\u{3}\u{4}");
+        for link in [Link::Serial, Link::Audio] {
+            let p = ask(&bin, link, &|_| {});
+            assert!(p.form == Form::AddHeader && p.forms[0].needs_load && p.addresses.is_none());
+            assert_eq!(p.run(&mut Silent).unwrap_err().code(), Code::TransferNoStartAddress, "{link:?}");
+            let p = ask(&bin, link, &|r| r.start_address = Some(0xC100));
+            assert_eq!(p.addresses, Some((0xC100, None)));
+            p.run(&mut Silent).unwrap();
+        }
+        assert_eq!(list(&ask(&bin, Link::Audio, &|_| {})), ["add-header", "raw!"]);
+        assert_eq!(ask(&bin, Link::Serial, &|r| r.raw = true).form, Form::Raw);
+
+        let txt = file("f.txt", "some text\n");
+        assert_eq!(list(&ask(&txt, Link::Serial, &|_| {})), ["sharp-text"]);
+        assert_eq!(list(&ask(&txt, Link::Audio, &|_| {})), ["sharp-text!"]);
+        let asm = file("f.asm", ".cpu z80\n.machine pc1600\n.org 0xC100\nret\n");
+        let p = ask(&asm, Link::Serial, &|_| {});
+        assert_eq!((p.form, p.addresses), (Form::Assembled, Some((0xC100, None))));
+    }
+
+    /// The addresses of machine code that has a header can be replaced.
+    #[test]
+    fn a_header_s_addresses_are_replaced() {
+        let code = [0x3E, 1, 0xC9];
+        for (device, load) in [(Device::Pc1600, 0x1C000), (Device::Pc1500, 0x40C5)] {
+            let bytes = sharpdx::convert::add_machine_header(&code, device, Some("M"), load, Some(load)).unwrap();
+            let input = file(&format!("{device:?}.bin"), "");
+            std::fs::write(&input, &bytes).unwrap();
+            let ask = |start, run| {
+                let mut r = Request { input: input.clone(), start_address: start, run_address: run, ..Request::default() };
+                let (source, _) = read_source(&mut r, &mut Silent).unwrap();
+                assert!(r.start_address.is_none() || start.is_none());
+                source.bytes
+            };
+            assert_eq!(ask(None, None), bytes);
+            let new = ask(Some(load + 16), Some(load + 17));
+            assert_eq!(crate::examine::own_addresses(&new), Some((load + 16, Some(load + 17))));
+            assert!(new.ends_with(&code) && new.len() == bytes.len());
+            assert_eq!(crate::examine::own_addresses(&ask(Some(load), None)), Some((load, None)));
+        }
     }
 
     /// The link asked for picks among the computers the file fits, and must be one of the

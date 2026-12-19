@@ -681,6 +681,11 @@ text   = {input}: {kind} → {device}
 values = input:path, kind:message, device:message, route:message
 text   = {input}: {kind} → {device} → {route}
 
+[decision.send]
+values = input:path, kind:message, device:message, form:message, route:message
+text   = {input}: {kind} → {device} → {form} → {route}
+sde    = {input}: {kind} → {device} → {route}
+
 [decision.extension-ignored]
 values = kind:message, extension:text
 text   = {kind} (extension .{extension} ignored)
@@ -1968,6 +1973,66 @@ text   = Sent {bytes} bytes to {port} ({device})
 [put.sent-at]
 values = bytes:int, port:text, device:text, address:text
 text   = Sent {bytes} bytes to {port} ({device}), loaded at {address}
+
+# What a `put` sends a file as: in a choice and in the decision line.
+
+[send.tokenized]
+text   = tokenized
+
+[send.tokenized-about]
+text   = The program as the pocket computer runs it
+
+[send.text]
+text   = as text
+
+[send.text-about]
+text   = Tokenized by the pocket computer: slower; for finding a tokenizing problem
+
+[send.as-is]
+text   = as it is
+
+[send.as-is-about]
+text   = What the file holds, in the form the pocket computer loads
+
+[send.assembled]
+text   = assemble
+
+[send.assembled-about]
+text   = Assembled for the computer of its .machine, sent as machine code
+
+[send.add-header]
+text   = add a header
+
+[send.add-header-about]
+text   = Machine code; needs the load address
+
+[send.raw]
+text   = bytes as they are
+
+[send.raw-about]
+text   = No header: only for a program that expects raw bytes
+
+[send.decoded]
+text   = decode
+
+[send.decoded-about]
+text   = The program on the recording, sent like any other
+
+[send.sharp-text]
+text   = Sharp text
+
+[send.sharp-text-about]
+text   = In the Sharp character set, with CR LF line ends
+
+[send.tape-is-tokenized]
+text   = a tape carries only the tokenized program
+
+[send.tape-needs-header]
+text   = a tape always needs a header
+
+[send.text-only-pc1600]
+values = device:text
+text   = only the PC-1600 takes text, over a serial link, not the {device}
 
 [request.null]
 text   = request: NULL

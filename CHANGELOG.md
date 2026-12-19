@@ -10,6 +10,7 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 - **`convert --dry-run`** names every file it would write and which it would replace.
 - **`.asm` sources:** `--start-address` and `--run-address` change the header, `convert -f wav` and `-f tap` write a tape,
   and `-f binary` assembles onto a floppy side or a host drive.
+- **`put --start-address`** with a file that has a header sends it with the new addresses; it was ignored.
 - **PC-1401, PC-1402 and PC-1421:** `convert` writes their machine code as a `.tap`, no longer as a `.ce140f.bin`.
 - **Errors have codes:** `sde_last_error_code()` names the error (`disk.not-found`); the library's texts no longer name
   `sde`'s options. **Breaking for Rust callers:** errors and notes are `sharpdx::Error` and `Message`, not text.
