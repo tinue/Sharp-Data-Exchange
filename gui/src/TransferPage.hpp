@@ -1,16 +1,20 @@
-// Put and Get: the file, the channel, the pocket computer, what to do there, and the transfer
-// (docs/gui-design/README.md). One page for each direction.
+// Put and Get (D33): a folder's files, the channel with the form a file is sent or written in, the
+// pocket computer with the steps to type on it, and the transfer (docs/gui-design/README.md).
+// One page for each direction.
 #pragma once
 
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QSettings>
+#include <QTimer>
 #include <QWidget>
 #include <optional>
 
 #include "Jobs.hpp"
 
 class Faceplates;
+class FileTree;
 class LinkCard;
 class Links;
 class Meter;
@@ -20,6 +24,7 @@ class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QStackedWidget;
@@ -32,21 +37,23 @@ public:
     enum Direction { Put, Get };
     TransferPage(Direction direction, Links* links, QWidget* parent = nullptr);
 
-    void setFile(const QString& path);       // Put: what to send
-    void setFolder(const QString& folder);   // Get: where to save
+    void setFile(const QString& path);       // Put: shows its folder and picks it
+    void setFolder(const QString& folder);   // of the files to send, or to save to
     const QString& folder() const { return folder_; }
+    FileTree* files() const { return tree_; }
     void restore(const QSettings& s);
     void save(QSettings& s) const;
 
     bool running() const { return state_ == Running; }
     bool canStart() const { return ready_ && !running(); }
-    QString startText() const;   // "Send", "Start listening"
+    QString startText() const;   // "Send 1,104 bytes", "Play tape", "Start listening"
     // For the tests: nothing is being looked at or transferred.
-    bool idle() const { return !looking_.busy() && !running_.busy(); }
+    bool idle() const { return !looking_.busy() && !running_.busy() && !typing_.isActive(); }
     void progress(const QJsonObject& event);   // an event of the transfer (library.md)
 
 public slots:
-    void choose();   // the file, or the folder
+    void choose();         // the file to send, or the folder to save to
+    void chooseFolder();
     void start();
     void cancel();
     void dryRun();
@@ -54,7 +61,7 @@ public slots:
 
 signals:
     void status(const QString& text);
-    void changed();   // running() or canStart() is another
+    void changed();   // running(), canStart() or startText() is another
 
 protected:
     void dragEnterEvent(QDragEnterEvent* e) override;
@@ -71,18 +78,22 @@ private:
     Panel* filePanel();
     Panel* channelPanel();
     Panel* computerPanel();
-    Panel* stepsPanel();
     Panel* transferPanel();
 
+    void picked();        // another file, or the same one changed
     bool dropMisfits();   // choices that the file doesn't allow; whether there were any
     void look();          // examines the file and plans its transfer
     void planned(const QJsonObject& examined, const QJsonObject& plan, const QJsonObject& run, const QStringList& log);
+    void showFolder();
     void showFile();
     void showChannels();
     void showPorts();
+    void showForms();
+    void showAddresses();
     void showComputer();
     void showSteps();
     void showButtons();
+    void showArriving(const QString& name = {});   // Get: the row of the file to come
     void reset();         // back to "nothing sent yet"
     void say(const QString& line);
     void finish(State state, const QJsonObject& answer);
@@ -91,6 +102,10 @@ private:
     Channel* channel(const QString& key);
     QJsonObject request() const;          // as chosen by the user
     QJsonArray fits() const;              // the computers to choose from
+    QJsonArray forms() const;             // a file can be sent, or written, in
+    QJsonObject form() const;             // the one in use
+    QString addressError() const;
+    QString fileName() const;
     bool has(const QJsonValue& computer, const QString& link) const;
     QString nameOf(const QString& computer) const;
     QString computerName() const { return nameOf(plan_["device"].toString()); }
@@ -104,29 +119,38 @@ private:
     bool ready_ = false;
 
     QString file_, folder_;
-    QStringList recent_;
+    QStringList recent_;   // folders, the last one first
     // The user's choices; empty: as the library decides.
     QString device_, link_;
     std::optional<bool> flow_;
-    QString format_;
+    QHash<QString, QJsonObject> chosenForm_;   // per file; a Get has one
+    QString usualForm_;                        // without a choice
+    std::optional<QString> load_, run_;        // as typed
+    QString ownLoad_, ownRun_;                 // the file's own
 
     QJsonObject examined_, plan_, dry_, asked_;
     QStringList lines_;           // the preview's
     qint64 done_ = 0, total_ = 0;
 
-    QLabel *fileName_ = nullptr, *fileFolder_ = nullptr;
-    QLabel *holds_ = nullptr, *fits_ = nullptr, *sends_ = nullptr;
-    QComboBox* recentBox_ = nullptr;
-    QButtonGroup* channelGroup_ = nullptr;
+    FileTree* tree_ = nullptr;
+    QComboBox* folderBox_ = nullptr;
+    QLabel* about_ = nullptr;          // the file picked
+    QLineEdit* name_ = nullptr;        // Get: of the file to come
+    QLabel *from_ = nullptr, *to_ = nullptr;
+    QButtonGroup *channelGroup_ = nullptr, *formGroup_ = nullptr;
     QList<Channel> channels_;
     QStackedWidget* settings_ = nullptr;
     QCheckBox* flowBox_ = nullptr;
     QLabel* socket_ = nullptr;
+    QVBoxLayout* forms_ = nullptr;
+    QJsonArray shownForms_;
+    QWidget* addresses_ = nullptr;
+    QLineEdit *loadField_ = nullptr, *runField_ = nullptr;
+    QLabel* addressNote_ = nullptr;
+    QLabel* fixed_ = nullptr;          // who decides the computer
     Faceplates* plates_ = nullptr;
     QComboBox* computer_ = nullptr;
-    QLabel* why_ = nullptr;
-    Panel* steps_ = nullptr;
-    QCheckBox* showSteps_ = nullptr;
+    QLabel *why_ = nullptr, *stepsTitle_ = nullptr;
     QVBoxLayout* rows_ = nullptr;
     QPlainTextEdit* lcd_ = nullptr;
     QWidget* tape_ = nullptr;     // what a tape being received shows
@@ -139,5 +163,6 @@ private:
     QPushButton *go_ = nullptr, *dryRun_ = nullptr, *command_ = nullptr;
     QList<QWidget*> choices_;     // disabled while a transfer runs
 
+    QTimer typing_;
     Jobs looking_, running_;      // last: they end before the widgets
 };

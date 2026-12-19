@@ -234,6 +234,14 @@ emulators, and one for `sde` where it names options. The GUI gets its text from 
 (`sde_message_text`) and has no second table. What it does about a code (a button, a marked field) is the GUI's
 code. [library.md](../../library.md#converting-files-feature-io) has the form of a message.
 
+### D33. Put · Get: a folder listing, and the form in the channel
+
+The panel of the file is a folder listing like Convert's source; Put picks one file by selecting its row,
+without checkboxes. The channel panel holds the link and the form together: "Send as" in Put, "Write as"
+in Get, with the choices the library offers for the file, machine and link. A listing is sent tokenized
+unless "As text" is picked. The pocket computer's steps and the decision line follow the form. Drawn in
+`put-get-light`; the dark version still shows the earlier layout.
+
 ## Open items
 
 ### O19. When is a saved file converted back?

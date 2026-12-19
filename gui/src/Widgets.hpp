@@ -33,18 +33,22 @@ class OfferCard : public QRadioButton {
     Q_OBJECT
 public:
     OfferCard(const QString& title, const QString& about, QWidget* parent = nullptr);
-    QSize sizeHint() const override { return {240, 42}; }
-    QSize minimumSizeHint() const override { return {160, 42}; }
+    void setHint(const QString& hint);   // at the right of the title: "-f ascii"
+    void setLines(int lines);            // of the text below the title
+    QSize sizeHint() const override { return {240, 26 + 16 * lines_}; }
+    QSize minimumSizeHint() const override { return {160, 26 + 16 * lines_}; }
 
 protected:
     void paintEvent(QPaintEvent*) override;
     bool hitButton(const QPoint& p) const override { return rect().contains(p); }
 
 private:
-    QString about_;
+    QString about_, hint_;
+    int lines_ = 1;
 };
 
-// One channel of Put and Get: a radio button drawn as a card, with its state at the right.
+// One link of Put and Get: a radio button drawn as a card, with a dot for its state. The rest
+// is in its tooltip.
 class LinkCard : public QRadioButton {
     Q_OBJECT
 public:
@@ -52,15 +56,16 @@ public:
     void show(const QString& state, bool there, const QString& detail, const QString& about);
     const QString& state() const { return state_; }
     const QString& detail() const { return detail_; }
-    QSize sizeHint() const override { return {280, 62}; }
-    QSize minimumSizeHint() const override { return {200, 62}; }
+    void setBadge(const QString& badge);   // "v2"
+    QSize sizeHint() const override { return {170, 32}; }
+    QSize minimumSizeHint() const override { return {130, 32}; }
 
 protected:
     void paintEvent(QPaintEvent*) override;
     bool hitButton(const QPoint& p) const override { return rect().contains(p); }
 
 private:
-    QString state_, detail_, about_;
+    QString state_, detail_, badge_;
     bool there_ = false;
 };
 

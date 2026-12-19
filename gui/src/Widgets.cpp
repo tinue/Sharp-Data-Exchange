@@ -58,7 +58,7 @@ void Panel::paintEvent(QPaintEvent*) {
     p.drawText(t, Qt::AlignCenter, title());
 }
 
-// The frame, the focus and the radio button that both cards have.
+// The frame and the focus that both cards have.
 static void paintCard(QPainter& p, const QRadioButton* card) {
     const auto& c = theme::colours();
     const bool on = card->isChecked();
@@ -72,14 +72,6 @@ static void paintCard(QPainter& p, const QRadioButton* card) {
         p.setBrush(Qt::NoBrush);
         p.drawRoundedRect(QRectF(card->rect()).adjusted(3.5, 3.5, -3.5, -3.5), 3, 3);
     }
-    p.setPen(on ? c.accent : c.edge);
-    p.setBrush(c.field);
-    p.drawEllipse(QRectF(10.5, 8.5, 13, 13));
-    if (on) {
-        p.setPen(Qt::NoPen);
-        p.setBrush(c.accent);
-        p.drawEllipse(QRectF(14, 12, 6, 6));
-    }
 }
 
 OfferCard::OfferCard(const QString& title, const QString& about, QWidget* parent)
@@ -90,20 +82,42 @@ OfferCard::OfferCard(const QString& title, const QString& about, QWidget* parent
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 }
 
+void OfferCard::setHint(const QString& hint) {
+    hint_ = hint;
+    update();
+}
+
+void OfferCard::setLines(int lines) {
+    lines_ = lines;
+    updateGeometry();
+}
+
 void OfferCard::paintEvent(QPaintEvent*) {
     const auto& c = theme::colours();
     QPainter p(this);
     paintCard(p, this);
+    p.setPen(isChecked() ? c.accent : c.edge);
+    p.setBrush(c.field);
+    p.drawEllipse(QRectF(10.5, 8.5, 13, 13));
+    if (isChecked()) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(c.accent);
+        p.drawEllipse(QRectF(14, 12, 6, 6));
+    }
     const QRect in = rect().adjusted(32, 5, -10, -5);
-    const QFont bold = theme::body(13, QFont::Bold);
-    p.setFont(bold);
+    p.setFont(theme::body(13, QFont::Bold));
     p.setPen(c.fg);
     p.drawText(QRect(in.left(), in.top(), in.width(), 16), Qt::AlignLeft | Qt::AlignVCenter, text());
+    p.setPen(c.fg2);
+    if (!hint_.isEmpty()) {
+        p.setFont(theme::mono(11));
+        p.drawText(QRect(in.left(), in.top(), in.width(), 16), Qt::AlignRight | Qt::AlignVCenter, hint_);
+    }
     const QFont f = theme::body(12);
     p.setFont(f);
-    p.setPen(c.fg2);
-    p.drawText(QRect(in.left(), in.top() + 16, in.width(), 16), Qt::AlignLeft | Qt::AlignVCenter,
-               QFontMetrics(f).elidedText(about_, Qt::ElideRight, in.width()));
+    const QRect room(in.left(), in.top() + 16, in.width(), 16 * lines_);
+    if (lines_ == 1) p.drawText(room, Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(f).elidedText(about_, Qt::ElideRight, in.width()));
+    else p.drawText(room, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, about_);
 }
 
 LinkCard::LinkCard(const QString& title, QWidget* parent) : QRadioButton(title, parent) {
@@ -111,13 +125,19 @@ LinkCard::LinkCard(const QString& title, QWidget* parent) : QRadioButton(title, 
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 }
 
+void LinkCard::setBadge(const QString& badge) {
+    badge_ = badge;
+    update();
+}
+
 void LinkCard::show(const QString& state, bool there, const QString& detail, const QString& about) {
     state_ = state;
     there_ = there;
     detail_ = detail;
-    about_ = about;
-    setAccessibleDescription(state + ", " + detail + ", " + about);
-    setToolTip(detail.isEmpty() ? about : detail + '\n' + about);
+    QStringList all{state, detail, about};
+    all.removeAll(QString());
+    setAccessibleDescription(all.join(", "));
+    setToolTip(all.join('\n'));
     update();
 }
 
@@ -125,22 +145,26 @@ void LinkCard::paintEvent(QPaintEvent*) {
     const auto& c = theme::colours();
     QPainter p(this);
     paintCard(p, this);
-    const QRect in = rect().adjusted(32, 5, -10, -5);
-    const auto line = [&](int i, const QFont& f, const QColor& ink, const QString& s, int align = Qt::AlignLeft) {
-        p.setFont(f);
-        p.setPen(ink);
-        p.drawText(QRect(in.left(), in.top() + 17 * i, in.width(), 17), align | Qt::AlignVCenter,
-                   QFontMetrics(f).elidedText(s, Qt::ElideMiddle, in.width()));
-    };
-    line(0, theme::body(13, QFont::Bold), c.fg, text());
-    const QFont small = theme::body(12);
-    line(0, small, there_ ? c.okInk : c.fg3, state_, Qt::AlignRight);
-    const int w = QFontMetrics(small).horizontalAdvance(state_);
+    const int middle = height() / 2;
     p.setPen(Qt::NoPen);
     p.setBrush(there_ ? c.newDot : c.edge);
-    p.drawEllipse(QRectF(in.right() - w - 13, in.top() + 5, 7, 7));
-    line(1, theme::mono(12), c.fg2, detail_);
-    line(2, small, c.fg2, about_);
+    p.drawEllipse(QRectF(10, middle - 4, 8, 8));
+    QRect in = rect().adjusted(26, 0, -10, 0);
+    if (!badge_.isEmpty()) {
+        const QFont f = theme::body(10, QFont::Bold);
+        const int w = QFontMetrics(f).horizontalAdvance(badge_) + 9;
+        const QRectF r(in.right() - w + 0.5, middle - 7.5, w, 15);
+        p.setPen(c.legend);
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(r, 3, 3);
+        p.setFont(f);
+        p.drawText(r, Qt::AlignCenter, badge_);
+        in.setRight(in.right() - w - 4);
+    }
+    const QFont f = theme::body(12, QFont::DemiBold);
+    p.setFont(f);
+    p.setPen(c.fg);
+    p.drawText(in, Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(f).elidedText(text(), Qt::ElideRight, in.width()));
 }
 
 Meter::Meter(int height, QWidget* parent) : QProgressBar(parent) {

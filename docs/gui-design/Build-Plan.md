@@ -45,7 +45,12 @@ Qt 6 Widgets, C++20, its own CMake project; [development.md](../development.md#t
 Put and Get are one page class, used once for each direction:
 
 - **The library decides and the page shows it:** `sde_io_transfer_plan` gives the computer and why, the link, the port and
-  the steps to type. A Put is tried as a dry run as soon as a file is chosen, so what can't be sent shows before Send.
+  the steps to type, and the forms a file can be sent in (D33; `send_as.rs`) with the reason why one is refused.
+  A Put is tried as a dry run as soon as a file is chosen, so what can't be sent shows before Send.
+- **The choice of a form belongs to its file.** Another file starts with its usual form; going back finds the choice again.
+- **A file's own addresses** stand in the fields. Changed, both are sent, and the library writes a new header.
+- **The file list is Convert's** (`FileTree`), for a Put with one file to pick, for a Get with the row of the file to come.
+  It leaves out devices and pipes: looking into an emulator's serial port took bytes from it.
 - **The last choice wins:** a channel the computer doesn't have picks another computer the file fits, and the other way
   round. What runs is exactly what is shown, even if a cable was unplugged since.
 - **What is connected** is asked every 2.5 seconds while the application is in front (`Links`), not during a transfer.

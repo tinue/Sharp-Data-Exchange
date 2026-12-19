@@ -39,6 +39,7 @@ public:
         switch (r.state) {
             case FileRow::New:
             case FileRow::Written: bg = c.newBg; break;
+            case FileRow::Arriving:
             case FileRow::Replaces: bg = c.replBg; break;
             case FileRow::Refused: bg = c.errBg; break;
             case FileRow::There:
@@ -62,6 +63,7 @@ public:
                 if (target_) {
                     const QColor dot = r.state == FileRow::There      ? (r.unreadable ? c.errDot : c.hair)
                                      : r.state == FileRow::Replaces   ? c.replDot
+                                     : r.state == FileRow::Arriving   ? c.accent
                                      : r.state == FileRow::Refused    ? c.errDot
                                                                       : c.newDot;
                     p->setPen(Qt::NoPen);
@@ -101,7 +103,7 @@ public:
                 const QString s = i.data(Qt::DisplayRole).toString();
                 QColor col = sel ? c.bandInk : c.fg2;
                 if (!sel && target_)
-                    col = r.state == FileRow::Refused || (r.state == FileRow::There && r.unreadable) ? c.errInk : r.state == FileRow::Replaces ? c.replInk : c.okInk;
+                    col = r.state == FileRow::Refused || (r.state == FileRow::There && r.unreadable) ? c.errInk : r.state == FileRow::Replaces || r.state == FileRow::Arriving ? c.replInk : c.okInk;
                 else if (!sel && r.needsAddress) col = c.legend;
                 text(p, in, s, theme::body(12, target_ || r.needsAddress ? QFont::DemiBold : QFont::Normal), col);
                 break;
@@ -180,6 +182,7 @@ QVariant FileModel::data(const QModelIndex& i, int role) const {
                 case FileRow::Replaces: return "replaces";
                 case FileRow::Refused: return "refused";
                 case FileRow::Written: return "written";
+                case FileRow::Arriving: return "arrives here";
                 case FileRow::There: return r.unreadable ? QVariant("unreadable") : QVariant();
             }
             return {};
@@ -215,7 +218,7 @@ QVariant FileModel::headerData(int section, Qt::Orientation o, int role) const {
 
 FileTree::FileTree(Role role, QWidget* parent) : QTreeView(parent), role_(role), model_(new FileModel(role == Target, this)) {
     setObjectName("files");
-    setAccessibleName(role == Source ? "Source files" : "Target files");
+    setAccessibleName(role == Source ? "Source files" : role == Target ? "Target files" : "Files");
     setModel(model_);
     setItemDelegate(new RowDelegate(model_, role == Target, this));
     setRootIsDecorated(false);
@@ -223,6 +226,7 @@ FileTree::FileTree(Role role, QWidget* parent) : QTreeView(parent), role_(role),
     setAllColumnsShowFocus(true);
     setSelectionBehavior(SelectRows);
     setSelectionMode(role == Source ? ExtendedSelection : SingleSelection);
+    setColumnHidden(FileModel::Mark, role == Pick);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setContextMenuPolicy(Qt::ActionsContextMenu);
     setEditTriggers(DoubleClicked | EditKeyPressed);
@@ -238,7 +242,7 @@ FileTree::FileTree(Role role, QWidget* parent) : QTreeView(parent), role_(role),
     h->setSectionsClickable(false);
     setColumnWidth(FileModel::Mark, 30);
     setColumnWidth(FileModel::Size, role == Source ? 74 : 66);
-    setColumnWidth(FileModel::Last, role == Source ? 96 : 76);
+    setColumnWidth(FileModel::Last, role == Target ? 76 : 96);
 
     soon_.setSingleShot(true);
     soon_.setInterval(300);
@@ -309,7 +313,7 @@ void FileTree::closeEditor(QWidget* editor, QAbstractItemDelegate::EndEditHint) 
 }
 
 void FileTree::resizeEvent(QResizeEvent* e) {
-    setColumnWidth(FileModel::Holds, qBound(90, viewport()->width() * (role_ == Source ? 30 : 23) / 100, 250));
+    setColumnWidth(FileModel::Holds, qBound(90, viewport()->width() * (role_ == Target ? 23 : 30) / 100, 250));
     QTreeView::resizeEvent(e);
 }
 
@@ -379,6 +383,8 @@ void FileTree::reload() {
         QHash<QString, QString> hidden;   // and a name each could have
         for (const QJsonValue& n : drive.value("unreadable").toArray()) hidden.insert(plain(n["name"].toString()), n["to"].toString());
         for (const QFileInfo& f : QDir(place_.folder).entryInfoList(QDir::Files)) {
+            // Not a device or a pipe, like an emulator's serial port: looking into it takes bytes from it.
+            if (!f.isFile()) continue;
             FileRow r;
             r.name = f.fileName();
             r.path = f.absoluteFilePath();
@@ -446,7 +452,7 @@ void FileTree::look() {
                 for (FileRow& f : files_)
                     if (f.path == path) fill(f);
                 for (int i = 0; i < model_->rows.size(); ++i)
-                    if (model_->rows[i].path == path && model_->rows[i].state == FileRow::There) {
+                    if (model_->rows[i].path == path && (model_->rows[i].state == FileRow::There || model_->rows[i].holds.isEmpty())) {
                         fill(model_->rows[i]);
                         model_->rowChanged(i);
                     }
@@ -471,14 +477,25 @@ void FileTree::showRows() {
     int firstResult = -1;
     for (const Result& x : std::as_const(results_)) {
         const auto there = std::find_if(rows.begin(), rows.end(), [&](const FileRow& r) { return r.name == x.name && r.state == FileRow::There; });
+        if (x.state == FileRow::Arriving) {   // above the others; the name may be taken
+            FileRow r;
+            r.name = x.name;
+            r.state = x.state;
+            r.tip = x.tip;
+            rows.prepend(r);
+            firstResult = 0;
+            continue;
+        }
         // Written, and since renamed or deleted.
         if (there == rows.end() && x.state == FileRow::Written) continue;
         FileRow r;
         if (there != rows.end()) r = *there;
         r.name = x.name;
         r.state = x.state;
-        r.holds = x.holds;
-        r.holdsCode = x.holdsCode;
+        if (!x.holds.isEmpty()) {
+            r.holds = x.holds;
+            r.holdsCode = x.holdsCode;
+        }
         r.size = x.size;
         r.tip = x.tip;
         r.input = x.input;

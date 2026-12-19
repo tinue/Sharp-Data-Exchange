@@ -15,6 +15,8 @@ differ. This text follows them; the screenshots and the sources (2026-12-19, wit
 - no Cancel button in Put · Get (D14)
 - the line "Uses a temporary drive folder, emptied after Stop" in Put · Get, which the GUI does not
   show (see SharpManager)
+- in `put-get-dark.png` and `put-get-dark.dc.html`, the earlier layout of Put · Get; `put-get-light` has
+  the one of D33
 
 The live canvas, clickable in Play: https://claude.ai/artifact/SdgZtNi6suswjHkqnMrttE
 (private to its owner).
@@ -25,14 +27,15 @@ The live canvas, clickable in Play: https://claude.ai/artifact/SdgZtNi6suswjHkqn
 |---|---|
 | `screenshots/convert-light.png`, `convert-dark.png` | Convert: `mon.asm` assembled into `~/pc1600/s3` with host drive rules on, `invaders-v2.bas` marked unreadable |
 | `screenshots/convert-sharpmanager-light.png`, `-dark.png` | Convert, SharpManager drive: `~/sharp/progs` served as drive X: with "Convert on the fly", two files saved by the PC-1403 |
-| `screenshots/put-get-light.png`, `put-get-dark.png` | Put · Get: `hello.bas` to a PC-1403 through SharpManager's floppy drive |
+| `screenshots/put-get-light.png` | Put · Get (D33): `globe.bas` picked in `~/sharp/progs`, sent tokenized to a PC-1600 over serial |
+| `screenshots/put-get-dark.png` | Put · Get in its earlier layout: `hello.bas` to a PC-1403 through SharpManager's floppy drive |
 | `screenshots/settings-light.png` | Settings, page Machines: order of preference, links and port per machine, detection |
 | `screenshots/put-get-states-light.png` | Put · Get's Transfer box running, receiving a tape, finished, cancelled, and failed twice |
 | `source/*.dc.html` | The screens as Claude Design components. Markup, and the behaviour as plain JavaScript in the `class Component` script at the end of each file. They need the Design runtime (`support.js`, not included) to render; read them as a specification |
 | `tokens.css` | Colours (light and dark), fonts, buttons, keycaps, the LCD panel |
 | `images/pc*.webp` | Faceplates, 900 px wide, made from Calc-U's faceplates (`calc-u-1403/faceplate/`, `calc-u-1600/frontends/qt6/resources/faceplates/`) |
 
-`convert-light.png` and `put-get-light.png` are half size. The file lists, sizes, ports and
+`convert-light.png` is half size. The file lists, sizes, ports and
 addresses in the sources are sample data. The real decisions belong to the library
 (`crates/sharpdx`) and the rules in `docs/manual.md`, "How Sharp-Data-Exchange decides". The GUI
 should ask the library, not repeat its rules.
@@ -161,20 +164,44 @@ The library gives this rule; the GUI does not hold it (D18).
 
 ## Put · Get
 
-- Put (send) and Get (receive) are a toggle in the header. Put sends one file at a time.
-- Three panels: the file on your computer (Put) or where to save it (Get); the channel;
-  the pocket computer.
-- The channel is a choice of serial cable, Calc-U-1600 emulator, cassette audio or SharpManager
-  (version 2), each with its state ("Plugged in", "Not running", "Available", "Connected"), port or
-  socket and a line on what it needs. Under them, the selected channel's settings (a QStackedWidget
-  page): port and RTS/CTS, socket folder, audio device, or SharpManager's mode.
-- The pocket computer shows its faceplate, a drop-down, and how it was found ("Found from
-  keywords: CLS, PSET, LLINE").
-- Below: the steps to type on the pocket computer (connect, set up with the five
-  `SETCOM`… lines in an LCD panel, the load or save command, press Send), and the
-  transfer panel with the decision line and log, a progress bar, and Send / Dry run /
-  Show command. In Get the button reads "Start listening" and the save options are
-  listing, as received, or WAV.
+Put (send) and Get (receive) are a toggle in the toolbar. Three panels side by side, the Transfer row
+under them (D33):
+
+- **File to send (Put) / Save to (Get):** a folder picker and the folder's listing with Name, Holds,
+  Size and For, like the source in Convert. Put picks one file with a click: a selected row, no
+  checkboxes (D23). Get lists the folder it saves to, the arriving file on top ("LANDER.bas, arrives
+  here"), and a File name field (empty: the name in the header).
+- **Channel:** the conversion and the link together, like the converter in Convert.
+  - At the top what goes where: "BASIC listing → PC-1600" (Get: "PC-1600 ← listing").
+  - The links, two by two: serial cable, Calc-U-1600, cassette (audio), SharpManager (version 2), each
+    with its state. A link the machine does not have is disabled, the reason as its tooltip. Under
+    them the link's settings (a QStackedWidget page): port and RTS/CTS, socket folder, audio device, or
+    SharpManager's mode.
+  - **Send as** (Put), boxes that depend on the file, as the library offers them (D24):
+
+    | The file is | Send as |
+    |---|---|
+    | a BASIC listing | **Tokenized** (default), or As text (`-f ascii`: serial and emulator only; off on a tape) |
+    | a tokenized program, a tape image | As it is |
+    | an assembly source | Assemble, with load and run address from the source, editable (D12) |
+    | machine code with a header | As it is, addresses from the header, editable |
+    | bytes without a header | Add a header (needs the load address; Send is off until it is given), or Bytes as they are (`--raw`; not on a tape or a disk) |
+    | a cassette WAV | Decode, then send (over audio: play a fresh tape) |
+    | text | Sharp text (PC-1600, serial or emulator only) |
+
+    On SharpManager's drive, a listing is stored tokenized (as SAVE writes it) or as text (as SAVE …,A
+    writes it).
+  - **Write as** (Get): listing you can edit (`.bas`; machine code always keeps its header, `.bin`), as
+    received with header (`.bbas`, `.tap` for the PC-1403 and PC-1360), or cassette recording
+    (`.wav`). Over SharpManager's printer: the printout as text.
+- **Pocket computer:** the faceplate, the machine (a drop-down where the file fits several machines,
+  or for Get over audio; else fixed, with how it was found), and the steps to type on it. The load or
+  save command follows machine, link and form: `LOAD "COM1:"`, `BLOAD "COM1:"` (PC-1600), `CLOAD`,
+  `CLOADa`, `CLOADM` (PC-1500 over the CE-158), `CLOAD`, `CLOAD M` (tape), `LOAD "X:NAME.BAS"`
+  (SharpManager's drive).
+- **Transfer:** the decision line, which names the form ("… → tokenized → serial (cu.usbserial-…)"),
+  the progress bar, and Send / Dry run / Show command. The button reads "Send 1,104 bytes", "Play
+  tape", "Serve drive X:", "Start listening" or "Capture printer".
 - A running transfer has a Cancel button. A cancelled Get writes no file (D14).
 
 ### Transfer states

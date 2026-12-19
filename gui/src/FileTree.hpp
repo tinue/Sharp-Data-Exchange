@@ -1,5 +1,5 @@
-// The files of a folder or a floppy side, as the source and the target list them: name, what each holds, size,
-// and the computers it is for (source) or what will become of it (target).
+// The files of a folder or a floppy side: name, what each holds, size, and the computers it is for (source) or
+// what will become of it (target). Put picks one file of such a list.
 #pragma once
 
 #include <QAbstractTableModel>
@@ -12,7 +12,7 @@
 #include "Place.hpp"
 
 struct FileRow {
-    enum State { There, New, Replaces, Refused, Written };
+    enum State { There, New, Replaces, Refused, Written, Arriving };
     QString name;
     QString path;
     qint64 size = -1;
@@ -65,7 +65,7 @@ private:
 class FileTree : public QTreeView {
     Q_OBJECT
 public:
-    enum Role { Source, Target };
+    enum Role { Source, Target, Pick };   // Pick: as Source, but one file, without checkboxes
     explicit FileTree(Role role, QWidget* parent = nullptr);
 
     const Place& place() const { return place_; }

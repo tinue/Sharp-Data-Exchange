@@ -79,11 +79,13 @@ QPlainTextEdit#lcd, QLabel#lcd { background: %lcd; color: %lcdInk; border: 4px s
 QLabel#pill { background: %well; color: %fg; border: 1px solid %hair; border-radius: 4px; padding: 4px 6px; }
 QLabel#phase { background: %well; color: %fg3; border: 1px solid %hair; border-radius: 4px; padding: 4px 8px; }
 QLabel#phase[done="true"] { background: %newBg; color: %fg; border-color: %newDot; }
-QCheckBox#corner { background: %panel; padding: 0 4px; }
+QLabel#lcd[inline="true"] { border: 1px solid %lcdFrame; border-radius: 3px; padding: 1px 6px; }
+QLabel#arrow { background: %accent; color: %onAccent; border-radius: 4px; padding: 3px 8px; }
+QLabel#legend { color: %legend; }
+QFrame#rule { background: %hair; border: 0; }
 QLabel#step { color: %fg; }
 QLabel#cap { background: %band; color: %bandInk; border-radius: 4px; }
 QScrollArea#steps, QScrollArea#steps > QWidget > QWidget { background: transparent; border: 0; }
-QFrame#file { background: %well; border: 1px dashed %edge; border-radius: 4px; }
 QLabel#small { color: %fg3; }
 QLabel#warning { background: %errBg; color: %errInk; border: 1px solid %errDot; border-radius: 4px; padding: 6px 8px; }
 QScrollArea#offers, QScrollArea#offers > QWidget > QWidget { background: transparent; border: 0; }
@@ -98,7 +100,7 @@ QSplitter::handle { background: transparent; }
         {"%accentDeep", c.accentDeep}, {"%accentHi", c.accentHi}, {"%accentLo", c.accentLo}, {"%accent", c.accent},
         {"%bandInk", c.bandInk}, {"%band", c.band}, {"%button1", c.button1}, {"%button2", c.button2},
         {"%disabled", c.disabled}, {"%edge", c.edge}, {"%errBg", c.errBg}, {"%errDot", c.errDot}, {"%errInk", c.errInk},
-        {"%fg2", c.fg2}, {"%fg3", c.fg3}, {"%fg", c.fg}, {"%field", c.field}, {"%ground", c.ground}, {"%hair", c.hair},
+        {"%fg2", c.fg2}, {"%fg3", c.fg3}, {"%fg", c.fg}, {"%field", c.field}, {"%ground", c.ground}, {"%hair", c.hair}, {"%legend", c.legend},
         {"%lcdFrame", c.lcdFrame}, {"%lcdInk", c.lcdInk}, {"%lcd", c.lcd}, {"%newBg", c.newBg}, {"%newDot", c.newDot}, {"%onAccent", c.onAccent},
         {"%panel", c.panel}, {"%statusBar", c.statusBar}, {"%well", c.well}};
     for (const auto& [name, colour] : names) s.replace(name, colour.name());
