@@ -164,6 +164,12 @@ enable_testing()
 foreach(name selection_test convert_test transfer_test settings_test)
   qt_add_executable(${name} tests/${name}.cpp)
   target_link_libraries(${name} PRIVATE sde_gui Qt6::Test)
-  add_test(NAME ${name} COMMAND ${name})
+  if(WIN32)
+    # There QtTest writes to the debugger's output, not to the console.
+    add_test(NAME ${name} COMMAND ${name} -o ${name}.txt,txt)
+    target_compile_options(${name} PRIVATE /wd4715)   # qFatal doesn't return
+  else()
+    add_test(NAME ${name} COMMAND ${name})
+  endif()
   set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 endforeach()

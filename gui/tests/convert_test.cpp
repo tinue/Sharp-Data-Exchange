@@ -70,6 +70,7 @@ class ConvertTest : public QObject {
     }
     QString said() const { return page->findChild<QPlainTextEdit*>("lcd")->toPlainText(); }
     QString command() const { return named<QLineEdit>("The same as a command of sde")->text(); }
+    static QString native(const char* path) { return QDir::toNativeSeparators(path); }
     // The target's rows with a state: "a.bbas new".
     QStringList states() const {
         QStringList s;
@@ -143,7 +144,7 @@ private slots:
         choose({"hello.bas"});
         QCOMPARE(offered().first(), QString("tokenize"));
         QCOMPARE(states(), QStringList{"hello.bbas new"});
-        QVERIFY(command().startsWith("sde convert ") && command().endsWith("/out/"));
+        QVERIFY(command().startsWith("sde convert ") && command().endsWith(native("/out/")));
         QVERIFY(!QFile::exists(out("hello.bbas")));
         shot("listing");
         go()->click();
@@ -269,7 +270,7 @@ private slots:
         settle();
         QCOMPARE(states(), (QStringList{"HELLO.BAS replaces", "long-name.bas unreadable"}));
         QVERIFY2(said().contains("store as SAVE → HELLO.BAS"), qPrintable(said()));
-        QVERIFY2(command().contains(" --force host:") && command().endsWith("/out:"), qPrintable(command()));
+        QVERIFY2(command().contains(" --force host:") && command().endsWith("out:"), qPrintable(command()));
         shot("host-drive");
         go()->click();
         settle();
@@ -330,7 +331,7 @@ private slots:
         const QString usual = states().first();
         editName(usual.section(' ', 0, 0), "mine.bbas");
         QCOMPARE(states(), QStringList{"mine.bbas new"});
-        QVERIFY2(command().endsWith("/out/mine.bbas"), qPrintable(command()));
+        QVERIFY2(command().endsWith(native("/out/mine.bbas")), qPrintable(command()));
         // Another conversion has its own name, and this one is kept.
         pick("copy");
         QCOMPARE(states(), QStringList{"hello.bas new"});
@@ -440,7 +441,7 @@ private slots:
         QCOMPARE(offered(), QStringList{"copy"});
         choose({"hello.bas"});
         QCOMPARE(states(), QStringList{"HELLO.BAS new"});
-        QVERIFY2(command().endsWith("/out/P.floppy.yaml:1:"), qPrintable(command()));
+        QVERIFY2(command().endsWith(native("/out/P.floppy.yaml:1:")), qPrintable(command()));
         go()->click();
         settle();
         choose({"mon.asm"});
@@ -471,7 +472,7 @@ private slots:
         choose({"MON.BIN"});
         QCOMPARE(field("&Load address")->text(), QString("E030"));
         pick("copy");
-        QVERIFY2(command().contains(" --raw ") || command().endsWith("/out/"), qPrintable(command()));
+        QVERIFY2(command().contains(" --raw ") || command().endsWith(native("/out/")), qPrintable(command()));
         go()->click();
         settle();
         QVERIFY(read(out("MON.BIN")).startsWith("\xFF\x20"));

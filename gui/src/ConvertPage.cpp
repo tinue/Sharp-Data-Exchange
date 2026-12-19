@@ -523,8 +523,10 @@ void ConvertPage::save(QSettings& s) const {
 QString ConvertPage::brief(QString text) const {
     for (const FileTree* t : {source_, target_}) {
         const Place& p = t->place();
-        if (p.floppy()) text.remove(p.address());
-        if (!p.isNull()) text.remove(p.folder + '/');
+        // On Windows the library may use either separator.
+        if (p.floppy()) text.remove(p.address()).remove(QDir::toNativeSeparators(p.address()));
+        if (!p.isNull())
+            for (const QString& folder : {p.folder, QDir::toNativeSeparators(p.folder)}) text.remove(folder + '/').remove(folder + QDir::separator());
     }
     return text;
 }

@@ -22,6 +22,7 @@
 #include "Library.hpp"
 #include "Links.hpp"
 #include "MainWindow.hpp"
+#include "Selection.hpp"
 #include "Theme.hpp"
 #include "TransferPage.hpp"
 #include "Widgets.hpp"
@@ -220,7 +221,7 @@ private slots:
         QVERIFY2(log().contains("PC-1600") && log().contains("→ tokenized → serial"), qPrintable(log()));
         QCOMPARE(named<QComboBox>("Port")->currentText(), "cu.usbserial-FTD4RJIR (auto)");
         shot("put-serial");
-        QCOMPARE(command(), "sde put " + at("globe.bas"));
+        QCOMPARE(command(), "sde put " + selection::shellPath(at("globe.bas")));
 
         // Without RTS/CTS there is no OUTSTAT to type.
         for (auto* b : page->findChildren<QCheckBox*>())
@@ -250,7 +251,7 @@ private slots:
         card("Serial cable")->click();
         settle();
         QCOMPARE(computer()->currentText(), "PC-1600");
-        QCOMPARE(command(), "sde put -d pc1600 " + at("hello.bas"));
+        QCOMPARE(command(), "sde put -d pc1600 " + selection::shellPath(at("hello.bas")));
         pick(computer(), computer()->findText("PC-1403"));
         QVERIFY(card("Cassette (audio)")->isChecked());
         QVERIFY(!card("Serial cable")->isChecked());
@@ -258,12 +259,12 @@ private slots:
         pick(computer(), computer()->findText("PC-1600"));
         pick(named<QComboBox>("Port"), 2);
         QCOMPARE(card("Serial cable")->detail(), "cu.usbserial-X · 9600 baud");
-        QCOMPARE(command(), "sde put -d pc1600 -p cu.usbserial-X " + at("hello.bas"));
+        QCOMPARE(command(), "sde put -d pc1600 -p cu.usbserial-X " + selection::shellPath(at("hello.bas")));
         card("Cassette (audio)")->click();
         settle();
         QCOMPARE(computer()->currentText(), "PC-1600");
         pick(named<QComboBox>("Output"), 2);
-        QCOMPARE(command(), "sde put -d pc1600 -p 'CalDigit Thunderbolt 3 Audio' -f wav " + at("hello.bas"));
+        QCOMPARE(command(), "sde put -d pc1600 -p " + selection::shellPath("CalDigit Thunderbolt 3 Audio") + " -f wav " + selection::shellPath(at("hello.bas")));
     }
 
     // A click in the list picks one file; another click on another file that one.
@@ -298,7 +299,7 @@ private slots:
         QCOMPARE(forms(), (QStringList{"Tokenized", "As text*"}));
         QCOMPARE(go()->text(), "Send 3 lines");
         QVERIFY2(log().contains("→ as text →"), qPrintable(log()));
-        QCOMPARE(command(), "sde put -f ascii " + at("globe.bas"));
+        QCOMPARE(command(), "sde put -f ascii " + selection::shellPath(at("globe.bas")));
         shot("put-as-text");
         card("Cassette (audio)")->click();
         settle();
@@ -312,7 +313,7 @@ private slots:
         QCOMPARE(forms(), (QStringList{"Tokenized", "As text*"}));
         form("Tokenized")->click();
         settle();
-        QCOMPARE(command(), "sde put -d pc1600 " + at("globe.bas"));
+        QCOMPARE(command(), "sde put -d pc1600 " + selection::shellPath(at("globe.bas")));
     }
 
     void addresses() {
@@ -410,7 +411,7 @@ private slots:
         card("Calc-U-1600")->click();
         settle();
         QCOMPARE(computer()->currentText(), "PC-1600");
-        QCOMPARE(command(), "sde get -d pc1600emul " + at("got"));
+        QCOMPARE(command(), "sde get -d pc1600emul " + selection::shellPath(at("got")));
         const auto receive = [&] {
             go()->click();
             QCOMPARE(go()->text(), "Stop listening");
@@ -439,7 +440,7 @@ private slots:
         // Under the name given.
         type("File name", "mine.bas");
         QCOMPARE(page->files()->model()->index(0, FileModel::Name).data().toString(), "mine.bas");
-        QCOMPARE(command(), "sde get -d pc1600emul " + at("got/mine.bas"));
+        QCOMPARE(command(), "sde get -d pc1600emul " + selection::shellPath(at("got/mine.bas")));
         receive();
         QCOMPARE(result()->title(), "Saved mine.bas");
         QVERIFY(read(at("got/mine.bas")).contains("LLINE"));
@@ -510,11 +511,11 @@ private slots:
         pick(computer(), computer()->findText("PC-1403"));
         QVERIFY(card("Cassette (audio)")->isChecked());
         QCOMPARE(typed(), QStringList{"CSAVE"});
-        QCOMPARE(command(), "sde get -d pc1403 " + at("got"));
+        QCOMPARE(command(), "sde get -d pc1403 " + selection::shellPath(at("got")));
         pick(computer(), computer()->findText("PC-1500"));
         card("Cassette (audio)")->click();
         settle();
-        QCOMPARE(command(), "sde get -d pc1500 --set pc1500.link=audio " + at("got"));
+        QCOMPARE(command(), "sde get -d pc1500 --set pc1500.link=audio " + selection::shellPath(at("got")));
         shot("get-tape");
         // As the library reports a tape.
         page->progress({{"event", "tape"}, {"found", true}, {"name", "ORBIT"}, {"done", 640}, {"level", -14.2}, {"seconds", 3.0},

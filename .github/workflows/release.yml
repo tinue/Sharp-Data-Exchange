@@ -456,7 +456,8 @@ jobs:
           cmake --build build/gui
 
       - name: Test
-        run: ctest --test-dir build/gui -j 4 --output-on-failure
+        shell: bash
+        run: ctest --test-dir build/gui -j 4 || { cat build/gui/*_test.txt; exit 1; }
 
       - name: Stage the application with its Qt
         run: cmake --install build/gui --prefix build/gui/install

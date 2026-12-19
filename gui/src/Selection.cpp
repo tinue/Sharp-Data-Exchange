@@ -239,7 +239,10 @@ QString shellPath(const QString& path) {
 #ifdef Q_OS_WIN
     p = QDir::toNativeSeparators(p);
     static const QRegularExpression plain("^[\\w\\-.,:\\\\/~+@]+$", QRegularExpression::UseUnicodePropertiesOption);
-    return plain.match(p).hasMatch() ? p : '"' + p + '"';
+    if (plain.match(p).hasMatch()) return p;
+    // A folder's last separator is a slash there: a backslash would take the closing quote for a character.
+    if (p.endsWith('\\')) p.back() = '/';
+    return '"' + p + '"';
 #else
     // The shell expands `~` only outside quotes.
     QString home;
