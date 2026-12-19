@@ -252,7 +252,7 @@ impl Monitor for Reporting<'_> {
     }
 }
 
-unsafe fn text<'a>(json: *const c_char) -> Result<&'a str> {
+pub(crate) unsafe fn text<'a>(json: *const c_char) -> Result<&'a str> {
     if json.is_null() {
         bail!(msg::request_null());
     }

@@ -77,6 +77,8 @@ impl Monitor for Terminal {
                 }
             }
             Event::TapeEnd => self.clear_status(),
+            // Of the GUI's settings.
+            Event::Level { .. } => {}
         }
     }
 

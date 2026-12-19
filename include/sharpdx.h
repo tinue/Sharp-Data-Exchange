@@ -1122,6 +1122,33 @@ void sde_io_cancel(const sde_io_canceller *cancel);
 void sde_io_canceller_free(sde_io_canceller *cancel);
 
 /*
+ The settings `sde` and a user interface share (`~/.sderc`), and changing them.
+ `request_json` may be `{}`; library.md, "Settings", has the fields and the answer. Only in a
+ library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ `request_json` is NULL or a NUL-terminated string.
+ */
+char *sde_io_settings(const char *request_json);
+
+/*
+ Try an audio device: `{"output": NAME}` plays a short tone and returns, `{"input": NAME}`
+ reports the level as events until `cancel` ends it. library.md, "Settings", has more. Only in
+ a library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ As for `sde_io_plan`.
+ */
+char *sde_io_sound_check(const char *request_json,
+                         sde_io_event_fn event,
+                         void *ctx,
+                         const sde_io_canceller *cancel);
+
+/*
  What could reach a pocket computer right now: for each computer its serial port and its
  emulator socket, and all serial ports and audio devices. `request_json` may be `{}`;
  library.md, "Put and Get", has the answer. Quick, but it asks the system: not on the thread

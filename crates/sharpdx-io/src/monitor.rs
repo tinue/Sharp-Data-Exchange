@@ -34,6 +34,9 @@ pub enum Event {
     /// A tape being received, several times a second.
     #[cfg(feature = "audio")]
     Tape(sharpdx::wav::live::Progress),
+    /// The level of an audio input being tried, in dBFS (minus infinity for silence).
+    #[cfg(feature = "audio")]
+    Level { dbfs: f64 },
     /// The recording has ended (received, failed or cancelled).
     #[cfg(feature = "audio")]
     TapeEnd,

@@ -88,6 +88,9 @@ impl Monitor for CMonitor<'_> {
                                            "kind": p.kind.map(|k| to_json(&k.term())), "done": p.bytes,
                                            "seconds": p.seconds, "level": level}));
             }
+            Event::Level { dbfs } => {
+                return self.send(f, json!({"event": "level", "level": dbfs.is_finite().then_some(*dbfs)}))
+            }
             // What to do on the pocket computer is in the plan's answer.
             Event::Hints(_) | Event::Played { .. } | Event::TapeEnd => return,
         };

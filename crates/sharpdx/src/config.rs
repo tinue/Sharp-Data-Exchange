@@ -356,13 +356,7 @@ impl Config {
     /// Load the settings file and apply `--set key=value` entries. A bad `--set` is an
     /// error; a bad line in the file only a [`Config::problems`] entry.
     pub fn load_with(sets: &[String]) -> Result<Config> {
-        let path = Self::path()?;
-        let text = match std::fs::read_to_string(&path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => bail!(msg::file_read(&path, e)),
-        };
-        let mut c = Self::from_text(&text);
+        let mut c = Self::from_text(&Self::read_file()?);
         for s in sets {
             let Some((k, v)) = s.split_once('=') else {
                 bail!(msg::setting_set_form(s));
@@ -540,6 +534,27 @@ impl Config {
         Ok(value)
     }
 
+    /// Make `changes` in the settings file ([`edited`]), all or none.
+    pub fn change_file(changes: &[(String, Option<String>)]) -> Result<()> {
+        let path = Self::path()?;
+        let text = Self::read_file()?;
+        let new = edited(&text, changes)?;
+        if new != text {
+            std::fs::write(&path, new).map_err(|e| msg::file_write(&path, e))?;
+        }
+        Ok(())
+    }
+
+    /// The text of the settings file, empty when there is none.
+    pub fn read_file() -> Result<String> {
+        let path = Self::path()?;
+        match std::fs::read_to_string(&path) {
+            Ok(t) => Ok(t),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => bail!(msg::file_read(&path, e)),
+        }
+    }
+
     /// Remove `key` from the settings file. `false` if it was not set.
     pub fn unset(&mut self, key: &str) -> Result<bool> {
         let key = key.trim().to_ascii_lowercase();
@@ -559,6 +574,45 @@ impl Config {
         self.entries.remove(&key);
         Ok(was)
     }
+}
+
+/// The value `key` has when nothing is set; for `link` that of its computer. `None` where
+/// the default is no value but a way to find one (`port`: automatic), or for an unknown key.
+pub fn built_in(key: &str) -> Option<String> {
+    let (spec, dev) = spec_for(key)?;
+    match dev.and_then(computer_from_key) {
+        Some(d) if spec.key == "link" => Some(Link::list(d.links().built_in)),
+        _ => (!spec.default.is_empty() && !spec.default.starts_with('(')).then(|| spec.default.to_string()),
+    }
+}
+
+/// The text of a settings file with `changes` made: each a key and its new value, `None` to
+/// remove it. All are checked before any is made. A value that is the built-in one is not
+/// stored, unless the key is a computer's and the one for all computers says something else.
+pub fn edited(text: &str, changes: &[(String, Option<String>)]) -> Result<String> {
+    let mut new = Vec::new();
+    for (key, value) in changes {
+        let key = key.trim().to_ascii_lowercase();
+        let value = match value {
+            Some(v) => Some(normalize(&key, v)?),
+            None => {
+                known_spec(&key)?;
+                None
+            }
+        };
+        new.push((key, value));
+    }
+    let write = |text: &str, key: &str, value: Option<&str>| {
+        with_key(text, key, value, (key == KEY_EMULATOR_DIR).then_some(LEGACY_KEY_PC1600EMUL_PORT))
+    };
+    let text = new.iter().fold(text.to_string(), |t, (k, v)| write(&t, k, v.as_deref()));
+    let config = Config::from_text(&text);
+    let for_all = |key: &str| {
+        let (spec, scope) = spec_for(key)?;
+        scope.and(config.get(spec.key))
+    };
+    let needless = |(k, v): &&(String, Option<String>)| v.is_some() && *v == built_in(k) && for_all(k).is_none();
+    Ok(new.iter().filter(needless).fold(text.clone(), |t, (k, _)| write(&t, k, None)))
 }
 
 /// For the legacy key `yes` or `<computer>.yes`: `Some(the computer)`.
@@ -812,6 +866,27 @@ mod tests {
             with_key("", "device", Some("pc1403"), None),
             "device = pc1403\n"
         );
+    }
+
+    #[test]
+    fn several_changes_at_once() {
+        let set = |k: &str, v: &str| (k.to_string(), Some(v.to_string()));
+        let text = "# mine\ndevice = pc1403\npc1600.port = X\n";
+        let new = edited(text, &[set("pc1600.link", "AUDIO"), ("pc1600.port".into(), None), set("eol", "cr")]).unwrap();
+        assert_eq!(new, "# mine\ndevice = pc1403\npc1600.link = audio\neol = cr\n");
+        // A built-in value is not stored, …
+        let order = spec_default("device");
+        assert_eq!(edited("device = pc1403\n", &[set("device", order)]).unwrap(), "");
+        assert_eq!(edited("", &[set("pc1600.link", "serial, emulator")]).unwrap(), "");
+        // … unless the key for all computers says something else.
+        let new = edited("link = audio\n", &[set("pc1600.link", "serial, emulator")]).unwrap();
+        assert_eq!(new, "link = audio\npc1600.link = serial, emulator\n");
+        // An empty list is a value.
+        assert_eq!(edited("", &[set("detect.device", "")]).unwrap(), "detect.device = \n");
+        // One mistake, and nothing is changed.
+        assert!(edited("", &[set("eol", "cr"), set("pc1403.link", "serial")]).is_err());
+        assert!(edited("", &[("colour".into(), None)]).is_err());
+        assert_eq!(built_in("port"), None);
     }
 
     #[test]

@@ -2053,6 +2053,9 @@ text   = request: give one of `list`, `delete`, `rename`, `create` and `host-dri
 [request.put-or-get]
 text   = request: give one of `put` and `get`
 
+[request.output-or-input]
+text   = request: give one of `output` and `input`
+
 [request.unknown-link]
 values = link:text
 text   = request: unknown link `{link}`

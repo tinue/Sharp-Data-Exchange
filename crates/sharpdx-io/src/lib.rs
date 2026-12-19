@@ -44,6 +44,9 @@ pub mod audio_in;
 /// The audio output.
 #[cfg(feature = "audio")]
 pub mod audio_out;
+/// Trying an audio device: a tone, or the level.
+#[cfg(feature = "audio")]
+pub mod sound_check;
 /// `get` from start to end.
 #[cfg(all(feature = "serial", feature = "audio"))]
 pub mod get;
