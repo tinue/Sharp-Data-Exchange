@@ -21,8 +21,8 @@ namespace {
 constexpr int kRow = 26;
 
 // Paints the whole row: the design's colours are the same on every platform.
-// The names one is most likely to change show that they can be.
-bool hasPencil(const FileRow& r) { return !r.input.isEmpty() || (r.unreadable && r.state == FileRow::There); }
+// Only a name that Convert is going to use is changed in the list.
+bool hasPencil(const FileRow& r) { return !r.input.isEmpty(); }
 
 class RowDelegate : public QStyledItemDelegate {
 public:
@@ -162,12 +162,12 @@ QVariant FileModel::data(const QModelIndex& i, int role) const {
     const FileRow& r = rows[i.row()];
     if (role == Qt::ToolTipRole) {
         if (r.unreadable && r.state == FileRow::There)
-            return "The pocket computer can’t see this file: its name is not 8.3 (NAME.EXT). Double-click the name to change it.";
+            return "The pocket computer can’t see this file: its name is not 8.3 (NAME.EXT). Rename it to use it there.";
         if (!r.input.isEmpty()) return QString(r.tip + " Double-click the name to change it.").trimmed();
         if (!r.tip.isEmpty()) return r.tip;
         return i.column() == Name ? r.name : i.column() == Holds ? r.holds : QString();
     }
-    if (role == Qt::EditRole && i.column() == Name) return r.input.isEmpty() && r.unreadable ? r.proposal : r.name;
+    if (role == Qt::EditRole && i.column() == Name) return r.name;
     if (role != Qt::DisplayRole && role != Qt::AccessibleTextRole) return {};
     switch (i.column()) {
         case Name: return r.name;
@@ -189,12 +189,7 @@ QVariant FileModel::data(const QModelIndex& i, int role) const {
 
 Qt::ItemFlags FileModel::flags(const QModelIndex& i) const {
     Qt::ItemFlags f = QAbstractTableModel::flags(i);
-    if (target_ && i.isValid() && i.column() == Name) {
-        const FileRow& r = rows[i.row()];
-        // Of several files off a tape only those there already can be renamed.
-        const bool there = r.state == FileRow::There || r.state == FileRow::Written;
-        if (!r.input.isEmpty() || (there && !r.path.isEmpty())) f |= Qt::ItemIsEditable;
-    }
+    if (target_ && i.isValid() && i.column() == Name && hasPencil(rows[i.row()])) f |= Qt::ItemIsEditable;
     return f;
 }
 
@@ -264,6 +259,19 @@ QString FileTree::sizeText(qint64 bytes) {
 
 QRect FileTree::pencil(const QRect& cell) { return QRect(cell.right() - 16, cell.top(), 14, cell.height()); }
 
+void FileTree::mousePressEvent(QMouseEvent* e) {
+    const QModelIndex from = currentIndex(), to = indexAt(e->position().toPoint());
+    if (role_ == Source && e->button() == Qt::LeftButton && (e->modifiers() & Qt::ShiftModifier) && from.isValid() && to.isValid()) {
+        // From the file clicked last to this one, added to what is selected.
+        const int a = std::min(from.row(), to.row()), b = std::max(from.row(), to.row());
+        selectionModel()->select({model_->index(a, 0), model_->index(b, FileModel::Columns - 1)}, QItemSelectionModel::Select);
+        selectionModel()->setCurrentIndex(to, QItemSelectionModel::NoUpdate);
+        e->accept();
+        return;
+    }
+    QTreeView::mousePressEvent(e);
+}
+
 void FileTree::mouseReleaseEvent(QMouseEvent* e) {
     QTreeView::mouseReleaseEvent(e);
     const QModelIndex i = indexAt(e->position().toPoint());
@@ -272,9 +280,16 @@ void FileTree::mouseReleaseEvent(QMouseEvent* e) {
         edit(i);
 }
 
-void FileTree::editName() {
+const FileRow* FileTree::current() const {
+    const int i = currentIndex().row();
+    return i >= 0 && i < model_->rows.size() && !model_->rows[i].path.isEmpty() ? &model_->rows[i] : nullptr;
+}
+
+bool FileTree::editName() {
     const QModelIndex i = model_->index(currentIndex().row(), FileModel::Name);
-    if (model_->flags(i) & Qt::ItemIsEditable) edit(i);
+    if (!(model_->flags(i) & Qt::ItemIsEditable)) return false;
+    edit(i);
+    return true;
 }
 
 bool FileTree::finishEditing() {
@@ -298,19 +313,24 @@ void FileTree::resizeEvent(QResizeEvent* e) {
     QTreeView::resizeEvent(e);
 }
 
-// A click selects one file, Shift a range, Cmd/Ctrl adds one (D9): Qt's own rules. The
-// checkbox and Space toggle.
+// A click, and Space, toggles one file and leaves the others selected (D9); Shift selects a
+// range. Nothing else changes the selection.
 QItemSelectionModel::SelectionFlags FileTree::selectionCommand(const QModelIndex& i, const QEvent* e) const {
-    const auto toggle = QItemSelectionModel::Toggle | QItemSelectionModel::Rows;
-    if (role_ == Source && e && i.isValid()) {
-        if (e->type() == QEvent::KeyPress && static_cast<const QKeyEvent*>(e)->key() == Qt::Key_Space) return toggle;
-        const bool mouse = e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::MouseMove;
-        if (mouse && i.column() == FileModel::Mark && !static_cast<const QInputEvent*>(e)->modifiers())
-            return e->type() == QEvent::MouseButtonPress && static_cast<const QMouseEvent*>(e)->button() == Qt::LeftButton
-                       ? toggle
-                       : QItemSelectionModel::SelectionFlags(QItemSelectionModel::NoUpdate);
-    }
-    return QTreeView::selectionCommand(i, e);
+    if (role_ != Source) return QTreeView::selectionCommand(i, e);
+    const QItemSelectionModel::SelectionFlags none = QItemSelectionModel::NoUpdate;
+    if (!e || !i.isValid()) return none;
+    const bool key = e->type() == QEvent::KeyPress;
+    if (!key && e->type() != QEvent::MouseButtonPress) return none;
+    if (key && static_cast<const QKeyEvent*>(e)->key() == Qt::Key_Space)
+        return QItemSelectionModel::Toggle | QItemSelectionModel::Rows;
+    // With Shift the files passed are added. Else only the cursor moves; with NoUpdate it
+    // would stay on macOS.
+    if (key && (static_cast<const QInputEvent*>(e)->modifiers() & Qt::ShiftModifier))
+        return QItemSelectionModel::Select | QItemSelectionModel::Rows;
+    if (key) return QItemSelectionModel::Rows;
+    // The context menu is for the file clicked, too.
+    const bool left = static_cast<const QMouseEvent*>(e)->button() == Qt::LeftButton;
+    return (left ? QItemSelectionModel::Toggle : QItemSelectionModel::Select) | QItemSelectionModel::Rows;
 }
 
 void FileTree::setPlace(const Place& place) {

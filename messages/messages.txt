@@ -398,7 +398,7 @@ text   = Tokenized program lines without a header
 text   = Copy unchanged
 
 [conversion.copy-about]
-text   = Same bytes, same name
+text   = The same bytes
 
 [conversion.decode]
 text   = Decode tape

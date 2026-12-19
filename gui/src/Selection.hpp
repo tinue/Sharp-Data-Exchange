@@ -53,7 +53,6 @@ struct Offer {
     QString conversion;   // the library's name: "tokenize"
     QString title;
     QString about;
-    QString result;       // ".bbas", "3 files", "same name"
     QString what;         // what comes out: "tokenized BASIC"
 };
 QList<Offer> offers(const QList<File>& files);

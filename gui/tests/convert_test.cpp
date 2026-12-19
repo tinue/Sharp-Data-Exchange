@@ -11,7 +11,9 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QInputDialog>
 #include <QTest>
+#include <QTimer>
 
 #include "ConvertPage.hpp"
 #include "Library.hpp"
@@ -361,10 +363,9 @@ private slots:
         QVERIFY(QFile::exists(out("yours.bbas")));
         QCOMPARE(states(), QStringList{"yours.bbas written"});
 
-        // What is there is renamed the same way.
-        editName("yours.bbas", "theirs.bbas");
-        QVERIFY(QFile::exists(out("theirs.bbas")) && !QFile::exists(out("yours.bbas")));
-        QCOMPARE(t->model()->rowCount(), 3);
+        // Files that are there aren't part of the plan.
+        for (int i = 0; i < t->model()->rowCount(); ++i)
+            QVERIFY(!(t->model()->index(i, FileModel::Name).flags() & Qt::ItemIsEditable));
     }
 
     void anUnreadableFileGetsAProposal() {
@@ -374,8 +375,21 @@ private slots:
         settle();
         auto* m = page->target()->model();
         QCOMPARE(m->index(0, FileModel::Name).data().toString(), QString("39chars.pc1600.bin"));
-        QCOMPARE(m->index(0, FileModel::Name).data(Qt::EditRole).toString(), QString("39CHARS.BIN"));
-        editName("39chars.pc1600.bin", "39CHARS.BIN");
+        QVERIFY(!(m->index(0, FileModel::Name).flags() & Qt::ItemIsEditable));
+        // Rename, with its dialog.
+        window->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(window.get()));
+        page->target()->setFocus();
+        page->target()->setCurrentIndex(m->index(0, 0));
+        QCOMPARE(page->active(), page->target());
+        QTimer::singleShot(0, this, [&] {
+            auto* d = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            QVERIFY(d);
+            QCOMPARE(d->textValue(), QString("39CHARS.BIN"));
+            d->accept();
+        });
+        page->rename();
+        settle();
         QVERIFY(QFile::exists(out("39CHARS.BIN")));
         QCOMPARE(states(), QStringList{});
     }
@@ -514,21 +528,39 @@ private slots:
             QTest::mouseClick(t->viewport(), Qt::LeftButton, m, t->visualRect(t->model()->index(row, column)).center());
             settle();
         };
+        const auto names = [&] {
+            QStringList s;
+            for (const FileRow& r : t->chosen()) s.append(r.name);
+            return s;
+        };
         click(1, FileModel::Name);
-        QCOMPARE(t->chosen().size(), 1);
-        click(2, FileModel::Name);
-        QCOMPARE(t->chosen().size(), 1);
+        click(3, FileModel::Holds);
+        QCOMPARE(names(), (QStringList{"hello.bas", "notes.txt"}));
         click(4, FileModel::Mark);
-        QCOMPARE(t->chosen().size(), 2);
-        click(4, FileModel::Mark);
-        QCOMPARE(t->chosen().size(), 1);
-        click(4, FileModel::Name, Qt::ShiftModifier);
-        QVERIFY(t->chosen().size() >= 2);
+        click(1, FileModel::Name);
+        QCOMPARE(names(), (QStringList{"notes.txt", "prog.bin"}));
+        // The arrows only move, Space toggles.
         t->setFocus();
-        const auto n = t->chosen().size();
+        QTest::keyClick(t, Qt::Key_Down);
+        QCOMPARE(names(), (QStringList{"notes.txt", "prog.bin"}));
         QTest::keyClick(t, Qt::Key_Space);
+        QCOMPARE(names(), (QStringList{"mon.asm", "notes.txt", "prog.bin"}));
+        // Beside the files, and the context menu's button.
+        QTest::mouseClick(t->viewport(), Qt::LeftButton, {}, QPoint(50, t->viewport()->height() - 5));
+        QTest::mouseClick(t->viewport(), Qt::RightButton, {}, t->visualRect(t->model()->index(3, 1)).center());
+        QCOMPARE(names(), (QStringList{"mon.asm", "notes.txt", "prog.bin"}));
+        page->selectNone();
+        QVERIFY(names().isEmpty());
+        // A range leaves the others, too.
+        click(4, FileModel::Name);
+        QCOMPARE(names(), QStringList{"prog.bin"});
+        click(0, FileModel::Name);
+        QCOMPARE(names(), (QStringList{"bad.asm", "prog.bin"}));
+        click(2, FileModel::Name, Qt::ShiftModifier);
+        QCOMPARE(names(), (QStringList{"bad.asm", "hello.bas", "mon.asm", "prog.bin"}));
+        page->selectAll();
+        QCOMPARE(names().size(), 5);
         settle();
-        QCOMPARE(t->chosen().size(), n - 1);
     }
 
     void swapAndAnEditedFile() {

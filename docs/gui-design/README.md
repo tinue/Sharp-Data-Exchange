@@ -7,7 +7,8 @@ only so far the Settings dialog and Put · Get's transfer states. The GUI is bui
 [Specification.md](Specification.md) holds the decisions (D1, D2, …) and wins where the two
 differ. This text follows them; the screenshots and the sources (2026-12-19, with D25 to D30) still show:
 
-- the key bar always, and a click that toggles a file (D1, D9)
+- the key bar always (D1)
+- file names on the conversions (D32)
 - "Replace existing files" switched on (D10)
 - no run address for any tape (D18), and "Add header" for the PC-1401 and PC-1421 (D19)
 - `cp …` as the command of "Copy unchanged" (D17)
@@ -62,8 +63,8 @@ side), the folder from a drop-down of recent folders. A target folder has the ch
 rules**: files are stored as the pocket computer saves them, and the command uses `host:<folder>:`.
 Picking the folder named in `host.ce1600f` or `host.ce140f` ticks it; a floppy image always uses
 these rules (D26). The source has no such checkbox: its files are read by content (D28). The
-**converter** between them shows only what fits the files selected in the source. Click selects one
-file, Shift-click a range, Cmd/Ctrl-click or the checkbox adds one (D9).
+**converter** between them shows only what fits the files selected in the source. A click toggles
+a file and leaves the others selected, Shift-click adds a range (D9).
 
 **Swap** (button on the converter's frame, Ctrl+U) exchanges source and target and clears the
 selection. A host-drive target becomes a plain source folder; the new target gets the checkbox

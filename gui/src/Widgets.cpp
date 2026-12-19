@@ -55,10 +55,10 @@ void Panel::paintEvent(QPaintEvent*) {
     p.drawText(t, Qt::AlignCenter, title());
 }
 
-OfferCard::OfferCard(const QString& title, const QString& about, const QString& result, QWidget* parent)
-    : QRadioButton(title, parent), about_(about), result_(result) {
+OfferCard::OfferCard(const QString& title, const QString& about, QWidget* parent)
+    : QRadioButton(title, parent), about_(about) {
     setAttribute(Qt::WA_LayoutUsesWidgetRect);   // macOS: no overlap with the next card
-    setAccessibleDescription(about + ", " + result);
+    setAccessibleDescription(about);
     setToolTip(about);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 }
@@ -85,16 +85,10 @@ void OfferCard::paintEvent(QPaintEvent*) {
         p.drawEllipse(QRectF(14, 12, 6, 6));
     }
     const QRect in = rect().adjusted(32, 5, -10, -5);
-    const QFont small = theme::mono(11);
-    const int w = qMin(QFontMetrics(small).horizontalAdvance(result_) + 2, in.width() / 2);
-    p.setFont(small);
-    p.setPen(c.fg3);
-    p.drawText(QRect(in.right() - w, in.top(), w, 16), Qt::AlignRight | Qt::AlignVCenter,
-               QFontMetrics(small).elidedText(result_, Qt::ElideMiddle, w));
     const QFont bold = theme::body(13, QFont::Bold);
     p.setFont(bold);
     p.setPen(c.fg);
-    p.drawText(QRect(in.left(), in.top(), in.width() - w - 8, 16), Qt::AlignLeft | Qt::AlignVCenter, text());
+    p.drawText(QRect(in.left(), in.top(), in.width(), 16), Qt::AlignLeft | Qt::AlignVCenter, text());
     const QFont f = theme::body(12);
     p.setFont(f);
     p.setPen(c.fg2);

@@ -54,7 +54,6 @@ private slots:
         const File listing = file("a.bas", "10 PRINT 1\n", "pc1500");
         const File text = file("t.txt", "Hello\n");
         QCOMPARE(names({listing}), (QStringList{"tokenize", "tape", "tape-image", "bare-lines", "copy"}));
-        QCOMPARE(offers({listing})[0].result, QString(".bbas"));
         QCOMPARE(offers({listing})[0].title, QString("Tokenize"));
         QCOMPARE(names({listing, text}), QStringList{"copy"});
         QCOMPARE(names({}), QStringList{});

@@ -55,9 +55,11 @@ Build order: 1. move the shared layer out of `sde`, whose behaviour stays the sa
 folders; 3. floppy images and host drives; 4. Put · Get. No GUI is published before step 4. The changes
 to `sde`'s behaviour (D5, D17, D19) are made separately, after step 1.
 
-### D9. File selection follows the platform (was O7)
+### D9. A click toggles a file (was O7)
 
-Click selects one file, Shift-click a range, Cmd/Ctrl-click adds one; the checkboxes stay. The key bar
+A click anywhere on a file, or Space, toggles it and leaves the others selected; Shift-click adds a range.
+Changed by the user on 2026-12-19; before, a click selected one file only. Info and Rename are for the file clicked
+last, Delete for all selected, and it asks when there are several. The key bar
 shows only with Norton Commander keys on. Every action is in the menu bar, file actions also in a
 context menu.
 
@@ -183,7 +185,8 @@ and the checkbox are disabled with the reason. The source has no such checkbox: 
 ### D32. Every name in the target can be changed, and an 8.3 name is proposed
 
 The name of a planned file is edited in the target list: by its pencil, a double-click or Rename. It belongs to the source
-file and the conversion; empty brings the usual name back. Files that are there are renamed the same way. Where a drive
+file and the conversion; empty brings the usual name back. Files that are there are not part of the plan: they have no
+pencil, and only Rename, with its dialog, changes them at once. The conversions show no name. Where a drive
 needs an 8.3 name, the library proposes one (`CHANGER1360.tap` becomes `CHANGER1.BIN`, a second one `CHANGER2.BIN`);
 `sde` still refuses and asks for a name. The command shown has the name at the end of its target.
 

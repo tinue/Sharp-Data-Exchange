@@ -31,7 +31,7 @@ private:
 class OfferCard : public QRadioButton {
     Q_OBJECT
 public:
-    OfferCard(const QString& title, const QString& about, const QString& result, QWidget* parent = nullptr);
+    OfferCard(const QString& title, const QString& about, QWidget* parent = nullptr);
     QSize sizeHint() const override { return {240, 42}; }
     QSize minimumSizeHint() const override { return {160, 42}; }
 
@@ -40,7 +40,7 @@ protected:
     bool hitButton(const QPoint& p) const override { return rect().contains(p); }
 
 private:
-    QString about_, result_;
+    QString about_;
 };
 
 // Up to three faceplates side by side, each with its name when there are several.

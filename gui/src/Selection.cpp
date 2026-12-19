@@ -19,18 +19,6 @@ QJsonObject offerOf(const File& f, const QString& conversion) {
     return {};
 }
 
-// What a conversion's file is called, without the part it shares with the input.
-QString resultOf(const File& f, const QJsonObject& offer) {
-    const QJsonArray w = offer["writes"].toArray();
-    if (w.isEmpty()) return "same name";   // a copy
-    if (w.size() != 1) return QString("%1 files").arg(w.size());
-    const QString name = w[0]["name"].toString();
-    const QString stem = QFileInfo(f.name).completeBaseName();
-    if (name == f.name) return "same name";
-    if (name.startsWith(stem) && name.size() > stem.size()) return name.mid(stem.size());
-    return name;
-}
-
 }  // namespace
 
 QList<Device> File::devices() const {
@@ -89,7 +77,7 @@ QList<Offer> offers(const QList<File>& files) {
     if (files.isEmpty()) return result;
     for (const QJsonValue& v : files.first().examined["offers"].toArray()) {
         const QString conversion = v["conversion"].toString();
-        Offer o{conversion, library::text(v["title"]), library::text(v["about"]), {}, {}};
+        Offer o{conversion, library::text(v["title"]), library::text(v["about"]), {}};
         bool all = true;
         for (const File& f : files) {
             const QJsonObject offer = offerOf(f, conversion);
@@ -97,16 +85,13 @@ QList<Offer> offers(const QList<File>& files) {
                 all = false;
                 break;
             }
-            const QString r = resultOf(f, offer);
             const QJsonArray w = offer["writes"].toArray();
             const QString what = conversion == "copy" ? f.kind()
                                : w.size() == 1        ? library::sentence(w[0]["what"])
                                                       : QString("Files from the tape");
             if (&f == &files.first()) {
-                o.result = r;
                 o.what = what;
             } else {
-                if (o.result != r) o.result = "per file";
                 if (o.what != what) o.what = QString("%1 files").arg(files.size());
             }
         }

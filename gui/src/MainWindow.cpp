@@ -102,6 +102,7 @@ void MainWindow::buildActions() {
     // Ctrl+A in the file list is Qt's own; the menu works from everywhere.
     QAction* all = edit->addAction("Select &All Source Files");
     connect(all, &QAction::triggered, convert_, &ConvertPage::selectAll);
+    add(edit, "Select &No Source Files", &ConvertPage::selectNone, {QKeySequence("Ctrl+Shift+A")});
     add(edit, "Copy &Command", &ConvertPage::copyCommand, {QKeySequence("Ctrl+Shift+C")});
 
     QMenu* view = menuBar()->addMenu("&View");

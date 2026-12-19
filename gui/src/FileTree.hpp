@@ -77,8 +77,9 @@ public:
     QList<FileRow> chosen() const;        // the selected files that exist
     void choose(const QStringList& names);
     void setResults(const QList<Result>& results);
-    // The name of the current target row is edited in place, planned or existing.
-    void editName();
+    // The name of the current target row is edited in place, if it is planned.
+    bool editName();
+    const FileRow* current() const;       // the row clicked last, if it is a file that exists
     bool finishEditing();                 // true if a name was being edited
     static QRect pencil(const QRect& nameCell);
     int fileCount() const { return int(files_.size()); }
@@ -90,6 +91,7 @@ signals:
     void nameEdited(const FileRow& row, const QString& name);
 
 protected:
+    void mousePressEvent(QMouseEvent* e) override;
     void mouseReleaseEvent(QMouseEvent* e) override;
     void closeEditor(QWidget* editor, QAbstractItemDelegate::EndEditHint hint) override;
     QItemSelectionModel::SelectionFlags selectionCommand(const QModelIndex& i, const QEvent* e) const override;

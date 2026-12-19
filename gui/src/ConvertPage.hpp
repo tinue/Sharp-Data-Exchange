@@ -51,6 +51,7 @@ public slots:
     void rename();
     void remove();
     void selectAll();
+    void selectNone();
     void showPlan(bool on);
 
 signals:
@@ -98,6 +99,7 @@ private:
     void showButton();
     void showCounts();
     selection::Choice choice() const;
+    std::optional<FileRow> oneFile() const;
     QString nameKey(const QString& input) const;
     void nameEdited(const FileRow& row, const QString& name);
     void renameFile(FileTree* tree, const FileRow& file, const QString& name);

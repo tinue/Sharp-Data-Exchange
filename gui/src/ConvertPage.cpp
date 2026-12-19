@@ -424,7 +424,7 @@ void ConvertPage::showRules() {
     const int n = target_->unreadable();
     QString warn = target_->trouble();
     if (!warn.isEmpty()) warn += '.';
-    else if (n) warn = plural(n, "file has a name", "files have names") + " the pocket computer can’t read (not 8.3). Double-click " + (n == 1 ? "the" : "a") + " name to change it.";
+    else if (n) warn = plural(n, "file has a name", "files have names") + " the pocket computer can’t read (not 8.3). File, Rename gives " + (n == 1 ? "it" : "them") + " another.";
     warning_->setText(warn);
     warning_->setVisible(!warn.isEmpty());
 }
@@ -598,7 +598,7 @@ void ConvertPage::showChoices() {
         if (offers[i].conversion == conversion_) on = i;
     for (int i = 0; i < offers.size(); ++i) {
         const selection::Offer& o = offers[i];
-        auto* card = new OfferCard(o.title, o.about, o.result);
+        auto* card = new OfferCard(o.title, o.about);
         card->setProperty("conversion", o.conversion);
         card->setProperty("what", o.what);
         cards_->addWidget(card);
@@ -973,14 +973,22 @@ void ConvertPage::showPlan(bool on) { plan_->setVisible(on); }
 FileTree* ConvertPage::active() const { return target_->hasFocus() ? target_ : source_; }
 
 void ConvertPage::selectAll() { source_->selectAll(); }
+void ConvertPage::selectNone() { source_->clearSelection(); }
+
+// Info and Rename are for one file: the one clicked last, whatever else is selected.
+std::optional<FileRow> ConvertPage::oneFile() const {
+    if (const FileRow* r = active()->current()) return *r;
+    const QList<FileRow> f = active()->chosen();
+    return f.size() == 1 ? std::optional(f[0]) : std::nullopt;
+}
 
 void ConvertPage::info() {
-    const QList<FileRow> f = active()->chosen();
-    if (f.size() != 1) return;
+    const auto f = oneFile();
+    if (!f) return;
     library::Log log;
-    const QJsonObject x = library::examine({{"input", f[0].path}, {"brief", true}}, nullptr, &log);
-    const File file{f[0].name, f[0].path, x};
-    QStringList t{f[0].path, QString(), file.kind(), FileTree::sizeText(f[0].size)};
+    const QJsonObject x = library::examine({{"input", f->path}, {"brief", true}}, nullptr, &log);
+    const File file{f->name, f->path, x};
+    QStringList t{f->path, QString(), file.kind(), FileTree::sizeText(f->size)};
     QStringList fits;
     for (const auto& d : file.devices()) fits.append(d.name);
     if (!fits.isEmpty()) t.append("Fits " + fits.join(", "));
@@ -989,7 +997,7 @@ void ConvertPage::info() {
     if (!x["run"].isNull() && x.contains("run")) t.append("Run address &" + selection::formatAddress(quint32(x["run"].toDouble())));
     const QJsonValue problem = x["ok"].toBool() ? x["problem"] : x["error"];
     if (problem.isObject()) t.append(library::sentence(problem));
-    QMessageBox box(QMessageBox::NoIcon, f[0].name, f[0].name, QMessageBox::Ok, this);
+    QMessageBox box(QMessageBox::NoIcon, f->name, f->name, QMessageBox::Ok, this);
     box.setInformativeText(t.join('\n').trimmed());
     if (!log.lines.isEmpty()) box.setDetailedText(log.lines.join('\n'));
     box.exec();
@@ -1001,10 +1009,6 @@ QString ConvertPage::nameKey(const QString& input) const {
 }
 
 void ConvertPage::nameEdited(const FileRow& row, const QString& name) {
-    if (row.input.isEmpty()) {
-        if (!name.isEmpty() && name != row.name) renameFile(target_, row, name);
-        return;
-    }
     // Empty: the usual or proposed name again.
     const QString key = nameKey(row.input);
     if (name.isEmpty()) names_.remove(key);
@@ -1018,15 +1022,13 @@ void ConvertPage::nameEdited(const FileRow& row, const QString& name) {
 
 void ConvertPage::rename() {
     FileTree* tree = active();
-    if (tree == target_) {
-        target_->editName();
-        return;
-    }
-    const QList<FileRow> f = tree->chosen();
-    if (f.size() != 1) return;
+    if (tree == target_ && target_->editName()) return;
+    const auto f = oneFile();
+    if (!f) return;
     bool ok = false;
-    const QString name = QInputDialog::getText(this, "Rename", "New name of " + f[0].name, QLineEdit::Normal, f[0].name, &ok).trimmed();
-    if (ok && !name.isEmpty() && name != f[0].name) renameFile(tree, f[0], name);
+    const QString name = QInputDialog::getText(this, "Rename", "New name of " + f->name, QLineEdit::Normal,
+                                               f->unreadable ? f->proposal : f->name, &ok).trimmed();
+    if (ok && !name.isEmpty() && name != f->name) renameFile(tree, *f, name);
 }
 
 void ConvertPage::renameFile(FileTree* tree, const FileRow& file, const QString& name) {
@@ -1076,6 +1078,18 @@ void ConvertPage::remove() {
         if (!failed.isEmpty()) QMessageBox::warning(this, "Delete", "Not deleted: " + failed.join(", "));
         else emit status(plural(files.size(), "file", "files") + " deleted from " + tree->place().shown());
         return;
+    }
+    // Files stay selected until they are clicked again: not all may be in sight.
+    if (files.size() > 1) {
+        QStringList names;
+        for (const FileRow& f : files.first(qMin(files.size(), qsizetype(10)))) names.append(f.name);
+        if (files.size() > names.size()) names.append("…");
+        QMessageBox ask(QMessageBox::Question, "Delete", "Move " + plural(files.size(), "file", "files") + " to the trash?", QMessageBox::Cancel, this);
+        ask.setInformativeText(names.join('\n'));
+        QPushButton* yes = ask.addButton("Move to Trash", QMessageBox::DestructiveRole);
+        ask.setDefaultButton(QMessageBox::Cancel);
+        ask.exec();
+        if (ask.clickedButton() != yes) return;
     }
     for (const FileRow& f : files)
         if (!QFile::moveToTrash(f.path)) failed.append(f.name);
