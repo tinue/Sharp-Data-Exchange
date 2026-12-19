@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sharp-Data-Exchange — Settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&amp;family=Barlow+Condensed:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#7d8288}
+.c16{font-family:"Archivo","Helvetica Neue",Arial,sans-serif;font-size:13px;color:#161616;-webkit-font-smoothing:antialiased}
+.c16 *{box-sizing:border-box}
+.mono{font-family:"IBM Plex Mono",Menlo,Consolas,monospace}
+.gb{position:relative;background:#dcdfe2;border:1px solid #9a9ea3;border-radius:6px;padding:18px 12px 10px}
+.gbt{position:absolute;top:-9px;left:10px;padding:0 6px;background:#bcc1c6;font-weight:700;font-size:12px;letter-spacing:.1em;text-transform:uppercase;line-height:16px}
+.le{background:#eef0f2;border:1px solid #9a9ea3;border-radius:4px;color:#161616;padding:4px 8px;font:500 13px "Archivo",sans-serif;height:28px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 12px;border-radius:5px;border:1px solid #7f848a;background:linear-gradient(180deg,#e8eaec,#c6c9cc);color:#161616;font:600 12px "Archivo",sans-serif;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;text-decoration:none}
+.btn.primary{border-color:#9e4a22;background:linear-gradient(180deg,#e0784a,#c85e30);color:#151210;font-weight:700}
+.btn.dark{border-color:#000;background:linear-gradient(180deg,#2a2622,#151210);color:#f4f2ee}
+.k{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:22px;padding:0 6px;border-radius:5px;font:700 12px "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.k.blk{background:linear-gradient(180deg,#2c2723,#151210);color:#f4f2ee;border:1px solid #000}
+.k.gry{background:linear-gradient(180deg,#a7a9ac,#94969a);color:#101010;border:1px solid #686a6d}
+.k.org{background:linear-gradient(180deg,#e0784a,#d4683a);color:#151210;border:1px solid #8a3e18}
+.lcd{background:#a6b19e;color:#202818;border:4px solid #80858a;border-radius:6px;font-family:"IBM Plex Mono",Menlo,monospace}
+.hdr{display:grid;gap:8px;padding:4px 8px;background:#443a31;color:#ecebe7;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.tb a,.tb button{display:flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:5px;border:0;background:none;color:#ecebe7;font:600 12px "Archivo",sans-serif;letter-spacing:.08em;text-transform:uppercase;text-decoration:none;cursor:pointer}
+.tb .on{background:rgba(212,104,58,.22);border-bottom:2px solid #d4683a;border-radius:5px 5px 0 0}
+.dot{width:8px;height:8px;border-radius:99px;display:inline-block}
+</style>
+</helmet>
+<div class="c16" style="min-height: 900px; background: #7d8288; display: flex; flex-direction: column">
+<div style="display: flex; align-items: center; gap: 18px; height: 26px; padding: 0 16px; background: #e6e7e9; border-bottom: 1px solid #9a9ea3; font-size: 13px">
+<svg width="13" height="15" viewBox="0 0 13 15" aria-hidden="true"><rect x="1" y="1" width="11" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"></rect><rect x="3.5" y="3.5" width="6" height="3" rx=".5" fill="currentColor"></rect></svg>
+<strong style="font-weight: 700">Sharp-Data-Exchange</strong><span>File</span><span>Edit</span><span>View</span><span>Transfer</span><span>Window</span><span>Help</span>
+<span style="margin-left: auto; color: #2b2f33">On macOS Qt puts the menu bar here; on Windows and Linux it sits in the window</span>
+</div>
+<div style="flex-grow: 1; display: flex; justify-content: center; align-items: flex-start; padding: 28px 24px 32px">
+<div role="dialog" aria-label="Settings" style="width: 100%; max-width: 1120px; border: 1px solid #5c6168; border-radius: 10px; overflow: hidden; background: #bcc1c6; display: flex; flex-direction: column">
+<div style="position: relative; display: flex; align-items: center; height: 30px; padding: 0 12px; background: linear-gradient(180deg, #e4e6e8, #d3d6d9); border-bottom: 1px solid #9a9ea3">
+<span style="display: flex; gap: 8px" aria-hidden="true"><span class="dot" style="width: 12px; height: 12px; background: #ff5f57"></span><span class="dot" style="width: 12px; height: 12px; background: #febc2e"></span><span class="dot" style="width: 12px; height: 12px; background: #28c840"></span></span>
+<span style="position: absolute; left: 0; right: 0; text-align: center; font-size: 13px; font-weight: 600; color: #2b2f33; pointer-events: none">Settings</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; min-height: 700px">
+
+<nav aria-label="Settings pages" style="flex: 0 0 210px; background: #d3d6d9; border-right: 1px solid #9a9ea3; padding: 12px 8px; display: flex; flex-direction: column; gap: 2px">
+<sc-for list="{{pages}}" as="p" hint-placeholder-count="5">
+<button onClick="{{p.pick}}" aria-current="{{p.current}}" style="{{p.style}}">
+<span style="width: 22px; height: 22px; border-radius: 5px; display: flex; align-items: center; justify-content: center; background: {{p.iconBg}}; color: {{p.iconFg}}; font: 700 11px 'Barlow Condensed', sans-serif">{{p.icon}}</span>{{p.label}}</button>
+</sc-for>
+<div style="margin-top: auto; padding: 10px 8px 4px; font-size: 11px; color: #3a3e43; line-height: 1.5">
+<div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px"><span style="padding: 0 6px; border-radius: 3px; background: #443a31; color: #ecebe7; font-size: 10px; font-weight: 700">SDERC</span>in ~/.sderc, shared with sde</div>
+<div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px"><span style="padding: 0 6px; border-radius: 3px; border: 1px solid #d4683a; color: #9e4a22; font-size: 10px; font-weight: 700">PC-1600</span>for one machine only</div>
+<div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px"><span style="padding: 0 6px; border-radius: 3px; border: 1px solid #9a9ea3; color: #3a3e43; font-size: 10px; font-weight: 700">BUILT-IN</span>default, not stored</div>
+<div style="display: flex; align-items: center; gap: 6px"><span style="padding: 0 6px; border-radius: 3px; background: #c3c7cb; color: #2b2f33; font-size: 10px; font-weight: 700">GUI</span>this app only</div>
+</div>
+</nav>
+
+<main style="flex: 1 1 600px; min-width: 0; padding: 18px 20px 14px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap">
+<h1 style="margin: 0; font-size: 20px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase">{{pageTitle}}</h1>
+<span style="font-size: 12px; color: #3a3e43">{{pageHint}}</span>
+</div>
+
+<sc-if value="{{isGeneral}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section class="gb" aria-label="Behaviour" style="display: flex; flex-direction: column; gap: 2px">
+<span class="gbt">Behaviour</span>
+<sc-for list="{{general}}" as="r" hint-placeholder-count="5">
+<div style="display: grid; grid-template-columns: 220px minmax(0, 1fr) 96px 28px; gap: 10px; align-items: center; min-height: 36px; border-bottom: 1px solid #c3c7cb">
+<span>{{r.label}}</span>
+<span style="display: flex; align-items: center; gap: 8px; min-width: 0">
+<sc-if value="{{r.isCheck}}" hint-placeholder-val="{{false}}"><input type="checkbox" checked="{{r.checked}}" aria-label="{{r.label}}" style="accent-color: #d4683a; width: 14px; height: 14px; margin: 0"></sc-if>
+<sc-if value="{{r.isSelect}}" hint-placeholder-val="{{true}}"><select class="le" aria-label="{{r.label}}" style="min-width: 220px"><sc-for list="{{r.opts}}" as="o" hint-placeholder-count="2"><option>{{o}}</option></sc-for></select></sc-if>
+<span style="font-size: 12px; color: #3a3e43; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.note}}</span>
+</span>
+<span style="justify-self: start; padding: 0 6px; border-radius: 3px; font-size: 10px; font-weight: 700; {{r.chipStyle}}">{{r.origin}}</span>
+<sc-if value="{{r.changed}}" hint-placeholder-val="{{false}}"><button class="btn" title="Back to the built-in default" aria-label="{{r.resetLabel}}" style="height: 22px; width: 24px; padding: 0">↺</button></sc-if>
+</div>
+</sc-for>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{isMachines}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; gap: 14px; flex-wrap: wrap; align-items: stretch">
+<section class="gb" aria-label="Order of preference" style="flex: 0 1 360px; display: flex; flex-direction: column; gap: 8px">
+<span class="gbt">Order of preference</span>
+<span style="position: absolute; top: -8px; right: 10px; padding: 0 6px; background: #bcc1c6; font-size: 10px; font-weight: 700"><span style="padding: 0 6px; border-radius: 3px; background: #443a31; color: #ecebe7">SDERC</span></span>
+<p style="margin: 0; font-size: 12px; color: #2b2f33; line-height: 1.45">When a file fits several machines, the first one still possible wins (setting <span class="mono">device</span>). Unticked machines are never picked by themselves.</p>
+<div role="listbox" aria-label="Machines in order" style="border: 1px solid #9a9ea3; background: #eef0f2">
+<sc-for list="{{order}}" as="m" hint-placeholder-count="6">
+<div role="option" aria-selected="{{m.sel}}" style="{{m.style}}">
+<span aria-hidden="true" style="color: #7f848a; font-size: 14px; letter-spacing: -2px">⋮⋮</span>
+<input type="checkbox" checked="{{m.on}}" aria-label="{{m.useLabel}}" style="accent-color: #d4683a; margin: 0">
+<span class="mono" style="width: 18px; color: #3a3e43">{{m.n}}</span>
+<img src="{{m.img}}" alt="" style="width: 54px; height: auto; display: block; border: 1px solid #9a9ea3; border-radius: 2px">
+<span style="font-weight: 600; white-space: nowrap">{{m.name}}</span>
+<span style="margin-left: auto; font-size: 11px; color: #3a3e43">{{m.sub}}</span>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; gap: 6px"><button class="btn" aria-label="Move up">↑ Up</button><button class="btn" aria-label="Move down">↓ Down</button><button class="btn" style="margin-left: auto">Built-in order</button></div>
+</section>
+
+<section class="gb" aria-label="Per machine" style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+<span class="gbt">Per machine</span>
+<div style="border: 1px solid #9a9ea3; background: #eef0f2">
+<div class="hdr" style="grid-template-columns: 74px minmax(110px, 1fr) 168px 58px">
+<span>Machine</span><span>Links</span><span>Serial port</span><span>RTS/CTS</span>
+</div>
+<sc-for list="{{perMachine}}" as="m" hint-placeholder-count="6">
+<div style="display: grid; grid-template-columns: 74px minmax(110px, 1fr) 168px 58px; gap: 8px; align-items: center; padding: 5px 8px; background: {{m.bg}}">
+<span style="font-weight: 600; white-space: nowrap">{{m.name}}</span>
+<span style="display: flex; gap: 4px; flex-wrap: wrap">
+<sc-for list="{{m.links}}" as="l" hint-placeholder-count="2"><span style="padding: 1px 7px; border: 1px solid {{l.border}}; border-radius: 3px; background: {{l.bg}}; color: {{l.fg}}; font-size: 11px; font-weight: 600; white-space: nowrap">{{l.t}}</span></sc-for>
+</span>
+<sc-if value="{{m.hasPort}}" hint-placeholder-val="{{true}}"><select class="le mono" aria-label="{{m.portLabel}}" style="font-size: 11px; height: 26px; padding: 2px 6px; border-color: {{m.portBorder}}"><option>{{m.port}}</option><option>automatic</option></select></sc-if>
+<sc-if value="{{m.noPort}}" hint-placeholder-val="{{false}}"><span style="font-size: 12px; color: #3a3e43">— (tape only)</span></sc-if>
+<span>
+<sc-if value="{{m.hasFlow}}" hint-placeholder-val="{{false}}"><input type="checkbox" checked aria-label="{{m.flowLabel}}" style="accent-color: #d4683a; margin: 0"></sc-if>
+<sc-if value="{{m.noFlow}}" hint-placeholder-val="{{true}}"><span style="font-size: 12px; color: #7f848a">—</span></sc-if>
+</span>
+</div>
+</sc-for>
+</div>
+<p style="margin: 0; font-size: 12px; color: #2b2f33; line-height: 1.45">Ports and links set here are stored for one machine (<span class="mono">pc1600.port</span>, <span class="mono">pc1600.link</span>); an orange edge marks them. A port assigned to a machine tells which machine is connected.</p>
+<button class="btn" style="align-self: flex-start">Edit links of the selected machine…</button>
+</section>
+</div>
+
+<section class="gb" aria-label="Detection" style="display: flex; flex-direction: column; gap: 8px">
+<span class="gbt">Detection</span>
+<span style="position: absolute; top: -8px; right: 10px; padding: 0 6px; background: #bcc1c6; font-size: 10px; font-weight: 700"><span style="padding: 0 6px; border-radius: 3px; border: 1px solid #9a9ea3; color: #3a3e43">BUILT-IN</span></span>
+<div style="display: flex; gap: 18px; flex-wrap: wrap; align-items: center">
+<span style="color: #2b2f33">Clues that rule machines out:</span>
+<label style="display: flex; gap: 6px; align-items: center"><input type="checkbox" checked style="accent-color: #d4683a; margin: 0"> Keywords</label>
+<label style="display: flex; gap: 6px; align-items: center"><input type="checkbox" checked style="accent-color: #d4683a; margin: 0"> Characters</label>
+<label style="display: flex; gap: 6px; align-items: center"><input type="checkbox" checked style="accent-color: #d4683a; margin: 0"> Structure</label>
+<label style="display: flex; gap: 6px; align-items: center"><input type="checkbox" checked style="accent-color: #d4683a; margin: 0"> Ports</label>
+<label style="display: flex; gap: 6px; align-items: center" title="A guess from the bytes; off by default"><input type="checkbox" style="accent-color: #d4683a; margin: 0"> CPU of bare machine code</label>
+<label style="display: flex; gap: 6px; align-items: center; margin-left: auto"><input type="checkbox" checked style="accent-color: #d4683a; margin: 0"> Trust the extension first</label>
+</div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{isLinks}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section class="gb" aria-label="Serial ports" style="display: flex; flex-direction: column; gap: 8px">
+<span class="gbt">Serial ports plugged in</span>
+<div style="border: 1px solid #9a9ea3; background: #eef0f2">
+<div class="hdr" style="grid-template-columns: minmax(0, 1fr) 200px 140px"><span>Port</span><span>Belongs to</span><span>State</span></div>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 200px 140px; gap: 8px; align-items: center; padding: 5px 8px">
+<span class="mono">cu.usbserial-FTD4RJIR</span><select class="le" style="height: 26px; border-color: #d4683a"><option>PC-1600</option><option>any machine</option></select><span style="display: flex; align-items: center; gap: 6px; color: #2f5e24; font-weight: 600"><span class="dot" style="background: #3d6b2f"></span>Plugged in</span>
+</div>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 200px 140px; gap: 8px; align-items: center; padding: 5px 8px; background: #e4e7ea">
+<span class="mono">cu.usbserial-D30IUOSH</span><select class="le" style="height: 26px; border-color: #d4683a"><option>PC-1500</option><option>any machine</option></select><span style="display: flex; align-items: center; gap: 6px; color: #3a3e43"><span class="dot" style="background: #9a9ea3"></span>Not plugged in</span>
+</div>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 200px 140px; gap: 8px; align-items: center; padding: 5px 8px">
+<span class="mono">cu.usbserial-1420</span><select class="le" style="height: 26px"><option>SharpManager</option></select><span style="display: flex; align-items: center; gap: 6px; color: #2f5e24; font-weight: 600"><span class="dot" style="background: #3d6b2f"></span>Plugged in</span>
+</div>
+</div>
+</section>
+<div style="display: flex; gap: 14px; flex-wrap: wrap">
+<section class="gb" aria-label="Audio" style="flex: 1 1 380px; display: grid; grid-template-columns: 90px minmax(0, 1fr) auto; gap: 8px 10px; align-items: center">
+<span class="gbt">Audio</span>
+<span>Output</span><select class="le"><option>CalDigit Thunderbolt 3 Audio</option><option>Studio Display Speakers (system default)</option></select><button class="btn">Test tone</button>
+<span>Input</span><select class="le"><option>CalDigit Thunderbolt 3 Audio</option><option>MacBook Pro Microphone (system default)</option></select>
+<span style="display: flex; align-items: center; gap: 6px; font-size: 11px; color: #3a3e43"><span style="width: 70px; height: 8px; border: 1px solid #7f848a; border-radius: 2px; background: linear-gradient(90deg, #3d6b2f 0 46%, #eef0f2 46%)"></span>−18 dBFS</span>
+<span></span><span style="grid-column: 2 / 4; font-size: 12px; color: #2b2f33">Set the input’s volume to its maximum in the system’s sound settings; the level is measured on each tape’s lead-in.</span>
+</section>
+<section class="gb" aria-label="Calc-U-1600 emulator" style="flex: 1 1 300px; display: flex; flex-direction: column; gap: 8px">
+<span class="gbt">Calc-U-1600 emulator</span>
+<label style="display: flex; flex-direction: column; gap: 4px; color: #2b2f33">Socket folder <span style="display: flex; gap: 6px"><input class="le mono" value="~/Calc-U-1600" style="flex-grow: 1; min-width: 0"><button class="btn" style="padding: 0 8px">…</button></span></label>
+<span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #3a3e43"><span class="dot" style="background: #9a9ea3"></span>No socket found: the emulator is not running</span>
+</section>
+</div>
+<section class="gb" aria-label="SharpManager" style="display: flex; flex-direction: column; gap: 8px">
+<span class="gbt">SharpManager <span style="padding: 0 5px; border: 1px solid #8f2a22; border-radius: 3px; font-size: 10px; letter-spacing: .06em; color: #8f2a22">V2 PREVIEW</span></span>
+<div style="display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px 10px; align-items: center">
+<span>Interface</span><span class="mono" style="font-size: 12px">Arduino Nano on cu.usbserial-1420</span>
+<span>Drive folder for Put · Get</span><span style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap"><select class="le" style="min-width: 260px"><option>Temporary (in the system’s temp folder)</option><option>Choose a folder…</option></select><span style="font-size: 12px; color: #3a3e43">Emptied after each transfer; left-overs are removed at the next start.</span></span>
+</div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{isFolders}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section class="gb" aria-label="Host drives" style="display: grid; grid-template-columns: 230px minmax(0, 1fr) 96px; gap: 10px; align-items: center">
+<span class="gbt">Host drives</span>
+<span>CE-1600F · PC-1600</span><span style="display: flex; gap: 6px"><input class="le mono" value="~/pc1600/s3" style="flex-grow: 1; min-width: 0"><button class="btn" style="padding: 0 8px">…</button></span><span style="justify-self: start; padding: 0 6px; border-radius: 3px; background: #443a31; color: #ecebe7; font-size: 10px; font-weight: 700">SDERC</span>
+<span>CE-140F · PC-1403, PC-1360</span><span style="display: flex; gap: 6px"><input class="le mono" placeholder="Not set: the current folder" style="flex-grow: 1; min-width: 0"><button class="btn" style="padding: 0 8px">…</button></span><span style="justify-self: start; padding: 0 6px; border-radius: 3px; border: 1px solid #9a9ea3; color: #3a3e43; font-size: 10px; font-weight: 700">BUILT-IN</span>
+<span></span><span style="grid-column: 2 / 4; font-size: 12px; color: #2b2f33; line-height: 1.45">Choosing one of these folders as a target ticks “Host drive rules” in Convert, and <span class="mono">host:</span> alone stands for it in <span class="mono">sde</span>.</span>
+</section>
+<section class="gb" aria-label="Recent folders" style="display: flex; flex-direction: column; gap: 8px">
+<span class="gbt">Recent folders</span>
+<span style="position: absolute; top: -8px; right: 10px; padding: 0 6px; background: #bcc1c6; font-size: 10px; font-weight: 700"><span style="padding: 0 6px; border-radius: 3px; background: #c3c7cb; color: #2b2f33">GUI</span></span>
+<div class="mono" style="border: 1px solid #9a9ea3; background: #eef0f2">
+<div style="padding: 5px 8px">~/sharp/progs</div><div style="padding: 5px 8px; background: #e4e7ea">~/sharp/out</div><div style="padding: 5px 8px">~/pc1600/s3</div><div style="padding: 5px 8px; background: #e4e7ea">~/Calc-U-1403/Progs.floppy.yaml</div>
+</div>
+<div style="display: flex; gap: 6px"><span style="font-size: 12px; color: #3a3e43; align-self: center">Keep the last</span><select class="le" style="width: 70px"><option>10</option><option>20</option></select><button class="btn" style="margin-left: auto">Clear list</button></div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{isKeys}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section class="gb" aria-label="Shortcuts" style="display: flex; flex-direction: column; gap: 10px">
+<span class="gbt">Shortcuts</span>
+<span style="position: absolute; top: -8px; right: 10px; padding: 0 6px; background: #bcc1c6; font-size: 10px; font-weight: 700"><span style="padding: 0 6px; border-radius: 3px; background: #c3c7cb; color: #2b2f33">GUI</span></span>
+<label style="display: flex; gap: 8px; align-items: flex-start"><input type="radio" name="keys" checked style="accent-color: #d4683a; margin: 3px 0 0"><span><strong style="font-weight: 600">The platform’s own</strong><br><span style="font-size: 12px; color: #2b2f33">⌘C, ⌘V, ⌫ to delete, ⌘, for Settings on macOS; Ctrl and Del on Windows and Linux.</span></span></label>
+<label style="display: flex; gap: 8px; align-items: flex-start"><input type="radio" name="keys" style="accent-color: #d4683a; margin: 3px 0 0"><span><strong style="font-weight: 600">Norton Commander keys</strong><br><span style="font-size: 12px; color: #2b2f33">Adds the key bar under the panels:</span></span></label>
+<div style="display: flex; gap: 4px 12px; flex-wrap: wrap; padding: 8px 10px; margin-left: 22px; border: 1px dashed #9a9ea3; border-radius: 4px; opacity: .7">
+<span style="display: flex; gap: 6px; align-items: center"><span class="k gry">Space</span>Select</span><span style="display: flex; gap: 6px; align-items: center"><span class="k gry">F3</span>Info</span><span style="display: flex; gap: 6px; align-items: center"><span class="k org">F5</span>Convert</span><span style="display: flex; gap: 6px; align-items: center"><span class="k gry">Ctrl U</span>Swap</span><span style="display: flex; gap: 6px; align-items: center"><span class="k gry">F6</span>Rename</span><span style="display: flex; gap: 6px; align-items: center"><span class="k blk">F8</span>Delete</span><span style="display: flex; gap: 6px; align-items: center"><span class="k gry">Tab</span>Source / target</span><span style="display: flex; gap: 6px; align-items: center"><span class="k gry">F9</span>Settings</span>
+</div>
+</section>
+</div>
+</sc-if>
+
+<div style="margin-top: auto; display: flex; gap: 8px; align-items: center; padding-top: 12px; border-top: 1px solid #9a9ea3; flex-wrap: wrap">
+<span style="font-size: 12px; color: #3a3e43">~/.sderc is shared with the sde command line; a value set there shows up here.</span>
+<button class="btn" style="margin-left: auto">Restore defaults</button>
+<button class="btn">Cancel</button>
+<button class="btn primary">OK</button>
+</div>
+</main>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+constructor(props) { super(props); this.state = { page: 'machines', sel: 'PC-1600' }; }
+renderVals() {
+const page = this.state.page;
+const B = '../images/';
+const IMG = { 'PC-1600': B + 'pc1600.webp', 'PC-1500': B + 'pc1500.webp', 'PC-1403': B + 'pc1403.webp', 'PC-1360': B + 'pc1360.webp', 'PC-1401': B + 'pc1401.webp', 'PC-1421': B + 'pc1421.webp' };
+const P = [
+['general', 'General', 'G', 'How the window behaves'],
+['machines', 'Machines', 'M', 'Which machine a file is for, and how each is reached'],
+['links', 'Links and devices', 'L', 'Ports, audio, emulator and SharpManager'],
+['folders', 'Folders', 'F', 'Host drives and recent folders'],
+['keys', 'Keyboard', 'K', 'Shortcuts']
+];
+const pages = P.map(([id, label, icon]) => {
+const on = page === id;
+return { label, icon, current: on ? 'page' : 'false', pick: () => this.setState({ page: id }),
+iconBg: on ? '#d4683a' : '#a7abb0', iconFg: on ? '#151210' : '#161616',
+style: 'display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 8px; border: 0; border-radius: 5px; text-align: left; cursor: pointer; font: ' + (on ? '700' : '500') + ' 13px Archivo, sans-serif; color: #161616; background: ' + (on ? '#bcc1c6' : 'transparent') + '; box-shadow: ' + (on ? 'inset 3px 0 0 #d4683a' : 'none') };
+});
+const cur = P.find((p) => p[0] === page);
+
+const chip = (o) => o === 'SDERC' ? 'background: #443a31; color: #ecebe7' : o === 'GUI' ? 'background: #c3c7cb; color: #2b2f33' : o === 'BUILT-IN' ? 'border: 1px solid #9a9ea3; color: #3a3e43' : 'border: 1px solid #d4683a; color: #9e4a22';
+const G = [
+{ label: 'Appearance', isSelect: true, opts: ['Follow the system', 'Light', 'Dark'], note: 'Light and dark follow the system’s setting', origin: 'GUI', changed: false },
+{ label: 'When a target file exists', isSelect: true, opts: ['Ask', 'Keep both (rename the new one)', 'Replace'], note: '', origin: 'GUI', changed: false },
+{ label: 'Confirm before Delete', isCheck: true, checked: false, note: 'Off: deleted files go to the Trash', origin: 'GUI', changed: true },
+{ label: 'At start, open', isSelect: true, opts: ['The folders of the last session', 'Home folder on both sides'], note: '', origin: 'GUI', changed: false },
+{ label: 'Listings are written with', isSelect: true, opts: ['LF line ends', 'CR LF line ends'], note: 'For BASIC listings and disassembly', origin: 'BUILT-IN', changed: false }
+];
+const general = G.map((r) => ({ ...r, isCheck: !!r.isCheck, isSelect: !!r.isSelect, resetLabel: 'Reset ' + r.label, opts: r.opts || [], checked: !!r.checked, chipStyle: chip(r.origin) }));
+
+const O = [
+['PC-1600', true, 'serial, emulator, tape'],
+['PC-1500', true, 'serial (CE-158), tape'],
+['PC-1403', true, 'SharpManager, tape'],
+['PC-1360', true, 'tape'],
+['PC-1401', true, 'SharpManager, tape · also PC-1402'],
+['PC-1421', false, 'tape']
+];
+const order = O.map(([name, on, sub], i) => {
+const sel = this.state.sel === name;
+return { name, on, sub, useLabel: 'Use ' + name, n: String(i + 1) + '.', img: IMG[name], sel: sel ? 'true' : 'false',
+style: 'display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: grab; border-bottom: 1px solid #d3d6d9; opacity: ' + (on ? '1' : '.55') + '; background: ' + (sel ? '#f3d9c9' : (i % 2 ? '#e4e7ea' : 'transparent')) + '; box-shadow: ' + (sel ? 'inset 3px 0 0 #d4683a' : 'none') };
+});
+const lk = (t, own) => ({ t, border: own ? '#d4683a' : '#9a9ea3', bg: own ? '#f3d9c9' : '#e4e7ea', fg: '#161616' });
+const M = [
+{ name: 'PC-1600', links: [lk('Serial', 1), lk('Calc-U-1600', 1), lk('Tape', 1)], port: 'cu.usbserial-FTD4RJIR', own: true, flow: true },
+{ name: 'PC-1500', links: [lk('Serial (CE-158)'), lk('Tape')], port: 'cu.usbserial-D30IUOSH', own: true, flow: true },
+{ name: 'PC-1403', links: [lk('SharpManager'), lk('Tape')], port: 'automatic', own: false, flow: false },
+{ name: 'PC-1360', links: [lk('Tape')], port: '', own: false, flow: false },
+{ name: 'PC-1401', links: [lk('SharpManager'), lk('Tape')], port: 'automatic', own: false, flow: false },
+{ name: 'PC-1421', links: [lk('Tape')], port: '', own: false, flow: false }
+];
+const perMachine = M.map((m, i) => ({ ...m, portLabel: 'Serial port of ' + m.name, flowLabel: 'RTS/CTS for ' + m.name, hasPort: !!m.port, noPort: !m.port, hasFlow: m.flow, noFlow: !m.flow,
+portBorder: m.own ? '#d4683a' : '#7f848a', bg: this.state.sel === m.name ? '#f3d9c9' : (i % 2 ? '#e4e7ea' : 'transparent') }));
+
+return {
+pages, pageTitle: cur[1], pageHint: cur[3],
+isGeneral: page === 'general', isMachines: page === 'machines', isLinks: page === 'links', isFolders: page === 'folders', isKeys: page === 'keys',
+general, order, perMachine
+};
+}
+}
+</script>
+</body>
+</html>

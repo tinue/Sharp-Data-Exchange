@@ -11,210 +11,275 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&amp;family=Barlow+Condensed:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
 <style>
-body{margin:0;background:#1c1916}
-.c16{font-family:"Archivo","Helvetica Neue",Arial,sans-serif;color:#ecebe7;background:#1c1916;background-image:repeating-linear-gradient(0deg,rgba(255,255,255,.018) 0 1px,rgba(0,0,0,.08) 1px 2px,transparent 2px 3px);-webkit-font-smoothing:antialiased}
+body{margin:0;background:#0b0a09}
+.c16{font-family:"Archivo","Helvetica Neue",Arial,sans-serif;font-size:13px;color:#ecebe7;-webkit-font-smoothing:antialiased}
 .c16 *{box-sizing:border-box}
-.c16 a{color:#f0936a}.c16 a:hover{color:#ffb08a}
 .mono{font-family:"IBM Plex Mono",Menlo,Consolas,monospace}
-.hdr{background:#443a31;background-image:linear-gradient(180deg,rgba(255,255,255,.05),rgba(0,0,0,.12));border-bottom:3px solid #5c5249;color:#ecebe7}
-.nav a{color:#ecebe7!important;text-decoration:none;padding:9px 14px;border-radius:6px;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
-.nav a.on{background:rgba(212,104,58,.16);box-shadow:inset 0 -2px 0 #d4683a}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:10px 18px;border-radius:7px;border:0;font:700 13px "Archivo",sans-serif;letter-spacing:.08em;text-transform:uppercase;text-decoration:none!important;cursor:pointer}
-.btn.primary{background:linear-gradient(180deg,#e0784a,#c85e30);color:#151210!important;box-shadow:0 1px 0 #7a3a1a,0 2px 4px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.3)}
-.btn.dark{background:linear-gradient(180deg,#2a2622,#151210);color:#f4f2ee!important;box-shadow:0 1px 0 #000,0 2px 4px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.08)}
-.btn.grey{background:linear-gradient(180deg,#c6c8ca,#a7a9ac);color:#101010!important;box-shadow:0 1px 0 #686a6d,0 2px 3px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.5)}
-.k{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:26px;padding:0 8px;border-radius:6px;font:700 13px "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
-.k.blk{background:linear-gradient(180deg,#2c2723,#151210);color:#f4f2ee;box-shadow:0 1px 0 #000,0 1px 2px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.1)}
-.k.gry{background:linear-gradient(180deg,#a7a9ac,#94969a);color:#101010;box-shadow:0 1px 0 #686a6d,0 1px 2px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.45)}
-.k.org{background:linear-gradient(180deg,#e0784a,#d4683a);color:#151210;box-shadow:0 1px 0 #8a3e18,0 1px 2px rgba(0,0,0,.3)}
-.panel{background:#2a2521;border:1px solid #4f463d;border-radius:10px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 1px 2px rgba(0,0,0,.12)}
-.lcd{background:linear-gradient(180deg,#a6b19e,#9ca895);color:#202818;border:6px solid #80858a;border-radius:10px;box-shadow:inset 0 2px 6px rgba(0,0,0,.25),0 0 0 1px #5e6268;font-family:"IBM Plex Mono",Menlo,monospace}
-.eyebrow{margin:0;font-weight:600;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#e8846a}
-.h2{margin:0;font-weight:700;font-size:15px;letter-spacing:.08em;text-transform:uppercase}
-.field{background:#36302a;border:1px solid #4f463d;border-radius:6px;color:#ecebe7;padding:8px 10px;font:500 13px "Archivo",sans-serif;min-height:36px}
+.gb{position:relative;background:#2a2521;border:1px solid #4f463d;border-radius:6px;padding:18px 12px 10px}
+.gbt{position:absolute;top:-9px;left:10px;padding:0 6px;background:#1c1916;font-weight:700;font-size:12px;letter-spacing:.1em;text-transform:uppercase;line-height:16px}
+.le{background:#36302a;border:1px solid #4f463d;border-radius:4px;color:#ecebe7;padding:4px 8px;font:500 13px "Archivo",sans-serif;height:28px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 12px;border-radius:5px;border:1px solid #5c5249;background:linear-gradient(180deg,#4d453e,#38312b);color:#ecebe7;font:600 12px "Archivo",sans-serif;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;text-decoration:none}
+.btn.primary{border-color:#f0a070;background:linear-gradient(180deg,#e0784a,#c85e30);color:#151210;font-weight:700}
+.btn.dark{border-color:#000;background:linear-gradient(180deg,#2a2622,#151210);color:#f4f2ee}
+.k{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:22px;padding:0 6px;border-radius:5px;font:700 12px "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.k.blk{background:linear-gradient(180deg,#2c2723,#151210);color:#f4f2ee;border:1px solid #000}
+.k.gry{background:linear-gradient(180deg,#a7a9ac,#94969a);color:#101010;border:1px solid #686a6d}
+.k.org{background:linear-gradient(180deg,#e0784a,#d4683a);color:#151210;border:1px solid #8a3e18}
+.lcd{background:#a6b19e;color:#202818;border:4px solid #80858a;border-radius:6px;font-family:"IBM Plex Mono",Menlo,monospace}
+.hdr{display:grid;gap:8px;padding:4px 8px;background:#443a31;color:#ecebe7;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.tb a,.tb button{display:flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:5px;border:0;background:none;color:#ecebe7;font:600 12px "Archivo",sans-serif;letter-spacing:.08em;text-transform:uppercase;text-decoration:none;cursor:pointer}
+.tb .on{background:rgba(212,104,58,.22);border-bottom:2px solid #d4683a;border-radius:5px 5px 0 0}
+.dot{width:8px;height:8px;border-radius:99px;display:inline-block}
 </style>
 </helmet>
-<div class="c16" style="min-height: 880px; display: flex; flex-direction: column">
-
-<header class="hdr" style="display: flex; align-items: center; gap: 12px 28px; padding: 10px 20px; flex-wrap: wrap">
-<div style="display: flex; flex-direction: column; line-height: 1">
-<span style="font-weight: 700; font-size: 18px; letter-spacing: .04em; text-transform: uppercase">Sharp-Data-<span style="color: #e0784a">Exchange</span></span>
-<span style="font-size: 10px; letter-spacing: .22em; text-transform: uppercase; color: #c9c2b8; margin-top: 5px">Programs to and from pocket computers</span>
+<div class="c16" style="min-height: 860px; background: #0b0a09; display: flex; flex-direction: column">
+<div style="display: flex; align-items: center; gap: 18px; height: 26px; padding: 0 16px; background: #26221f; border-bottom: 1px solid #4f463d; font-size: 13px">
+<svg width="13" height="15" viewBox="0 0 13 15" aria-hidden="true"><rect x="1" y="1" width="11" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"></rect><rect x="3.5" y="3.5" width="6" height="3" rx=".5" fill="currentColor"></rect></svg>
+<strong style="font-weight: 700">Sharp-Data-Exchange</strong><span>File</span><span>Edit</span><span>View</span><span>Transfer</span><span>Window</span><span>Help</span>
+<span style="margin-left: auto; color: #d6d0c6">On macOS Qt puts the menu bar here; on Windows and Linux it sits in the window</span>
 </div>
-<nav class="nav" aria-label="Mode" style="display: flex; gap: 2px">
-<a href="convert-dark.dc.html">Convert</a>
-<a class="on" href="put-get-dark.dc.html">Put · Get</a>
-</nav>
-<div style="flex-grow: 1"></div>
-<div role="group" aria-label="Direction" style="display: flex; background: #2b2622; border: 1px solid #5c5249; border-radius: 8px; padding: 3px">
-<button onClick="{{setPut}}" style="{{putTab}}">Put — send</button>
-<button onClick="{{setGet}}" style="{{getTab}}">Get — receive</button>
+<div style="flex-grow: 1; margin: 18px 24px 24px; border: 1px solid #000000; border-radius: 10px; overflow: hidden; background: #1c1916; display: flex; flex-direction: column">
+<div style="position: relative; display: flex; align-items: center; height: 30px; padding: 0 12px; background: linear-gradient(180deg, #3a332d, #2f2924); border-bottom: 1px solid #4f463d">
+<span style="display: flex; gap: 8px" aria-hidden="true"><span class="dot" style="width: 12px; height: 12px; background: #ff5f57"></span><span class="dot" style="width: 12px; height: 12px; background: #febc2e"></span><span class="dot" style="width: 12px; height: 12px; background: #28c840"></span></span>
+<span style="position: absolute; left: 0; right: 0; text-align: center; font-size: 13px; font-weight: 600; color: #d6d0c6; pointer-events: none">Sharp-Data-Exchange — {{modeTitle}}</span>
 </div>
-</header>
-
-<main style="display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; flex-grow: 1">
+<div class="tb" role="toolbar" aria-label="Mode" style="display: flex; align-items: center; gap: 4px; padding: 6px 10px; background: #443a31; border-bottom: 2px solid #5c5249">
+<a href="convert-dark.dc.html"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="1.5" y="3" width="5" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"></rect><rect x="11.5" y="3" width="5" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"></rect><path d="M7.5 9h3M9 7.5L10.5 9 9 10.5" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg>Convert</a>
+<button class="{{putOn}}" onClick="{{setPut}}"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="9" width="14" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"></rect><path d="M9 1.5v6M6.5 5L9 7.5 11.5 5" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg>Put</button>
+<button class="{{getOn}}" onClick="{{setGet}}"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="9" width="14" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"></rect><path d="M9 7.5v-6M6.5 4L9 1.5 11.5 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg>Get</button>
+<span style="width: 1px; height: 28px; background: #5c5249; margin: 0 8px"></span>
+<span style="margin-left: auto; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #c9c2b8">Sharp-Data-Exchange 1.2 · Qt 6</span>
+</div>
+<main style="display: flex; flex-direction: column; gap: 16px; padding: 18px 14px 14px; flex-grow: 1">
 <div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: stretch">
 
-<section class="panel" aria-label="{{fileTitle}}" style="flex: 1 1 320px; min-width: 0; padding: 16px; display: flex; flex-direction: column; gap: 14px; border-top: 3px solid #443a31">
-<div style="display: flex; justify-content: space-between; align-items: center">
-<h2 class="h2">{{fileTitle}}</h2>
-<p class="eyebrow">This computer</p>
-</div>
+<section class="gb" aria-label="{{fileTitle}}" style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+<span class="gbt">{{fileTitle}}</span>
 <sc-if value="{{isPut}}" hint-placeholder-val="{{true}}">
-<div style="display: flex; flex-direction: column; gap: 14px">
-<div style="border: 1px dashed #5c5249; border-radius: 10px; padding: 16px; display: flex; gap: 14px; align-items: center; background: #231f1c">
-<svg width="40" height="48" viewBox="0 0 40 48" aria-hidden="true"><path d="M4 3h22l10 10v32H4z" fill="#36302a" stroke="#443a31" stroke-width="1.5"></path><path d="M26 3v10h10" fill="none" stroke="#443a31" stroke-width="1.5"></path><path d="M10 24h20M10 30h16M10 36h18" stroke="#d4683a" stroke-width="1.5"></path></svg>
-<div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
-<span class="mono" style="font-size: 16px; font-weight: 600">globe.bas</span>
-<span style="font-size: 13px; color: #b3aca1">~/sharp/progs</span>
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="border: 1px dashed #5c5249; border-radius: 4px; padding: 12px; display: flex; gap: 12px; align-items: center; background: #231f1c">
+<svg width="34" height="42" viewBox="0 0 40 48" aria-hidden="true"><path d="M4 3h22l10 10v32H4z" fill="#36302a" stroke="#443a31" stroke-width="1.5"></path><path d="M26 3v10h10" fill="none" stroke="#443a31" stroke-width="1.5"></path><path d="M10 24h20M10 30h16M10 36h18" stroke="#d4683a" stroke-width="1.5"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 3px; min-width: 0">
+<span class="mono" style="font-size: 15px; font-weight: 600">{{fileName}}</span>
+<span style="font-size: 12px; color: #b3aca1">~/sharp/progs · drop a file here</span>
 </div>
 </div>
-<dl style="margin: 0; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px 12px; font-size: 14px">
-<dt style="color: #b3aca1">Holds</dt><dd style="margin: 0">BASIC listing, 24 lines (10–240)</dd>
-<dt style="color: #b3aca1">Fits</dt><dd style="margin: 0">PC-1600 only</dd>
-<dt style="color: #b3aca1">Sent as</dt><dd style="margin: 0">Tokenized, PC-1600 header · 1,104 bytes</dd>
-</dl>
-<div style="display: flex; gap: 8px; flex-wrap: wrap">
-<button class="btn grey" style="min-height: 40px; font-size: 12px">Choose file…</button>
-<button class="btn grey" style="min-height: 40px; font-size: 12px">Recent ▾</button>
+<div style="display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 6px 10px">
+<span style="color: #b3aca1">Holds</span><span>{{fileHolds}}</span>
+<span style="color: #b3aca1">Fits</span><span>{{fileFits}}</span>
+<span style="color: #b3aca1">Sent as</span><span>{{fileSent}}</span>
 </div>
-<p style="margin: 0; font-size: 13px; color: #d6d0c6; line-height: 1.5">Drop a listing, a tokenized program, machine code, a tape image, a cassette WAV or an .asm source.</p>
+<div style="display: flex; gap: 6px">
+<button class="btn">Choose file…</button>
+<select class="le" aria-label="Recent files"><option>Recent</option><option>lander.bbas</option><option>passes.asm</option></select>
+</div>
+<p style="margin: 0; font-size: 12px; color: #d6d0c6; line-height: 1.45">A listing, a tokenized program, machine code, a tape image, a cassette WAV or an .asm source.</p>
 </div>
 </sc-if>
 <sc-if value="{{isGet}}" hint-placeholder-val="{{false}}">
-<div style="display: flex; flex-direction: column; gap: 14px">
-<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #d6d0c6">Folder
-<input class="field mono" value="~/sharp/progs"></label>
-<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #d6d0c6">File name
-<input class="field mono" placeholder="from the header, e.g. LANDER.bas"></label>
-<fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px">
-<legend style="color: #d6d0c6; margin-bottom: 6px; font-size: 13px">Write a program as</legend>
-<label style="display: flex; gap: 8px; align-items: center"><input type="radio" name="fmt" checked style="accent-color: #d4683a; width: 16px; height: 16px"> Listing you can edit (.bas)</label>
-<label style="display: flex; gap: 8px; align-items: center"><input type="radio" name="fmt" style="accent-color: #d4683a; width: 16px; height: 16px"> As received, with header (.bbas)</label>
-<label style="display: flex; gap: 8px; align-items: center"><input type="radio" name="fmt" style="accent-color: #d4683a; width: 16px; height: 16px"> Cassette recording (.wav)</label>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 6px 10px; align-items: center">
+<label for="g-folder" style="color: #d6d0c6">Folder</label>
+<div style="display: flex; gap: 6px"><input id="g-folder" class="le mono" value="~/sharp/progs" style="flex-grow: 1; min-width: 0"><button class="btn" aria-label="Browse" style="padding: 0 8px">…</button></div>
+<label for="g-name" style="color: #d6d0c6">File name</label>
+<input id="g-name" class="le mono" placeholder="from the header, e.g. LANDER.bas">
+</div>
+<fieldset style="border: 1px solid #4f463d; border-radius: 4px; margin: 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px">
+<legend style="padding: 0 4px; font-size: 12px; color: #d6d0c6">Write a program as</legend>
+<label style="display: flex; gap: 8px; align-items: center"><input type="radio" name="fmt" checked style="accent-color: #d4683a; margin: 0"> Listing you can edit (.bas)</label>
+<label style="display: flex; gap: 8px; align-items: center"><input type="radio" name="fmt" style="accent-color: #d4683a; margin: 0"> As received, with header (.bbas)</label>
+<label style="display: flex; gap: 8px; align-items: center"><input type="radio" name="fmt" style="accent-color: #d4683a; margin: 0"> Cassette recording (.wav)</label>
 </fieldset>
-<p style="margin: 0; font-size: 13px; color: #d6d0c6; line-height: 1.5">Machine code is always kept with its header (.bin), so it can be sent back unchanged.</p>
+<p style="margin: 0; font-size: 12px; color: #d6d0c6; line-height: 1.45">Machine code is always kept with its header (.bin), so it can be sent back unchanged.</p>
 </div>
 </sc-if>
 </section>
 
-<section class="panel" aria-label="Channel" style="flex: 1.2 1 380px; min-width: 0; padding: 16px; display: flex; flex-direction: column; gap: 12px; border-top: 3px solid #5c5249">
-<div style="display: flex; justify-content: space-between; align-items: center">
-<h2 class="h2">Channel</h2>
-<span style="font-size: 12px; color: #b3aca1">First available link is picked</span>
+<section class="gb" aria-label="Channel" style="flex: 1.2 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<span class="gbt">Channel</span>
+<div aria-hidden="true" style="display: flex; align-items: center; gap: 8px">
+<span class="dot" style="background: #443a31"></span>
+<span style="flex: 1; border-top: 2px dashed #5c5249"></span>
+<span class="k org">{{arrow}}</span>
+<span style="flex: 1; border-top: 2px dashed #5c5249"></span>
+<span class="dot" style="background: #d4683a"></span>
 </div>
-<div aria-hidden="true" style="display: flex; align-items: center; gap: 8px; padding: 2px 0">
-<span style="width: 10px; height: 10px; border-radius: 99px; background: #443a31"></span>
-<svg width="100%" height="14" viewBox="0 0 300 14" preserveAspectRatio="none" style="flex: 1"><line x1="0" y1="7" x2="300" y2="7" stroke="#5c5249" stroke-width="2" stroke-dasharray="6 6"></line></svg>
-<span class="k org" style="min-width: 30px">{{arrow}}</span>
-<svg width="100%" height="14" viewBox="0 0 300 14" preserveAspectRatio="none" style="flex: 1"><line x1="0" y1="7" x2="300" y2="7" stroke="#5c5249" stroke-width="2" stroke-dasharray="6 6"></line></svg>
-<span style="width: 10px; height: 10px; border-radius: 99px; background: #d4683a"></span>
-</div>
-<div role="radiogroup" aria-label="Link" style="display: flex; flex-direction: column; gap: 8px">
+<div role="radiogroup" aria-label="Link" style="display: flex; flex-direction: column; gap: 4px">
 <sc-for list="{{links}}" as="l" hint-placeholder-count="3">
 <button role="radio" aria-checked="{{l.on}}" onClick="{{l.pick}}" style="{{l.style}}">
-<span style="width: 18px; height: 18px; border-radius: 99px; border: 2px solid {{l.ring}}; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px; background: #36302a"><span style="width: 8px; height: 8px; border-radius: 99px; background: {{l.dotFill}}"></span></span>
-<span style="display: flex; flex-direction: column; gap: 4px; min-width: 0; flex-grow: 1">
-<span style="display: flex; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase">{{l.name}}<span style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: {{l.statusColor}}"><span style="width: 7px; height: 7px; border-radius: 99px; background: {{l.statusColor}}"></span>{{l.status}}</span></span>
+<span style="width: 14px; height: 14px; border-radius: 99px; border: 1px solid {{l.ring}}; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px; background: #36302a"><span style="width: 6px; height: 6px; border-radius: 99px; background: {{l.dotFill}}"></span></span>
+<span style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex-grow: 1">
+<span style="display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 700"><span style="display: flex; align-items: center; gap: 6px">{{l.name}}<sc-if value="{{l.hasBadge}}" hint-placeholder-val="{{false}}"><span style="padding: 0 6px; border: 1px solid #e8846a; border-radius: 3px; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #e8846a">{{l.badge}}</span></sc-if></span><span style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: {{l.statusColor}}"><span class="dot" style="background: {{l.statusColor}}"></span>{{l.status}}</span></span>
 <span class="mono" style="font-size: 12px; color: #d6d0c6">{{l.detail}}</span>
 <span style="font-size: 12px; color: #d6d0c6">{{l.sub}}</span>
 </span>
 </button>
 </sc-for>
 </div>
-<div style="display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; padding-top: 2px">
+<div style="min-height: 30px; display: flex; align-items: center">
+<sc-if value="{{isSerial}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: center">
 <label style="display: flex; align-items: center; gap: 6px; color: #d6d0c6">Port
-<select class="field mono" style="min-height: 32px; padding: 5px 8px; font-size: 12px"><option>cu.usbserial-FTD4RJIR</option><option>cu.usbserial-D30IUOSH</option></select></label>
-<label style="display: flex; align-items: center; gap: 6px"><input type="checkbox" checked style="accent-color: #d4683a; width: 16px; height: 16px"> RTS/CTS handshake</label>
+<select class="le mono" style="font-size: 12px"><option>cu.usbserial-FTD4RJIR</option><option>cu.usbserial-D30IUOSH</option></select></label>
+<label style="display: flex; align-items: center; gap: 6px"><input type="checkbox" checked style="accent-color: #d4683a; margin: 0"> RTS/CTS handshake</label>
+</div>
+</sc-if>
+<sc-if value="{{isEmu}}" hint-placeholder-val="{{false}}">
+<label style="display: flex; align-items: center; gap: 6px; color: #d6d0c6">Socket folder <input class="le mono" value="~/Calc-U-1600" style="font-size: 12px"></label>
+</sc-if>
+<sc-if value="{{isAudio}}" hint-placeholder-val="{{false}}">
+<label style="display: flex; align-items: center; gap: 6px; color: #d6d0c6">Device <select class="le" style="font-size: 12px"><option>CalDigit Thunderbolt 3 Audio</option><option>Studio Display Speakers</option></select></label>
+</sc-if>
+<sc-if value="{{isSM}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center">
+<div role="group" aria-label="SharpManager mode" style="display: flex">
+<sc-for list="{{smTabs}}" as="t" hint-placeholder-count="3">
+<button onClick="{{t.pick}}" aria-pressed="{{t.pressed}}" disabled="{{t.off}}" title="{{t.tip}}" style="{{t.style}}">{{t.label}}</button>
+</sc-for>
+</div>
+<sc-if value="{{smFloppy}}" hint-placeholder-val="{{true}}">
+<span title="The folder SharpManager serves as drive X: during this transfer. Change it in Settings ▸ SharpManager." style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #b3aca1">Uses a temporary drive folder, emptied after Stop <button class="btn" style="height: 24px; padding: 0 8px; font-size: 11px">Settings…</button></span>
+</sc-if>
+</div>
+</sc-if>
 </div>
 </section>
 
-<section class="panel" aria-label="Pocket computer" style="flex: 1 1 320px; min-width: 0; padding: 16px; display: flex; flex-direction: column; gap: 12px; border-top: 3px solid #d4683a">
-<div style="display: flex; justify-content: space-between; align-items: center">
-<h2 class="h2">Pocket computer</h2>
-</div>
-<img src="../images/pc1600.webp" alt="PC-1600 faceplate" style="width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid #5c5249; box-shadow: 0 4px 14px rgba(0,0,0,.22)">
-<select class="field" aria-label="Pocket computer" style="font-weight: 700; font-size: 14px; min-height: 44px">
-<option>PC-1600</option><option>PC-1500 / PC-1500A</option><option>PC-1403 / PC-1403H</option><option>PC-1360 / PC-1365</option><option>PC-1401 / PC-1402</option><option>PC-1421</option><option>Calc-U-1600 emulator (PC-1600)</option><option>Calc-U-1600 emulator (PC-1500)</option>
+<section class="gb" aria-label="Pocket computer" style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 10px; border-color: #b9744f">
+<span class="gbt" style="color: #e8846a">Pocket computer</span>
+<img src="{{machImg}}" alt="{{machAlt}}" style="width: 100%; height: auto; display: block; border: 1px solid #5c5249; border-radius: 4px">
+<select class="le" aria-label="Pocket computer" style="font-weight: 700">
+<sc-for list="{{machOpts}}" as="o" hint-placeholder-count="6"><option>{{o}}</option></sc-for>
 </select>
-<div style="display: flex; flex-direction: column; gap: 6px; font-size: 13px">
-<span style="align-self: flex-start; padding: 2px 8px; border-radius: 999px; background: #4a2e20; color: #f0936a; font-size: 12px; font-weight: 600">{{foundFrom}}</span>
-<span style="color: #d6d0c6">{{modelNote}}</span>
-</div>
+<span style="align-self: flex-start; padding: 1px 8px; border: 1px solid #d4683a; border-radius: 4px; background: #4a2e20; color: #f0936a; font-size: 12px; font-weight: 600">{{foundFrom}}</span>
+<span style="color: #d6d0c6; font-size: 12px">{{modelNote}}</span>
 </section>
 </div>
 
 <div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: stretch">
-<section class="panel" aria-label="On the PC-1600" style="flex: 1 1 520px; min-width: 0; padding: 16px; display: flex; flex-direction: column; gap: 12px">
-<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap">
-<h2 class="h2">On the PC-1600</h2>
-<label style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #d6d0c6"><input type="checkbox" checked style="accent-color: #d4683a; width: 16px; height: 16px"> Show these steps</label>
-</div>
-<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 14px">
-<li style="display: flex; gap: 10px"><span class="k blk" style="min-width: 26px; height: 24px; flex-shrink: 0">1</span><span style="padding-top: 2px">Connect the USB/UART cable to the 15-pin serial port.</span></li>
-<li style="display: flex; gap: 10px"><span class="k blk" style="min-width: 26px; height: 24px; flex-shrink: 0">2</span>
-<span style="display: flex; flex-direction: column; gap: 8px; flex-grow: 1; min-width: 0"><span style="padding-top: 2px">Set up the port (after each power-on):</span>
-<span class="lcd" style="display: block; white-space: pre; overflow-x: auto; padding: 10px 14px; border-width: 5px; font-size: 13px; line-height: 1.6">SETCOM "COM1:",9600,8,N,1,N,N
-INIT "COM1:",1024
-OUTSTAT "COM1:"
-RCVSTAT "COM1:",28,0
-SNDSTAT "COM1:",24,0</span></span></li>
-<li style="display: flex; gap: 10px"><span class="k blk" style="min-width: 26px; height: 24px; flex-shrink: 0">3</span><span style="padding-top: 2px">{{step3}} <code class="mono" style="background: #a6b19e; color: #202818; padding: 1px 6px; border-radius: 4px; border: 1px solid rgba(32,40,24,.18); font-size: 13px">{{cmd}}</code></span></li>
-<li style="display: flex; gap: 10px"><span class="k blk" style="min-width: 26px; height: 24px; flex-shrink: 0">4</span><span style="padding-top: 2px">{{step4}}</span></li>
+<section class="gb" aria-label="{{stepTitle}}" style="flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<span class="gbt">{{stepTitle}}</span>
+<label style="position: absolute; top: -9px; right: 10px; padding: 0 6px; background: #1c1916; display: flex; align-items: center; gap: 6px; font-size: 12px; color: #d6d0c6"><input type="checkbox" checked style="accent-color: #d4683a; margin: 0"> Show these steps</label>
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{stepRows}}" as="s" hint-placeholder-count="4">
+<li style="display: flex; gap: 10px"><span class="k blk" style="min-width: 24px; flex-shrink: 0">{{s.n}}</span>
+<span style="display: flex; flex-direction: column; gap: 6px; flex-grow: 1; min-width: 0"><span style="padding-top: 2px">{{s.t}}<sc-if value="{{s.cmdHere}}" hint-placeholder-val="{{false}}"> <span class="mono" style="padding: 1px 6px; border: 1px solid #80858a; border-radius: 3px; background: #a6b19e; color: #202818">{{s.cmd}}</span></sc-if></span>
+<sc-if value="{{s.block}}" hint-placeholder-val="{{false}}"><span class="lcd" style="display: block; white-space: pre; overflow-x: auto; padding: 8px 12px; font-size: 13px; line-height: 1.55">{{block}}</span></sc-if>
+</span></li>
+</sc-for>
 </ol>
 </section>
 
-<section class="panel" aria-label="Transfer" style="flex: 1 1 440px; min-width: 0; padding: 16px; display: flex; flex-direction: column; gap: 14px">
-<h2 class="h2">Transfer</h2>
-<div class="lcd" style="padding: 10px 14px; border-width: 5px; font-size: 12px; line-height: 1.6; white-space: pre-line; min-height: 72px">{{log}}</div>
-<div style="display: flex; flex-direction: column; gap: 6px">
+<section class="gb" aria-label="Transfer" style="flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<span class="gbt">Transfer</span>
+<div class="lcd" role="log" style="padding: 8px 12px; font-size: 12px; line-height: 1.6; white-space: pre-line; min-height: 70px">{{log}}</div>
+<div style="display: flex; flex-direction: column; gap: 4px">
 <div style="display: flex; justify-content: space-between; font-size: 12px; color: #d6d0c6"><span>{{progressLabel}}</span><span class="mono">{{progressNum}}</span></div>
-<div style="height: 8px; border-radius: 99px; background: #463e36; box-shadow: inset 0 1px 2px rgba(0,0,0,.25); overflow: hidden"><div style="height: 8px; width: {{progressW}}; background: #d4683a"></div></div>
+<div role="progressbar" aria-label="Progress" aria-valuenow="0" style="height: 18px; border: 1px solid #5c5249; border-radius: 4px; background: #36302a; overflow: hidden"><div style="height: 100%; width: {{progressW}}; background: #d4683a"></div></div>
 </div>
-<div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto">
-<button class="btn primary" style="flex: 1 1 200px; min-height: 48px; font-size: 14px">{{primary}}</button>
-<button class="btn grey" style="min-height: 48px">Dry run</button>
-<button class="btn grey" style="min-height: 48px">Show command</button>
+<div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto">
+<button class="btn primary" style="flex: 1 1 200px; height: 36px; font-size: 13px">{{primary}}</button>
+<button class="btn" style="height: 36px">Dry run</button>
+<button class="btn" disabled="{{cmdOff}}" title="{{cmdTip}}" style="height: 36px; opacity: {{cmdOpacity}}">Show command</button>
 </div>
 </section>
 </div>
 </main>
+<div style="display: flex; align-items: center; gap: 16px; height: 26px; padding: 0 6px 0 12px; background: #2f2924; border-top: 1px solid #4f463d; font-size: 12px; color: #d6d0c6">
+<span>{{statusMsg}}</span>
+<span style="margin-left: auto; display: flex; align-items: center; gap: 6px"><span class="dot" style="background: #7fbf6a"></span>Serial: <span class="mono">cu.usbserial-FTD4RJIR</span> → PC-1600</span>
+<span style="width: 1px; height: 14px; background: #4f463d"></span>
+<span style="display: flex; align-items: center; gap: 6px"><span class="dot" style="background: #4f463d"></span>Emulator: not running</span>
+<span style="width: 1px; height: 14px; background: #4f463d"></span>
+<span style="display: flex; align-items: center; gap: 6px"><span class="dot" style="background: #7fbf6a"></span>Audio: CalDigit Thunderbolt 3</span>
+<span style="width: 1px; height: 14px; background: #4f463d"></span>
+<span style="display: flex; align-items: center; gap: 6px"><span class="dot" style="background: #7fbf6a"></span>SharpManager: Arduino Nano <span style="font-size: 10px; font-weight: 700; color: #e8846a">V2</span></span>
+<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M11 4L4 11M11 8L8 11" stroke="#5c5249" stroke-width="1.2"></path></svg>
+</div>
+</div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":880}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":860}}'>
 class Component extends DCLogic {
-constructor(props) { super(props); this.state = { dir: 'put', link: 'serial' }; }
+constructor(props) { super(props); this.state = { dir: 'put', link: 'sharpmgr', sm: 'floppy' }; }
 renderVals() {
 const put = this.state.dir !== 'get';
-const tab = (on) => 'padding: 8px 16px; min-height: 36px; border-radius: 6px; border: 0; font: 600 12px Archivo, sans-serif; letter-spacing: .08em; text-transform: uppercase; background: ' + (on ? 'linear-gradient(180deg, #e0784a, #c85e30)' : 'none') + '; color: ' + (on ? '#151210' : '#ecebe7');
+const link = this.state.link;
+const sm = (!put || this.state.sm !== 'printer') ? this.state.sm : 'floppy';
+const isSM = link === 'sharpmgr';
+const IMG = { 'PC-1600': '../images/pc1600.webp', 'PC-1403': '../images/pc1403.webp' };
+const mach = isSM ? 'PC-1403' : 'PC-1600';
 const L = [
-{ id: 'serial', name: 'Serial cable', status: 'Plugged in', statusColor: '#8fd07a', detail: 'cu.usbserial-FTD4RJIR · 9600 baud', sub: 'Assigned to the PC-1600 · RTS/CTS' },
-{ id: 'emulator', name: 'Calc-U-1600', status: 'Not running', statusColor: '#b3aca1', detail: '~/Calc-U-1600/calcu1600-rs232c.serial', sub: 'Start the emulator with a PC-1600 to use it' },
-{ id: 'audio', name: 'Cassette (audio)', status: 'Available', statusColor: '#8fd07a', detail: put ? 'Output: CalDigit Thunderbolt 3 Audio' : 'Input: CalDigit Thunderbolt 3 Audio', sub: 'Needs the CE-1600P cassette interface' }
+{ id: 'serial', name: 'Serial cable', badge: '', status: 'Plugged in', statusColor: '#8fd07a', detail: 'cu.usbserial-FTD4RJIR · 9600 baud', sub: 'Assigned to the PC-1600 · RTS/CTS' },
+{ id: 'emulator', name: 'Calc-U-1600', badge: '', status: 'Not running', statusColor: '#b3aca1', detail: '~/Calc-U-1600/calcu1600-rs232c.serial', sub: 'Start the emulator with a PC-1600 to use it' },
+{ id: 'audio', name: 'Cassette (audio)', badge: '', status: 'Available', statusColor: '#8fd07a', detail: put ? 'Output: CalDigit Thunderbolt 3 Audio' : 'Input: CalDigit Thunderbolt 3 Audio', sub: 'Needs the CE-1600P cassette interface' },
+{ id: 'sharpmgr', name: 'SharpManager', badge: 'v2 preview', status: 'Connected', statusColor: '#8fd07a', detail: 'Arduino Nano · cu.usbserial-1420', sub: 'Emulates the CE-140F floppy drive and the CE-126P cassette and printer' }
 ];
 const links = L.map((l) => {
-const on = this.state.link === l.id;
-return { ...l, on: on ? 'true' : 'false', pick: () => this.setState({ link: l.id }),
+const on = link === l.id;
+return { ...l, hasBadge: !!l.badge, on: on ? 'true' : 'false', pick: () => this.setState({ link: l.id }),
 ring: on ? '#d4683a' : '#5c5249', dotFill: on ? '#d4683a' : 'transparent',
-style: 'display: flex; gap: 12px; align-items: flex-start; text-align: left; width: 100%; padding: 12px; border-radius: 10px; color: #ecebe7; font-family: Archivo, sans-serif; cursor: pointer; border: 1px solid ' + (on ? '#d4683a' : '#4f463d') + '; background: ' + (on ? '#36302a' : '#231f1c') + '; box-shadow: ' + (on ? '0 0 0 1px #d4683a' : 'none') };
+style: 'display: flex; gap: 10px; align-items: flex-start; text-align: left; width: 100%; padding: 8px 10px; border-radius: 4px; color: #ecebe7; font-family: Archivo, sans-serif; cursor: pointer; border: ' + (on ? '2px solid #d4683a' : '1px solid #4f463d') + '; margin: ' + (on ? '0' : '1px 0') + '; background: ' + (on ? '#36302a' : '#231f1c') };
 });
+const segStyle = (on, off, i, n) => 'height: 26px; padding: 0 10px; border: 1px solid #5c5249; margin-left: ' + (i ? '-1px' : '0') + '; border-radius: ' + (i === 0 ? '4px 0 0 4px' : (i === n - 1 ? '0 4px 4px 0' : '0')) + '; cursor: ' + (off ? 'not-allowed; opacity: .45' : 'pointer') + '; font: ' + (on ? '700' : '500') + ' 12px Archivo, sans-serif; background: ' + (on ? '#d4683a' : 'linear-gradient(180deg, #4d453e, #38312b)') + '; color: ' + (on ? '#151210' : '#ecebe7');
+const SMM = [['floppy', 'Floppy drive (CE-140F)'], ['tape', 'Cassette (CE-126P)'], ['printer', 'Printer (CE-126P)']];
+const smTabs = SMM.map(([id, label], i) => { const off = id === 'printer' && put; return { label, off, tip: off ? 'The printer only receives: use Get' : '', pressed: sm === id ? 'true' : 'false', style: segStyle(sm === id, off, i, 3), pick: () => this.setState({ sm: id }) }; });
+
+// steps, per link, direction and SharpManager mode
+let steps, block = '', cmd = '', primary, log, showBlock = false;
+if (!isSM) {
+if (link === 'audio') {
+steps = put ? ['Connect the audio output to the CE-1600P’s tape input (the EAR plug).', 'Type the load command, then wait:', 'Press Send here: the tape plays.'] : ['Connect the CE-1600P’s MIC plug to the audio input.', 'Press Start listening here first.', 'Start the save on the PC-1600:'];
+cmd = put ? 'CLOAD' : 'CSAVE';
+} else {
+showBlock = true;
+block = 'SETCOM "COM1:",9600,8,N,1,N,N\nINIT "COM1:",1024\nOUTSTAT "COM1:"\nRCVSTAT "COM1:",28,0\nSNDSTAT "COM1:",24,0';
+steps = [link === 'emulator' ? 'Start Calc-U-1600 with the PC-1600 running.' : 'Connect the USB/UART cable to the 15-pin serial port.', 'Set up the port (after each power-on):', put ? 'Type the load command, then wait:' : 'Press Start listening here, then start the save:', put ? 'Press Send here. The bytes go as soon as the PC-1600 raises CTS.' : 'The file is written as soon as the last byte arrives.'];
+cmd = put ? 'LOAD "COM1:"' : 'SAVE "COM1:"';
+}
+primary = put ? 'Send 1,104 bytes' : 'Start listening';
+log = put ? 'globe.bas: BASIC listing → PC-1600 (keywords: CLS, PSET, LLINE) → ' + (link === 'audio' ? 'tape (CE-1600P)' : link) + '\nTokenized: 24 lines, 1,104 bytes with PC-1600 header' : 'Waiting on ' + (link === 'audio' ? 'the audio input' : 'cu.usbserial-FTD4RJIR (PC-1600 (port), 9600 baud)') + '\nThe file is named after the name in its header';
+} else if (sm === 'floppy') {
+steps = ['Connect the Arduino interface to the PC-1403’s 11-pin port.', put ? 'Press Serve drive: HELLO.BAS is placed in a temporary drive folder, as the CE-140F saves it.' : 'Press Serve drive: an empty temporary folder answers as the CE-140F.', put ? 'Load it on the PC-1403:' : 'Save on the PC-1403:', put ? 'Press Stop when it has loaded: the temporary folder is emptied.' : 'Each saved file is moved to the Save to folder and written as a listing; Stop empties the temporary folder.'];
+cmd = put ? 'LOAD "X:HELLO.BAS"' : 'SAVE "X:HELLO.BAS"';
+primary = 'Serve drive X:';
+log = put ? 'hello.bas: BASIC listing → PC-1403 (SharpManager serves CE-140F machines) → floppy drive\nHELLO.BAS, tokenized as SAVE writes it, in the temporary drive folder (removed after Stop)' : 'Drive X: from an empty temporary folder, served by SharpManager\nWaiting for the PC-1403 to save; files go to ~/sharp/progs';
+} else if (sm === 'tape') {
+steps = ['Connect the Arduino interface to the PC-1403’s 11-pin port.', put ? 'Type the load command, then wait:' : 'Press Start listening here first.', put ? 'Press Send here: SharpManager feeds the tape image, no audio cable.' : 'Start the save on the PC-1403:', put ? 'When it has loaded, type RUN.' : 'The file is written as a tape image (.tap) and as a listing.'];
+cmd = put ? 'CLOAD' : 'CSAVE';
+primary = put ? 'Send hello.tap' : 'Start listening';
+log = put ? 'hello.bas: BASIC listing → PC-1403 → tape image hello.tap → SharpManager (CE-126P cassette)' : 'Listening through SharpManager (CE-126P cassette)';
+} else {
+steps = ['Connect the Arduino interface to the PC-1403’s 11-pin port.', 'Press Capture printer here.', 'Print on the PC-1403:', 'The printout appears below and can be saved as text.'];
+cmd = 'LLIST';
+primary = 'Capture printer';
+log = 'Printer CE-126P, served by SharpManager\nWaiting for LPRINT or LLIST';
+}
+const stepRows = steps.map((t, i) => ({ n: String(i + 1), t, block: showBlock && i === 1, cmdHere: (isSM ? (sm === 'tape' && put ? i === 1 : i === 2) : (link === 'audio' ? (put ? i === 1 : i === 2) : i === 2)), cmd }));
+
 return {
 isPut: put, isGet: !put,
 setPut: () => this.setState({ dir: 'put' }), setGet: () => this.setState({ dir: 'get' }),
-putTab: tab(put), getTab: tab(!put),
+putOn: put ? 'on' : '', getOn: put ? '' : 'on', modeTitle: put ? 'Put' : 'Get',
+statusMsg: isSM ? 'SharpManager is a preview: Sharp-Data-Exchange 2 will talk to it' : (put ? 'Ready to send globe.bas to the PC-1600 over ' + (link === 'audio' ? 'tape' : link) : 'Ready to receive from the PC-1600'),
 fileTitle: put ? 'File to send' : 'Save to',
+fileName: isSM ? 'hello.bas' : 'globe.bas',
+fileHolds: isSM ? 'BASIC listing, 3 lines (10–30)' : 'BASIC listing, 24 lines (10–240)',
+fileFits: isSM ? 'PC-1500, PC-1600, PC-1403, PC-1360, PC-1401, PC-1421' : 'PC-1600 only',
+fileSent: isSM ? (sm === 'floppy' ? 'Tokenized, stored as HELLO.BAS (CE-140F)' : 'Tokenized, as a PC-1403 tape image (.tap)') : 'Tokenized, PC-1600 header · 1,104 bytes',
 arrow: put ? '→' : '←',
-links,
-foundFrom: put ? 'Found from keywords: CLS, PSET, LLINE' : 'Found from the port assignment',
-modelNote: put ? 'Only the PC-1600 knows PSET and LLINE, so no other machine fits.' : 'The header of the received file confirms the machine.',
-step3: put ? 'Type the load command, then wait:' : 'Start the save on the pocket computer:',
-cmd: put ? 'LOAD "COM1:"' : 'SAVE "COM1:"',
-step4: put ? 'Press Send here. The bytes go as soon as the PC-1600 raises CTS.' : 'Press Start listening here first: nothing buffers the data.',
-progressLabel: put ? 'Ready — nothing sent yet' : 'Not listening',
-progressNum: put ? '0 / 1,104 bytes' : '—',
+links, isSM, isSerial: link === 'serial', isAudio: link === 'audio', isEmu: link === 'emulator',
+smTabs, smFloppy: isSM && sm === 'floppy',
+machImg: IMG[mach], machAlt: mach + ' faceplate', mach,
+machOpts: isSM ? (sm === 'floppy' ? ['PC-1403', 'PC-1360'] : ['PC-1403', 'PC-1401', 'PC-1421', 'PC-1360']) : ['PC-1600', 'PC-1500 / PC-1500A', 'PC-1403 / PC-1403H', 'PC-1360 / PC-1365', 'PC-1401 / PC-1402', 'PC-1421', 'Calc-U-1600 emulator (PC-1600)', 'Calc-U-1600 emulator (PC-1500)'],
+foundFrom: isSM ? 'SharpManager serves CE-140F and CE-126P machines' : (put ? 'Found from keywords: CLS, PSET, LLINE' : 'Found from the port assignment'),
+modelNote: isSM ? 'hello.bas fits several machines; the setting device picks the PC-1403 among those SharpManager serves.' : (put ? 'Only the PC-1600 knows PSET and LLINE, so no other machine fits.' : 'The header of the received file confirms the machine.'),
+stepTitle: 'On the ' + mach, stepRows, block,
+progressLabel: put ? 'Ready — nothing sent yet' : 'Not started',
+progressNum: put ? (isSM ? '—' : '0 / 1,104 bytes') : '—',
 progressW: '0%',
-log: put ? 'globe.bas: BASIC listing → PC-1600 (keywords: CLS, PSET, LLINE) → serial (RTS/CTS)\nTokenized: 24 lines, 1,104 bytes with PC-1600 header' : 'Waiting on cu.usbserial-FTD4RJIR (PC-1600 (port), 9600 baud)\nThe file is named after the name in its header',
-primary: put ? 'Send 1,104 bytes' : 'Start listening'
+log, primary,
+cmdOff: isSM, cmdOpacity: isSM ? '.5' : '1', cmdTip: isSM ? 'sde cannot use SharpManager yet: planned for Sharp-Data-Exchange 2' : 'The sde command line for this transfer'
 };
 }
 }

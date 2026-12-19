@@ -1,6 +1,6 @@
 # Sharp-Data-Exchange GUI: specification
 
-Status: complete, 2026-12-18. The one place for decisions and open items. [README.md](README.md)
+Status: 2026-12-19, two open items (O19, O20). The one place for decisions and open items. [README.md](README.md)
 describes the screens and follows these decisions; where the two differ, this document wins.
 
 A new question goes under "Open items" and moves up to "Decisions" once it is settled. "(was O…)"
@@ -88,7 +88,8 @@ Norton Commander keys) are stored separately.
 
 ### D14. Every transfer can be cancelled (was O4)
 
-The shared layer reports progress events and takes a cancel signal. Send and Get have a Cancel button. A
+The shared layer reports progress events and takes a cancel signal. Send and Get have a Cancel button. It is
+there to stop a transfer that hangs or is no longer wanted; an orderly end mid-transfer is not needed. A
 cancelled Get writes no file. After a cancelled Send the GUI says that the pocket computer may still be
 waiting or hold an incomplete program, and how to stop it there.
 
@@ -131,6 +132,9 @@ Drawn before programming: Settings (ports, default machine, Norton Commander key
 finished and failed. Described in this document only: file info, errors, first start, empty folder or image, a new
 floppy image, playing and recording a tape.
 
+Drawn on 2026-12-19, light only (dark follows once the design is settled): `screenshots/settings-light.png`,
+`screenshots/put-get-states-light.png`, with their sources.
+
 ### D21. `sde` writes a `.tap` for the PC-1401 family (was O15)
 
 For the PC-1401, PC-1402 and PC-1421, `sde convert` writes a `.tap` from an `.asm` source and from bytes with
@@ -154,6 +158,70 @@ tape images (`.tap`), bare program lines (`.img`), machine code with its header 
 `.ce140f.bin`), and PC-1500 Reserve Area and variables files, which the design does not show. The
 README's table gives examples.
 
+### D25. The window as drawn for Qt
+
+A QMainWindow: the menu bar (at the top of the screen on macOS, in the window on Windows and Linux), a
+mode toolbar with Convert, Put and Get, the central widget and a status bar. The status bar shows the
+current action and the state of each link: serial port and its machine, emulator, audio device,
+SharpManager. Panels are QGroupBoxes with the title on the frame; file lists are QTreeViews with
+checkboxes and a coloured square as each kind's icon. The design draws only what a Qt style sheet can
+draw: flat colours, gradients, borders and radii, no shadows and no texture (`tokens.css`).
+
+### D26. A location is a folder or a floppy image; host drive rules are a checkbox
+
+Source and target each choose Folder or Floppy image. A target folder has the checkbox "Host drive
+rules": files are stored as the pocket computer saves them (8.3 names, tokenized `NAME.BAS`, text with
+CR LF and `1A`), and the command uses `host:<folder>:`. Picking the folder named in `host.ce1600f` or
+`host.ce140f` ticks it; it can be unticked. A floppy image always uses these rules, so the checkbox shows
+ticked and disabled there. For a machine without a drive (PC-1500, PC-1401, PC-1402, PC-1421), Floppy image
+and the checkbox are disabled with the reason. The source has no such checkbox: its files are read by content.
+
+### D27. Names a pocket computer cannot read are marked
+
+With host drive rules on, a file already in the target folder whose name is not 8.3 is marked
+"unreadable", with the reason as its tooltip, a count in the footer and a warning box: the pocket
+computer cannot see it with FILES or LOAD. The same holds for the source while it is served as drive X:
+(D29). This matters most when an existing folder is turned into a host drive.
+
+### D28. Disk-form files in a folder are read by content
+
+A tokenized program with its header, Sharp text (CR LF, `1A`) or machine code with its header in an
+ordinary folder is recognised as such: it can be listed, turned into your computer's text, or stripped
+of its header; onto a host drive it is stored unchanged. Swap turns a host-drive target into a plain
+source folder, and ticks the checkbox for the new target if it is the host-drive folder.
+
+### D29. SharpManager is version 2, mocked in both screens
+
+[SharpManager](https://github.com/codaris/SharpManager) (an Arduino on the 11-pin port, emulating the
+CE-140F and the CE-126P cassette and printer) is to be driven by `sde` and the GUI, which replace its
+Windows app. Until the library supports it, the design shows it marked "v2 preview":
+
+- Put · Get: a fourth channel with the modes Floppy drive (CE-140F), Cassette (CE-126P, a `.tap`) and
+  Printer (Get only). Each channel has its own settings row (a QStackedWidget page). The pocket
+  computer, file and steps follow the channel; "Show command" is disabled.
+- Convert: the method "SharpManager drive". The source folder or floppy image is served as drive X:
+  until Stop; the target is a static PC-1403. Selection is off, since the whole folder is served.
+- The temporary drive folder behind Put and Get through the drive is not shown in the GUI; see the
+  README's note.
+
+### D30. "Convert on the fly" for a served drive
+
+Off by default: files are served byte for byte and files the pocket computer saves are stored as
+written. On: files keep their names but are served in the form the pocket computer loads (listings
+tokenized if they fit the machine, text in the Sharp form), and files it saves are converted back. A
+column "Served as" shows the result per file. Disabled for a floppy image, which already holds the disk
+form.
+
 ## Open items
 
-None.
+### O19. When is a saved file converted back?
+
+With "Convert on the fly" (D30), a file the pocket computer saves is converted back into your
+computer's form. To settle: when (probably once the pocket computer has closed the file), what happens
+if the folder already holds a file of that name, and what happens with a file that does not convert.
+
+### O20. Errors that name `sde`'s options
+
+Many errors of the shared layer tell the user what to type: "give `-f ascii` or `-f binary`", "retry with
+`--no-flowcontrol`". In the GUI these are buttons and fields. To settle before step 2: probably the layer
+also gives such an error a code, and the GUI has its own text for those codes; `sde`'s text stays.

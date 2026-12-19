@@ -1,0 +1,107 @@
+# Build plan
+
+Step 1 of the build order in [Specification.md](Specification.md) (D8): the code the GUI and `sde` share moves out
+of the `sde` crate (D4). `sde` behaves exactly as before: same files, same text, same exit codes.
+
+Status: approved 2026-12-19. Milestones done: none yet.
+
+## The new crate
+
+`crates/sharpdx-io`, between `sharpdx` (no I/O) and its users. The name says the difference; "transfer" is taken by
+the module `sharpdx::transfer`.
+
+```
+sharpdx  <-  sharpdx-io  <-  sde           (arguments, prompts, text)
+                         <-  sharpdx-ffi   (only with its new feature `io`)
+```
+
+- Features `serial` and `audio`, as in `sde` today. cuasm and chrono become dependencies of this crate.
+- It never prints, never reads the keyboard and never exits.
+- The cuasm pin moves from `crates/sde/Cargo.toml` to `crates/sharpdx-io/Cargo.toml`. `release.yaml` (`pins`) and
+  `tools/pin-cuasm.sh` name that file and change in the same commit. No sibling project reads it.
+
+| Goes to `sharpdx-io` | Stays in `sde` |
+|---|---|
+| `serial`, `sender`, `receiver`, `pocket_device`, `audio_in`, `audio_out`, `link`, `location`, `paths`, `asm`, `disk_cmd`, `put_cmd`, `get_cmd`, `wav_cmd` | `main`, `setup`, `verbosity`, `numfmt` |
+| `hints`: the lines to show | `hints`: showing them, waiting for Enter |
+| From `main.rs`: the settings of a computer (`Settings`), the decision chain of `put` and `get`, the order of checks in `convert_file` | From `main.rs`: the argument types, help, usage errors, `config` |
+
+The last row is new against the handover: `main.rs` holds rules as well, and the GUI must not repeat them.
+
+## The interface
+
+**Plan, then run (D5).** Every conversion already computes all its bytes before it writes, so the cut is clean:
+
+- `plan` reads the input and returns data: what the file is, its computer and why, the target path, the kind of
+  result, the bytes, and whether a file there is new, replaced or refused.
+- `run` writes the plan. It checks the target again, because the folder may have changed since.
+- `sde` plans and runs one input after the other, as now: an error in the third file leaves the first two written.
+
+**Events and cancel (D14).** Long calls take one object:
+
+```rust
+pub trait Monitor {
+    fn event(&mut self, e: Event);          // Note, Warning, Diagnostics, Decision, Progress, TapeLock
+    fn ready(&mut self, hints: &[String]);  // before sending: `sde` waits for Enter, the GUI returns at once
+    fn cancelled(&self) -> bool { false }
+}
+```
+
+`sde` turns events into today's text, `Note` only with `-v`. The GUI turns them into the log and the progress bar.
+
+Cancel means stop: end a transfer that hangs, because the pocket computer is not receiving or sending, or because
+the user changed their mind. There is no orderly end in the middle of a file. Each waiting loop checks the flag:
+
+| Place | Today | Change |
+|---|---|---|
+| Serial send with RTS/CTS | retries every 50 ms while the PC-1600 holds CTS off, gives up after 5 s | checked per retry; the unsent rest is dropped, so that closing the port does not wait for it |
+| Serial send, paced | byte by byte | checked per byte |
+| Serial receive | polls every 50 ms | checked per poll |
+| Playing a tape | a loop every 50 ms | checked there, stream stopped |
+| Recording a tape | the callback can already stop it | none |
+
+The audio drivers' error callbacks print from their own thread; they hand the text to the loop instead.
+
+## Milestones
+
+One commit each, tests green before the next.
+
+1. **The guard.** A script runs the old and the new `sde` over the same inputs and compares files, stdout, stderr and
+   exit code: `convert` for every file kind and format, folders, floppy images, host drives, `dir`, `del`, `info`, dry
+   runs, errors, with and without `-v`. `put` and `get` run over a pseudo-terminal. Temporary, outside the repository.
+2. **The move.** The modules go to `sharpdx-io` unchanged, with the pin, `release.yaml`, `pin-cuasm.sh` and the docs
+   that name the paths (`library.md`, `development.md`, `Autodetection-Design.md`).
+3. **Events and cancel.** No printing left in `sharpdx-io`. Tests cancel a send and a receive on the in-memory port.
+4. **Convert as plan and run,** tapes and assembly sources included.
+5. **Drives.** A directory listing as data; storing and deleting as plan and run.
+6. **Put and Get.** The chain from `main.rs`: file, computer, link, port, hints, as one plan.
+7. **The C binding's feature `io`:** plan and run of a conversion, with events and cancel. Enough for step 2.
+
+## The C binding's feature `io`
+
+- Off by default, as `asm`. The header declares the functions always, also as with `asm`.
+- JSON in and out, like `cuasm_assemble`; events through a callback, cancel through a flag that any thread may set.
+  Calls block, so the GUI makes them on a worker thread.
+- **Tested** by `cargo test --workspace --all-features`, already in `release.yaml` and in CI.
+- **Emulators stay clean:** a new check in `release.yaml` fails if `cargo tree -p sharpdx-ffi --features asm` names
+  `serialport`, `cpal` or `chrono`.
+- **Built** for the GUI with `-p sharpdx-ffi --features asm,io`. The release archives keep `--features asm`.
+
+## Checks at the end of step 1
+
+- The guard shows no difference; all tests pass against the local Calc-U-Asm, with all features and with none.
+- Not testable here, so by hand on real hardware: one `put` and one `get` each over a cable with RTS/CTS and over audio.
+
+## After step 1
+
+1. Changes to `sde`, each with `docs/manual.md`: `convert --dry-run` (D5), the `.asm` options (D17), `.tap` instead
+   of `.ce140f.bin` for the PC-1401 family (D19, D21; also `docs/formats.md`).
+2. The GUI: Convert between folders, then floppy images and host drives, then Put · Get (D8).
+3. Settings and the transfer states are drawn (D20), in light only. Dark follows.
+
+## Not checked
+
+- Which conversions work on floppy images, and for the PC-1403, PC-1360, PC-1401 and PC-1421 beyond adding a
+  header and writing a tape. The README's list "Not in `sde` today" rests on trials with PC-1500 and PC-1600 files.
+  Milestone 1 covers part of this.
+- Whether Calc-U-SDK's tests or examples rely on a `.ce140f.bin` for a PC-1401, PC-1402 or PC-1421 (D21).

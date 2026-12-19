@@ -1,17 +1,19 @@
 # Sharp-Data-Exchange GUI design
 
 A design for a desktop GUI around `sde` and the `sharpdx` library, made in Claude Design.
-It has two screens, Convert and Put · Get, each in a light and a dark version. The GUI
-is built with Qt 6 Widgets. The look follows the Calc-U-1600 site (calc-u.org/1600).
+It has two screens, Convert and Put · Get, each in a light and a dark version, and in light
+only so far the Settings dialog and Put · Get's transfer states. The GUI is built with Qt 6 Widgets. The look follows the Calc-U-1600 site (calc-u.org/1600).
 
 [Specification.md](Specification.md) holds the decisions (D1, D2, …) and wins where the two
-differ. This text follows them; the screenshots and the sources are older and still show:
+differ. This text follows them; the screenshots and the sources (2026-12-19, with D25 to D30) still show:
 
 - the key bar always, and a click that toggles a file (D1, D9)
 - "Replace existing files" switched on (D10)
 - no run address for any tape (D18), and "Add header" for the PC-1401 and PC-1421 (D19)
 - `cp …` as the command of "Copy unchanged" (D17)
 - no Cancel button in Put · Get (D14)
+- the line "Uses a temporary drive folder, emptied after Stop" in Put · Get, which the GUI does not
+  show (see SharpManager)
 
 The live canvas, clickable in Play: https://claude.ai/artifact/SdgZtNi6suswjHkqnMrttE
 (private to its owner).
@@ -20,19 +22,25 @@ The live canvas, clickable in Play: https://claude.ai/artifact/SdgZtNi6suswjHkqn
 
 | Path | What it is |
 |---|---|
-| `screenshots/convert-light.png`, `convert-dark.png` | Convert with `lander.bbas` selected, "Make tape", a folder target |
-| `screenshots/put-get-light.png`, `put-get-dark.png` | Put · Get, sending `globe.bas` to a PC-1600 over serial |
+| `screenshots/convert-light.png`, `convert-dark.png` | Convert: `mon.asm` assembled into `~/pc1600/s3` with host drive rules on, `invaders-v2.bas` marked unreadable |
+| `screenshots/convert-sharpmanager-light.png`, `-dark.png` | Convert, SharpManager drive: `~/sharp/progs` served as drive X: with "Convert on the fly", two files saved by the PC-1403 |
+| `screenshots/put-get-light.png`, `put-get-dark.png` | Put · Get: `hello.bas` to a PC-1403 through SharpManager's floppy drive |
+| `screenshots/settings-light.png` | Settings, page Machines: order of preference, links and port per machine, detection |
+| `screenshots/put-get-states-light.png` | Put · Get's Transfer box running, receiving a tape, finished, cancelled, and failed twice |
 | `source/*.dc.html` | The screens as Claude Design components. Markup, and the behaviour as plain JavaScript in the `class Component` script at the end of each file. They need the Design runtime (`support.js`, not included) to render; read them as a specification |
 | `tokens.css` | Colours (light and dark), fonts, buttons, keycaps, the LCD panel |
 | `images/pc*.webp` | Faceplates, 900 px wide, made from Calc-U's faceplates (`calc-u-1403/faceplate/`, `calc-u-1600/frontends/qt6/resources/faceplates/`) |
 
-The file lists, sizes, ports and addresses in the sources are sample data. The real
-decisions belong to the library (`crates/sharpdx`) and the rules in `docs/manual.md`,
-"How Sharp-Data-Exchange decides". The GUI should ask the library, not repeat its rules.
+`convert-light.png` and `put-get-light.png` are half size. The file lists, sizes, ports and
+addresses in the sources are sample data. The real decisions belong to the library
+(`crates/sharpdx`) and the rules in `docs/manual.md`, "How Sharp-Data-Exchange decides". The GUI
+should ask the library, not repeat its rules.
 
 ## Look
 
-- Light: a brushed-aluminium ground, panels in a lighter grey, the brown display band for
+- The window (D25): menu bar, a mode toolbar (Convert, Put, Get) in the band colour, group boxes, a
+  status bar with the state of each link. Only what a Qt style sheet can draw: no texture, no shadows.
+- Light: an aluminium ground, panels in a lighter grey, the brown display band for
   the header, the column heads and the key bar (shown only with Norton Commander keys on).
 - Dark: the ground and panels take the band's dark brown. Only colours change; the
   orange accent, the green LCD panels, the keycaps and the band stay. Follow the system
@@ -49,13 +57,20 @@ decisions belong to the library (`crates/sharpdx`) and the rules in `docs/manual
 
 ## Convert: source, converter, target
 
-Three panels. The **source** and the **target** each choose a location: Folder, Floppy
-image (one side) or Host drive. The **converter** between them shows only what fits the
-files selected in the source. Click selects one file, Shift-click a range, Cmd/Ctrl-click or
-the checkbox adds one (D9).
+Three panels. The **source** and the **target** each choose a location: Folder or Floppy image (one
+side), the folder from a drop-down of recent folders. A target folder has the checkbox **Host drive
+rules**: files are stored as the pocket computer saves them, and the command uses `host:<folder>:`.
+Picking the folder named in `host.ce1600f` or `host.ce140f` ticks it; a floppy image always uses
+these rules (D26). The source has no such checkbox: its files are read by content (D28). The
+**converter** between them shows only what fits the files selected in the source. Click selects one
+file, Shift-click a range, Cmd/Ctrl-click or the checkbox adds one (D9).
 
-**Swap** (button at the top of the converter, Ctrl+U) exchanges source and target and
-clears the selection.
+**Swap** (button on the converter's frame, Ctrl+U) exchanges source and target and clears the
+selection. A host-drive target becomes a plain source folder; the new target gets the checkbox
+ticked if it is the host-drive folder.
+
+The converter's first row chooses the method: **Convert files** (below) or **SharpManager drive**
+(version 2, see SharpManager).
 
 ### Conversions offered
 
@@ -79,6 +94,10 @@ only the conversions that fit all of them, then the copy entry, always last.
 | | cassette WAV | Decode onto the disk |
 | | text | Store as Sharp text (CR LF, final `1A`) |
 | | last entry | Copy bytes as they are (`--raw`) |
+| folder → folder | disk-form files: tokenized program with header | List, Make tape, Tape image |
+| | Sharp text (CR LF, `1A`) | Your computer's text |
+| | machine code with header | Strip header (`.pure.bin`), Make tape |
+| folder → host drive | disk-form files | Store unchanged |
 | disk → folder | tokenized program | List, Keep as stored |
 | | Sharp text | Your computer's text (own line ends, no `1A`) |
 | | machine code | Keep as stored |
@@ -130,6 +149,8 @@ The library gives this rule; the GUI does not hold it (D18).
   files" is off, the default).
 - An LCD note above the list states the target's form (your computer's form, or "as the
   ROM saves them") or why the disk targets are off.
+- With host drive rules on, a file already there whose name is not 8.3 is marked **unreadable**,
+  with a warning box under the list: the pocket computer cannot see it (D27).
 - "What will happen" shows one decision line per file, in `sde`'s wording, and the
   equivalent `sde convert …` command with a Copy button. The command leaves out refused files.
   "Copy unchanged" has no command.
@@ -142,9 +163,10 @@ The library gives this rule; the GUI does not hold it (D18).
 - Put (send) and Get (receive) are a toggle in the header. Put sends one file at a time.
 - Three panels: the file on your computer (Put) or where to save it (Get); the channel;
   the pocket computer.
-- The channel is a choice of serial cable, Calc-U-1600 emulator or cassette audio, each
-  with its state ("Plugged in", "Not running", "Available"), port or socket and a line on
-  what it needs. Under them: the port picker and the RTS/CTS checkbox.
+- The channel is a choice of serial cable, Calc-U-1600 emulator, cassette audio or SharpManager
+  (version 2), each with its state ("Plugged in", "Not running", "Available", "Connected"), port or
+  socket and a line on what it needs. Under them, the selected channel's settings (a QStackedWidget
+  page): port and RTS/CTS, socket folder, audio device, or SharpManager's mode.
 - The pocket computer shows its faceplate, a drop-down, and how it was found ("Found from
   keywords: CLS, PSET, LLINE").
 - Below: the steps to type on the pocket computer (connect, set up with the five
@@ -153,6 +175,66 @@ The library gives this rule; the GUI does not hold it (D18).
   Show command. In Get the button reads "Start listening" and the save options are
   listing, as received, or WAV.
 - A running transfer has a Cancel button. A cancelled Get writes no file (D14).
+
+### Transfer states
+
+`put-get-states-light.png` shows only the Transfer box; the rest of the window stays as drawn.
+While a transfer runs, the File, Channel and Pocket computer boxes and the mode toolbar are
+disabled, and closing the window asks first. Each state ends with its status bar line.
+
+- **Running:** log, progress in bytes, Cancel (D14).
+- **Receiving a tape:** three phases (lead-in, header, data blocks), the input level, then decoding.
+- **Finished:** the result; for machine code the line to start it (`CALL &…`) with Copy.
+- **Send cancelled:** a warning that the pocket computer may still be waiting (press BREAK).
+- **Failed:** the cause and what to check, for example no CTS from the PC-1600, or a checksum
+  error on a tape. Nothing half-received is saved.
+
+## Settings
+
+A Qt dialog with a sidebar: General, Machines, Links and devices, Folders, Keyboard (all five are
+in the source; the screenshot shows Machines). Every value is marked with where it comes from:
+
+- **SDERC:** in `~/.sderc`, shared with `sde` (`sde config list` shows the same origin)
+- **a machine's name:** stored for that machine only (`pc1600.port`, `pc1600.link`); also an orange edge
+- **BUILT-IN:** the default, not stored
+- **GUI:** this app only (appearance, recent folders, keys)
+
+A changed value has a reset button. The pages:
+
+- **Machines:** the order of preference (`device`), a list to drag with faceplates, where an
+  unticked machine is never picked by itself; links in order, serial port and RTS/CTS per machine;
+  the detection clues.
+- **Links and devices:** the serial ports plugged in and the machine each belongs to; audio output
+  (with a test tone) and input (with its level); the Calc-U-1600 socket folder; SharpManager's
+  interface and the drive folder for Put · Get (temporary by default).
+- **Folders:** the host-drive folders for the CE-1600F and the CE-140F (choosing one as a target
+  ticks "Host drive rules"), and recent folders.
+- **Keyboard:** the platform's own shortcuts or the Norton Commander keys (D1).
+
+Which links, ports and drives a machine has comes from `sde`, not from the GUI: the rows in the
+mock are sample data (the PC-1360, for one, can have a floppy drive).
+
+## SharpManager (version 2)
+
+[SharpManager](https://github.com/codaris/SharpManager) is an Arduino interface for the PC-1401 and
+PC-1403 with a Windows app: it emulates the CE-140F floppy drive (a folder as the disk) and the CE-126P
+cassette and printer. `sde` and this GUI are to replace the Windows app. The design shows it as a mock,
+marked "v2 preview"; neither `sde` nor the library can use it yet.
+
+- **Put · Get:** a fourth channel, with the modes Floppy drive (CE-140F), Cassette (CE-126P, sends a
+  `.tap`) and Printer (CE-126P, Get only). The pocket computer, the file and the steps follow it
+  (`LOAD "X:HELLO.BAS"`, `CLOAD`, `LLIST`); "Show command" is off.
+- **Convert:** a second method, "SharpManager drive". The source folder (or floppy image) is served as
+  drive X: until Stop; the target shows a PC-1403. Names that are not 8.3 are marked unreadable in the
+  source. "Convert on the fly" serves files under their own names in the form the PC-1403 loads
+  (listings tokenized, text in the Sharp form) and converts files it saves back once it has closed
+  them; when exactly that happens is still open (O19). It is off for a floppy image.
+
+The line "Uses a temporary drive folder, emptied after Stop" in Put · Get is not to be taken literally:
+the GUI does not show it. It is a note for the implementer. Put and Get through the drive need a folder
+that holds the one file being sent or receives the file being saved; think about where it lives (a
+setting, by default a new folder in the system's temporary directory), that Stop empties it, and that a
+folder left over after a crash is removed at the next start.
 
 ## Not in `sde` today
 
@@ -169,3 +251,4 @@ above worked in a trial with PC-1500 and PC-1600 files, folders and host drives;
 5. **Progress and cancel for transfers** (D14).
 6. **No header file for the PC-1401, PC-1402 and PC-1421.** `sde` still writes a `.ce140f.bin`
    for them (D19, D21).
+7. **SharpManager,** as a channel of Put · Get and as drive X: in Convert (version 2).
