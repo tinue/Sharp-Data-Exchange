@@ -15,7 +15,8 @@ Step 1 is done. What came after it:
 2. **Errors and messages are codes** (D31, was O20): done. O19 is open, and only concerns the served drive.
 3. **"After step 1"** below. Its first item, the changes to `sde`, is done.
 4. **Steps 2 to 4, Convert between folders, floppy images and host drives, and Put · Get:** built, in `gui/` (below).
-   Open for Put · Get: transfers with real hardware, which the tests can't do. Next: Settings and the packages (D22).
+   Open for Put · Get: transfers with real hardware, which the tests can't do.
+5. **Settings:** built (below). Open: the test tone and the input level with a real audio device. Next: the packages (D22).
 
 Checked after the change to codes: 495 tests with all features, 357 with none, and 34215 cases of the old and the new
 `sde`, which differ only in three reworded messages. Calc-U-1403's and Calc-U-1600's core tests pass with the new library.
@@ -39,8 +40,7 @@ Qt 6 Widgets, C++20, its own CMake project; [development.md](../development.md#t
 - **A computer without a disk drive** (D26): the target falls back to its folder while such files are selected.
 - **Names in the target** are edited in the list (D32); the request then has the name in `drive` or `file`.
 - "New Floppy Image…" makes one with both sides formatted. Rename and Delete work on an image; Delete asks first (D11).
-- Left out until they work: SharpManager (as a channel and as a method), Settings (Norton Commander keys are in the
-  View menu; the emulator's socket folder and the audio devices come from `~/.sderc`).
+- Left out until it works: SharpManager (as a channel, as a method and in Settings).
 
 Put and Get are one page class, used once for each direction:
 
@@ -63,6 +63,21 @@ Put and Get are one page class, used once for each direction:
 - macOS asks for the microphone before the first tape is received; `gui/Info.plist.in` has the reason it shows.
 - **Tested** with a pseudo-terminal in place of the emulator's socket and made-up ports and audio devices: no test opens a
   real port or plays a sound.
+
+Settings (`Settings.cpp`) has the five pages of the drawing:
+
+- **The library tries each change and the dialog shows the answer** (`sde_io_settings` with `dry_run`): which value is in
+  effect, where it comes from, which links a computer has. A change it refuses is not made, and the reason shows.
+- **Nothing is stored before OK.** Then only the keys that were changed are written; comments and all other lines stay.
+  A `~/.sderc` that can't be read is not written over: OK is off.
+- **Ports and the emulator's socket** are looked up with the settings as they stand in the dialog, not as stored.
+- After OK, Convert, Put and Get decide again with the new settings.
+- "Restore defaults" is for the page shown. "Clear lists" keeps the places in use.
+- Differs from the drawing: no "When a target file exists" (D10 settles it: "Replace existing files" is in Convert and
+  off at each start; a Get asks). A single deleted file can be made to ask; several, and files on a floppy image, always
+  do (D9, D11). The input level shows after "Show level", since listening needs the microphone permission. A computer's
+  own `audio.output` or `audio.input` is named, not edited.
+- **Tested** with settings given as text and made-up devices: `~/.sderc` is neither read nor written by a test.
 
 - Faceplates and fonts (Archivo, IBM Plex Mono, Barlow Condensed, all OFL) are compiled in.
 - Checked on macOS only. Not yet built on Windows or Linux, not in CI, no icon and no package (D22).

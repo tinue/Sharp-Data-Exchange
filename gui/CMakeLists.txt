@@ -68,6 +68,7 @@ add_library(sde_gui STATIC
   src/FileTree.cpp        src/FileTree.hpp        # the source's and target's file list
   src/ConvertPage.cpp     src/ConvertPage.hpp
   src/TransferPage.cpp    src/TransferPage.hpp    # Put and Get
+  src/Settings.cpp        src/Settings.hpp        # the dialog
   src/MainWindow.cpp      src/MainWindow.hpp)
 target_include_directories(sde_gui PUBLIC src)
 target_compile_definitions(sde_gui PUBLIC SDE_VERSION="${PROJECT_VERSION}")
@@ -90,7 +91,7 @@ set_target_properties(Sharp-Data-Exchange PROPERTIES
 
 # ── Tests ─────────────────────────────────────────────────────────────────
 enable_testing()
-foreach(name selection_test convert_test transfer_test)
+foreach(name selection_test convert_test transfer_test settings_test)
   qt_add_executable(${name} tests/${name}.cpp)
   target_link_libraries(${name} PRIVATE sde_gui Qt6::Test)
   add_test(NAME ${name} COMMAND ${name})

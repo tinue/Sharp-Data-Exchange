@@ -790,19 +790,21 @@ char *sde_io_sound_check(const char *request_json, sde_io_event_fn event, void *
                          const sde_io_canceller *cancel);
 ```
 
-- **Reading** (`sde_io_settings`, request `{}`) answers `{"ok": true, "path", "settings", "computers", "problems"}`.
+- **Reading** (`sde_io_settings`, request `{}`) answers `{"ok": true, "path", "text", "settings", "computers", "order",
+  "problems"}`. `text` is the text of the file.
   `settings` has every setting of the manual's table but `ext.*`, and for each computer those it can have of its own
   (`"pc1600.port"`): `{"value", "from", "default"}`. `value` is the one in effect, `from` the key in the file it comes from
   (`"port"` or `"pc1600.port"`), `null` for the built-in default. `default` is `null` where the default is no value, as for
   `port`. A setting for all computers also has `words`, the words it takes, or `null`. A computer is `{"key", "name",
-  "aliases", "links", "used", "drive"}`: the links it has, those it uses in order, and the setting of its host drive or
-  `null`. `problems` are messages about lines of the file that are ignored.
+  "aliases", "links", "used", "flow_control", "drive"}`: the links it has, those it uses in order, whether its serial link has
+  RTS/CTS, and the setting of its host drive or `null`. `order` is the setting `device`, each computer as `{"word", "key",
+  "name"}`, `word` being the name as written, maybe an alias. `problems` are messages about lines of the file that are ignored.
 - **Changing:** `"changes": {"pc1600.port": "cu.usbserial-A", "eol": null}` sets one key and removes the other; the
   answer is the one after the change. One mistake is an error, and then nothing is changed. A value that is the built-in one is not stored, unless the
   key for all computers says something else. Comments and other lines of the file stay. With `"dry_run": true` the
   answer says what the changes would do, and nothing is written.
-- **For tests,** `settings` is the text of a settings file in place of `~/.sderc`. Nothing is written then; the answer's `text` is the
-  new text.
+- **For tests,** `settings` is the text of a settings file in place of `~/.sderc`. Nothing is written then; the answer's
+  `text` is the new text, which other requests take as their `settings`.
 - **Trying an audio device** (`sde_io_sound_check`): `{"output": "Line"}` plays a short tone and returns at its end,
   `{"input": "Line"}` listens until it is cancelled (`run.cancelled`) and reports `{"event": "level", "level"}` ten times a
   second, in dBFS or `null` for silence. `null` as the name is the system default.

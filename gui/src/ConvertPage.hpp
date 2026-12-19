@@ -30,6 +30,10 @@ public:
     void setTarget(const QString& folder);
     void setSourceImage(const QString& image, int side);
     void setTargetImage(const QString& image, int side);
+    void settingsChanged() { look(); }         // those shared with `sde`
+    void setAskDelete(bool on) { askDelete_ = on; }   // also before a single file
+    void setRecent(int keep, bool forget);     // how many places the lists keep
+    QStringList recent() const;
     void restore(const QSettings& s);
     void save(QSettings& s) const;
 
@@ -139,6 +143,8 @@ private:
     QString chosenMachine_;
     QString addressesOf_;                // the file the address fields were filled for
     QString typedLoad_, typedRun_;   // kept while another conversion shows the file's own
+    int keep_ = 10;
+    bool askDelete_ = false;
     bool settling_ = false;              // the target changes with files already examined for it
     bool ready_ = false;                 // the preview is that of the choices shown
 

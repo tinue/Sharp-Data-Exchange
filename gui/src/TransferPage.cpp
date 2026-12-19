@@ -37,7 +37,6 @@
 
 namespace {
 
-constexpr int kRecent = 10;
 
 QString number(qint64 n) { return QLocale(QLocale::English).toString(n); }
 QString bytes(qint64 n) { return number(n) + (n == 1 ? " byte" : " bytes"); }
@@ -432,7 +431,7 @@ void TransferPage::setFolder(const QString& folder) {
     folder_ = QDir::cleanPath(folder);
     recent_.removeAll(folder_);
     recent_.prepend(folder_);
-    while (recent_.size() > kRecent) recent_.removeLast();
+    while (recent_.size() > keep_) recent_.removeLast();
     showFolder();
     tree_->setPlace(Place::in(folder_));
     if (direction_ == Get) look();
@@ -491,6 +490,12 @@ void TransferPage::dropEvent(QDropEvent* e) {
     e->acceptProposedAction();
     if (QFileInfo(path).isDir()) setFolder(path);
     else setFile(path);
+}
+
+void TransferPage::setRecent(int keep, bool forget) {
+    keep_ = keep;
+    while (recent_.size() > (forget ? 1 : keep)) recent_.removeLast();
+    showFolder();
 }
 
 void TransferPage::restore(const QSettings& s) {

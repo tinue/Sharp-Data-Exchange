@@ -46,8 +46,8 @@ cmake --build build/gui
 ctest --test-dir build/gui -j 4
 ```
 
-The tests drive the real window without showing it. `SDE_GUI_SHOTS=<folder>` makes `convert_test` and `transfer_test` save
-pictures of it. No test opens a real serial port or audio device.
+The tests drive the real window without showing it. `SDE_GUI_SHOTS=<folder>` makes `convert_test`, `transfer_test` and
+`settings_test` save pictures of it. No test opens a real serial port or audio device.
 
 ## Testing
 

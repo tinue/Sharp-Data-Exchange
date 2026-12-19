@@ -1,12 +1,17 @@
 #include "Widgets.hpp"
 
+#include <QApplication>
 #include <QClipboard>
+#include <QDropEvent>
 #include <QEvent>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
+#include <QMouseEvent>
+#include <QStyledItemDelegate>
 
 #include "Theme.hpp"
 
@@ -301,6 +306,227 @@ void Faceplates::paintEvent(QPaintEvent*) {
             p.drawText(QRect(i * cell, height() - caption, cell, caption), Qt::AlignCenter, plate.name);
         }
     }
+}
+
+static const QFont& chipFont() {
+    static const QFont f = theme::body(10, QFont::Bold);
+    return f;
+}
+
+Origin::Origin(QWidget* parent) : QWidget(parent), reset_(button("↺")) {
+    reset_->setParent(this);
+    reset_->setStyleSheet("padding: 0; min-height: 16px;");
+    reset_->setToolTip("Back to the default");
+    reset_->setAccessibleName("Back to the default");
+    reset_->hide();
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    connect(reset_, &QPushButton::clicked, this, &Origin::reset);
+}
+
+int Origin::chipWidth() const { return QFontMetrics(chipFont()).horizontalAdvance(text_) + 13; }
+QSize Origin::sizeHint() const { return {chipWidth() + (reset_->isHidden() ? 0 : 28), 18}; }
+
+void Origin::show(Kind kind, const QString& text, bool resettable) {
+    kind_ = kind;
+    text_ = text;
+    reset_->setVisible(resettable);
+    setAccessibleName(text);
+    updateGeometry();
+    resizeEvent(nullptr);
+    update();
+}
+
+void Origin::resizeEvent(QResizeEvent*) { reset_->setGeometry(chipWidth() + 4, (height() - 18) / 2, 24, 18); }
+
+void Origin::paintEvent(QPaintEvent*) {
+    const auto& c = theme::colours();
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QRectF r(0.5, (height() - 15) / 2 + 0.5, chipWidth() - 1, 14);
+    p.setPen(kind_ == Shared ? c.band : kind_ == Computer ? c.accent : kind_ == Own ? c.well : c.hair);
+    p.setBrush(kind_ == Shared ? c.band : kind_ == Own ? c.well : c.panel);
+    p.drawRoundedRect(r, 3, 3);
+    p.setFont(chipFont());
+    p.setPen(kind_ == Shared ? c.bandInk : kind_ == Computer ? c.accentDeep : c.fg3);
+    p.drawText(r, Qt::AlignCenter, text_);
+}
+
+Chips::Chips(QWidget* parent) : QWidget(parent) {
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+}
+
+void Chips::show(const QStringList& words, bool own) {
+    words_ = words;
+    own_ = own;
+    setAccessibleName(words.join(", "));
+    setFixedHeight(words.size() > 2 ? 44 : 22);
+    update();
+}
+
+void Chips::paintEvent(QPaintEvent*) {
+    const auto& c = theme::colours();
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QFont f = theme::body(11, QFont::DemiBold);
+    p.setFont(f);
+    int x = 0, y = words_.size() > 2 ? 2 : (height() - 18) / 2;
+    QColor tint = c.accent;
+    tint.setAlphaF(0.2f);
+    for (const QString& w : words_) {
+        const int wide = QFontMetrics(f).horizontalAdvance(w) + 15;
+        if (x > 0 && x + wide > width()) {
+            x = 0;
+            y += 22;
+        }
+        const QRectF r(x + 0.5, y + 0.5, wide - 1, 17);
+        p.setPen(own_ ? c.accent : c.hair);
+        p.setBrush(own_ ? tint : c.altRow);
+        p.drawRoundedRect(r, 3, 3);
+        p.setPen(c.fg);
+        p.drawText(r, Qt::AlignCenter, w);
+        x += wide + 4;
+    }
+}
+
+namespace {
+
+enum OrderRole { KeyRole = Qt::UserRole, NoteRole, PictureRole };
+
+// Grip, checkbox, number, faceplate, name, note.
+class OrderDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    static QRect box(const QRect& row) { return {row.left() + 26, row.center().y() - 7, 16, 16}; }
+
+    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& i) const override {
+        return {200, i.data(PictureRole).toString().isEmpty() ? 30 : 35};
+    }
+
+    void paint(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const override {
+        const auto& c = theme::colours();
+        const QRect r = o.rect;
+        const bool on = i.data(Qt::CheckStateRole).toInt() == Qt::Checked;
+        p->save();
+        p->fillRect(r, i.row() % 2 ? c.altRow : c.field);
+        if (o.state & QStyle::State_Selected) {
+            QColor tint = c.accent;
+            tint.setAlphaF(0.2f);
+            p->fillRect(r, tint);
+            p->fillRect(QRect(r.left(), r.top(), 3, r.height()), c.accent);
+        }
+        p->setPen(Qt::NoPen);
+        p->setBrush(c.edge);
+        for (int k = 0; k < 6; ++k) p->drawRect(r.left() + 10 + 5 * (k % 2), r.center().y() - 5 + 5 * (k / 2), 2, 2);
+        QStyleOptionButton b;
+        b.rect = box(r);
+        b.palette = o.palette;
+        b.state = QStyle::State_Enabled | (on ? QStyle::State_On : QStyle::State_Off) | (o.state & QStyle::State_Active);
+        (o.widget ? o.widget->style() : QApplication::style())->drawPrimitive(QStyle::PE_IndicatorCheckBox, &b, p, o.widget);
+        if (!on) p->setOpacity(0.55);
+        int x = r.left() + 50;
+        const auto text = [&](const QFont& f, const QColor& colour, const QString& s, int w, Qt::Alignment a) {
+            p->setFont(f);
+            p->setPen(colour);
+            p->drawText(QRect(x, r.top(), w, r.height()), a | Qt::AlignVCenter, QFontMetrics(f).elidedText(s, Qt::ElideRight, w));
+            x += w;
+        };
+        text(theme::mono(12), c.fg3, QString::number(i.row() + 1) + '.', 22, Qt::AlignLeft);
+        if (const QString key = i.data(PictureRole).toString(); !key.isEmpty()) {
+            const QPixmap plate(":/faceplates/" + key + ".jpg");
+            const QSize s = plate.size().scaled(54, r.height() - 6, Qt::KeepAspectRatio);
+            const QRect at(x + (54 - s.width()) / 2, r.center().y() - s.height() / 2, s.width(), s.height());
+            const qreal dpr = o.widget ? o.widget->devicePixelRatioF() : 1;
+            p->drawPixmap(at, plate.scaled(s * dpr, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+            x += 62;
+        }
+        const QFont f = theme::body(13, QFont::DemiBold);
+        const QString name = i.data(Qt::DisplayRole).toString();
+        text(f, c.fg, name, QFontMetrics(f).horizontalAdvance(name) + 2, Qt::AlignLeft);
+        x += 8;
+        text(theme::body(11), c.fg3, i.data(NoteRole).toString(), qMax(0, r.right() - 8 - x), Qt::AlignRight);
+        p->restore();
+    }
+
+    bool editorEvent(QEvent* e, QAbstractItemModel*, const QStyleOptionViewItem& o, const QModelIndex& i) override {
+        if (e->type() != QEvent::MouseButtonRelease) return false;
+        const auto* m = static_cast<QMouseEvent*>(e);
+        if (m->button() != Qt::LeftButton || !box(o.rect).adjusted(-4, -6, 4, 6).contains(m->position().toPoint())) return false;
+        static_cast<OrderList*>(parent())->toggle(i.row());
+        return true;
+    }
+};
+
+}  // namespace
+
+OrderList::OrderList(QWidget* parent) : QListWidget(parent) {
+    setObjectName("order");
+    setItemDelegate(new OrderDelegate(this));
+    setDragDropMode(QAbstractItemView::InternalMove);
+    setDefaultDropAction(Qt::MoveAction);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+}
+
+void OrderList::keyPressEvent(QKeyEvent* e) {
+    if (e->key() == Qt::Key_Space) toggle(currentRow());
+    else QListWidget::keyPressEvent(e);
+}
+
+void OrderList::show(const QList<Entry>& entries) {
+    const QString was = currentKey();
+    {
+        const QSignalBlocker quiet(this);
+        clear();
+        for (const Entry& e : entries) {
+            auto* i = new QListWidgetItem(e.name, this);
+            i->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
+            i->setData(KeyRole, e.key);
+            i->setData(NoteRole, e.note);
+            i->setData(PictureRole, e.picture);
+            i->setCheckState(e.on ? Qt::Checked : Qt::Unchecked);
+            i->setToolTip(e.note);
+        }
+    }
+    select(was);
+    if (!currentItem()) setCurrentRow(0);
+}
+
+QStringList OrderList::ticked() const {
+    QStringList all;
+    for (int i = 0; i < count(); ++i)
+        if (item(i)->checkState() == Qt::Checked) all.append(item(i)->data(KeyRole).toString());
+    return all;
+}
+
+QString OrderList::currentKey() const { return currentItem() ? currentItem()->data(KeyRole).toString() : QString(); }
+
+void OrderList::select(const QString& key) {
+    for (int i = 0; i < count(); ++i)
+        if (item(i)->data(KeyRole) == key) return setCurrentRow(i);
+}
+
+void OrderList::toggle(int row) {
+    QListWidgetItem* i = item(row);
+    if (!i) return;
+    setCurrentRow(row);
+    i->setCheckState(i->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+    QMetaObject::invokeMethod(this, &OrderList::edited, Qt::QueuedConnection);
+}
+
+void OrderList::move(int by) {
+    const int from = currentRow(), to = from + by;
+    if (from < 0 || to < 0 || to >= count()) return;
+    {
+        const QSignalBlocker quiet(this);   // no other one is current in between
+        insertItem(to, takeItem(from));
+        setCurrentRow(to);
+    }
+    QMetaObject::invokeMethod(this, &OrderList::edited, Qt::QueuedConnection);
+}
+
+void OrderList::dropEvent(QDropEvent* e) {
+    QListWidget::dropEvent(e);
+    QMetaObject::invokeMethod(this, &OrderList::edited, Qt::QueuedConnection);
 }
 
 QPushButton* button(const QString& text, const char* look) {

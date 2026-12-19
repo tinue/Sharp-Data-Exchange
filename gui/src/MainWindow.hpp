@@ -2,6 +2,8 @@
 
 #include <QMainWindow>
 
+#include "Settings.hpp"
+
 class ConvertPage;
 class Links;
 class TransferPage;
@@ -19,6 +21,7 @@ public:
     TransferPage* getPage() const { return get_; }
     Links* links() const { return links_; }
     void setMode(Mode mode);
+    void openSettings();
     void restore();   // the window and folders of the last time
 
 protected:
@@ -28,6 +31,7 @@ private:
     void buildActions();
     void buildKeyBar();
     void setCommanderKeys(bool on);
+    void apply(const OwnSettings& own, bool forgetRecent);
     void showActions();   // those of the mode, and whether a transfer runs
     void showLinks();
     TransferPage* transfer() const;   // the page in front, unless it is Convert
@@ -40,6 +44,7 @@ private:
         const char* colour;
     };
     QList<Key> keys_;
+    OwnSettings own_;
     Mode mode_ = Convert;
     Links* links_;
     QStackedWidget* pages_;
@@ -54,5 +59,6 @@ private:
     QWidget* keyBar_;
     QLabel* status_;
     QAction* commander_ = nullptr;
+    QAction* settings_ = nullptr;
     QAction* plan_ = nullptr;
 };

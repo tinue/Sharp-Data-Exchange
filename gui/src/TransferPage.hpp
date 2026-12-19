@@ -41,6 +41,9 @@ public:
     void setFolder(const QString& folder);   // of the files to send, or to save to
     const QString& folder() const { return folder_; }
     FileTree* files() const { return tree_; }
+    void settingsChanged() { look(); }        // those shared with `sde`
+    void setRecent(int keep, bool forget);    // how many folders the list keeps
+    const QStringList& recent() const { return recent_; }
     void restore(const QSettings& s);
     void save(QSettings& s) const;
 
@@ -119,6 +122,7 @@ private:
     bool ready_ = false;
 
     QString file_, folder_;
+    int keep_ = 10;
     QStringList recent_;   // folders, the last one first
     // The user's choices; empty: as the library decides.
     QString device_, link_;

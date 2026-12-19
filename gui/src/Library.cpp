@@ -62,6 +62,26 @@ void pretendConnected(const QJsonObject& c) {
 
 QJsonObject links() { return take(sde_io_links(linkRequest({}).constData())); }
 
+QJsonObject links(const QString& text) {
+    QJsonObject r{{"settings", text}};
+    if (ownConnected) r["connected"] = connected;
+    return take(sde_io_links(json(r).constData()));
+}
+
+QJsonObject trySettings(const QJsonObject& changes) {
+    return take(sde_io_settings(request({{"changes", changes}, {"dry_run", true}}).constData()));
+}
+
+QJsonObject storeSettings(const QJsonObject& changes) {
+    const QJsonObject a = take(sde_io_settings(request({{"changes", changes}}).constData()));
+    if (ownSettings && a["ok"].toBool()) settings = a["text"].toString();
+    return a;
+}
+
+QJsonObject soundCheck(const QJsonObject& device, const sde_io_canceller* cancel, const Events& events) {
+    return take(sde_io_sound_check(json(device).constData(), &forward, const_cast<Events*>(&events), cancel));
+}
+
 Transfer transfer(QJsonObject r, bool planOnly, const sde_io_canceller* cancel, const Events& planning, const Events& running) {
     Transfer t;
     sde_io_transfer* p = nullptr;

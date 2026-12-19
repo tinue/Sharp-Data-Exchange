@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use sharpdx::config::{self, Config, Source, ValueType};
-use sharpdx::decide::{computer_key, computer_name, COMPUTERS};
+use sharpdx::decide::{computer_from_key, computer_key, computer_name, COMPUTERS};
 use sharpdx::{bail, msg, Result};
 use sharpdx_io::{link, location, sound_check};
 
@@ -61,9 +61,7 @@ fn settings(request: &str) -> Result<Value> {
     let config = Config::from_text(&after);
     let mut v = describe(&config);
     v["path"] = json!(Config::path()?.to_string_lossy());
-    if own_text {
-        v["text"] = json!(after);
-    }
+    v["text"] = json!(after);
     Ok(v)
 }
 
@@ -97,10 +95,16 @@ fn describe(config: &Config) -> Value {
                 config::ALIASES.iter().filter(|(_, of)| *of == computer_key(d)).map(|(a, _)| *a).collect();
             json!({"key": computer_key(d), "name": computer_name(d), "aliases": aliases,
                    "links": keys(d.links().available), "used": keys(&link::links_for(d, config)),
-                   "drive": location::host_key(d)})
+                   "flow_control": link::has_flow_control(d), "drive": location::host_key(d)})
         })
         .collect();
-    json!({"ok": true, "settings": all, "computers": computers,
+    // With the names as they are written: an alias stays one.
+    let order: Vec<Value> = config
+        .device_order()
+        .into_iter()
+        .filter_map(|w| computer_from_key(w).map(|d| json!({"word": w, "key": computer_key(d), "name": computer_name(d)})))
+        .collect();
+    json!({"ok": true, "settings": all, "computers": computers, "order": order,
            "problems": config.problems().iter().map(to_json).collect::<Vec<_>>()})
 }
 
@@ -168,6 +172,9 @@ mod tests {
         assert_eq!((&pc1600["key"], &pc1600["used"]), (&json!("pc1600"), &json!(["audio"])));
         assert_eq!(pc1600["links"], json!(["serial", "emulator", "audio"]));
         assert_eq!(pc1600["drive"], "host.ce1600f");
+        assert_eq!((&pc1600["flow_control"], v["order"].as_array().unwrap().len()), (&json!(true), 6));
+        let v2 = ask(json!({"settings": "device = pc1402\n"}));
+        assert_eq!(v2["order"], json!([{"word": "pc1402", "key": "pc1401", "name": "PC-1401"}]));
         assert_eq!(v["problems"][0]["code"], "setting.ignored");
     }
 

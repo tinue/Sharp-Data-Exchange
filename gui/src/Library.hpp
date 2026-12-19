@@ -33,8 +33,15 @@ QJsonObject convert(QJsonObject request, bool replace, const sde_io_canceller* c
 // more than one image.
 QJsonObject drive(QJsonObject request);
 
-// `sde_io_links`: the ports, emulator sockets and audio devices that are there.
+// `sde_io_links`: the ports, emulator sockets and audio devices that are there; with the text of
+// settings that are not stored yet.
 QJsonObject links();
+QJsonObject links(const QString& settings);
+
+// `sde_io_settings`: the settings as they would be with `changes` (a key and its value, or null to
+// remove it), and storing them.
+QJsonObject trySettings(const QJsonObject& changes);
+QJsonObject storeSettings(const QJsonObject& changes);
 
 // Gets each event of a transfer, on the thread of the call.
 using Events = std::function<void(const QJsonObject& event)>;
@@ -45,6 +52,9 @@ struct Transfer {
 // events of planning go to `planning`, those of the transfer to `running`.
 Transfer transfer(QJsonObject request, bool planOnly, const sde_io_canceller* cancel, const Events& planning,
                   const Events& running = {});
+
+// `sde_io_sound_check`: a tone on {"output": name}, the level of {"input": name} until cancelled.
+QJsonObject soundCheck(const QJsonObject& device, const sde_io_canceller* cancel, const Events& events);
 
 // The text of a message, and the same with a capital first letter.
 QString text(const QJsonValue& message);

@@ -87,6 +87,16 @@ QLabel#step { color: %fg; }
 QLabel#cap { background: %band; color: %bandInk; border-radius: 4px; }
 QScrollArea#steps, QScrollArea#steps > QWidget > QWidget { background: transparent; border: 0; }
 QLabel#small { color: %fg3; }
+QDialog#settings { background: %ground; }
+QListWidget#pages { background: %statusBar; border: 0; padding: 10px 6px 0 6px; border-right: 1px solid %hair; outline: 0; }
+QListWidget#pages::item { color: %fg; border-left: 3px solid transparent; border-radius: 5px; padding-left: 7px; }
+QListWidget#pages::item:selected { background: %ground; border-left: 3px solid %accent; }
+QListWidget#pages::item:hover:!selected { background: %well; }
+QWidget#legendbox { background: %statusBar; border-right: 1px solid %hair; }
+QListWidget#order { background: %field; border: 1px solid %hair; outline: 0; }
+QFrame#table { background: %field; border: 1px solid %hair; }
+QWidget#tablehead { background: %band; }
+QWidget#tablehead QLabel { color: %bandInk; }
 QLabel#warning { background: %errBg; color: %errInk; border: 1px solid %errDot; border-radius: 4px; padding: 6px 8px; }
 QScrollArea#offers, QScrollArea#offers > QWidget > QWidget { background: transparent; border: 0; }
 QWidget#keybar { background: %well; border-top: 1px solid %hair; }
@@ -176,6 +186,18 @@ void setDark(QApplication& app, bool dark) {
     app.styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);   // the native controls
 #endif
     follow(app, dark);
+}
+
+void setAppearance(QApplication& app, const QString& appearance) {
+    const bool own = appearance == "light" || appearance == "dark";
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    QStyleHints* hints = app.styleHints();
+    hints->setColorScheme(!own ? Qt::ColorScheme::Unknown : appearance == "dark" ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+    follow(app, own ? appearance == "dark" : hints->colorScheme() == Qt::ColorScheme::Dark);
+#else
+    // The native controls stay as the system has them.
+    if (own) follow(app, appearance == "dark");
+#endif
 }
 
 void apply(QApplication& app) {

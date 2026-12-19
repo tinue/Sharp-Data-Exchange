@@ -21,6 +21,11 @@ pub trait Probe {
     fn audio_devices(&self, inputs: bool) -> Result<Vec<(String, bool)>>;
 }
 
+/// Whether the serial link of `d` has RTS/CTS lines.
+pub fn has_flow_control(d: Device) -> bool {
+    d == Device::Pc1600
+}
+
 /// The links of `d` in order: those of the setting `link` that it has, else the built-in
 /// list. Empty when the setting names only links it doesn't have ([`check_links`]).
 pub fn links_for(d: Device, config: &Config) -> Vec<Link> {
@@ -440,7 +445,7 @@ pub fn connected(config: &Config, probe: &dyn Probe) -> Connected {
             let there = probe.exists(&s);
             (s, there)
         }),
-        flow_control: (d == Device::Pc1600).then(|| !config.flag("no-flowcontrol", Some(computer_key(d)))),
+        flow_control: has_flow_control(d).then(|| !config.flag("no-flowcontrol", Some(computer_key(d)))),
     };
     Connected {
         computers: COMPUTERS.iter().copied().map(reach).collect(),

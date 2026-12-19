@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDesktopServices>
+#include <QDir>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QLabel>
@@ -93,6 +94,7 @@ void MainWindow::setMode(Mode mode) {
 void MainWindow::showActions() {
     const TransferPage* t = transfer();
     const bool busy = t && t->running();
+    settings_->setEnabled(!busy);
     for (int i = 0; i < modes_.size(); ++i) modes_[i]->setEnabled(!busy || i == mode_);
     for (QAction* a : std::as_const(convertOnly_)) a->setEnabled(!t);
     open_->setText(mode_ == Convert ? "Choose &Source…" : mode_ == Put ? "Choose &File to Send…" : "Choose &Folder to Save to…");
@@ -206,6 +208,12 @@ void MainWindow::buildActions() {
     shared(add(edit, "Copy &Command", &ConvertPage::copyCommand, {QKeySequence("Ctrl+Shift+C")}),
            &ConvertPage::copyCommand, &TransferPage::showCommand);
 
+    edit->addSeparator();
+    settings_ = edit->addAction("&Settings…");
+    settings_->setMenuRole(QAction::PreferencesRole);   // macOS: in the application's menu
+    connect(settings_, &QAction::triggered, this, &MainWindow::openSettings);
+    keys_.append({settings_, {QKeySequence("Ctrl+,")}, QKeySequence("F9"), "F9", "Settings", "grey"});
+
     QMenu* view = menuBar()->addMenu("&View");
     view->addActions(modes_);
     view->addSeparator();
@@ -270,7 +278,7 @@ void MainWindow::buildKeyBar() {
         h->addSpacing(8);
     };
     cap("Space", "Select", "grey", nullptr);
-    for (const char* key : {"F3", "F5", "Ctrl U", "F6", "F8"})
+    for (const char* key : {"F3", "F5", "Ctrl U", "F6", "F8", "F9"})
         for (const Key& k : std::as_const(keys_))
             if (k.cap == QLatin1String(key)) cap(k.cap, k.text, k.colour, k.action);
     cap("Tab", "Next field", "grey", nullptr);
@@ -284,19 +292,53 @@ void MainWindow::setCommanderKeys(bool on) {
         k.action->setShortcuts(s);
     }
     keyBar_->setVisible(on);
+    own_.commander = on;
     const QSignalBlocker quiet(commander_);
     commander_->setChecked(on);
+}
+
+void MainWindow::openSettings() {
+    if (transfer() && transfer()->running()) return;
+    QStringList recent = convert_->recent() + put_->recent() + get_->recent();
+    SettingsDialog d(own_, recent, links_, this);
+    if (d.exec() != QDialog::Accepted) return;
+    if (!d.changes().isEmpty()) {
+        // What was decided with the old ones is decided again.
+        links_->refresh();
+        convert_->settingsChanged();
+        put_->settingsChanged();
+        get_->settingsChanged();
+    }
+    if (d.own() != own_ || d.forgetRecent()) {
+        apply(d.own(), d.forgetRecent());
+        QSettings s;
+        own_.write(s);
+    }
+}
+
+void MainWindow::apply(const OwnSettings& own, bool forgetRecent) {
+    if (own.appearance != own_.appearance) theme::setAppearance(*qApp, own.appearance);
+    own_ = own;
+    setCommanderKeys(own.commander);
+    convert_->setAskDelete(own.askDelete);
+    convert_->setRecent(own.recent, forgetRecent);
+    for (TransferPage* t : {put_, get_}) t->setRecent(own.recent, forgetRecent);
 }
 
 // The GUI's own settings; those shared with `sde` are in ~/.sderc (D13).
 void MainWindow::restore() {
     const QSettings s;
     restoreGeometry(s.value("window/geometry").toByteArray());
-    setCommanderKeys(s.value("keys/commander", false).toBool());
     plan_->setChecked(s.value("convert/showPlan", true).toBool());
     convert_->restore(s);
     put_->restore(s);
     get_->restore(s);
+    const OwnSettings own = OwnSettings::read(s);
+    if (own.startHome) {
+        for (void (ConvertPage::*set)(const QString&) : {&ConvertPage::setSource, &ConvertPage::setTarget}) (convert_->*set)(QDir::homePath());
+        for (TransferPage* t : {put_, get_}) t->setFolder(QDir::homePath());
+    }
+    apply(own, false);
     setMode(Mode(qBound(0, s.value("window/mode", 0).toInt(), 2)));
 }
 
@@ -312,7 +354,7 @@ void MainWindow::closeEvent(QCloseEvent* e) {
     }
     QSettings s;
     s.setValue("window/geometry", saveGeometry());
-    s.setValue("keys/commander", commander_->isChecked());
+    own_.write(s);
     s.setValue("convert/showPlan", plan_->isChecked());
     convert_->save(s);
     put_->save(s);

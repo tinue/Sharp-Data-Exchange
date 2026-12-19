@@ -28,7 +28,6 @@ using selection::File;
 
 namespace {
 
-constexpr int kRecent = 10;
 
 QString plural(qsizetype n, const char* one, const char* many) { return QString("%1 %2").arg(n).arg(QLatin1String(n == 1 ? one : many)); }
 
@@ -333,15 +332,15 @@ Panel* ConvertPage::planPanel() {
 
 // ── Locations ─────────────────────────────────────────────────────────────
 
-static void remember(QStringList& recent, const QString& path) {
+static void remember(QStringList& recent, const QString& path, int keep) {
     recent.removeAll(path);
     recent.prepend(path);
-    while (recent.size() > kRecent) recent.removeLast();
+    while (recent.size() > keep) recent.removeLast();
 }
 
 void ConvertPage::setFolder(Side& side, const QString& folder) {
     const QString path = QDir::cleanPath(folder);
-    remember(side.folders, path);
+    remember(side.folders, path, keep_);
     side.onFloppy = false;
     if (&side == &to_) {
         // The folder the settings name as a host drive has its rules (D26).
@@ -354,7 +353,7 @@ void ConvertPage::setFolder(Side& side, const QString& folder) {
 }
 
 void ConvertPage::setImage(Side& side, const QString& image, int disk) {
-    remember(side.images, QDir::cleanPath(image));
+    remember(side.images, QDir::cleanPath(image), keep_);
     side.onFloppy = true;
     side.disk = disk;
     showPlace(side);
@@ -471,6 +470,21 @@ void ConvertPage::swap() {
     const auto put = [this](Side& s, const Place& p) { p.floppy() ? setImage(s, p.image, p.side) : setFolder(s, p.folder); };
     put(from_, b);
     put(to_, a);
+}
+
+void ConvertPage::setRecent(int keep, bool forget) {
+    keep_ = keep;
+    for (Side* side : {&from_, &to_}) {
+        // The first one is in use.
+        const auto trim = [](QStringList& l, qsizetype n) { l = l.first(qMin(l.size(), n)); };
+        trim(side->folders, forget ? 1 : keep);
+        trim(side->images, !forget ? keep : side->onFloppy ? 1 : 0);
+        showPlace(*side);
+    }
+}
+
+QStringList ConvertPage::recent() const {
+    return from_.folders + to_.folders + from_.images + to_.images;
 }
 
 void ConvertPage::restore(const QSettings& s) {
@@ -1080,7 +1094,7 @@ void ConvertPage::remove() {
         return;
     }
     // Files stay selected until they are clicked again: not all may be in sight.
-    if (files.size() > 1) {
+    if (files.size() > 1 || askDelete_) {
         QStringList names;
         for (const FileRow& f : files.first(qMin(files.size(), qsizetype(10)))) names.append(f.name);
         if (files.size() > names.size()) names.append("…");

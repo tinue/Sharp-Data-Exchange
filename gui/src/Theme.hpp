@@ -37,6 +37,8 @@ QFont keycap(int px);
 
 // Loads the fonts, sets palette and style sheet, and follows the system's light or dark.
 void apply(QApplication& app);
+// "light", "dark", or anything else: as the system.
+void setAppearance(QApplication& app, const QString& appearance);
 // For the tests' pictures.
 void setDark(QApplication& app, bool dark);
 

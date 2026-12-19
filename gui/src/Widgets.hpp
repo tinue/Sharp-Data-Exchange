@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QGroupBox>
+#include <QListWidget>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
@@ -120,6 +121,71 @@ protected:
 
 private:
     QList<std::pair<Plate, QPixmap>> plates_;
+};
+
+// Where a setting's value comes from, with a button back to the default when there is one.
+class Origin : public QWidget {
+    Q_OBJECT
+public:
+    enum Kind { BuiltIn, Shared, Computer, Own };
+    explicit Origin(QWidget* parent = nullptr);
+    void show(Kind kind, const QString& text, bool resettable);
+    const QString& text() const { return text_; }
+    QPushButton* resetButton() const { return reset_; }
+    QSize sizeHint() const override;
+
+signals:
+    void reset();
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
+
+private:
+    int chipWidth() const;
+    Kind kind_ = BuiltIn;
+    QString text_;
+    QPushButton* reset_;
+};
+
+// Words in small frames, on as many lines as they need: the links of a computer.
+class Chips : public QWidget {
+    Q_OBJECT
+public:
+    explicit Chips(QWidget* parent = nullptr);
+    void show(const QStringList& words, bool own);   // own: set for this computer
+    const QStringList& words() const { return words_; }
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+
+private:
+    QStringList words_;
+    bool own_ = false;
+};
+
+// Things in an order the user chooses by dragging or with Up and Down, each ticked or not.
+class OrderList : public QListWidget {
+    Q_OBJECT
+public:
+    struct Entry {
+        QString key, name, note, picture;   // `picture`: a faceplate, or empty
+        bool on;
+    };
+    explicit OrderList(QWidget* parent = nullptr);
+    void show(const QList<Entry>& entries);   // the current one stays current
+    QStringList ticked() const;               // in order
+    QString currentKey() const;
+    void select(const QString& key);
+    void move(int by);                        // the current one
+    void toggle(int row);
+
+signals:
+    void edited();   // by the user; safe to call show() from
+
+protected:
+    void dropEvent(QDropEvent* e) override;
+    void keyPressEvent(QKeyEvent* e) override;
 };
 
 // A button of the design: "plain", "primary", or "left" and "right" of a pair.
