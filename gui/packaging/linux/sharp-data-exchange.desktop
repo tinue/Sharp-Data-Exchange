@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Sharp-Data-Exchange
+Comment=Convert, send and receive files of Sharp pocket computers
+Exec=Sharp-Data-Exchange
+Icon=sharp-data-exchange
+StartupWMClass=Sharp-Data-Exchange
+Categories=Utility;
+Terminal=false

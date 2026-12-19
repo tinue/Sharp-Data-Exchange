@@ -395,7 +395,9 @@ void FileTree::reload() {
             found.append(r);
         }
     }
-    QCollator order;
+    // Without a locale (C) Qt compares character by character: 1360 would come before 2.
+    const QLocale locale;
+    QCollator order(locale.language() == QLocale::C ? QLocale(QLocale::English) : locale.collation());
     order.setNumericMode(true);
     order.setCaseSensitivity(Qt::CaseInsensitive);
     std::stable_sort(found.begin(), found.end(), [&](const FileRow& a, const FileRow& b) { return order.compare(a.name, b.name) < 0; });

@@ -36,7 +36,7 @@ both steps and installs `sde`; `release train --local` does them for the whole c
 
 ## The GUI
 
-`gui/` is the desktop GUI, Qt 6 Widgets on the C library with its feature `io`. It is not released yet; what is built
+`gui/` is the desktop GUI, Qt 6 Widgets on the C library with its feature `io`. What is built
 and what comes next is in [gui-design/Build-Plan.md](gui-design/Build-Plan.md). It needs Qt 6.4 or later and CMake;
 Cargo is called by the build, through `tools/build-local.sh`.
 
@@ -48,6 +48,19 @@ ctest --test-dir build/gui -j 4
 
 The tests drive the real window without showing it. `SDE_GUI_SHOTS=<folder>` makes `convert_test`, `transfer_test` and
 `settings_test` save pictures of it. No test opens a real serial port or audio device.
+
+The packages are in `gui/packaging/`, and the `gui-*` jobs of `.github/workflows/release.yml` make them:
+
+| Platform | Package | Made with |
+|---|---|---|
+| macOS (Apple Silicon) | `.dmg`, signed and notarized | `cmake --install`, macdeployqt, `.github/actions/mac-sign-dmg` |
+| Windows (x86_64, arm64) | setup, not signed | `cmake --install` (with windeployqt), `windows/setup.iss` (Inno Setup) |
+| Linux (x86_64, aarch64) | AppImage | `linux/appimage.sh` (linuxdeploy) |
+
+`gui/packaging/linux/container.sh` does the Linux job on a Mac, in Podman: build, tests, AppImage, and a picture of the
+started AppImage. To try the jobs on GitHub without a release, push the branch and run
+`gh workflow run release.yml --ref <branch> -f gui_only=true`. `gui/packaging/make-icons.sh` makes all icons from one
+drawing; run it after a change of the drawing and commit the results.
 
 ## Testing
 

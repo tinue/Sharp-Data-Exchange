@@ -74,6 +74,12 @@ build:
       - { artifact: sharpdx-windows-x86_64.zip,   file: sharpdx-windows-x86_64.zip }
       - { artifact: sharpdx-windows-aarch64.zip,  file: sharpdx-windows-aarch64.zip }
       - { artifact: sde-manual.pdf,               file: sde-manual.pdf }
+      # The GUI
+      - { artifact: gui-mac-aarch64,    file: Sharp-Data-Exchange-mac-aarch64.dmg }
+      - { artifact: gui-windows-x86_64, file: Sharp-Data-Exchange-windows-x86_64.exe }
+      - { artifact: gui-windows-arm64,  file: Sharp-Data-Exchange-windows-arm64.exe }
+      - { artifact: gui-linux-x86_64,   file: Sharp-Data-Exchange-linux-x86_64.AppImage,  executable: true }
+      - { artifact: gui-linux-aarch64,  file: Sharp-Data-Exchange-linux-aarch64.AppImage, executable: true }
 
 # Developer ID certificates the macOS CI job signs with; rotated yearly with
 # ReleaseIt's `renew-certs` (see .github/macos-signing.md).

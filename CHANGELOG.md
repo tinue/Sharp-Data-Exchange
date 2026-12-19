@@ -7,6 +7,7 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [Unreleased]
 
 ## [1.2.0] - WIP
+- **Desktop application** for macOS, Windows and Linux: Convert, Put and Get in a window, with the settings of `sde`.
 - **`convert --dry-run`** names every file it would write and which it would replace.
 - **`.asm` sources:** `--start-address` and `--run-address` change the header, `convert -f wav` and `-f tap` write a tape,
   and `-f binary` assembles onto a floppy side or a host drive.

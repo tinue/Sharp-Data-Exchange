@@ -1,0 +1,2 @@
+// The icon of the .exe file; the running window's is set in src/main.cpp.
+IDI_ICON1 ICON "sharp-data-exchange.ico"

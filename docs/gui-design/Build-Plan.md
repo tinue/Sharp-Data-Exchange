@@ -16,7 +16,9 @@ Step 1 is done. What came after it:
 3. **"After step 1"** below. Its first item, the changes to `sde`, is done.
 4. **Steps 2 to 4, Convert between folders, floppy images and host drives, and Put · Get:** built, in `gui/` (below).
    Open for Put · Get: transfers with real hardware, which the tests can't do.
-5. **Settings:** built (below). Open: the test tone and the input level with a real audio device. Next: the packages (D22).
+5. **Settings:** built (below). Open: the test tone and the input level with a real audio device. 
+6. **Packages (D22):** built (below). Open: the first run of the jobs on GitHub, above all for Windows, where the GUI
+   has never been compiled.
 
 Checked after the change to codes: 495 tests with all features, 357 with none, and 34215 cases of the old and the new
 `sde`, which differ only in three reworded messages. Calc-U-1403's and Calc-U-1600's core tests pass with the new library.
@@ -79,8 +81,16 @@ Settings (`Settings.cpp`) has the five pages of the drawing:
   own `audio.output` or `audio.input` is named, not edited.
 - **Tested** with settings given as text and made-up devices: `~/.sderc` is neither read nor written by a test.
 
-- Faceplates and fonts (Archivo, IBM Plex Mono, Barlow Condensed, all OFL) are compiled in.
-- Checked on macOS only. Not yet built on Windows or Linux, not in CI, no icon and no package (D22).
+Faceplates and fonts (Archivo, IBM Plex Mono, Barlow Condensed, all OFL) are compiled in.
+
+Packages (`gui/packaging/`, [development.md](../development.md#the-gui)):
+
+- **macOS:** the bundle starts with its own Qt only. Signing it for real and notarizing it happen on GitHub.
+- **Linux:** built and tested on Ubuntu 24.04 (aarch64, in a container), and the AppImage starts. Not yet with a desktop,
+  a serial port or sound, and not on x86_64.
+- **Windows:** written after Calc-U's, never run. The GUI uses `sharpdx.dll` there, as the static library would need
+  import libraries that only cargo finds.
+- **The icon** is a proposal: a pocket computer with an arrow each way, on the brown of the Calc-U icons.
 
 ## The new crate
 

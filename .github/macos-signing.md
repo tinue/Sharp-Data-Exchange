@@ -10,6 +10,11 @@ The `build-macos` job in [`workflows/release.yml`](workflows/release.yml):
    user, adding it to `~/.zshrc`), signs it with **Developer ID Installer**, then
    **notarizes + staples** it.
 
+The `gui-macos` job signs, notarizes and packages the GUI with [`actions/mac-sign-dmg`](actions/mac-sign-dmg/action.yml)
+(from Calc-U), with the same secrets but the installer certificate. Its
+[entitlements](../gui/packaging/macos/entitlements.plist) let it use the audio input, which the hardened runtime
+otherwise denies.
+
 Team ID `7Q3QN9AV9J`. Bundle identifier `ch.erzberger.SharpDataExchange`.
 
 ## One-time setup

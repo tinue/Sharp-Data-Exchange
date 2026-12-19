@@ -4,7 +4,8 @@ Sharp-Data-Exchange moves programs and files between your computer and a Sharp p
 PC-1500A, PC-1600, PC-1403, PC-1403H, PC-1401, PC-1402, PC-1421, PC-1360 and PC-1365. It sends and receives over a USB serial cable, through the Calc-U-1600
 emulator or as a cassette tape through your audio output and input. It also reads and writes the floppy images and
 host drives of the Calc-U emulators and cassette recordings, and it converts BASIC listings and machine code without
-a pocket computer. The command is `sde`, one program with no runtime to install, for macOS, Linux and Windows.
+a pocket computer. The command is `sde`, one program with no runtime to install, for macOS, Linux and Windows. The
+desktop application Sharp-Data-Exchange does the same in a window; neither needs the other.
 
 ```sh
 sde put lander.bas
@@ -19,6 +20,8 @@ The [quick start in the manual](docs/manual.md#2-quick-start) turns a BASIC list
 back, with no pocket computer attached. To install, download the macOS installer or the archive for your platform
 from the [releases page](https://github.com/tinue/Sharp-Data-Exchange/releases); the manual's
 [Install](docs/manual.md#1-install) section has every way.
+The desktop application is there too: `Sharp-Data-Exchange-mac-aarch64.dmg`, a Windows setup (`.exe`) and an AppImage
+for Linux.
 
 ## Documentation
 

@@ -249,7 +249,8 @@ void MainWindow::buildActions() {
     connect(about, &QAction::triggered, this, [this] {
         QMessageBox::about(this, "Sharp-Data-Exchange",
                            "<b>Sharp-Data-Exchange " SDE_VERSION "</b><p>Converts, sends and receives files of Sharp pocket computers.</p>"
-                           "<p>Built with Qt " QT_VERSION_STR ".</p>");
+                           "<p>Free software under the GNU General Public License, version 3 or later. "
+                           "Built with Qt " QT_VERSION_STR ", under the GNU Lesser General Public License, version 3.</p>");
     });
 }
 
