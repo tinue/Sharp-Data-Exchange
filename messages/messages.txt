@@ -1509,6 +1509,14 @@ text   = PC-1360 BASIC
 [kind.machine-pc1360]
 text   = PC-1360 machine code
 
+[kind.basic-ce140f]
+values = computer:text
+text   = {computer} BASIC, CE-140F header
+
+[kind.machine-ce140f]
+values = computer:text
+text   = {computer} machine code, CE-140F header
+
 [kind.text]
 text   = text
 

@@ -118,7 +118,7 @@ Addresses addresses(const QList<File>& files, const QString& conversion) {
         }
     }
     if (n == 0) {
-        a.why = "Only machine code has addresses";
+        a.why = "Only for assembly source and bytes without a header";
         return a;
     }
     if (n > 1) {

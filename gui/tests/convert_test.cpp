@@ -213,6 +213,16 @@ private slots:
         shot("mistake");
     }
 
+    void aFloppyFileNamesItsHeader() {
+        // SAVE M on a PC-1360: load 8030, run 8030.
+        write(in("CHANGER.BIN"), QByteArray("\xFF\x30\x00\x00\x10\x03\x00\x00\x30\x80\x00\x30\x80\x00\x00\x0F\x02\x01\x37", 19));
+        page->source()->reload();
+        choose({"CHANGER.BIN"});
+        QCOMPARE(offered().first(), QString("strip-header"));
+        QVERIFY2(said().startsWith("CHANGER.BIN: PC-1360 machine code, CE-140F header"), qPrintable(said()));
+        shot("floppy-file");
+    }
+
     void severalFilesOfferWhatFitsAll() {
         choose({"hello.bas", "notes.txt"});
         QCOMPARE(offered(), QStringList{"copy"});

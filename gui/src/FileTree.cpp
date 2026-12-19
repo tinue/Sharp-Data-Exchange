@@ -205,7 +205,7 @@ QString FileTree::sizeText(qint64 bytes) {
 }
 
 void FileTree::resizeEvent(QResizeEvent* e) {
-    setColumnWidth(FileModel::Holds, qBound(90, viewport()->width() * (role_ == Source ? 30 : 26) / 100, 190));
+    setColumnWidth(FileModel::Holds, qBound(90, viewport()->width() * (role_ == Source ? 30 : 26) / 100, 250));
     QTreeView::resizeEvent(e);
 }
 

@@ -165,7 +165,7 @@ Panel* ConvertPage::converterPanel() {
     formatTo_ = label("pill", theme::body(12, QFont::DemiBold));
     for (QLabel* l : {formatFrom_, formatTo_}) {
         l->setAlignment(Qt::AlignCenter);
-        l->setWordWrap(false);
+        l->setFixedHeight(42);   // always two lines: "PC-1360 machine code, CE-140F header"
         l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     }
     auto* arrow = new QLabel("→");

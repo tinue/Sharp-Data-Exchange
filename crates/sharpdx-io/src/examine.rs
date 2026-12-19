@@ -287,6 +287,16 @@ fn term(kind: &Kind, data: &[u8]) -> Message {
     if kind.content == Content::Text && !kind.bare_basic && text_form(data) == TextForm::Sharp {
         return msg::kind_sharp_text();
     }
+    // A file of the CE-140F, not a tape image of the same program.
+    if let Some(series) = sharpdx::pc1403::disk::series(data) {
+        let computer = decide::computer_name(series.device());
+        if kind.content.is_machine() {
+            return msg::kind_machine_ce140f(computer);
+        }
+        if kind.content.is_basic() {
+            return msg::kind_basic_ce140f(computer);
+        }
+    }
     kind.term()
 }
 
@@ -556,6 +566,26 @@ mod tests {
         let x = look(&path("p.bbas"), None);
         assert_eq!(x.computers, [Device::Pc1600]);
         assert_eq!(offered(&x), ["list none p.bas", "tape none p.wav", "tape-image none p.tap", "copy none "]);
+    }
+
+    #[test]
+    fn a_floppy_file_names_its_header() {
+        use sharpdx::pc1403::{disk, tape::Series};
+        let d = Scratch::new("floppy");
+        for (series, name) in [(Series::New, "PC-1403"), (Series::Pc1360, "PC-1360")] {
+            let code = disk::build_machine_for(series, &[0x02, 0x01, 0x37], 0x8030, Some(0x8030)).unwrap();
+            let x = look(&d.file("M.BIN", code), None);
+            assert_eq!(x.kind, Some(msg::kind_machine_ce140f(name)));
+            assert_eq!(offered(&x)[0], "strip-header none M.pure.bin");
+        }
+        // PRINT 1, as tokenized by the library; its tape image has no such header.
+        let r = Request { device: Some(Device::Pc1403), ..Request::default() };
+        let listing = d.file("l.bas", "10 PRINT 1\n");
+        let p = convert::plan(&listing, &Dest::Dir(d.0.clone()), &r, &Config::from_text(""), &mut Silent).unwrap();
+        let tap = p.writes[0].bytes.clone();
+        assert_eq!(look(&d.file("p.tap", &tap), None).kind, Some(msg::kind_basic_pc1403()));
+        let saved = disk::from_tap(&tap, Series::New).unwrap();
+        assert_eq!(look(&d.file("P.BAS", saved), None).kind, Some(msg::kind_basic_ce140f("PC-1403")));
     }
 
     #[test]
