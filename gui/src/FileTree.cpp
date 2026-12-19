@@ -1,0 +1,370 @@
+#include "FileTree.hpp"
+
+#include <QApplication>
+#include <QCollator>
+#include <QDir>
+#include <QHeaderView>
+#include <QJsonArray>
+#include <QKeyEvent>
+#include <QLocale>
+#include <QPainter>
+#include <QStyledItemDelegate>
+#include <algorithm>
+
+#include "Library.hpp"
+#include "Theme.hpp"
+
+namespace {
+
+constexpr int kRow = 26;
+
+// Paints the whole row: the design's colours are the same on every platform.
+class RowDelegate : public QStyledItemDelegate {
+public:
+    RowDelegate(const FileModel* m, bool target, QAbstractItemView* view)
+        : QStyledItemDelegate(view), model_(m), view_(view), target_(target) {}
+
+    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override { return {40, kRow}; }
+
+    void paint(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const override {
+        const auto& c = theme::colours();
+        const FileRow& r = model_->rows[i.row()];
+        const bool sel = o.state & QStyle::State_Selected;
+        QColor bg = i.row() % 2 ? c.altRow : c.field, ink = c.fg;
+        switch (r.state) {
+            case FileRow::New:
+            case FileRow::Written: bg = c.newBg; break;
+            case FileRow::Replaces: bg = c.replBg; break;
+            case FileRow::Refused: bg = c.errBg; break;
+            case FileRow::There: break;
+        }
+        if (sel) {
+            bg = c.band2;
+            ink = c.bandInk;
+        }
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        p->fillRect(o.rect, bg);
+        const bool current = view_->hasFocus() && view_->currentIndex().row() == i.row();
+        QRect in = o.rect.adjusted(4, 0, -6, 0);
+        const bool strong = sel || r.state != FileRow::There;
+        switch (i.column()) {
+            case FileModel::Mark: {
+                if (current) p->fillRect(QRect(o.rect.left(), o.rect.top(), 3, o.rect.height()), c.accent);
+                const QPointF m(o.rect.left() + 16, o.rect.center().y() + 0.5);
+                if (target_) {
+                    const QColor dot = r.state == FileRow::There      ? c.hair
+                                     : r.state == FileRow::Replaces   ? c.replDot
+                                     : r.state == FileRow::Refused    ? c.errDot
+                                                                      : c.newDot;
+                    p->setPen(Qt::NoPen);
+                    p->setBrush(dot);
+                    p->drawEllipse(m, 4, 4);
+                } else {
+                    p->setPen(sel ? c.accent : c.edge);
+                    p->setBrush(sel ? QBrush(c.accent) : Qt::NoBrush);
+                    p->drawRoundedRect(QRectF(m.x() - 7, m.y() - 7, 14, 14), 3, 3);
+                    if (sel) {
+                        p->setPen(QPen(c.onAccent, 1.8));
+                        p->drawPolyline(QPolygonF({m + QPointF(-3.5, 0), m + QPointF(-1, 2.5), m + QPointF(3.5, -3)}));
+                    }
+                }
+                break;
+            }
+            case FileModel::Name: text(p, in, r.name, theme::mono(13, strong ? QFont::DemiBold : QFont::Normal), ink, Qt::ElideMiddle); break;
+            case FileModel::Holds: {
+                if (r.holds.isEmpty()) break;
+                const theme::Marker m = theme::marker(r.holdsCode);
+                p->setPen(m.ink);
+                p->setBrush(m.fill);
+                p->drawRoundedRect(QRectF(in.left() + 0.5, in.center().y() - 4.5, 10, 10), 2, 2);
+                text(p, in.adjusted(17, 0, 0, 0), r.holds, theme::body(12), ink);
+                break;
+            }
+            case FileModel::Size:
+                text(p, in, FileTree::sizeText(r.size), theme::mono(12), sel ? c.bandInk2 : c.fg2, Qt::ElideRight, Qt::AlignRight);
+                break;
+            case FileModel::Last: {
+                const QString s = i.data(Qt::DisplayRole).toString();
+                QColor col = sel ? c.bandInk : c.fg2;
+                if (!sel && target_)
+                    col = r.state == FileRow::Refused ? c.errInk : r.state == FileRow::Replaces ? c.replInk : c.okInk;
+                else if (!sel && r.needsAddress) col = c.legend;
+                text(p, in, s, theme::body(12, target_ || r.needsAddress ? QFont::DemiBold : QFont::Normal), col);
+                break;
+            }
+            default: break;
+        }
+        p->restore();
+    }
+
+private:
+    static void text(QPainter* p, const QRect& r, const QString& s, const QFont& f, const QColor& c,
+                     Qt::TextElideMode elide = Qt::ElideRight, Qt::Alignment a = Qt::AlignLeft) {
+        p->setFont(f);
+        p->setPen(c);
+        p->drawText(r, int(a | Qt::AlignVCenter), QFontMetrics(f).elidedText(s, elide, r.width()));
+    }
+    const FileModel* model_;
+    QAbstractItemView* view_;
+    bool target_;
+};
+
+}  // namespace
+
+// ── The model ─────────────────────────────────────────────────────────────
+
+FileModel::FileModel(bool target, QObject* parent) : QAbstractTableModel(parent), target_(target) {}
+
+void FileModel::reset(QList<FileRow> r) {
+    beginResetModel();
+    rows = std::move(r);
+    endResetModel();
+}
+
+QVariant FileModel::data(const QModelIndex& i, int role) const {
+    if (!i.isValid() || i.row() >= rows.size()) return {};
+    const FileRow& r = rows[i.row()];
+    if (role == Qt::ToolTipRole) {
+        if (!r.tip.isEmpty()) return r.tip;
+        return i.column() == Name ? r.name : i.column() == Holds ? r.holds : QString();
+    }
+    if (role != Qt::DisplayRole && role != Qt::AccessibleTextRole) return {};
+    switch (i.column()) {
+        case Name: return r.name;
+        case Holds: return r.holds;
+        case Size: return FileTree::sizeText(r.size);
+        case Last:
+            if (!target_) return r.needsAddress ? QString("needs address") : r.computers;
+            switch (r.state) {
+                case FileRow::New: return "new";
+                case FileRow::Replaces: return "replaces";
+                case FileRow::Refused: return "refused";
+                case FileRow::Written: return "written";
+                case FileRow::There: return {};
+            }
+            return {};
+        default: return {};
+    }
+}
+
+QVariant FileModel::headerData(int section, Qt::Orientation o, int role) const {
+    if (o != Qt::Horizontal) return {};
+    if (role == Qt::TextAlignmentRole) return int(section == Size ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter);
+    if (role != Qt::DisplayRole) return {};
+    switch (section) {
+        case Name: return "Name";
+        case Holds: return "Holds";
+        case Size: return "Size";
+        case Last: return target_ ? "State" : "For";
+        default: return {};
+    }
+}
+
+// ── The view ──────────────────────────────────────────────────────────────
+
+FileTree::FileTree(Role role, QWidget* parent) : QTreeView(parent), role_(role), model_(new FileModel(role == Target, this)) {
+    setObjectName("files");
+    setAccessibleName(role == Source ? "Source files" : "Target files");
+    setModel(model_);
+    setItemDelegate(new RowDelegate(model_, role == Target, this));
+    setRootIsDecorated(false);
+    setUniformRowHeights(true);
+    setAllColumnsShowFocus(true);
+    setSelectionBehavior(SelectRows);
+    setSelectionMode(role == Source ? ExtendedSelection : SingleSelection);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setContextMenuPolicy(Qt::ActionsContextMenu);
+    setMinimumHeight(140);
+    QHeaderView* h = header();
+    h->setFont(theme::heading(11));
+    h->setSectionsMovable(false);
+    h->setStretchLastSection(false);
+    h->setMinimumSectionSize(28);
+    h->setSectionResizeMode(FileModel::Name, QHeaderView::Stretch);
+    h->setSectionsClickable(false);
+    setColumnWidth(FileModel::Mark, 30);
+    setColumnWidth(FileModel::Size, 74);
+    setColumnWidth(FileModel::Last, role == Source ? 96 : 68);
+
+    soon_.setSingleShot(true);
+    soon_.setInterval(300);
+    connect(&watcher_, &QFileSystemWatcher::directoryChanged, &soon_, qOverload<>(&QTimer::start));
+    connect(&soon_, &QTimer::timeout, this, &FileTree::reload);
+    // Editing a file in place doesn't change its folder.
+    connect(qApp, &QGuiApplication::applicationStateChanged, this,
+            [this](Qt::ApplicationState s) { if (s == Qt::ApplicationActive) reload(); });
+    connect(selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] { if (!settling_) noteChosen(); });
+}
+
+QString FileTree::sizeText(qint64 bytes) {
+    if (bytes < 0) return "—";
+    if (bytes < 1024) return QString("%1 B").arg(bytes);
+    const bool mb = bytes >= 1024 * 1024;
+    return QLocale().toString(double(bytes) / (mb ? 1024 * 1024 : 1024), 'f', 1) + (mb ? " MB" : " KB");
+}
+
+void FileTree::resizeEvent(QResizeEvent* e) {
+    setColumnWidth(FileModel::Holds, qBound(90, viewport()->width() * (role_ == Source ? 30 : 26) / 100, 190));
+    QTreeView::resizeEvent(e);
+}
+
+// A click selects one file, Shift a range, Cmd/Ctrl adds one (D9): Qt's own rules. The
+// checkbox and Space toggle.
+QItemSelectionModel::SelectionFlags FileTree::selectionCommand(const QModelIndex& i, const QEvent* e) const {
+    const auto toggle = QItemSelectionModel::Toggle | QItemSelectionModel::Rows;
+    if (role_ == Source && e && i.isValid()) {
+        if (e->type() == QEvent::KeyPress && static_cast<const QKeyEvent*>(e)->key() == Qt::Key_Space) return toggle;
+        const bool mouse = e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::MouseMove;
+        if (mouse && i.column() == FileModel::Mark && !static_cast<const QInputEvent*>(e)->modifiers())
+            return e->type() == QEvent::MouseButtonPress && static_cast<const QMouseEvent*>(e)->button() == Qt::LeftButton
+                       ? toggle
+                       : QItemSelectionModel::SelectionFlags(QItemSelectionModel::NoUpdate);
+    }
+    return QTreeView::selectionCommand(i, e);
+}
+
+void FileTree::setFolder(const QString& path) {
+    if (!watcher_.directories().isEmpty()) watcher_.removePaths(watcher_.directories());
+    folder_ = path;
+    if (QDir(path).exists()) watcher_.addPath(path);
+    results_.clear();
+    clearSelection();
+    reload();
+}
+
+void FileTree::reload() {
+    QList<FileRow> found;
+    if (!folder_.isEmpty()) {
+        for (const QFileInfo& f : QDir(folder_).entryInfoList(QDir::Files)) {
+            FileRow r;
+            r.name = f.fileName();
+            r.path = f.absoluteFilePath();
+            r.size = f.size();
+            r.modified = f.lastModified();
+            found.append(r);
+        }
+        QCollator order;
+        order.setNumericMode(true);
+        order.setCaseSensitivity(Qt::CaseInsensitive);
+        std::stable_sort(found.begin(), found.end(), [&](const FileRow& a, const FileRow& b) { return order.compare(a.name, b.name) < 0; });
+    }
+    const bool same = found.size() == files_.size()
+        && std::equal(found.begin(), found.end(), files_.begin(), [](const FileRow& a, const FileRow& b) { return a.sameFile(b); });
+    if (same) return;
+    // What was found out about an unchanged file stays.
+    for (FileRow& r : found)
+        for (const FileRow& old : std::as_const(files_))
+            if (r.sameFile(old)) {
+                r = old;
+                break;
+            }
+    files_ = found;
+    showRows();
+    look();
+    noteChosen();
+    emit filesChanged();
+}
+
+// Looks into the files that are new, one after the other.
+void FileTree::look() {
+    QStringList paths;
+    for (const FileRow& r : std::as_const(files_))
+        if (r.holds.isEmpty()) paths.append(r.path);
+    if (paths.isEmpty()) return;
+    jobs_.start([this, paths](const Jobs::Task& task) {
+        for (const QString& path : paths) {
+            if (task.cancelled()) return;
+            const QJsonObject x = library::examine({{"input", path}, {"brief", true}}, task.canceller());
+            FileRow r;
+            r.holds = library::sentence(x["kind"]);
+            r.holdsCode = x["kind"]["code"].toString();
+            if (r.holds.isEmpty()) r.holds = x["ok"].toBool() ? "Other file" : "—";
+            const QJsonArray d = x["devices"].toArray();
+            if (d.size() == 1) r.computers = d[0]["name"].toString();
+            else if (d.size() > 1) r.computers = QString("any of %1").arg(d.size());
+            r.needsAddress = x["bare_bytes"].toBool();
+            r.tip = library::sentence(x["ok"].toBool() ? x["problem"] : x["error"]);
+            task.post([this, path, r] {
+                const auto fill = [&](FileRow& to) {
+                    to.holds = r.holds;
+                    to.holdsCode = r.holdsCode;
+                    to.computers = r.computers;
+                    to.needsAddress = r.needsAddress;
+                    to.tip = r.tip;
+                };
+                for (FileRow& f : files_)
+                    if (f.path == path) fill(f);
+                for (int i = 0; i < model_->rows.size(); ++i)
+                    if (model_->rows[i].path == path && model_->rows[i].state == FileRow::There) {
+                        fill(model_->rows[i]);
+                        model_->rowChanged(i);
+                    }
+            });
+        }
+    });
+}
+
+void FileTree::setResults(const QList<Result>& results) {
+    results_ = results;
+    showRows();
+}
+
+// The folder's files with the results: a replaced file in its place, new ones at the end.
+void FileTree::showRows() {
+    QStringList names;
+    for (const FileRow& r : chosen()) names.append(r.name);
+    const QString current = currentIndex().isValid() ? model_->rows.value(currentIndex().row()).name : QString();
+    QList<FileRow> rows = files_;
+    int firstResult = -1;
+    for (const Result& x : std::as_const(results_)) {
+        const auto there = std::find_if(rows.begin(), rows.end(), [&](const FileRow& r) { return r.name == x.name; });
+        FileRow r;
+        if (there != rows.end()) r = *there;
+        r.name = x.name;
+        r.state = x.state;
+        r.holds = x.holds;
+        r.holdsCode = x.holdsCode;
+        r.size = x.size;
+        r.tip = x.tip;
+        const int at = int(there - rows.begin());
+        if (there != rows.end()) *there = r;
+        else rows.append(r);
+        if (firstResult < 0) firstResult = at;
+    }
+    const int scroll = model_->rows.isEmpty() ? 0 : indexAt(QPoint(1, 1)).row();
+    settling_ = true;
+    model_->reset(rows);
+    choose(names);
+    for (int i = 0; i < rows.size(); ++i)
+        if (rows[i].name == current) selectionModel()->setCurrentIndex(model_->index(i, 0), QItemSelectionModel::NoUpdate);
+    if (firstResult >= 0) scrollTo(model_->index(firstResult, 0));
+    else if (scroll > 0) scrollTo(model_->index(qMin(scroll, int(rows.size()) - 1), 0), PositionAtTop);
+    settling_ = false;
+}
+
+void FileTree::choose(const QStringList& names) {
+    QItemSelection s;
+    for (int i = 0; i < model_->rows.size(); ++i)
+        if (names.contains(model_->rows[i].name)) s.select(model_->index(i, 0), model_->index(i, FileModel::Columns - 1));
+    selectionModel()->select(s, QItemSelectionModel::ClearAndSelect);
+}
+
+QList<FileRow> FileTree::chosen() const {
+    QList<int> at;
+    for (const QModelIndex& i : selectionModel()->selectedRows()) at.append(i.row());
+    std::sort(at.begin(), at.end());
+    QList<FileRow> r;
+    for (int i : at)
+        if (i < model_->rows.size() && !model_->rows[i].path.isEmpty()) r.append(model_->rows[i]);
+    return r;
+}
+
+void FileTree::noteChosen() {
+    const QList<FileRow> now = chosen();
+    const bool same = now.size() == lastChosen_.size()
+        && std::equal(now.begin(), now.end(), lastChosen_.begin(), [](const FileRow& a, const FileRow& b) { return a.sameFile(b); });
+    if (same) return;
+    lastChosen_ = now;
+    emit chosenChanged();
+}

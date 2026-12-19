@@ -1,0 +1,89 @@
+# The desktop GUI of Sharp-Data-Exchange: Qt 6 Widgets over the C library with its
+# feature `io` (library.md, "Converting files").
+#
+#   cmake -S gui -B build/gui -G Ninja && cmake --build build/gui
+#   ctest --test-dir build/gui
+#
+# Cargo builds the library, with the cuasm checkout of `tools/pin-cuasm.sh --local` when
+# there is one (tools/build-local.sh), in a target folder of its own: the emulators take
+# target/release/libsharpdx.a, which has other features.
+cmake_minimum_required(VERSION 3.21)
+set(CMAKE_OSX_DEPLOYMENT_TARGET "15.8" CACHE STRING "Minimum macOS version")
+
+get_filename_component(REPO ${CMAKE_CURRENT_SOURCE_DIR}/.. ABSOLUTE)
+# One version with `sde`: the workspace's.
+file(STRINGS ${REPO}/Cargo.toml version_line REGEX "^version = \"")
+string(REGEX REPLACE "^version = \"([0-9.]+).*" "\\1" SDE_VERSION "${version_line}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${REPO}/Cargo.toml)
+
+project(SharpDataExchangeGui VERSION ${SDE_VERSION} LANGUAGES CXX)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Test)
+qt_standard_project_setup()
+if(Qt6_VERSION VERSION_LESS 6.5)
+  set(CMAKE_AUTOMOC_COMPILER_PREDEFINES OFF)
+endif()
+
+# ── libsharpdx ────────────────────────────────────────────────────────────
+set(cargo_dir ${CMAKE_BINARY_DIR}/cargo)
+set(sharpdx_lib ${cargo_dir}/release/${CMAKE_STATIC_LIBRARY_PREFIX}sharpdx${CMAKE_STATIC_LIBRARY_SUFFIX})
+# Cargo knows what is out of date, so it is asked at each build.
+add_custom_target(sharpdx_build
+  COMMAND ${CMAKE_COMMAND} -E env CARGO_TARGET_DIR=${cargo_dir}
+          sh ${REPO}/tools/build-local.sh build --quiet --release -p sharpdx-ffi --features asm,io
+  WORKING_DIRECTORY ${REPO}
+  BYPRODUCTS ${sharpdx_lib}
+  USES_TERMINAL VERBATIM)
+add_library(sharpdx STATIC IMPORTED)
+set_target_properties(sharpdx PROPERTIES
+  IMPORTED_LOCATION ${sharpdx_lib}
+  INTERFACE_INCLUDE_DIRECTORIES ${REPO}/include)
+add_dependencies(sharpdx sharpdx_build)
+# What the Rust standard library needs of the system.
+if(WIN32)
+  target_link_libraries(sharpdx INTERFACE ws2_32 userenv ntdll bcrypt advapi32)
+elseif(NOT APPLE)
+  target_link_libraries(sharpdx INTERFACE pthread dl m)
+endif()
+
+# ── The application, as a library the tests use too ───────────────────────
+add_library(sde_gui STATIC
+  src/Jobs.cpp            src/Jobs.hpp            # work on a thread of its own
+  src/Library.cpp         src/Library.hpp         # the C library in Qt's types
+  src/Selection.cpp       src/Selection.hpp       # what fits all selected files (no widgets)
+  src/Theme.cpp           src/Theme.hpp           # colours, fonts, style sheet
+  src/Widgets.cpp         src/Widgets.hpp         # panel, conversion card, faceplate
+  src/FileTree.cpp        src/FileTree.hpp        # the source's and target's file list
+  src/ConvertPage.cpp     src/ConvertPage.hpp
+  src/MainWindow.cpp      src/MainWindow.hpp)
+target_include_directories(sde_gui PUBLIC src)
+target_compile_definitions(sde_gui PUBLIC SDE_VERSION="${PROJECT_VERSION}")
+target_link_libraries(sde_gui PUBLIC Qt6::Widgets sharpdx)
+if(NOT MSVC)
+  target_compile_options(sde_gui PRIVATE -Wall -Wextra)
+endif()
+file(GLOB assets RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS fonts/*.ttf faceplates/*.jpg)
+qt_add_resources(sde_gui assets PREFIX / FILES ${assets})
+
+qt_add_executable(Sharp-Data-Exchange MACOSX_BUNDLE WIN32 src/main.cpp)
+target_link_libraries(Sharp-Data-Exchange PRIVATE sde_gui)
+set_target_properties(Sharp-Data-Exchange PROPERTIES
+  MACOSX_BUNDLE_BUNDLE_NAME "Sharp-Data-Exchange"
+  MACOSX_BUNDLE_GUI_IDENTIFIER ch.erzberger.sharp-data-exchange
+  MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+  MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
+
+# ── Tests ─────────────────────────────────────────────────────────────────
+enable_testing()
+foreach(name selection_test convert_test)
+  qt_add_executable(${name} tests/${name}.cpp)
+  target_link_libraries(${name} PRIVATE sde_gui Qt6::Test)
+  add_test(NAME ${name} COMMAND ${name})
+  set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+endforeach()

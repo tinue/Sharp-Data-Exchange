@@ -1,0 +1,43 @@
+// The colours, fonts and style sheet of docs/gui-design/tokens.css, light and dark. Text
+// fields, drop-downs, checkboxes, menus and scroll bars are left to the platform (D6).
+#pragma once
+
+#include <QColor>
+#include <QFont>
+#include <QString>
+
+class QApplication;
+
+namespace theme {
+
+struct Colours {
+    QColor ground, panel, field, well, altRow, statusBar, disabled, hair, edge;
+    QColor band, band2, bandInk, bandInk2;
+    QColor fg, fg2, fg3;
+    QColor accent, accentHi, accentLo, accentDeep, onAccent, legend, targetEdge;
+    QColor lcd, lcdInk, lcdFrame;
+    QColor button1, button2;
+    QColor newBg, newDot, okInk, replBg, replDot, replInk, errBg, errDot, errInk;
+};
+
+// The colours now in force.
+const Colours& colours();
+
+// The square that stands for a kind of file, from the library's code ("kind.listing",
+// "form.tokenized"): its fill and border.
+struct Marker {
+    QColor fill, ink;
+};
+Marker marker(const QString& code);
+
+QFont body(int px, int weight = QFont::Normal);
+QFont heading(int px);   // upper case, letter-spaced
+QFont mono(int px, int weight = QFont::Normal);
+QFont keycap(int px);
+
+// Loads the fonts, sets palette and style sheet, and follows the system's light or dark.
+void apply(QApplication& app);
+// For the tests' pictures.
+void setDark(QApplication& app, bool dark);
+
+}  // namespace theme

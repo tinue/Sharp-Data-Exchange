@@ -34,6 +34,20 @@ To build against a cuasm checkout instead of the pinned release (trying a cuasm 
 in `target/train-local/`. The pin and `Cargo.lock` stay as they are. ReleaseIt's `release --local` does
 both steps and installs `sde`; `release train --local` does them for the whole chain.
 
+## The GUI
+
+`gui/` is the desktop GUI, Qt 6 Widgets on the C library with its feature `io`. It is not released yet; what is built
+and what comes next is in [gui-design/Build-Plan.md](gui-design/Build-Plan.md). It needs Qt 6.4 or later and CMake;
+Cargo is called by the build, through `tools/build-local.sh`.
+
+```
+cmake -S gui -B build/gui -G Ninja
+cmake --build build/gui
+ctest --test-dir build/gui -j 4
+```
+
+The tests drive the real window without showing it. `SDE_GUI_SHOTS=<folder>` makes `convert_test` save pictures of it.
+
 ## Testing
 
 ```

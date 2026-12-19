@@ -224,7 +224,9 @@ fn describe_examined(x: &Examined) -> Value {
     json!({
         "ok": true,
         "kind": x.kind.as_ref().map(to_json),
-        "devices": x.computers.iter().map(|d| decide::computer_key(*d)).collect::<Vec<_>>(),
+        "devices": x.computers.iter().map(|&d| {
+            json!({"key": decide::computer_key(d), "name": decide::computer_name(d)})
+        }).collect::<Vec<_>>(),
         "device": x.device.map(decide::computer_key),
         "device_why": x.device_why.as_ref().map(to_json),
         "load": x.addresses.map(|a| a.0),
@@ -562,6 +564,7 @@ mod tests {
         let base = json!({"input": d.join("p.bas"), "device": "pc1500", "settings": ""});
         let x = examine_c(&base);
         assert_eq!(x["devices"].as_array().unwrap().len(), 6, "{x}");
+        assert_eq!(x["devices"][0], json!({"key": "pc1500", "name": "PC-1500"}));
         assert_eq!(x["kind"]["code"], "kind.listing");
         assert_eq!(text(&x["offers"][0]["title"]), "Tokenize");
         for o in x["offers"].as_array().unwrap() {

@@ -1,0 +1,287 @@
+// The Convert screen end to end: real widgets, the real library, files in a temporary folder.
+// With SDE_GUI_SHOTS=<folder> it also saves pictures of the window.
+#include <QAbstractButton>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDir>
+#include <QFile>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include "ConvertPage.hpp"
+#include "Library.hpp"
+#include "MainWindow.hpp"
+#include "Theme.hpp"
+#include "Widgets.hpp"
+
+class ConvertTest : public QObject {
+    Q_OBJECT
+    std::unique_ptr<QTemporaryDir> dir;
+    std::unique_ptr<MainWindow> window;
+    ConvertPage* page = nullptr;
+
+    QString in(const QString& n) const { return dir->filePath("in/" + n); }
+    QString out(const QString& n) const { return dir->filePath("out/" + n); }
+    static void write(const QString& path, const QByteArray& data) {
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly)) qFatal("cannot write %s", qPrintable(path));
+        f.write(data);
+    }
+    static QByteArray read(const QString& path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("(missing)");
+    }
+    void settle() { QTRY_VERIFY_WITH_TIMEOUT(page->idle(), 10000); }
+    void choose(const QStringList& names) {
+        page->source()->choose(names);
+        settle();
+    }
+    QStringList offered() const {
+        QStringList s;
+        for (auto* c : page->findChildren<OfferCard*>()) s.append(c->property("conversion").toString());
+        return s;
+    }
+    void pick(const QString& conversion) {
+        for (auto* c : page->findChildren<OfferCard*>())
+            if (c->property("conversion") == conversion) c->click();
+        settle();
+    }
+    template <class T> T* named(const QString& accessibleName) const {
+        for (T* w : page->findChildren<T*>())
+            if (w->accessibleName() == accessibleName) return w;
+        qFatal("no widget %s", qPrintable(accessibleName));
+    }
+    QPushButton* go() const {
+        for (auto* b : page->findChildren<QPushButton*>())
+            if (b->property("look") == "primary") return b;
+        return nullptr;
+    }
+    QString said() const { return page->findChild<QPlainTextEdit*>("lcd")->toPlainText(); }
+    QString command() const { return named<QLineEdit>("The same as a command of sde")->text(); }
+    // The target's rows with a state: "a.bbas new".
+    QStringList states() const {
+        QStringList s;
+        auto* m = page->target()->model();
+        for (int i = 0; i < m->rowCount(); ++i)
+            if (const QString st = m->index(i, FileModel::Last).data().toString(); !st.isEmpty())
+                s.append(m->index(i, FileModel::Name).data().toString() + ' ' + st);
+        return s;
+    }
+    QLineEdit* field(const QString& label) const {
+        for (auto* l : page->findChildren<QLabel*>())
+            if (l->text() == label) return qobject_cast<QLineEdit*>(l->buddy());
+        return nullptr;
+    }
+    void shot(const QString& name) {
+        const QString to = qEnvironmentVariable("SDE_GUI_SHOTS");
+        if (!to.isEmpty()) window->grab().save(to + '/' + name + ".png");
+    }
+
+private slots:
+    void initTestCase() {
+        library::useSettings("");
+        theme::apply(*qApp);
+        theme::setDark(*qApp, false);
+    }
+
+    void init() {
+        dir = std::make_unique<QTemporaryDir>();
+        QDir(dir->path()).mkdir("in");
+        QDir(dir->path()).mkdir("out");
+        write(in("hello.bas"), "10 PRINT \"HELLO\"\n20 GOTO 10\n");
+        write(in("mon.asm"), ".cpu sc61860\n.machine pc1403\n.org 0xE030\n.entry go\ngo: lia 1\nrtn\n");
+        write(in("bad.asm"), ".cpu sc61860\n.machine pc1403\n.org 0xE030\nlia Y\n");
+        write(in("prog.bin"), QByteArray("\x02\x01\x03\x00\x37\x02\x05", 7));
+        write(in("notes.txt"), "Some notes.\n");
+        window = std::make_unique<MainWindow>();
+        page = window->convertPage();
+        page->setSource(dir->filePath("in"));
+        page->setTarget(dir->filePath("out"));
+        if (qEnvironmentVariableIsSet("SDE_GUI_SHOTS")) window->setAttribute(Qt::WA_DontShowOnScreen);
+        window->show();
+        settle();
+    }
+    void cleanup() { window.reset(); }
+
+    void nothingSelected() {
+        QVERIFY(offered().isEmpty());
+        QVERIFY(!go()->isEnabled());
+        auto* m = page->source()->model();
+        QCOMPARE(m->rowCount(), 5);
+        QTRY_COMPARE(m->index(1, FileModel::Holds).data().toString(), QString("BASIC listing"));
+        QTRY_COMPARE(m->index(4, FileModel::Last).data().toString(), QString("needs address"));
+        shot("nothing-selected");
+    }
+
+    void convertsAListing() {
+        choose({"hello.bas"});
+        QCOMPARE(offered().first(), QString("tokenize"));
+        QCOMPARE(states(), QStringList{"hello.bbas new"});
+        QVERIFY(command().startsWith("sde convert ") && command().endsWith("/out/"));
+        QVERIFY(!QFile::exists(out("hello.bbas")));
+        shot("listing");
+        go()->click();
+        settle();
+        QVERIFY2(QFile::exists(out("hello.bbas")), qPrintable(said()));
+        QVERIFY2(said().startsWith("Converted "), qPrintable(said()));
+        QCOMPARE(states(), QStringList{"hello.bbas written"});
+        QVERIFY(!go()->isEnabled());
+        shot("listing-written");
+    }
+
+    void aPocketComputerCanBeChosen() {
+        choose({"hello.bas"});
+        auto* machine = named<QComboBox>("Pocket computer");
+        QVERIFY(machine->isEnabled());
+        QCOMPARE(machine->currentText(), QString("PC-1500"));
+        machine->setCurrentIndex(machine->findText("PC-1403"));
+        emit machine->activated(machine->currentIndex());
+        settle();
+        QCOMPARE(states(), QStringList{"hello.tap new"});
+        QVERIFY(command().contains(" -d pc1403 "));
+        // A file that names its computer decides for it.
+        choose({"hello.bas", "mon.asm"});
+        QVERIFY(!named<QComboBox>("Pocket computer")->isEnabled());
+    }
+
+    void anExistingFileIsRefusedUntilReplacingIsOn() {
+        write(out("hello.bbas"), "mine");
+        page->target()->reload();
+        choose({"hello.bas"});
+        QCOMPARE(states(), QStringList{"hello.bbas refused"});
+        QVERIFY(!go()->isEnabled());
+        QVERIFY(command().isEmpty());
+        for (auto* c : page->findChildren<QCheckBox*>())
+            if (c->text().startsWith("Replace")) c->click();
+        settle();
+        QCOMPARE(states(), QStringList{"hello.bbas replaces"});
+        shot("replaces");
+        QCOMPARE(read(out("hello.bbas")), QByteArray("mine"));
+        go()->click();
+        settle();
+        QVERIFY(read(out("hello.bbas")) != "mine");
+    }
+
+    void aFileThatAppearsAfterThePreviewIsNotReplaced() {
+        choose({"hello.bas"});
+        write(out("hello.bbas"), "mine");
+        go()->click();
+        settle();
+        QCOMPARE(read(out("hello.bbas")), QByteArray("mine"));
+        QVERIFY2(said().startsWith("Failed: "), qPrintable(said()));
+    }
+
+    void theSourcesAddressesCanBeOverridden() {
+        choose({"mon.asm"});
+        QCOMPARE(offered().first(), QString("assemble"));
+        QCOMPARE(field("&Load address")->text(), QString("E030"));
+        QVERIFY(field("&Run address")->isEnabled());
+        QVERIFY(!command().contains("address"));
+        field("&Load address")->setFocus();
+        field("&Load address")->selectAll();
+        QTest::keyClicks(field("&Load address"), "E100");
+        settle();
+        QVERIFY2(command().contains("--start-address E100"), qPrintable(command()));
+        shot("override");
+        pick("tape");
+        QVERIFY(!field("&Run address")->isEnabled());
+        QCOMPARE(states(), QStringList{"mon.wav new"});
+    }
+
+    void bytesNeedALoadAddress() {
+        choose({"prog.bin"});
+        QVERIFY(!go()->isEnabled());
+        QVERIFY(said().contains("give its load address"));
+        shot("needs-address");
+        QTest::keyClicks(field("&Load address"), "38C5");
+        settle();
+        QCOMPARE(states(), QStringList{"prog.ce158.bin new"});
+        QTest::keyClicks(field("&Load address"), "X");
+        settle();
+        QVERIFY(!go()->isEnabled());
+    }
+
+    void aSourceWithAMistakeShowsIt() {
+        choose({"bad.asm"});
+        QCOMPARE(offered(), QStringList{"copy"});
+        QVERIFY2(said().contains("    bad.asm:4:5: error:"), qPrintable(said()));
+        shot("mistake");
+    }
+
+    void severalFilesOfferWhatFitsAll() {
+        choose({"hello.bas", "notes.txt"});
+        QCOMPARE(offered(), QStringList{"copy"});
+        QVERIFY(command().isEmpty());
+        go()->click();
+        settle();
+        QCOMPARE(read(out("notes.txt")), read(in("notes.txt")));
+        QCOMPARE(read(out("hello.bas")), read(in("hello.bas")));
+    }
+
+    void twoFilesThatMakeTheSameOne() {
+        write(in("hello.BAS2"), "x");
+        write(in("mon.bas"), "10 PRINT 1\n");
+        page->source()->reload();
+        choose({"mon.asm", "mon.bas"});
+        pick("tape");
+        QCOMPARE(states(), QStringList{"mon.wav new"});
+        QVERIFY2(said().contains("mon.asm already makes mon.wav"), qPrintable(said()));
+    }
+
+    void clicksSelectAndTheCheckboxToggles() {
+        FileTree* t = page->source();
+        const auto click = [&](int row, int column, Qt::KeyboardModifiers m = {}) {
+            QTest::mouseClick(t->viewport(), Qt::LeftButton, m, t->visualRect(t->model()->index(row, column)).center());
+            settle();
+        };
+        click(1, FileModel::Name);
+        QCOMPARE(t->chosen().size(), 1);
+        click(2, FileModel::Name);
+        QCOMPARE(t->chosen().size(), 1);
+        click(4, FileModel::Mark);
+        QCOMPARE(t->chosen().size(), 2);
+        click(4, FileModel::Mark);
+        QCOMPARE(t->chosen().size(), 1);
+        click(4, FileModel::Name, Qt::ShiftModifier);
+        QVERIFY(t->chosen().size() >= 2);
+        t->setFocus();
+        const auto n = t->chosen().size();
+        QTest::keyClick(t, Qt::Key_Space);
+        settle();
+        QCOMPARE(t->chosen().size(), n - 1);
+    }
+
+    void swapAndAnEditedFile() {
+        choose({"hello.bas"});
+        // The file is edited while it is selected: the conversion takes it as it is now.
+        write(in("hello.bas"), "10 PRINT \"A LONGER PROGRAM\"\n");
+        go()->click();
+        settle();
+        QVERIFY(read(out("hello.bbas")).contains("A LONGER PROGRAM"));
+        page->swap();
+        settle();
+        QVERIFY(page->source()->folder().endsWith("/out"));
+        QVERIFY(page->source()->chosen().isEmpty());
+        choose({"hello.bbas"});
+        QCOMPARE(offered().first(), QString("list"));
+        QCOMPARE(states(), QStringList{"hello.bas refused"});
+    }
+
+    void darkAndKeyBar() {
+        choose({"hello.bas", "mon.asm"});
+        theme::setDark(*qApp, true);
+        for (QAction* a : window->findChildren<QAction*>())
+            if (a->text().contains("Norton")) a->trigger();
+        QCoreApplication::processEvents();
+        shot("dark");
+        theme::setDark(*qApp, false);
+    }
+};
+
+QTEST_MAIN(ConvertTest)
+#include "convert_test.moc"

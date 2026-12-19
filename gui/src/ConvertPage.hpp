@@ -1,0 +1,121 @@
+// Convert: source, converter, target, and what will happen (docs/gui-design/README.md).
+#pragma once
+
+#include <QSettings>
+#include <QTimer>
+#include <QWidget>
+
+#include "FileTree.hpp"
+#include "Jobs.hpp"
+#include "Selection.hpp"
+
+class Faceplates;
+class Panel;
+class QButtonGroup;
+class QCheckBox;
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QPlainTextEdit;
+class QPushButton;
+class QSplitter;
+class QVBoxLayout;
+
+class ConvertPage : public QWidget {
+    Q_OBJECT
+public:
+    explicit ConvertPage(QWidget* parent = nullptr);
+
+    void setSource(const QString& folder);
+    void setTarget(const QString& folder);
+    void restore(const QSettings& s);
+    void save(QSettings& s) const;
+
+    FileTree* source() const { return source_; }
+    FileTree* target() const { return target_; }
+    FileTree* active() const;   // the list the file actions work on
+
+    // For the tests: nothing is being looked at, planned or written.
+    bool idle() const { return !looking_.busy() && !planning_.busy() && !running_.busy() && !typing_.isActive(); }
+
+public slots:
+    void convert();
+    void swap();
+    void copyCommand();
+    void chooseSource();
+    void chooseTarget();
+    void info();
+    void rename();
+    void remove();
+    void selectAll();
+    void showPlan(bool on);
+
+signals:
+    void status(const QString& text);
+    void canConvert(bool yes);
+
+private:
+    // One selected file's outcome, as planned.
+    struct Preview {
+        QJsonObject request, answer;
+        QStringList log;
+        bool refused = false;
+    };
+    struct Side {
+        FileTree* tree = nullptr;
+        QComboBox* folders = nullptr;
+        QLabel* count = nullptr;
+    };
+
+    Panel* sourcePanel();
+    Panel* converterPanel();
+    Panel* targetPanel();
+    Panel* planPanel();
+    QWidget* location(Side& side, const QString& what);
+    void setFolder(Side& side, const QString& folder);
+
+    void look();       // examines the selected files
+    void showChoices();
+    void showMachine();
+    void showAddresses();
+    void plan();       // plans the chosen conversion for each of them
+    void showPreview(const QList<Preview>& previews);
+    void showButton();
+    void showCounts();
+    selection::Choice choice() const;
+    QString addressError() const;
+    QString brief(QString text) const;
+
+    Side from_, to_;
+    FileTree* source_ = nullptr;
+    FileTree* target_ = nullptr;
+    QSplitter* columns_ = nullptr;
+    QSplitter* rows_ = nullptr;
+    Panel* plan_ = nullptr;
+
+    QLabel *formatFrom_ = nullptr, *formatTo_ = nullptr, *note_ = nullptr;
+    QVBoxLayout* cards_ = nullptr;
+    QButtonGroup* cardGroup_ = nullptr;
+    QLabel *machineState_ = nullptr, *machineWhy_ = nullptr;
+    Faceplates* plates_ = nullptr;
+    QComboBox* machine_ = nullptr;
+    QLineEdit *load_ = nullptr, *run_ = nullptr;
+    QLabel* addressNote_ = nullptr;
+    QCheckBox* replace_ = nullptr;
+    QPushButton* go_ = nullptr;
+    QPlainTextEdit* lcd_ = nullptr;
+    QLineEdit* command_ = nullptr;
+    QPushButton* copy_ = nullptr;
+
+    QList<selection::File> files_;       // the selected files, examined
+    selection::Computers computers_;
+    selection::Addresses addresses_;
+    QList<Preview> previews_;
+    QString conversion_;                 // the user's last choice, kept while it is offered
+    QString chosenMachine_;
+    QString addressesOf_;                // the file the address fields were filled for
+    bool ready_ = false;                 // the preview is that of the choices shown
+
+    QTimer typing_;
+    Jobs looking_, planning_, running_;
+};

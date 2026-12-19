@@ -13,13 +13,28 @@ Step 1 is done. What came after it:
    audio, `put` and `get` each. With a PC-1600 that isn't in `LOAD`, `put` sends everything and reports success, and
    Ctrl-C stops it: the PC-1600 only uses the handshake while it receives, so `sde` can't tell. Not a bug.
 2. **Errors and messages are codes** (D31, was O20): done. O19 is open, and only concerns the served drive.
-3. **"After step 1"** below. Its first item, the changes to `sde`, is done; the GUI is next.
+3. **"After step 1"** below. Its first item, the changes to `sde`, is done.
+4. **Step 2, Convert between folders:** built, in `gui/` (below). Next: step 3, floppy images and host drives.
 
 Checked after the change to codes: 495 tests with all features, 357 with none, and 34215 cases of the old and the new
 `sde`, which differ only in three reworded messages. Calc-U-1403's and Calc-U-1600's core tests pass with the new library.
 
 `sde` itself has no cancel besides Ctrl-C. Cancelling through the `Monitor` is tested in memory and on a
 pseudo-terminal that nobody reads, not on a real cable; that comes with the GUI's Put.
+
+## The GUI so far (`gui/`)
+
+Qt 6 Widgets, C++20, its own CMake project; [development.md](../development.md#the-gui) has the commands.
+
+- **The library says what can be done:** `sde_io_examine` (D18, D24) plans each conversion on the file and reports those
+  that work, with the addresses their targets hold. The GUI has no table of conversions.
+- **A conversion is planned again when it runs,** so an edited file is converted as it is then. A file that has appeared
+  in the target since the preview is not replaced unless "Replace existing files" is on.
+- **One command per set of options:** files that need different options give several `sde convert`, joined with `&&`.
+- Disabled, with the reason as tooltip: Put, Get, Floppy image, Host drive rules. Left out until they work: the
+  SharpManager method, the state of the links in the status bar, Settings (Norton Commander keys are in the View menu).
+- Faceplates and fonts (Archivo, IBM Plex Mono, Barlow Condensed, all OFL) are compiled in.
+- Checked on macOS only. Not yet built on Windows or Linux, not in CI, no icon and no package (D22).
 
 ## The new crate
 
@@ -114,7 +129,7 @@ One commit each, tests green before the next.
 
 1. Done. Changes to `sde`, each with `docs/manual.md`: `convert --dry-run` (D5), the `.asm` options (D17), `.tap` instead
    of `.ce140f.bin` for the PC-1401 family (D19, D21; also `docs/formats.md`).
-2. The GUI: Convert between folders, then floppy images and host drives, then Put · Get (D8).
+2. The GUI: Convert between folders (done), then floppy images and host drives, then Put · Get (D8).
 3. Settings and the transfer states are drawn (D20), in light only. Dark follows.
 
 ## Not checked

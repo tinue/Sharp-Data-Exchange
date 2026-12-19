@@ -698,7 +698,7 @@ void sde_io_canceller_free(sde_io_canceller *cancel);
 - **Examining** (`sde_io_examine`) says what can be done with a file. The request is the same without `dir` and `file`;
   `"brief": true` leaves out `offers`, which are planned one by one and take longer. The answer is `{"ok": true, "kind",
   "devices", "device", "device_why", "load", "run", "bare_bytes", "offers", "problem"}`. `devices` are all the
-  computers the file fits, `device` the one it is converted for (`device` in the request chooses among them). `load` and
+  computers the file fits (`{"key": "pc1600", "name": "PC-1600"}`), `device` the one it is converted for (`device` in the request chooses among them). `load` and
   `run` are the addresses of an assembly source with one output. `bare_bytes` are bytes without a header. `kind` is `null` for a file that
   is too large for a pocket computer. `problem` is `null`, or the message why the default conversion doesn't work.
 - **An offer** is a conversion that works on the file, the default one first, `copy` last: `{"conversion", "title",
