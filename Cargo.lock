@@ -1069,6 +1069,7 @@ version = "1.2.0"
 dependencies = [
  "cbindgen",
  "cuasm",
+ "libc",
  "serde",
  "serde_json",
  "sharpdx",

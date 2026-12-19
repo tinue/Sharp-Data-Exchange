@@ -421,6 +421,12 @@ typedef struct sde_io_canceller sde_io_canceller;
 typedef struct sde_io_conversion sde_io_conversion;
 
 /*
+ A transfer that is decided but not started, made by `sde_io_transfer_plan`. It may move to
+ another thread.
+ */
+typedef struct sde_io_transfer sde_io_transfer;
+
+/*
  One directory entry.
  */
 typedef struct {
@@ -621,8 +627,8 @@ typedef const uint8_t *(*cuasm_read_fn)(void *ctx, const char *path, size_t *len
  Called with each event of a running call, on the thread that made the call:
  `event_json` is `{"event": "note" | "detail" | "warning" | "status" | "result",
  "message": {…}}` (a message for `sde_message_text`) or `{"event": "diagnostics",
- "text": "…"}` (the assembler's own text), valid during the callback only. More events
- may be added: ignore those you don't know. It must not unwind (throw). The pointer itself may be NULL: no events.
+ "text": "…"}` (the assembler's own text), valid during the callback only; a transfer also
+ reports its progress (library.md, "Put and Get"). More events may be added: ignore those you don't know. It must not unwind (throw). The pointer itself may be NULL: no events.
  */
 typedef void (*sde_io_event_fn)(void *ctx, const char *event_json);
 
@@ -1114,6 +1120,65 @@ void sde_io_cancel(const sde_io_canceller *cancel);
  `cancel` is NULL or from `sde_io_canceller_new`, released once.
  */
 void sde_io_canceller_free(sde_io_canceller *cancel);
+
+/*
+ What could reach a pocket computer right now: for each computer its serial port and its
+ emulator socket, and all serial ports and audio devices. `request_json` may be `{}`;
+ library.md, "Put and Get", has the answer. Quick, but it asks the system: not on the thread
+ of a user interface. Only in a library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ `request_json` is NULL or a NUL-terminated string.
+ */
+char *sde_io_links(const char *request_json);
+
+/*
+ Decide everything about sending one file or receiving one, as `sde put` and `sde get` do it:
+ the computer, the link, the port, and what to do on the pocket computer. Nothing is sent and
+ no port is opened. `request_json` needs `"put"` (the file) or `"get"` (the file or folder to
+ write to); library.md, "Put and Get", has the other fields and the answer.
+
+ On success `*out` is the plan, for `sde_io_transfer_run` or `sde_io_transfer_free`; otherwise
+ NULL, and the answer has `"ok": false` and `"error"`, a message for `sde_message_text`.
+ `event` and `cancel` may be NULL. Only in a library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ As for `sde_io_plan`.
+ */
+char *sde_io_transfer_plan(const char *request_json,
+                           sde_io_event_fn event,
+                           void *ctx,
+                           const sde_io_canceller *cancel,
+                           sde_io_transfer **out);
+
+/*
+ Make the transfer, and wait for its end: a Get waits until the pocket computer sends.
+ Stop it with `cancel`. A Get that fails or is stopped writes nothing. The plan is used up,
+ whatever the answer: don't free it. Only in a library built with the feature `io`.
+
+ Returns JSON as `sde_io_run` does: `{"ok": true, "report": [{…}]}` or `{"ok": false,
+ "error": {…}}`.
+
+ # Safety
+ `transfer` is NULL or from `sde_io_transfer_plan`, used once; the rest as for `sde_io_plan`.
+ */
+char *sde_io_transfer_run(sde_io_transfer *transfer,
+                          sde_io_event_fn event,
+                          void *ctx,
+                          const sde_io_canceller *cancel);
+
+/*
+ Release a transfer that was not run. NULL is ignored. Only in a library built with the
+ feature `io`.
+
+ # Safety
+ `transfer` is NULL or from `sde_io_transfer_plan`, not run and released once.
+ */
+void sde_io_transfer_free(sde_io_transfer *transfer);
 
 #ifdef __cplusplus
 }  // extern "C"

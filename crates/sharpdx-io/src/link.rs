@@ -166,6 +166,15 @@ fn list(names: &[&String]) -> Vec<String> {
     names.iter().map(|n| port_basename(n).to_string()).collect()
 }
 
+/// An error when `d` doesn't have the link asked for.
+pub fn check_link(d: Device, link: Link) -> Result<()> {
+    let has = d.links().available;
+    if !has.contains(&link) {
+        bail!(msg::link_none(computer_name(d), link.key(), Link::list(has)));
+    }
+    Ok(())
+}
+
 /// Whether `link` can reach `d` now.
 fn available(
     d: Device,
@@ -185,17 +194,24 @@ fn available(
     }
 }
 
-/// The `ports` clue for `put`: the computers none of whose links is there now are ruled
-/// out. `None` when every computer can be reached.
-pub fn ports_clue(typed_port: Option<&str>, config: &Config, probe: &dyn Probe) -> Option<Clue> {
+/// The `ports` clue for `put`: the computers none of whose links (`forced`: that link) is
+/// there now are ruled out. `None` when every computer can be reached.
+pub fn ports_clue(
+    forced: Option<Link>,
+    typed_port: Option<&str>,
+    config: &Config,
+    probe: &dyn Probe,
+) -> Option<Clue> {
     let plugged = probe.serial_ports();
     let keeps: Vec<Device> = COMPUTERS
         .iter()
         .copied()
         .filter(|d| {
-            links_for(*d, config)
-                .iter()
-                .any(|l| available(*d, *l, typed_port, config, &plugged, probe))
+            let links = match forced {
+                Some(l) => d.links().available.contains(&l).then_some(l).into_iter().collect(),
+                None => links_for(*d, config),
+            };
+            links.iter().any(|l| available(*d, *l, typed_port, config, &plugged, probe))
         })
         .collect();
     if keeps.len() == COMPUTERS.len() {
@@ -383,6 +399,57 @@ pub fn audio_device(
     }
 }
 
+/// The first computer of the setting `device` that `fits`, else the PC-1500.
+pub fn first_in_order(config: &Config, fits: impl Fn(Device) -> bool) -> Device {
+    let order = config.device_order();
+    let mut computers = order.iter().filter_map(|k| sharpdx::decide::computer_from_key(k));
+    computers.find(|d| fits(*d)).unwrap_or(Device::Pc1500)
+}
+
+/// Everything that could reach a pocket computer right now, for a list to choose from.
+pub struct Connected {
+    pub computers: Vec<Reach>,
+    /// The serial ports plugged in, each with the computers it is assigned to.
+    pub ports: Vec<(String, Vec<Device>)>,
+    /// The audio outputs and inputs, the system default marked `true`; or why there is no list.
+    pub outputs: Result<Vec<(String, bool)>>,
+    pub inputs: Result<Vec<(String, bool)>>,
+}
+
+/// How one computer can be reached.
+pub struct Reach {
+    pub device: Device,
+    /// Its serial port, if one can be found without asking; or why not.
+    pub serial: Result<Option<SerialChoice>>,
+    /// The emulator's socket for it, and whether it is there.
+    pub socket: Option<(String, bool)>,
+    /// Whether the settings use RTS/CTS for it; `None`: its link has no such lines.
+    pub flow_control: Option<bool>,
+}
+
+/// What is connected, by the settings and the probe.
+pub fn connected(config: &Config, probe: &dyn Probe) -> Connected {
+    let plugged = probe.serial_ports();
+    let reach = |d: Device| Reach {
+        device: d,
+        serial: match d.links().available.contains(&Link::Serial) {
+            true => serial_port(d, None, config, &plugged),
+            false => Ok(None),
+        },
+        socket: emulator_socket(d, config).map(|s| {
+            let there = probe.exists(&s);
+            (s, there)
+        }),
+        flow_control: (d == Device::Pc1600).then(|| !config.flag("no-flowcontrol", Some(computer_key(d)))),
+    };
+    Connected {
+        computers: COMPUTERS.iter().copied().map(reach).collect(),
+        ports: plugged.iter().map(|p| (p.clone(), assigned_to(p, config, &plugged))).collect(),
+        outputs: probe.audio_devices(false),
+        inputs: probe.audio_devices(true),
+    }
+}
+
 /// `get` over serial: the port first, then the computer.
 pub fn get_route(
     typed_port: Option<&str>,
@@ -423,12 +490,7 @@ pub fn get_route(
         (Some(d), _) => (d, msg::link_computer_given()),
         (None, [one]) => (*one, msg::link_by_port()),
         (None, _) => {
-            let order = config.device_order();
-            let d = order
-                .iter()
-                .filter_map(|k| sharpdx::decide::computer_from_key(k))
-                .find(|d| links_for(*d, config).contains(&Link::Serial))
-                .unwrap_or(Device::Pc1500);
+            let d = first_in_order(config, |d| links_for(d, config).contains(&Link::Serial));
             (d, msg::link_setting("device"))
         }
     };
@@ -688,34 +750,34 @@ mod tests {
     #[test]
     fn the_ports_clue() {
         // No serial port: only the tape computers (audio) are left.
-        let clue = ports_clue(None, &cfg(""), &fake(&[])).unwrap();
+        let clue = ports_clue(None, None, &cfg(""), &fake(&[])).unwrap();
         assert_eq!(
             clue.keeps,
             [Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
         );
         // One port, unassigned: everyone can be reached.
-        assert!(ports_clue(None, &cfg(""), &fake(&[A])).is_none());
+        assert!(ports_clue(None, None, &cfg(""), &fake(&[A])).is_none());
         // The only port is the PC-1600's: the PC-1500 is out.
         let c = cfg("pc1500.port = D30IUOSH\npc1600.port = FTD4RJIR\n");
         assert_eq!(
-            ports_clue(None, &c, &fake(&[B])).unwrap().keeps,
+            ports_clue(None, None, &c, &fake(&[B])).unwrap().keeps,
             [Device::Pc1600, Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
         );
         // The emulator's RS-232C socket keeps the PC-1600, its CE-158 the PC-1500.
         let mut p = fake(&[]);
         p.sockets = vec![RS232C];
         assert_eq!(
-            ports_clue(None, &cfg(""), &p).unwrap().keeps,
+            ports_clue(None, None, &cfg(""), &p).unwrap().keeps,
             [Device::Pc1600, Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
         );
         p.sockets = vec![CE158];
         assert_eq!(
-            ports_clue(None, &cfg(""), &p).unwrap().keeps,
+            ports_clue(None, None, &cfg(""), &p).unwrap().keeps,
             [Device::Pc1500, Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
         );
         // Both (a PC-1600 with its CE-158 powered): the clue leaves both.
         p.sockets = vec![RS232C, CE158];
-        assert!(ports_clue(None, &cfg(""), &p).is_none());
+        assert!(ports_clue(None, None, &cfg(""), &p).is_none());
     }
 
     #[test]

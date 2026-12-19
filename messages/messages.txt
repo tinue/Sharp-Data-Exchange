@@ -1593,6 +1593,10 @@ text   = assembly source
 [library.panic]
 text   = panic in sharpdx
 
+[link.none]
+values = computer:text, link:text, has:text
+text   = the {computer} has no {link} link, only {has}
+
 [link.none-set]
 values = computer:text, link:text, has:text, key:text
 text   = the {computer} has no {link} link (setting link), only {has}
@@ -1979,6 +1983,13 @@ text   = request: give one of `dir`, `file` and `drive`
 
 [request.one-action]
 text   = request: give one of `list`, `delete`, `rename`, `create` and `host-drives`
+
+[request.put-or-get]
+text   = request: give one of `put` and `get`
+
+[request.unknown-link]
+values = link:text
+text   = request: unknown link `{link}`
 
 [request.unknown-device]
 values = device:text

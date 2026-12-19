@@ -1,11 +1,11 @@
 //! `get` from start to end: the link, the port or audio input and the computer ([`plan`]),
 //! then receiving and writing the file ([`GetPlan::run`]).
 
-use sharpdx::{bail, msg, Message, Result};
+use sharpdx::{bail, msg, Error, Message, Result};
 
 use crate::get_cmd::{self, GetOptions};
-use crate::hints;
-use crate::link::{self, Link, Probe};
+use crate::hints::{self, Steps};
+use crate::link::{self, Link, Probe, Route};
 use crate::monitor::{Event, Monitor};
 use crate::pocket_device::{no_flow_control, pocket_device, serial_link};
 use crate::settings::{Output, Settings, TapeRequest};
@@ -20,8 +20,8 @@ use sharpdx::registry::Device;
 #[derive(Clone, Debug, Default)]
 pub struct Request {
     pub device: Option<Device>,
-    /// From `device` in the emulator.
-    pub emulator: bool,
+    /// Over this link only; `None`: serial, or the link the settings put first for `device`.
+    pub link: Option<Link>,
     /// The serial port, the emulator's socket, or the audio input.
     pub port: Option<String>,
     pub format: Option<Output>,
@@ -30,7 +30,8 @@ pub struct Request {
     pub skip_header: bool,
     pub raw: bool,
     pub dry_run: bool,
-    pub no_flow_control: bool,
+    /// Without RTS/CTS (`Some(false)`: with it); `None`: as the settings say.
+    pub no_flow_control: Option<bool>,
     /// Say what to do on the pocket computer.
     pub hints: Option<bool>,
     /// The file or folder to write to; `None`: the current folder.
@@ -64,12 +65,8 @@ impl Request {
     /// setting `device` that has a serial port.
     fn settle_expected(&self, config: &Config) -> Result<Settled> {
         let expected = self.device.unwrap_or_else(|| {
-            config
-                .device_order()
-                .iter()
-                .filter_map(|d| decide::computer_from_key(d))
-                .find(|d| d.links().available.contains(&Link::Serial))
-                .unwrap_or(Device::Pc1500)
+            let link = self.link.unwrap_or(Link::Serial);
+            link::first_in_order(config, |d| d.links().available.contains(&link))
         });
         let g = self.settle(&Settings::of(config, expected))?;
         if g.tape.is_some() && (self.skip_header || self.raw) {
@@ -88,9 +85,13 @@ impl Request {
 /// How a file will be received.
 pub struct GetPlan {
     pub device: Device,
-    pub link: Link,
-    /// What to do on the pocket computer; empty without hints.
-    pub hints: Vec<String>,
+    /// How the computer was found.
+    pub how: Message,
+    pub route: Route,
+    /// What to do on the pocket computer; `None` without hints.
+    pub steps: Option<Steps>,
+    /// Why the computer can't be reached now: the error of [`GetPlan::run`].
+    pub unreachable: Option<Error>,
     receive: Receive,
 }
 
@@ -107,43 +108,73 @@ pub fn plan(
     mon: &mut dyn Monitor,
 ) -> Result<GetPlan> {
     let g = r.settle_expected(config)?;
+    let expected = |link| {
+        let d = link::first_in_order(config, |d| d.links().available.contains(&link));
+        (d, msg::link_setting("device"))
+    };
+    let device = r.device.map(|d| (d, msg::link_computer_given()));
+    match (r.link, r.device) {
+        (Some(l), Some(d)) => link::check_link(d, l)?,
+        (None, Some(d)) => link::check_links(d, config)?,
+        _ => {}
+    }
     // A computer whose first link is audio (the PC-1403; the PC-1600 with
     // `pc1600.link = audio`): record the tape from the audio input. Only when asked for.
-    let typed = r.device.filter(|_| !r.emulator);
-    if let Some(d) = typed {
-        link::check_links(d, config)?;
-    }
-    match typed.filter(|d| link::links_for(*d, config).first() == Some(&Link::Audio)) {
-        Some(d) => plan_audio(d, r, g, config, probe),
-        None => plan_serial(r, g, config, probe, mon),
+    let by_setting = r.device.filter(|d| link::links_for(*d, config).first() == Some(&Link::Audio));
+    match (r.link, by_setting) {
+        (Some(Link::Audio), _) | (None, Some(_)) => {
+            let (d, how) = device.unwrap_or_else(|| expected(Link::Audio));
+            plan_audio(d, how, r, g, config, probe)
+        }
+        (Some(Link::Emulator), _) => {
+            let (d, how) = device.unwrap_or_else(|| expected(Link::Emulator));
+            let socket = match r.port.clone() {
+                Some(p) => p,
+                None => link::emulator_socket(d, config).expect("checked: it has this link"),
+            };
+            mon.status(msg::get_waiting_emulator(&socket, decide::computer_name(d)));
+            plan_serial(d, how, Route::Emulator { socket }, None, r, g, config)
+        }
+        _ => match link::get_route(r.port.as_deref(), r.device, config, probe) {
+            Ok((port, d, how)) => {
+                let baud = pocket_device(d, Link::Serial).baud_rate();
+                mon.status(msg::get_waiting(link::port_basename(&port), decide::computer_name(d), how.clone(), baud));
+                let route = Route::Serial { port, how: how.clone() };
+                plan_serial(d, how, route, None, r, g, config)
+            }
+            Err(e) => {
+                let (d, how) = device.unwrap_or_else(|| expected(Link::Serial));
+                plan_serial(d, how, Route::Missing(Link::Serial), Some(e), r, g, config)
+            }
+        },
     }
 }
 
 /// From the audio input.
 fn plan_audio(
     d: Device,
+    how: Message,
     r: Request,
     g: Settled,
     config: &Config,
     probe: &dyn Probe,
 ) -> Result<GetPlan> {
-    if r.raw || r.no_flow_control {
+    if r.raw || r.no_flow_control == Some(true) {
         bail!(msg::get_not_for_audio());
     }
-    let input = link::audio_device(d, r.port.as_deref(), config, probe, true)?;
-    let hints = if Settings::of(config, d).hints(r.hints) {
-        hints::get(d, Link::Audio, false)
-    } else {
-        Vec::new()
+    let (route, unreachable) = match link::audio_device(d, r.port.as_deref(), config, probe, true) {
+        Ok(a) => (Route::Audio { output: a.id, name: a.name }, None),
+        Err(e) => (Route::Missing(Link::Audio), Some(e)),
     };
+    let steps = Settings::of(config, d).hints(r.hints).then(|| hints::get(d, Link::Audio, false));
     Ok(GetPlan {
         device: d,
-        link: Link::Audio,
-        hints: hints.clone(),
+        how,
+        unreachable,
         receive: Receive::Audio(AudioGetOptions {
-            hints,
+            hints: steps.as_ref().map(Steps::lines).unwrap_or_default(),
             device: d,
-            input: input.id,
+            input: route.address().map(str::to_string),
             output: r.output,
             get: WavGetOptions {
                 machine_as_ce140f: false,
@@ -155,48 +186,35 @@ fn plan_audio(
             dry_run: g.dry_run,
             tape: g.tape,
         }),
+        route,
+        steps,
     })
 }
 
-/// Over serial or from the emulator: the port first, then the computer.
+/// Over serial or from the emulator.
 fn plan_serial(
+    d: Device,
+    how: Message,
+    route: Route,
+    unreachable: Option<Error>,
     r: Request,
     g: Settled,
     config: &Config,
-    probe: &dyn Probe,
-    mon: &mut dyn Monitor,
 ) -> Result<GetPlan> {
-    let (pocket, port) = if let Some(dev) = r.device.filter(|_| r.emulator) {
-        let socket = match r.port.clone() {
-            Some(p) => p,
-            None => link::emulator_socket(dev, config).expect("PC-1500 and PC-1600 have a socket"),
-        };
-        mon.status(msg::get_waiting_emulator(&socket, decide::computer_name(dev)));
-        (pocket_device(dev, Link::Emulator), socket)
-    } else {
-        let (port, dev, how) = link::get_route(r.port.as_deref(), r.device, config, probe)?;
-        let pocket = pocket_device(dev, Link::Serial);
-        mon.status(msg::get_waiting(link::port_basename(&port), decide::computer_name(dev), how, pocket.baud_rate()));
-        (pocket, port)
-    };
-    let dev = pocket.to_registry_device();
-    let s = Settings::of(config, dev);
+    let pocket = pocket_device(d, route.link());
+    let s = Settings::of(config, d);
     // Not asked for, the port named the computer: its settings count, not the expected one's.
     let g = if r.device.is_none() { r.settle(&s)? } else { g };
     let no_flow_control = no_flow_control(r.no_flow_control, pocket, &s);
     let (link, flow) = serial_link(pocket, no_flow_control);
-    let hints = if s.hints(r.hints) {
-        hints::get(dev, link, flow)
-    } else {
-        Vec::new()
-    };
     Ok(GetPlan {
-        device: dev,
-        link,
-        hints,
+        device: d,
+        how,
+        steps: s.hints(r.hints).then(|| hints::get(d, link, flow)),
+        unreachable,
         receive: Receive::Serial(GetOptions {
             device: pocket,
-            port,
+            port: route.address().unwrap_or_default().to_string(),
             format: g.format.and_then(Output::file_format),
             tape: g.tape,
             skip_header: g.skip_header,
@@ -206,6 +224,7 @@ fn plan_serial(
             no_flow_control,
             output_file: r.output,
         }),
+        route,
     })
 }
 
@@ -213,12 +232,67 @@ impl GetPlan {
     /// Wait for the file and write it. Returns the report. Cancelled, it writes
     /// nothing.
     pub fn run(self, mon: &mut dyn Monitor) -> Result<Vec<Message>> {
+        if let Some(e) = self.unreachable {
+            return Err(e);
+        }
         match self.receive {
             Receive::Audio(o) => wav_cmd::run_get_audio(&o, mon),
             Receive::Serial(o) => {
-                mon.event(Event::Hints(self.hints));
+                mon.event(Event::Hints(self.steps.as_ref().map(Steps::lines).unwrap_or_default()));
                 get_cmd::run_get(&o, mon)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::monitor::Silent;
+    use sharpdx::Code;
+
+    struct Fake(&'static [&'static str]);
+
+    impl Probe for Fake {
+        fn serial_ports(&self) -> Vec<String> {
+            self.0.iter().map(|p| p.to_string()).collect()
+        }
+        fn exists(&self, _: &str) -> bool {
+            false
+        }
+        fn audio_devices(&self, _: bool) -> Result<Vec<(String, bool)>> {
+            Ok(vec![("Line".into(), true)])
+        }
+    }
+
+    fn ask(device: Option<Device>, link: Option<Link>, ports: &'static [&'static str]) -> Result<GetPlan> {
+        let cfg = Config::from_text("device = pc1403, pc1600\npc1600.port = A\nemulator.dir = /emu\n");
+        let r = Request { device, link, hints: Some(true), ..Request::default() };
+        plan(r, &cfg, &Fake(ports), &mut Silent)
+    }
+
+    #[test]
+    fn the_link_asked_for() {
+        let p = ask(None, None, &["/dev/cu.usbserial-A"]).unwrap();
+        assert_eq!((p.device, p.route.address()), (Device::Pc1600, Some("/dev/cu.usbserial-A")));
+        assert_eq!(p.how, msg::link_by_port());
+        let p = ask(None, Some(Link::Audio), &[]).unwrap();
+        assert_eq!((p.device, p.route.link()), (Device::Pc1403, Link::Audio));
+        let p = ask(Some(Device::Pc1600), Some(Link::Audio), &[]).unwrap();
+        assert_eq!((p.device, p.route.link()), (Device::Pc1600, Link::Audio));
+        let p = ask(None, Some(Link::Emulator), &[]).unwrap();
+        assert_eq!(p.route.address(), Some("/emu/calcu1600-rs232c.serial"));
+        let e = ask(Some(Device::Pc1403), Some(Link::Emulator), &[]).err().unwrap();
+        assert_eq!(e.code(), Code::LinkNone);
+    }
+
+    /// Without the cable the plan still says what to do; running it is the error.
+    #[test]
+    fn without_a_port() {
+        let p = ask(Some(Device::Pc1600), None, &[]).unwrap();
+        assert_eq!(p.route, Route::Missing(Link::Serial));
+        assert_eq!(p.steps.as_ref().unwrap().steps.len(), 3);
+        let e = p.run(&mut Silent).err().unwrap();
+        assert_eq!(*e.message(), msg::port_none_for("PC-1600"));
     }
 }

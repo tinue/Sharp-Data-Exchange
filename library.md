@@ -663,8 +663,8 @@ cuasm's `crates/cuasm/src/request.rs` documents cuasm's fields;
 
 Everything above works on bytes in memory. A library built with `--features io` also converts files as `sde convert`
 does, in two steps: the plan says what would be written, running it writes. It is off by default and not in the release
-archives; the header always declares the functions. It covers files and folders, not floppy images, host drives or
-transfers.
+archives; the header always declares the functions. It also covers floppy images, host drives, and Put and Get (below).
+On Linux the build then needs the ALSA development package.
 
 ```c
 typedef void (*sde_io_event_fn)(void *ctx, const char *event_json);
@@ -733,6 +733,47 @@ void sde_io_canceller_free(sde_io_canceller *cancel);
 - **Cancel** (`cancel` may be `NULL`) from any thread. A canceller stays set: use a new one for the next call. A
   conversion checks it before it starts to plan and before it starts to write. The error then has the code
   `run.cancelled`.
+
+### Put and Get
+
+```c
+char *sde_io_links(const char *request_json);
+char *sde_io_transfer_plan(const char *request_json, sde_io_event_fn event, void *ctx,
+                           const sde_io_canceller *cancel, sde_io_transfer **out);
+char *sde_io_transfer_run(sde_io_transfer *transfer, sde_io_event_fn event, void *ctx,
+                          const sde_io_canceller *cancel);
+void  sde_io_transfer_free(sde_io_transfer *transfer);   /* one that was not run */
+```
+
+Answers, messages, events and cancelling work as for conversions.
+
+- **What is connected** (`sde_io_links`, request `{}`): `{"ok": true, "computers", "ports", "outputs", "inputs", "output",
+  "input"}`. A computer is `{"key", "name", "links", "usual", "port", "port_name", "port_why", "port_problem", "baud",
+  "flow_control", "socket", "emulator", "cassette"}`: `links` are the links it has (`"serial"`, `"emulator"`, `"audio"`),
+  `usual` the first one used; `port` is the serial port it would use now, `port_problem` the message why none can be
+  chosen; `flow_control` says whether the settings use RTS/CTS, `null` without such lines; `emulator` whether its `socket`
+  is there; `cassette` is its cassette interface. `ports` are the USB serial ports (`{"port", "name", "computers"}`, the
+  computers they are assigned to), `outputs` and `inputs` the audio devices (`{"name", "default"}`), `output` and `input`
+  the settings that name one, or `null`.
+- **The request of a transfer** has `put`, the file to send, or `get`, the file or folder to write to. Further keys:
+  `device`, `link` (without it the first link that is there), `port` (the serial port, the socket or the audio device),
+  `flow_control` (`true`, `false`), `dry_run`, `settings`, and as for a conversion `format`, `eol`, `start_address`,
+  `run_address`, `name`, `sample_rate`, `leader`, `include_dirs`. A dry run of a `put` sends nothing; a dry run of a `get`
+  receives and writes nothing.
+- **The plan's answer:** `{"ok": true, "device", "device_why", "link", "port", "port_name", "port_why", "steps",
+  "unreachable", "setting"}`, for a `put` also `kind` and `start`. `steps` is what to do on the pocket computer, in order:
+  `{"action": "connect" | "set-up" | "type", "text", "typed"}`, `typed` being the lines to type, `text` what to connect or
+  a remark. `start` is what to type to start machine code afterwards. `unreachable` is the message why the computer can't
+  be reached now: for a `get`, or a `put` with `dry_run`; without `dry_run` it is the error of a `put`. `setting`
+  (`"pc1500.link=audio"` or `null`) is what `sde` needs as `--set` to take the same link.
+- **Running** blocks until the transfer has ended. A `get` waits for the pocket computer until it is cancelled. A `put`
+  starts to send at once: the pocket computer must be waiting. A `get` that fails or is cancelled writes nothing.
+- **More events:** `{"event": "sent", "done", "total"}` and `{"event": "received", "done", "total"}` in bytes (`total` is
+  `null` until a header has named it), `{"event": "playing", "done", "seconds"}` (`done` from 0 to 1), and several times a
+  second while a tape is received `{"event": "tape", "found", "name", "kind", "done", "seconds", "level"}`: `found` once
+  the lead-in is recognized, `done` the bytes read once the header is, `level` in dBFS or `null` for silence.
+- **For tests,** `"connected": {"ports": [], "outputs": [], "inputs": []}` in either request takes the place of the devices
+  that are plugged in.
 
 ## Threading
 

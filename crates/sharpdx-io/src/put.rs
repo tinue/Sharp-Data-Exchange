@@ -4,7 +4,7 @@
 use sharpdx::{bail, msg, Error, Message, Result};
 
 use crate::asm::{self, AsmOptions, StartInfo};
-use crate::hints::{self, What};
+use crate::hints::{self, Steps, What};
 use crate::link::{self, Link, Probe, Route};
 use crate::monitor::{Event, Monitor};
 use crate::plan::Decision;
@@ -22,8 +22,8 @@ pub struct Request {
     /// The file to send; an assembly source is assembled first.
     pub input: String,
     pub device: Option<Device>,
-    /// To `device` in the emulator.
-    pub emulator: bool,
+    /// Over this link only; `None`: the first of the computer's links that is there.
+    pub link: Option<Link>,
     /// The serial port, the emulator's socket, or the audio output.
     pub port: Option<String>,
     /// [`Output::Wav`]: as a tape through the audio output.
@@ -34,7 +34,8 @@ pub struct Request {
     pub include_dirs: Vec<String>,
     pub raw: bool,
     pub dry_run: bool,
-    pub no_flow_control: bool,
+    /// Without RTS/CTS (`Some(false)`: with it); `None`: as the settings say.
+    pub no_flow_control: Option<bool>,
     /// Say what to do on the pocket computer, and wait until it is ready.
     pub hints: Option<bool>,
 }
@@ -43,12 +44,14 @@ pub struct Request {
 pub struct PutPlan {
     pub decision: Decision,
     pub route: Route,
-    /// What to do on the pocket computer before sending and after; empty without hints.
-    pub hints: Vec<String>,
-    pub after: Vec<String>,
+    /// What to do on the pocket computer before sending; `None` without hints.
+    pub steps: Option<Steps>,
+    /// What to type there to start machine code once it is sent.
+    pub start: Vec<String>,
+    /// The lines that say so; empty without hints.
+    after: Vec<String>,
     /// Why the computer can't be reached now; only a dry run gets this far then.
     pub unreachable: Option<Error>,
-    show_hints: bool,
     dry_run: bool,
     send: Send,
 }
@@ -73,13 +76,11 @@ pub fn plan(
     let certain = source.files.as_ref().map(|f| f[0].devices()).unwrap_or_default();
     let forced = if r.format == Some(Output::Wav) {
         Some(Link::Audio)
-    } else if r.emulator {
-        Some(Link::Emulator)
     } else {
-        None
+        r.link
     };
-    let clues: Vec<decide::Clue> = match (forced, r.device, certain.is_empty()) {
-        (None, None, true) => link::ports_clue(r.port.as_deref(), config, probe)
+    let clues: Vec<decide::Clue> = match (r.device, certain.is_empty()) {
+        (None, true) => link::ports_clue(forced, r.port.as_deref(), config, probe)
             .into_iter()
             .collect(),
         _ => Vec::new(),
@@ -98,8 +99,9 @@ pub fn plan(
     let format = s.format(r.format);
     let dry_run = s.flag(r.dry_run, "dry-run");
     // ③ and ④: the link, and its port or output.
-    if forced.is_none() {
-        link::check_links(device, config)?;
+    match forced {
+        Some(l) => link::check_link(device, l)?,
+        None => link::check_links(device, config)?,
     }
     let (route, unreachable) = match link::route(device, forced, r.port.as_deref(), config, probe) {
         Ok(route) => (route, None),
@@ -127,7 +129,7 @@ pub fn plan(
     let show_hints = s.hints(r.hints);
     let (what, via, flow, entry, send) = match route.link() {
         Link::Audio => {
-            if r.no_flow_control || r.raw {
+            if r.no_flow_control == Some(true) || r.raw {
                 bail!(msg::put_not_for_tape());
             }
             wav_cmd::check_run_address_fits(device, r.run_address)?;
@@ -182,21 +184,17 @@ pub fn plan(
         Send::Tape(o) => o.files[0].device_for(Some(device)),
         Send::Serial(..) => device,
     };
-    let (hints, after) = if show_hints {
-        (
-            hints::put(hinted, via, what, flow),
-            hints::after_put(hinted, what, entry, &start.usage),
-        )
-    } else {
-        (Vec::new(), Vec::new())
+    let after = match show_hints {
+        true => hints::after_put(hinted, what, entry, &start.usage),
+        false => Vec::new(),
     };
     Ok(PutPlan {
         decision: Decision { kind, device: d },
         route,
-        hints,
+        steps: show_hints.then(|| hints::put(hinted, via, what, flow)),
+        start: hints::start(hinted, what, entry, &start.usage),
         after,
         unreachable,
-        show_hints,
         dry_run,
         send,
     })
@@ -206,21 +204,22 @@ impl PutPlan {
     /// Send it, or say what would be sent if the plan is for a dry run. The outcome is an
     /// [`Event::Result`].
     pub fn run(self, mon: &mut dyn Monitor) -> Result<()> {
+        let hints = self.steps.as_ref().map(Steps::lines);
         match self.send {
             Send::Tape(o) if self.dry_run => {
                 let text = wav_cmd::describe_play(&o)?;
-                mon.event(Event::Hints(self.hints));
+                mon.event(Event::Hints(hints.unwrap_or_default()));
                 mon.event(Event::Hints(self.after));
                 mon.event(Event::Result(text));
             }
             Send::Tape(o) => {
-                let text = wav_cmd::run_play(&o, self.show_hints.then_some(self.hints), mon)?;
+                let text = wav_cmd::run_play(&o, hints, mon)?;
                 mon.event(Event::Hints(self.after));
                 mon.event(Event::Result(text));
             }
             Send::Serial(source, o) => {
-                if self.show_hints {
-                    mon.event(Event::Hints(self.hints));
+                if let Some(hints) = hints {
+                    mon.event(Event::Hints(hints));
                     if !self.dry_run {
                         mon.ready();
                         mon.check_cancelled()?;
@@ -382,7 +381,8 @@ mod tests {
         let p = plan(r, &Config::from_text(""), &Fake, &mut log).unwrap();
         assert_eq!(p.decision.device.device, Device::Pc1600);
         assert_eq!(p.route.link(), Link::Serial);
-        assert!(p.hints.iter().any(|l| l.contains("LOAD \"COM1:\"")), "{:?}", p.hints);
+        let steps = p.steps.as_ref().unwrap();
+        assert_eq!(steps.steps.last().unwrap().typed, ["LOAD \"COM1:\""]);
         let by = msg::route_handshake(msg::route_serial("cu.usbserial-A"));
         assert_eq!(log.0[0].get("route"), Some(&by.into()));
         p.run(&mut log).unwrap();
@@ -401,8 +401,32 @@ mod tests {
         };
         let p = plan(r, &Config::from_text(""), &Fake, &mut log).unwrap();
         assert_eq!(p.route.link(), Link::Audio);
-        assert!(p.hints.is_empty());
+        assert!(p.steps.is_none());
         p.run(&mut log).unwrap();
         assert!(log.0[1].code() == Code::TapeWouldPlay, "{:?}", log.0);
+    }
+
+    /// The link asked for picks among the computers the file fits, and must be one of the
+    /// computer's.
+    #[test]
+    fn a_plan_over_the_link_asked_for() {
+        let cfg = Config::from_text("device = pc1403, pc1600\n");
+        let ask = |device, link| {
+            let r = Request {
+                input: file("l.bas", "10 PRINT \"HI\"\n"),
+                device,
+                link: Some(link),
+                dry_run: true,
+                ..Request::default()
+            };
+            plan(r, &cfg, &Fake, &mut Log::default())
+        };
+        assert_eq!(ask(None, Link::Audio).unwrap().decision.device.device, Device::Pc1403);
+        let p = ask(None, Link::Serial).unwrap();
+        assert_eq!((p.decision.device.device, p.route.link()), (Device::Pc1600, Link::Serial));
+        let p = ask(Some(Device::Pc1600), Link::Audio).unwrap();
+        assert_eq!(p.route.link(), Link::Audio);
+        let e = ask(Some(Device::Pc1403), Link::Serial).err().unwrap();
+        assert_eq!(*e.message(), msg::link_none("PC-1403", "serial", "audio"));
     }
 }

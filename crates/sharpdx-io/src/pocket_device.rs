@@ -123,8 +123,8 @@ pub(crate) fn pocket_device(d: Device, link: Link) -> PocketDevice {
 
 /// `--no-flowcontrol`. The setting applies where the option would; typed, it must fit.
 #[cfg(all(feature = "serial", feature = "audio"))]
-pub(crate) fn no_flow_control(typed: bool, pocket: PocketDevice, s: &Settings) -> bool {
-    typed || (pocket == PocketDevice::Pc1600 && s.flag(false, "no-flowcontrol"))
+pub(crate) fn no_flow_control(typed: Option<bool>, pocket: PocketDevice, s: &Settings) -> bool {
+    typed.unwrap_or_else(|| pocket == PocketDevice::Pc1600 && s.flag(false, "no-flowcontrol"))
 }
 
 /// The link of a serial `get` or `put` for its hints, and whether it uses RTS/CTS.

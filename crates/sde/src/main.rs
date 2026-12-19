@@ -704,7 +704,7 @@ fn run_get_command(mut a: GetArgs, config: &Config) -> Result<()> {
     let args = std::mem::take(&mut a.args);
     let request = get::Request {
         device: a.device.map(Device::from),
-        emulator: a.device.is_some_and(DeviceArg::is_emulator),
+        link: a.device.is_some_and(DeviceArg::is_emulator).then_some(link::Link::Emulator),
         port: a.port,
         format: a.format.map(Output::from),
         tape: TapeRequest::from(&a.tape),
@@ -712,7 +712,7 @@ fn run_get_command(mut a: GetArgs, config: &Config) -> Result<()> {
         skip_header: a.skip_header,
         raw: a.raw,
         dry_run: a.dry_run,
-        no_flow_control: a.no_flowcontrol,
+        no_flow_control: a.no_flowcontrol.then_some(true),
         hints: a.hints.given(),
         output: args.first().cloned(),
     };
@@ -752,7 +752,7 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
     let request = put::Request {
         input: a.inputs.remove(0),
         device: a.device.map(Device::from),
-        emulator: a.device.is_some_and(DeviceArg::is_emulator),
+        link: a.device.is_some_and(DeviceArg::is_emulator).then_some(link::Link::Emulator),
         port: a.port,
         format: a.format.map(Output::from),
         tape: TapeRequest::from(&a.tape),
@@ -761,7 +761,7 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
         include_dirs: a.include,
         raw: a.raw,
         dry_run: a.dry_run,
-        no_flow_control: a.no_flowcontrol,
+        no_flow_control: a.no_flowcontrol.then_some(true),
         hints: a.hints.given(),
     };
     let term = &mut Terminal::new(a.verbosity.resolve(config));

@@ -46,14 +46,14 @@ const _: () = {
 /// Called with each event of a running call, on the thread that made the call:
 /// `event_json` is `{"event": "note" | "detail" | "warning" | "status" | "result",
 /// "message": {…}}` (a message for `sde_message_text`) or `{"event": "diagnostics",
-/// "text": "…"}` (the assembler's own text), valid during the callback only. More events
-/// may be added: ignore those you don't know. It must not unwind (throw). The pointer itself may be NULL: no events.
+/// "text": "…"}` (the assembler's own text), valid during the callback only; a transfer also
+/// reports its progress (library.md, "Put and Get"). More events may be added: ignore those you don't know. It must not unwind (throw). The pointer itself may be NULL: no events.
 pub type sde_io_event_fn = Option<unsafe extern "C" fn(ctx: *mut c_void, event_json: *const c_char)>;
 
-struct CMonitor<'a> {
-    event: sde_io_event_fn,
-    ctx: *mut c_void,
-    cancel: Option<&'a sde_io_canceller>,
+pub(crate) struct CMonitor<'a> {
+    pub(crate) event: sde_io_event_fn,
+    pub(crate) ctx: *mut c_void,
+    pub(crate) cancel: Option<&'a sde_io_canceller>,
 }
 
 impl CMonitor<'_> {
@@ -74,8 +74,22 @@ impl Monitor for CMonitor<'_> {
             Event::Status(m) => ("status", m),
             Event::Result(m) => ("result", m),
             Event::Diagnostics(text) => return self.send(f, json!({"event": "diagnostics", "text": text})),
-            // Transfers and tapes being played: not part of a conversion.
-            _ => return,
+            Event::Sent { done, total } => return self.send(f, json!({"event": "sent", "done": done, "total": total})),
+            Event::Received { done, total } => {
+                return self.send(f, json!({"event": "received", "done": done, "total": total}))
+            }
+            Event::Playing { done, seconds } => {
+                return self.send(f, json!({"event": "playing", "done": done, "seconds": seconds}))
+            }
+            Event::Tape(p) => {
+                // JSON has no infinity, the level of silence.
+                let level = p.level_dbfs.is_finite().then_some(p.level_dbfs);
+                return self.send(f, json!({"event": "tape", "found": p.lock.is_some(), "name": p.name,
+                                           "kind": p.kind.map(|k| to_json(&k.term())), "done": p.bytes,
+                                           "seconds": p.seconds, "level": level}));
+            }
+            // What to do on the pocket computer is in the plan's answer.
+            Event::Hints(_) | Event::Played { .. } | Event::TapeEnd => return,
         };
         self.send(f, json!({"event": name, "message": to_json(message)}));
     }
@@ -144,34 +158,10 @@ fn plan(request: &str, mon: &mut dyn Monitor) -> Result<AnyPlan> {
 
 /// The request in the terms of `sharpdx_io`: input, options, settings.
 fn resolve(r: Request) -> Result<(String, convert::Request, Config)> {
-    let device = r
-        .device
-        .map(|d| decide::computer_from_key(&d).ok_or_else(|| msg::request_unknown_device(&d)))
-        .transpose()?;
-    let format = r
-        .format
-        .map(|f| match f.as_str() {
-            "ascii" => Ok(Output::Ascii),
-            "binary" => Ok(Output::Binary),
-            "wav" => Ok(Output::Wav),
-            "img" => Ok(Output::Img),
-            "tap" => Ok(Output::Tap),
-            _ => Err(msg::request_unknown_format(&f)),
-        })
-        .transpose()?;
-    let eol = r
-        .eol
-        .map(|e| match e.as_str() {
-            "lf" => Ok(LineEnding::Lf),
-            "crlf" => Ok(LineEnding::CrLf),
-            "cr" => Ok(LineEnding::Cr),
-            _ => Err(msg::request_unknown_eol(&e)),
-        })
-        .transpose()?;
-    let leader = r
-        .leader
-        .map(|l| sharpdx_io::wav_cmd::parse_leader(&l).map_err(msg::request_leader))
-        .transpose()?;
+    let device = device_of(r.device)?;
+    let format = format_of(r.format)?;
+    let eol = eol_of(r.eol)?;
+    let tape = tape_of(r.name, r.sample_rate, r.leader)?;
     let config = config_of(r.settings.as_deref())?;
     let request = convert::Request {
         device,
@@ -179,16 +169,42 @@ fn resolve(r: Request) -> Result<(String, convert::Request, Config)> {
         eol,
         start_address: r.start_address,
         run_address: r.run_address,
-        tape: TapeRequest {
-            name: r.name,
-            sample_rate: r.sample_rate,
-            leader,
-        },
+        tape,
         include_dirs: r.include_dirs,
         raw: false,
         propose_name: false,
     };
     Ok((r.input, request, config))
+}
+
+// The words of a request.
+
+pub(crate) fn device_of(key: Option<String>) -> Result<Option<Device>> {
+    Ok(key.map(|d| decide::computer_from_key(&d).ok_or_else(|| msg::request_unknown_device(&d))).transpose()?)
+}
+
+pub(crate) fn format_of(key: Option<String>) -> Result<Option<Output>> {
+    let all = [Output::Ascii, Output::Binary, Output::Wav, Output::Img, Output::Tap];
+    let find = |f: String| all.into_iter().find(|o| format_key(*o) == f).ok_or_else(|| msg::request_unknown_format(&f));
+    Ok(key.map(find).transpose()?)
+}
+
+pub(crate) fn eol_of(key: Option<String>) -> Result<Option<LineEnding>> {
+    Ok(key
+        .map(|e| match e.as_str() {
+            "lf" => Ok(LineEnding::Lf),
+            "crlf" => Ok(LineEnding::CrLf),
+            "cr" => Ok(LineEnding::Cr),
+            _ => Err(msg::request_unknown_eol(&e)),
+        })
+        .transpose()?)
+}
+
+pub(crate) fn tape_of(name: Option<String>, sample_rate: Option<u32>, leader: Option<String>) -> Result<TapeRequest> {
+    let leader = leader
+        .map(|l| sharpdx_io::wav_cmd::parse_leader(&l).map_err(msg::request_leader))
+        .transpose()?;
+    Ok(TapeRequest { name, sample_rate, leader })
 }
 
 /// The request's word for `-f`.
@@ -303,7 +319,7 @@ struct DriveRequest {
     settings: Option<String>,
 }
 
-fn config_of(settings: Option<&str>) -> Result<Config> {
+pub(crate) fn config_of(settings: Option<&str>) -> Result<Config> {
     match settings {
         Some(text) => Ok(Config::from_text(text)),
         None => Config::load_with(&[]),
@@ -351,16 +367,16 @@ fn drive(request: &str) -> Result<Value> {
     Ok(json!({"ok": true, "report": report.iter().map(to_json).collect::<Vec<_>>()}))
 }
 
-fn failure(e: &Message) -> Value {
+pub(crate) fn failure(e: &Message) -> Value {
     json!({"ok": false, "error": to_json(e)})
 }
 
-fn c_string(v: Value) -> CString {
+pub(crate) fn c_string(v: Value) -> CString {
     CString::new(v.to_string()).expect("JSON escapes a NUL")
 }
 
 /// The answer of `f`; an error or a panic is an answer too.
-fn answer(f: impl FnOnce() -> Result<Value>) -> *mut c_char {
+pub(crate) fn answer(f: impl FnOnce() -> Result<Value>) -> *mut c_char {
     let v = match catch_unwind(AssertUnwindSafe(f)) {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => failure(e.message()),
@@ -565,18 +581,18 @@ pub unsafe extern "C" fn sde_io_canceller_free(cancel: *mut sde_io_canceller) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::path::Path;
 
-    fn scratch(name: &str) -> PathBuf {
+    pub(crate) fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("sde_ffi_io_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
     }
 
-    fn take(p: *mut c_char) -> Value {
+    pub(crate) fn take(p: *mut c_char) -> Value {
         let v = serde_json::from_str(unsafe { CStr::from_ptr(p) }.to_str().unwrap()).unwrap();
         unsafe { sde_io_free(p) };
         v

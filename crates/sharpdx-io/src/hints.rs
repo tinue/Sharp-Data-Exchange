@@ -35,73 +35,135 @@ pub fn address(a: u32) -> String {
     }
 }
 
-/// The lines to show before a `put`.
-pub fn put(device: Device, link: Link, what: What, flow_control: bool) -> Vec<String> {
-    let name = sharpdx::decide::computer_name(device);
-    let mut out = vec![format!("On the {name}:")];
-    match link {
-        Link::Audio => {
-            out.push(format!(
-                "  Connect: the audio output to the {}'s tape input (the plug for the recorder's EAR socket); volume high",
-                cassette_interface(device)
-            ));
+/// What a [`Step`] asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Connect,
+    /// After each power-on of the pocket computer.
+    SetUp,
+    /// The command that loads or saves.
+    Type,
+}
+
+impl Action {
+    pub fn key(self) -> &'static str {
+        match self {
+            Action::Connect => "connect",
+            Action::SetUp => "set-up",
+            Action::Type => "type",
         }
-        Link::Serial | Link::Emulator => serial(&mut out, device, link, true, flow_control),
     }
-    if let Some(cmd) = load_command(device, link, what) {
-        out.push(format!("  Type: {cmd}"));
-    }
-    out
 }
 
-/// The lines to show before a `get` (sde listens at once: the computer saves after that).
-pub fn get(device: Device, link: Link, flow_control: bool) -> Vec<String> {
-    let name = sharpdx::decide::computer_name(device);
-    let mut out = vec![format!("On the {name}:")];
-    match link {
-        Link::Audio => out.push(format!(
-            "  Connect: the {}'s tape output (the plug for the recorder's MIC socket) to the audio input; input volume at maximum",
-            cassette_interface(device)
-        )),
-        Link::Serial | Link::Emulator => serial(&mut out, device, link, false, flow_control),
-    }
-    out.push(format!("  Then type: {}", save_command(device, link)));
-    out
+/// One thing to do on the pocket computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub action: Action,
+    /// What to connect; for a command what belongs to it, such as its other forms.
+    pub text: String,
+    /// What to type.
+    pub typed: Vec<String>,
 }
 
-/// The lines to show once a `put` has finished: how to start machine code. The source's
-/// `.usage` lines on any computer; else, on a PC-1403, a `CALL` to a known entry (the
-/// PC-1500 and PC-1600 start it from the header's run address; without one, anything
-/// else would be a guess).
-pub fn after_put(device: Device, what: What, entry: Option<u32>, usage: &[String]) -> Vec<String> {
-    if what != What::Machine {
-        return Vec::new();
+/// What to do on a pocket computer, in order.
+#[derive(Clone, Debug)]
+pub struct Steps {
+    pub device: Device,
+    pub steps: Vec<Step>,
+    /// For a `put`: the command is typed before sde sends. For a `get` sde listens first.
+    put: bool,
+}
+
+impl Steps {
+    /// The lines `sde` shows.
+    pub fn lines(&self) -> Vec<String> {
+        let mut out = vec![format!("On the {}:", sharpdx::decide::computer_name(self.device))];
+        for s in &self.steps {
+            match s.action {
+                Action::Connect => out.push(format!("  Connect: {}", s.text)),
+                Action::SetUp => {
+                    out.push("  Set up (after each power-on):".into());
+                    out.extend(s.typed.iter().map(|l| format!("    {l}")));
+                }
+                Action::Type => {
+                    let cmd = s.typed.join(" ");
+                    let what = match (s.text.is_empty(), self.put) {
+                        (true, _) => cmd,
+                        (_, true) => format!("{cmd} {}", s.text),
+                        (_, false) => format!("{cmd} ({})", s.text),
+                    };
+                    out.push(format!("  {}: {what}", if self.put { "Type" } else { "Then type" }));
+                }
+            }
+        }
+        out
     }
-    if !usage.is_empty() {
-        return std::iter::once("To start it:".to_string())
-            .chain(usage.iter().map(|l| format!("  {l}")))
-            .collect();
+}
+
+/// What to do before a `put`.
+pub fn put(device: Device, link: Link, what: What, flow_control: bool) -> Steps {
+    let mut steps = connect(device, link, true, flow_control);
+    if let Some((cmd, text)) = load_command(device, link, what) {
+        steps.push(Step { action: Action::Type, text: text.into(), typed: vec![cmd.into()] });
     }
+    Steps { device, steps, put: true }
+}
+
+/// What to do for a `get` (sde listens at once: the computer saves after that).
+pub fn get(device: Device, link: Link, flow_control: bool) -> Steps {
+    let mut steps = connect(device, link, false, flow_control);
+    let (cmd, text) = save_command(device, link);
+    steps.push(Step { action: Action::Type, text: text.into(), typed: vec![cmd.into()] });
+    Steps { device, steps, put: false }
+}
+
+/// The link, and for a serial one its setup for receiving (`put`) or sending (`get`).
+fn connect(device: Device, link: Link, put: bool, flow_control: bool) -> Vec<Step> {
+    let plug = |text| Step { action: Action::Connect, text, typed: Vec::new() };
+    if link == Link::Audio {
+        let interface = cassette_interface(device);
+        return vec![plug(if put {
+            format!("the audio output to the {interface}'s tape input (the plug for the recorder's EAR socket); volume high")
+        } else {
+            format!("the {interface}'s tape output (the plug for the recorder's MIC socket) to the audio input; input volume at maximum")
+        })];
+    }
+    let typed = serial_setup(device, link, put, flow_control);
+    vec![
+        plug(serial_connection(device, link).into()),
+        Step { action: Action::SetUp, text: String::new(), typed },
+    ]
+}
+
+/// What starts the machine code a `put` has sent: the source's `.usage` lines on any computer;
+/// else, on a PC-1403, a `CALL` to a known entry (the PC-1500 and PC-1600 start it from the
+/// header's run address; without one, anything else would be a guess).
+pub fn start(device: Device, what: What, entry: Option<u32>, usage: &[String]) -> Vec<String> {
     match entry {
-        Some(e) if device.is_sc61860() => vec![format!("To start it, type CALL {}", address(e))],
+        _ if what != What::Machine => Vec::new(),
+        _ if !usage.is_empty() => usage.to_vec(),
+        Some(e) if device.is_sc61860() => vec![format!("CALL {}", address(e))],
         _ => Vec::new(),
     }
 }
 
-fn cassette_interface(device: Device) -> &'static str {
+/// The lines to show once a `put` has finished: how to start machine code ([`start`]).
+pub fn after_put(device: Device, what: What, entry: Option<u32>, usage: &[String]) -> Vec<String> {
+    let typed = start(device, what, entry, usage);
+    match &typed[..] {
+        [] => Vec::new(),
+        [call] if usage.is_empty() => vec![format!("To start it, type {call}")],
+        lines => std::iter::once("To start it:".to_string()).chain(lines.iter().map(|l| format!("  {l}"))).collect(),
+    }
+}
+
+/// The cassette interface of `device`.
+pub fn cassette_interface(device: Device) -> &'static str {
     match device {
         Device::Pc1600 => "CE-1600P",
         Device::Pc1500 => "CE-150",
         _ => "CE-126P",
     }
-}
-
-/// The serial lines: what to connect, and the setup for receiving (`put`) or sending (`get`).
-fn serial(out: &mut Vec<String>, device: Device, link: Link, receive: bool, flow_control: bool) {
-    out.push(format!("  Connect: {}", serial_connection(device, link)));
-    out.push("  Set up (after each power-on):".into());
-    let setup = serial_setup(device, link, receive, flow_control);
-    out.extend(setup.into_iter().map(|l| format!("    {l}")));
 }
 
 fn serial_connection(device: Device, link: Link) -> &'static str {
@@ -139,37 +201,43 @@ fn serial_setup(device: Device, link: Link, receive: bool, flow_control: bool) -
     }
 }
 
-fn load_command(device: Device, link: Link, what: What) -> Option<&'static str> {
+/// The command that loads, and what belongs after it.
+fn load_command(device: Device, link: Link, what: What) -> Option<(&'static str, &'static str)> {
     if link == Link::Audio {
         return match what {
-            What::Machine => Some("CLOAD M"),
-            What::Data => Some("INPUT# with the variables to load"),
+            What::Machine => Some(("CLOAD M", "")),
+            What::Data => Some(("INPUT#", "with the variables to load")),
             What::Other => None,
-            _ => Some("CLOAD"),
+            _ => Some(("CLOAD", "")),
         };
     }
     match (device, what) {
-        (Device::Pc1600, What::Basic | What::AsciiListing) => Some(r#"LOAD "COM1:""#),
-        (Device::Pc1600, What::Machine) => Some(r#"BLOAD "COM1:""#),
+        (Device::Pc1600, What::Basic | What::AsciiListing) => Some((r#"LOAD "COM1:""#, "")),
+        (Device::Pc1600, What::Machine) => Some((r#"BLOAD "COM1:""#, "")),
         (Device::Pc1600, _) => None,
-        (_, What::Basic) => Some("CLOAD"),
-        (_, What::AsciiListing) => Some("CLOADa"),
-        (_, What::Machine) => Some("CLOADM"),
-        (_, What::Reserve) => Some("CLOADr"),
-        (_, What::Data) => Some("INPUT# with the variables to load, e.g. INPUT# A$(*)"),
+        (_, What::Basic) => Some(("CLOAD", "")),
+        (_, What::AsciiListing) => Some(("CLOADa", "")),
+        (_, What::Machine) => Some(("CLOADM", "")),
+        (_, What::Reserve) => Some(("CLOADr", "")),
+        (_, What::Data) => Some(("INPUT#", "with the variables to load, e.g. INPUT# A$(*)")),
         (_, What::Other) => None,
     }
 }
 
-fn save_command(device: Device, link: Link) -> &'static str {
+/// The command that saves a program, and those for other files.
+fn save_command(device: Device, link: Link) -> (&'static str, &'static str) {
     match (device, link) {
-        (d, _) if d.is_sc61860() => "CSAVE (CSAVE M <start>,<end> for machine code, PRINT# for data)",
-        (Device::Pc1600, Link::Audio) => "CSAVE (CSAVE M for machine code)",
-        (Device::Pc1600, _) => {
-            r#"SAVE "COM1:" (SAVE "COM1:",A as text; BSAVE "COM1:",#<bank>,<start>,<end>[,<run>] for machine code)"#
-        }
-        (_, Link::Audio) => "CSAVE (CSAVE M <start>,<end>[,<run>] for machine code, PRINT# for variables)",
-        _ => "CSAVE (CSAVEa as text, CSAVEr for the reserve area, CSAVE M <start>,<end>[,<run>] for machine code, PRINT# for variables)",
+        (d, _) if d.is_sc61860() => ("CSAVE", "CSAVE M <start>,<end> for machine code, PRINT# for data"),
+        (Device::Pc1600, Link::Audio) => ("CSAVE", "CSAVE M for machine code"),
+        (Device::Pc1600, _) => (
+            r#"SAVE "COM1:""#,
+            r#"SAVE "COM1:",A as text; BSAVE "COM1:",#<bank>,<start>,<end>[,<run>] for machine code"#,
+        ),
+        (_, Link::Audio) => ("CSAVE", "CSAVE M <start>,<end>[,<run>] for machine code, PRINT# for variables"),
+        _ => (
+            "CSAVE",
+            "CSAVEa as text, CSAVEr for the reserve area, CSAVE M <start>,<end>[,<run>] for machine code, PRINT# for variables",
+        ),
     }
 }
 
@@ -177,8 +245,8 @@ fn save_command(device: Device, link: Link) -> &'static str {
 mod tests {
     use super::*;
 
-    fn text(lines: &[String]) -> String {
-        lines.join("\n")
+    fn text(steps: &Steps) -> String {
+        steps.lines().join("\n")
     }
 
     #[test]

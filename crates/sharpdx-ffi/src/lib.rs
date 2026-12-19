@@ -37,6 +37,8 @@ pub use asm::*;
 #[cfg(feature = "io")]
 mod io;
 #[cfg(feature = "io")]
+mod transfer;
+#[cfg(feature = "io")]
 mod message_json;
 #[cfg(feature = "io")]
 pub use io::*;
