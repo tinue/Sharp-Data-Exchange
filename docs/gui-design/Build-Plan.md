@@ -15,9 +15,8 @@ Step 1 is done. What came after it:
 2. **Errors and messages are codes** (D31, was O20): done. O19 is open, and only concerns the served drive.
 3. **"After step 1"** below. Its first item, the changes to `sde`, is done; the GUI is next.
 
-What the last session checked: 482 tests with all features, 351 with none, and 5962 cases in which the old and the new
-`sde` gave the same files, text and exit codes. That comparison script was temporary and may be gone; before step 2
-changes `sde` on purpose, the tests are what counts.
+Checked after the change to codes: 495 tests with all features, 357 with none, and 34215 cases of the old and the new
+`sde`, which differ only in three reworded messages. Calc-U-1403's and Calc-U-1600's core tests pass with the new library.
 
 `sde` itself has no cancel besides Ctrl-C. Cancelling through the `Monitor` is tested in memory and on a
 pseudo-terminal that nobody reads, not on a real cable; that comes with the GUI's Put.
