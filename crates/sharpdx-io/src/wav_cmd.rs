@@ -618,90 +618,73 @@ pub fn check_run_address_fits(device: Device, run_address: Option<u32>) -> Resul
     Ok(())
 }
 
+/// A tape to play.
 #[cfg(feature = "audio")]
 pub struct PlayOptions {
-    /// The computer the tape is for (inputs without a header are tokenized for it).
-    pub device: Device,
+    /// What goes on the tape, at least one file.
+    pub files: Vec<TapeFile>,
     /// The audio output, by name; `None` for the system default.
     pub output: Option<String>,
-    pub start_address: Option<u32>,
-    pub run_address: Option<u32>,
     pub tape: TapeOptions,
-    /// Say what to do on the pocket computer and wait until it is ready
-    /// ([`Monitor::ready`]) before playing.
-    pub hints: bool,
-    /// Where machine code starts, when known: the hint after playing (PC-1403).
-    pub entry: Option<u32>,
-    /// The source's `.usage` lines: how to start it, shown after playing.
-    pub usage: Vec<String>,
-    pub dry_run: bool,
 }
 
-/// `sde put <input> -f wav`: play the input as a cassette tape through the default
-/// audio output, for a CE-150 / CE-152 / CE-1600P / CE-126P to `CLOAD`.
 #[cfg(feature = "audio")]
-pub fn run_play(source: Source, o: &PlayOptions, mon: &mut dyn Monitor) -> Result<String> {
-    // A recording is played as a freshly encoded tape, never as recorded: a WAV that doesn't
-    // decode is an error that names the damaged place.
-    let Source { name, bytes, files, .. } = source;
-    let files = match files {
-        Some(f) => f,
-        None => tape_files_from(&bytes, &name, o.device, o.start_address, o.run_address, &o.tape)?,
-    };
-    drop(bytes);
-    let names = files.iter().map(describe).collect::<Vec<_>>().join(", ");
-    // There is always a file: an input without one is an error.
-    let first = &files[0];
-    let fmt = first.describe_tape();
-    let what = match first.kind {
-        wav::TapeKind::Machine => crate::hints::What::Machine,
-        wav::TapeKind::Data => crate::hints::What::Data,
-        _ => crate::hints::What::Basic,
-    };
-    let device = first.device_for(Some(o.device));
-    let (hints, after) = if o.hints {
-        let before = crate::hints::put(device, crate::link::Link::Audio, what, false);
-        (
-            before,
-            crate::hints::after_put(device, what, o.entry, &o.usage),
-        )
-    } else {
-        (Vec::new(), Vec::new())
-    };
-    let opts = |rate| EncodeOptions {
-        sample_rate: rate,
-        leader: o.tape.leader,
-    };
-
-    if o.dry_run {
-        let s = wav::encode_samples(&files, &opts(o.tape.sample_rate))?;
-        let secs = wav::duration(&s, o.tape.sample_rate);
-        let through = o
-            .output
-            .as_ref()
-            .map_or("the default audio output".to_string(), |n| {
-                format!("\"{n}\"")
-            });
-        mon.event(Event::Hints(hints));
-        mon.event(Event::Hints(after));
-        return Ok(format!("Dry run: would play {names} ({fmt} tape, {secs:.1} s) through {through}; nothing played"));
+impl PlayOptions {
+    fn names(&self) -> String {
+        self.files.iter().map(describe).collect::<Vec<_>>().join(", ")
     }
 
+    /// The sound at `rate`, and its length in seconds.
+    fn samples(&self, rate: u32) -> Result<(Vec<f32>, f64)> {
+        let opts = EncodeOptions {
+            sample_rate: rate,
+            leader: self.tape.leader,
+        };
+        let samples = wav::encode_samples(&self.files, &opts)?;
+        let secs = wav::duration(&samples, rate);
+        Ok((samples, secs))
+    }
+}
+
+/// The report of a dry run of [`run_play`].
+#[cfg(feature = "audio")]
+pub fn describe_play(o: &PlayOptions) -> Result<String> {
+    let (_, secs) = o.samples(o.tape.sample_rate)?;
+    let through = o
+        .output
+        .as_ref()
+        .map_or("the default audio output".to_string(), |n| format!("\"{n}\""));
+    Ok(format!(
+        "Dry run: would play {} ({} tape, {secs:.1} s) through {through}; nothing played",
+        o.names(),
+        o.files[0].describe_tape()
+    ))
+}
+
+/// `sde put <input> -f wav`: play the files as a cassette tape through an audio output, for
+/// a CE-150 / CE-152 / CE-1600P / CE-126P to `CLOAD`. With `hints`, show them and wait until
+/// the computer is ready ([`Monitor::ready`]).
+#[cfg(feature = "audio")]
+pub fn run_play(
+    o: &PlayOptions,
+    hints: Option<Vec<String>>,
+    mon: &mut dyn Monitor,
+) -> Result<String> {
+    let names = o.names();
     let out = crate::audio_out::Output::open(o.output.as_deref())?;
-    let rate = out.sample_rate();
-    let samples = wav::encode_samples(&files, &opts(rate))?;
-    let secs = wav::duration(&samples, rate);
+    let (samples, secs) = o.samples(out.sample_rate())?;
     mon.status(format!(
-        "Playing {names}: {fmt} tape, {secs:.1} s, on {}.",
+        "Playing {names}: {} tape, {secs:.1} s, on {}.",
+        o.files[0].describe_tape(),
         out.name()
     ));
-    if o.hints {
+    if let Some(hints) = hints {
         mon.event(Event::Hints(hints));
         mon.ready();
+        mon.check_cancelled()?;
     }
     let latency = out.play(samples, mon)?;
     mon.event(Event::Played { latency });
-    mon.event(Event::Hints(after));
     Ok(format!("Played {names}"))
 }
 

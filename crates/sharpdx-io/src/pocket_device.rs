@@ -7,7 +7,11 @@
 //! identical. Kept out of `registry`/`header` so the C ABI (`ffi.rs`) never has to know
 //! about serial transport at all.
 
+#[cfg(all(feature = "serial", feature = "audio"))]
+use crate::settings::Settings;
 use sharpdx::registry::Device;
+#[cfg(all(feature = "serial", feature = "audio"))]
+use sharpdx::registry::Link;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PocketDevice {
@@ -104,6 +108,34 @@ impl std::fmt::Display for PocketDevice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
     }
+}
+
+/// The transport target of `d` on a serial line or the emulator's socket.
+#[cfg(all(feature = "serial", feature = "audio"))]
+pub(crate) fn pocket_device(d: Device, link: Link) -> PocketDevice {
+    match (d, link) {
+        (Device::Pc1600, Link::Emulator) => PocketDevice::Pc1600Emul,
+        (_, Link::Emulator) => PocketDevice::Pc1500Emul,
+        (Device::Pc1600, _) => PocketDevice::Pc1600,
+        _ => PocketDevice::Pc1500,
+    }
+}
+
+/// `--no-flowcontrol`. The setting applies where the option would; typed, it must fit.
+#[cfg(all(feature = "serial", feature = "audio"))]
+pub(crate) fn no_flow_control(typed: bool, pocket: PocketDevice, s: &Settings) -> bool {
+    typed || (pocket == PocketDevice::Pc1600 && s.flag(false, "no-flowcontrol"))
+}
+
+/// The link of a serial `get` or `put` for its hints, and whether it uses RTS/CTS.
+#[cfg(all(feature = "serial", feature = "audio"))]
+pub(crate) fn serial_link(pocket: PocketDevice, no_flow_control: bool) -> (Link, bool) {
+    let via = if pocket.is_emulator() {
+        Link::Emulator
+    } else {
+        Link::Serial
+    };
+    (via, pocket.uses_hardware_flow_control(no_flow_control))
 }
 
 #[cfg(test)]

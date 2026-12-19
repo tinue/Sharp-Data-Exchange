@@ -66,6 +66,11 @@ impl<'a> Settings<'a> {
         given || self.config.flag(key, self.scope)
     }
 
+    /// Whether to say what to do on the pocket computer.
+    pub fn hints(&self, given: Option<bool>) -> bool {
+        given.unwrap_or_else(|| self.flag(false, "hints"))
+    }
+
     pub fn eol(&self, given: Option<LineEnding>) -> LineEnding {
         given.unwrap_or(match self.get("eol") {
             Some("lf") => LineEnding::Lf,

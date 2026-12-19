@@ -25,16 +25,13 @@ use anyhow::{bail, Result};
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
 use sharpdx_io::disk_cmd::{self, StoreInput};
-use sharpdx_io::get_cmd::{self, GetOptions};
-use sharpdx_io::link::{self, Link};
-use sharpdx_io::pocket_device::PocketDevice;
-use sharpdx_io::put_cmd::{self, PutOptions};
+use sharpdx_io::link;
 use sde::terminal::{directory_text, Terminal};
 use sde::verbosity::{self, VerbosityFlag};
-use sharpdx_io::convert;
+use sharpdx_io::{convert, get, put};
 use sharpdx_io::settings::{first_computer, Output, Settings, TapeRequest};
 use sharpdx_io::{Event, Monitor};
-use sharpdx_io::wav_cmd::{self, Source, TapeOptions, WavGetOptions};
+use sharpdx_io::wav_cmd;
 use sharpdx::config::Config;
 use sharpdx::decide;
 use sharpdx::registry::Device;
@@ -413,7 +410,7 @@ fn file_format(f: Option<Output>) -> Option<Format> {
     f.and_then(Output::file_format)
 }
 
-/// `--hints`/`--no-hints`, resolved against the setting `hints`.
+/// `--hints`/`--no-hints`.
 #[derive(Args, Clone, Copy)]
 struct HintArgs {
     /// Say what to do on the pocket computer (set up, connect, type) and, for `put`,
@@ -426,9 +423,9 @@ struct HintArgs {
 }
 
 impl HintArgs {
-    /// On or off for the computer whose settings `s` reads.
-    fn resolve(self, s: &Settings) -> bool {
-        !self.no_hints && s.flag(self.hints, "hints")
+    /// On or off as typed; `None`: the setting decides.
+    fn given(self) -> Option<bool> {
+        (self.hints || self.no_hints).then_some(self.hints)
     }
 }
 
@@ -688,172 +685,43 @@ struct ConvertOptions {
     typed: Option<Device>,
 }
 
-/// The options of `get` whose settings depend on the computer.
-struct GetSettings {
-    format: Option<Output>,
-    eol: LineEnding,
-    dry_run: bool,
-    skip_header: bool,
-    tape: Option<TapeOptions>,
-}
-
-impl GetArgs {
-    fn settle(&self, s: &Settings) -> Result<GetSettings> {
-        let format = s.format(self.format.map(Output::from));
-        Ok(GetSettings {
-            format,
-            eol: s.eol(self.eol.map(LineEnding::from)),
-            dry_run: s.flag(self.dry_run, "dry-run"),
-            // The setting only counts where --skip-header would apply.
-            skip_header: self.skip_header
-                || (s.flag(false, "skip-header") && format == Some(Output::Binary)),
-            tape: TapeRequest::from(&self.tape).for_format(format, s)?,
-        })
-    }
-}
-
 /// `sde get`.
-fn run_get_command(a: GetArgs, config: &Config) -> Result<()> {
+fn run_get_command(mut a: GetArgs, config: &Config) -> Result<()> {
     reject_convert_only(a.format)?;
-    // Without -d, the first computer of the setting `device` that has a serial port.
-    let expected = a.device.map(Device::from).unwrap_or_else(|| {
-        config
-            .device_order()
-            .iter()
-            .filter_map(|d| decide::computer_from_key(d))
-            .find(|d| d.links().available.contains(&Link::Serial))
-            .unwrap_or(Device::Pc1500)
-    });
-    let g = a.settle(&Settings::of(config, expected))?;
-    if g.tape.is_some() && (a.skip_header || a.raw) {
-        bail!("--skip-header and --raw do not apply with -f wav");
-    }
-    if let Some(cmd) = disk_command_for(&a.args, false) {
+    let args = std::mem::take(&mut a.args);
+    let request = get::Request {
+        device: a.device.map(Device::from),
+        emulator: a.device.is_some_and(DeviceArg::is_emulator),
+        port: a.port,
+        format: a.format.map(Output::from),
+        tape: TapeRequest::from(&a.tape),
+        eol: a.eol.map(LineEnding::from),
+        skip_header: a.skip_header,
+        raw: a.raw,
+        dry_run: a.dry_run,
+        no_flow_control: a.no_flowcontrol,
+        hints: a.hints.given(),
+        output: args.first().cloned(),
+    };
+    let to_tape = request.check(config)?;
+    if let Some(cmd) = disk_command_for(&args, false) {
         bail!("floppy images and host drives are written with convert: {cmd}");
     }
-    if let Some(first) = a.args.first() {
+    if let Some(first) = args.first() {
         // A cassette WAV is converted, not got. With -f wav the
         // first argument is the output file, never a source.
-        if g.tape.is_none() && wav_cmd::tape_source(first).is_some() {
-            let out = a.args.get(1).map(|o| format!(" {o}")).unwrap_or_default();
+        if !to_tape && wav_cmd::tape_source(first).is_some() {
+            let out = args.get(1).map(|o| format!(" {o}")).unwrap_or_default();
             bail!("{first} is a tape recording: `get` moves files from the pocket computer. To take the files off the tape: sde convert {first}{out}");
         }
     }
-    if a.args.len() > 1 {
-        bail!("get takes one file or folder to write to; {} were given", a.args.len());
-    }
-    // -d for a computer whose first link is audio (the PC-1403; the PC-1600 with
-    // `pc1600.link = audio`): record the tape from the audio input. Never without -d.
-    let typed = a.device.filter(|d| !d.is_emulator()).map(Device::from);
-    if let Some(d) = typed {
-        link::check_links(d, config)?;
+    if args.len() > 1 {
+        bail!("get takes one file or folder to write to; {} were given", args.len());
     }
     let term = &mut Terminal::new(a.verbosity.resolve(config));
-    let audio = typed.filter(|d| link::links_for(*d, config).first() == Some(&Link::Audio));
-    match audio {
-        Some(d) => get_by_audio(d, a, g, config, term),
-        None => get_by_serial(a, g, config, term),
-    }
-}
-
-/// `get` from the audio input.
-fn get_by_audio(
-    d: Device,
-    a: GetArgs,
-    g: GetSettings,
-    config: &Config,
-    term: &mut Terminal,
-) -> Result<()> {
-    if a.raw || a.no_flowcontrol {
-        bail!("--raw and --no-flowcontrol do not apply to the audio input");
-    }
-    let input = link::audio_device(d, a.port.as_deref(), config, &link::RealProbe::default(), true)?;
-    let o = wav_cmd::AudioGetOptions {
-        hints: if a.hints.resolve(&Settings::of(config, d)) {
-            sharpdx_io::hints::get(d, Link::Audio, false)
-        } else {
-            Vec::new()
-        },
-        device: d,
-        input: input.id,
-        output: a.args.into_iter().next(),
-        get: WavGetOptions {
-            machine_as_ce140f: false,
-            device: Some(d),
-            format: file_format(g.format),
-            skip_header: g.skip_header,
-            eol: g.eol,
-        },
-        dry_run: g.dry_run,
-        tape: g.tape,
-    };
-    println!("{}", wav_cmd::run_get_audio(&o, term)?);
+    let plan = get::plan(request, config, &link::RealProbe::default(), term)?;
+    println!("{}", plan.run(term)?);
     Ok(())
-}
-
-/// `get` over serial or from the emulator: the port first, then the computer.
-fn get_by_serial(a: GetArgs, g: GetSettings, config: &Config, term: &mut Terminal) -> Result<()> {
-    let typed: Option<Device> = a.device.map(Into::into);
-    let (pocket, port) = if let Some(dev) = typed.filter(|_| a.device.is_some_and(DeviceArg::is_emulator)) {
-        let socket = match a.port.clone() {
-            Some(p) => p,
-            None => link::emulator_socket(dev, config).expect("PC-1500 and PC-1600 have a socket"),
-        };
-        term.event(Event::Status(format!(
-            "Waiting on {socket} ({} in Calc-U-1600) …",
-            decide::computer_name(dev)
-        )));
-        (pocket_device(dev, Link::Emulator), socket)
-    } else {
-        let (port, dev, how) =
-            link::get_route(a.port.as_deref(), typed, config, &link::RealProbe::default())?;
-        let pocket = pocket_device(dev, Link::Serial);
-        term.event(Event::Status(format!(
-            "Waiting on {} ({} ({how}), {} baud) …",
-            link::port_basename(&port),
-            decide::computer_name(dev),
-            pocket.baud_rate()
-        )));
-        (pocket, port)
-    };
-    let dev = pocket.to_registry_device();
-    let s = Settings::of(config, dev);
-    // Without -d the port named the computer: its settings count, not the expected one's.
-    let g = if a.device.is_none() { a.settle(&s)? } else { g };
-    let no_flow_control = no_flow_control(a.no_flowcontrol, pocket, &s);
-    if a.hints.resolve(&s) {
-        let (via, flow) = serial_link(pocket, no_flow_control);
-        term.event(Event::Hints(sharpdx_io::hints::get(dev, via, flow)));
-    }
-    let opts = GetOptions {
-        device: pocket,
-        port,
-        format: file_format(g.format),
-        tape: g.tape,
-        skip_header: g.skip_header,
-        eol: s.eol(a.eol.map(LineEnding::from)),
-        raw: a.raw,
-        dry_run: g.dry_run,
-        no_flow_control,
-        output_file: a.args.into_iter().next(),
-    };
-    println!("{}", get_cmd::run_get(&opts, term)?);
-    Ok(())
-}
-
-/// The transport target of `d` on a serial line or the emulator's socket.
-fn pocket_device(d: Device, link: Link) -> PocketDevice {
-    match (d, link) {
-        (Device::Pc1600, Link::Emulator) => PocketDevice::Pc1600Emul,
-        (_, Link::Emulator) => PocketDevice::Pc1500Emul,
-        (Device::Pc1600, _) => PocketDevice::Pc1600,
-        _ => PocketDevice::Pc1500,
-    }
-}
-
-/// `--no-flowcontrol`. The setting applies where the option would; typed, it must fit.
-fn no_flow_control(typed: bool, pocket: PocketDevice, s: &Settings) -> bool {
-    typed || (pocket == PocketDevice::Pc1600 && s.flag(false, "no-flowcontrol"))
 }
 
 /// `sde put`.
@@ -862,191 +730,29 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
     if a.yes {
         bail!("-y/--yes is gone: --no-hints sends at once, without hints or waiting for Enter (for good: sde config set hints false)");
     }
-    let term = &mut Terminal::new(a.verbosity.resolve(config));
     if let Some(cmd) = disk_command_for(&a.inputs, true) {
         bail!("floppy images and host drives are written with convert: {cmd}");
     }
     if a.inputs.len() > 1 {
         bail!("put takes one file; {} were given", a.inputs.len());
     }
-    let (source, start) = put_source(&mut a, term)?;
-
-    // ① and ②: the file, and its computer.
-    let kind = decide::kind_of(Some(&source.path), &source.bytes, config);
-    // The computers that could have written a recording's file.
-    let certain = source.files.as_ref().map(|f| f[0].devices()).unwrap_or_default();
-    let typed: Option<Device> = a.device.map(Into::into);
-    let forced = if a.format == Some(FormatArg::Wav) {
-        Some(Link::Audio)
-    } else if a.device.is_some_and(DeviceArg::is_emulator) {
-        Some(Link::Emulator)
-    } else {
-        None
-    };
-    let probe = link::RealProbe::default();
-    let clues: Vec<decide::Clue> = match (forced, typed, certain.is_empty()) {
-        (None, None, true) => link::ports_clue(a.port.as_deref(), config, &probe)
-            .into_iter()
-            .collect(),
-        _ => Vec::new(),
-    };
-    let d = decide::decide_device(
-        &kind,
-        &source.bytes,
-        typed,
-        &certain,
-        &decide::COMPUTERS,
-        &clues,
-        config,
-    )?;
-    let s = Settings::of(config, d.device);
-    let format = s.format(a.format.map(Output::from));
-    let dry_run = s.flag(a.dry_run, "dry-run");
-    // ③ and ④: the link, and its port or output.
-    if forced.is_none() {
-        link::check_links(d.device, config)?;
-    }
-    let (route, unreachable) = match link::route(d.device, forced, a.port.as_deref(), config, &probe) {
-        Ok(r) => (r, None),
-        Err(e) if dry_run => (unreachable_route(d.device, forced, config), Some(e)),
-        Err(e) => return Err(e),
-    };
-    let pocket = pocket_device(d.device, route.link());
-    let no_flow_control = no_flow_control(a.no_flowcontrol, pocket, &s);
-    let mut line = format!("{}: {}", source.name, describe_kind(&kind, &source.bytes));
-    if let Some((ext, _)) = &kind.ext_ignored {
-        line.push_str(&format!(" (extension .{ext} ignored)"));
-    }
-    line.push_str(&format!(" → {} → {}", d.describe(), route.describe()));
-    if pocket.uses_hardware_flow_control(no_flow_control) && route.link() == Link::Serial {
-        line.push_str(" (RTS/CTS)");
-    }
-    term.event(Event::Status(line));
-    if let Some(e) = &unreachable {
-        term.event(Event::Warning(format!("{e:#}")));
-    }
-    for l in &d.detail {
-        term.event(Event::Note(format!("  {l}")));
-    }
-
-    let port = match route {
-        link::Route::Serial { port, .. } => port,
-        link::Route::Emulator { socket } => socket,
-        link::Route::Audio { output, .. } => {
-            if a.no_flowcontrol || a.raw {
-                bail!("--no-flowcontrol and --raw do not apply to a tape");
-            }
-            wav_cmd::check_run_address_fits(d.device, a.run_address)?;
-            let o = wav_cmd::PlayOptions {
-                device: d.device,
-                output,
-                start_address: a.start_address,
-                run_address: a.run_address,
-                tape: TapeRequest::from(&a.tape).options(&s),
-                hints: a.hints.resolve(&s),
-                entry: tape_entry(d.device, &source.bytes, start.entry),
-                usage: start.usage,
-                dry_run,
-            };
-            println!("{}", wav_cmd::run_play(source, &o, term)?);
-            return Ok(());
-        }
-    };
-    TapeRequest::from(&a.tape).for_format(None, &s)?;
-    let what = put_what(&kind, kind.recording, format, a.raw, a.start_address);
-    let show_hints = a.hints.resolve(&s);
-    if show_hints {
-        let (via, flow) = serial_link(pocket, no_flow_control);
-        term.event(Event::Hints(sharpdx_io::hints::put(d.device, via, what, flow)));
-        if !dry_run {
-            term.ready();
-        }
-    }
-    let opts = PutOptions {
-        device: Some(pocket),
-        port,
-        format: file_format(format),
+    let request = put::Request {
+        input: a.inputs.remove(0),
+        device: a.device.map(Device::from),
+        emulator: a.device.is_some_and(DeviceArg::is_emulator),
+        port: a.port,
+        format: a.format.map(Output::from),
+        tape: TapeRequest::from(&a.tape),
         start_address: a.start_address,
         run_address: a.run_address,
+        include_dirs: a.include,
         raw: a.raw,
-        dry_run,
-        no_flow_control,
-        input_file: source.name.clone(),
-        content: (!kind.recording).then_some(kind.content),
+        dry_run: a.dry_run,
+        no_flow_control: a.no_flowcontrol,
+        hints: a.hints.given(),
     };
-    println!("{}", put_cmd::run_put(source, &opts, term)?);
-    if show_hints {
-        term.event(Event::Hints(sharpdx_io::hints::after_put(
-            d.device,
-            what,
-            start.entry,
-            &start.usage,
-        )));
-    }
-    Ok(())
-}
-
-/// The input of `put`, read. An assembly source is sent as its loadable file, assembled in
-/// memory (on an error nothing is sent); `--raw` sends the text.
-fn put_source(a: &mut PutArgs, mon: &mut dyn Monitor) -> Result<(Source, sharpdx_io::asm::StartInfo)> {
-    let input = &a.inputs[0];
-    let assemble = sharpdx_io::asm::is_source(input) && !a.raw;
-    if !a.include.is_empty() && !assemble {
-        bail!("-I only applies to sending one assembly source (.asm)");
-    }
-    if assemble && std::path::Path::new(input).is_file() {
-        if a.start_address.is_some() {
-            bail!("--start-address does not apply to an assembly source (its .org and .entry decide)");
-        }
-        let o = sharpdx_io::asm::AsmOptions {
-            include_dirs: std::mem::take(&mut a.include),
-            name: a.tape.name.take(),
-        };
-        let (file, start) = sharpdx_io::asm::stand_in(input, &o, mon)?;
-        let source = Source {
-            path: file.path.clone().into(),
-            name: file.path,
-            bytes: file.bytes,
-            files: None,
-        };
-        return Ok((source, start));
-    }
-    let source = Source::read(input, mon)?;
-    if source.bytes.is_empty() {
-        bail!("{} is empty", source.path.display());
-    }
-    Ok((source, sharpdx_io::asm::StartInfo::default()))
-}
-
-/// For a dry run, which still answers "what would you do?" when the computer can't be
-/// reached now: the route it would take, saying what is missing.
-fn unreachable_route(d: Device, forced: Option<Link>, config: &Config) -> link::Route {
-    match forced.or_else(|| link::links_for(d, config).first().copied()) {
-        Some(Link::Audio) => link::Route::Audio {
-            output: None,
-            name: "(not connected)".into(),
-        },
-        Some(Link::Emulator) => link::Route::Emulator {
-            socket: link::emulator_socket(d, config).unwrap_or_else(|| "(no socket)".into()),
-        },
-        _ => link::Route::Serial {
-            port: "(no port)".into(),
-            how: String::new(),
-        },
-    }
-}
-
-/// Where the program on a PC-1403 or PC-1360 tape starts, for the hint (the tape can't start
-/// it): from a `.ce140f.bin` header, else the source's `.entry`.
-fn tape_entry(d: Device, data: &[u8], entry: Option<u32>) -> Option<u32> {
-    use sharpdx::pc1403::disk::{parse, DiskFile};
-    if !d.is_sc61860() {
-        return None;
-    }
-    match parse(data) {
-        Ok(DiskFile::Machine { entry: Some(e), .. }) => Some(e.into()),
-        _ => entry,
-    }
+    let term = &mut Terminal::new(a.verbosity.resolve(config));
+    put::plan(request, config, &link::RealProbe::default(), term)?.run(term)
 }
 
 /// `sde convert <input>... [<file or location>]`: every input to the location.
@@ -1352,56 +1058,6 @@ fn disk_command_for(args: &[String], put: bool) -> Option<String> {
         })
         .collect();
     Some(format!("sde convert {}", quoted.join(" ")))
-}
-
-/// The link of a serial `get` or `put` for its hints, and whether it uses RTS/CTS.
-fn serial_link(pocket: PocketDevice, no_flow_control: bool) -> (Link, bool) {
-    let via = if pocket.is_emulator() {
-        Link::Emulator
-    } else {
-        Link::Serial
-    };
-    (via, pocket.uses_hardware_flow_control(no_flow_control))
-}
-
-/// What a serial `put` sends, for the command that loads it.
-fn put_what(
-    kind: &decide::Kind,
-    recording: bool,
-    format: Option<Output>,
-    raw: bool,
-    start_address: Option<u32>,
-) -> sharpdx_io::hints::What {
-    use sharpdx_io::hints::What;
-    use sharpdx::detect::Content;
-    if raw || recording {
-        return What::Other;
-    }
-    if start_address.is_some() {
-        return What::Machine;
-    }
-    if kind.bare_basic {
-        return What::Basic;
-    }
-    match kind.content {
-        Content::AsciiBasic if format == Some(Output::Ascii) => What::AsciiListing,
-        Content::AsciiBasic => What::Basic,
-        c if c.is_basic() => What::Basic,
-        c if c.is_machine() => What::Machine,
-        Content::Ce158Reserve => What::Reserve,
-        Content::Ce158Variables | Content::Pc1403Data => What::Data,
-        _ => What::Other,
-    }
-}
-
-/// For the decision line: what step ① found, a tape image named as one.
-fn describe_kind(kind: &decide::Kind, data: &[u8]) -> String {
-    match sharpdx::wav::tap_format(data) {
-        Some(f) if kind.recording && !kind.wav => {
-            format!("{} tape image", f.describe())
-        }
-        _ => kind.describe(),
-    }
 }
 
 fn run_stdio(typed: Option<Device>, eol: LineEnding, config: &Config) -> Result<()> {
