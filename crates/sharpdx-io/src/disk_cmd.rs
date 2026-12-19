@@ -14,6 +14,7 @@ use anyhow::{bail, Context, Result};
 use crate::location::{self, DiskAddr, Drive};
 use crate::paths::Dest;
 use crate::monitor::Monitor;
+use crate::plan::{Plan, Write};
 use sharpdx::config::Config;
 use sharpdx::detokenize::LineEnding;
 use sharpdx::diskfs::{DirEntry, DiskError, DosTimestamp, FileName, Pattern, Volume};
@@ -110,8 +111,44 @@ fn dos_timestamp(t: chrono::DateTime<chrono::Local>) -> DosTimestamp {
 
 // ── dir ─────────────────────────────────────────────────────────────────
 
-/// `sde dir <image>[:<side>:[<pattern>]]` and `sde dir host:[<folder>:][<pattern>]`.
-pub fn run_dir(target: &str, typed: Option<Device>, config: &Config) -> Result<String> {
+/// A host drive, or a side of a floppy image, and its files.
+#[derive(Clone, Debug)]
+pub struct Directory {
+    pub place: Place,
+    /// `None`: a floppy side that is not formatted.
+    pub files: Option<Vec<FileEntry>>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Place {
+    /// `unreadable`: the files whose name is not 8.3, which the pocket computer can't see.
+    Host {
+        folder: PathBuf,
+        unreadable: Vec<String>,
+    },
+    Floppy {
+        image: PathBuf,
+        disk_name: String,
+        side: Side,
+        free_bytes: u64,
+    },
+}
+
+/// One file of a [`Directory`].
+#[derive(Clone, Debug)]
+pub struct FileEntry {
+    pub name: FileName,
+    pub size: u64,
+    pub time: DosTimestamp,
+    /// The attributes as the pocket computer's `FILES` shows them (`P--`: write-protected).
+    pub attributes: String,
+    /// What it is, from its bytes: `BASIC`, `machine, load 00C0C5`, or why it can't be read.
+    pub kind: String,
+}
+
+/// `sde dir <image>[:<side>:[<pattern>]]` and `sde dir host:[<folder>:][<pattern>]`: the
+/// host drive, or each side.
+pub fn directories(target: &str, typed: Option<Device>, config: &Config) -> Result<Vec<Directory>> {
     let addr = location::parse(target)?.ok_or_else(|| {
         anyhow::anyhow!(
             "{target}: not a floppy image or a host drive (<file>{FILE_SUFFIX}[:<side>:] or host:<folder>:)"
@@ -119,32 +156,54 @@ pub fn run_dir(target: &str, typed: Option<Device>, config: &Config) -> Result<S
     })?;
     let pattern = addr.name.as_deref().map(Pattern::parse).transpose()?;
     match &addr.drive {
-        Drive::Floppy { image, side } => dir_floppy(image, *side, pattern.as_ref()),
-        Drive::Host(folder) => dir_host(&location::host_to_read(folder, typed, config)?, pattern.as_ref()),
+        Drive::Floppy { image, side } => floppy_directories(image, *side, pattern.as_ref()),
+        Drive::Host(folder) => {
+            let dir = location::host_to_read(folder, typed, config)?;
+            Ok(vec![host_directory(&dir, pattern.as_ref())?])
+        }
     }
 }
 
-fn dir_host(dir: &Path, pattern: Option<&Pattern>) -> Result<String> {
-    let entries = host_entries(dir, pattern)?;
-    let mut out = format!("Host drive {}\n", dir.display());
-    for e in &entries {
-        let time = e.meta.modified().map_or_else(|_| DosTimestamp::default(), |t| dos_timestamp(t.into()));
-        let attrs = if e.meta.permissions().readonly() { "P--" } else { "---" };
-        // The folder may hold anything: a huge file is none of a pocket computer's.
-        let kind = if e.meta.len() > crate::wav_cmd::MAX_IMAGE {
-            "unknown".into()
-        } else {
-            kind_column(std::fs::read(&e.path))
-        };
-        out.push_str(&dir_line(&e.name, e.meta.len(), time, attrs, &kind));
-    }
-    out.push_str(&format!("  {}", file_count(entries.len())));
-    Ok(out)
+fn host_directory(dir: &Path, pattern: Option<&Pattern>) -> Result<Directory> {
+    let files = host_entries(dir, pattern)?
+        .into_iter()
+        .map(|e| FileEntry {
+            size: e.meta.len(),
+            time: e
+                .meta
+                .modified()
+                .map_or_else(|_| DosTimestamp::default(), |t| dos_timestamp(t.into())),
+            attributes: if e.meta.permissions().readonly() { "P--" } else { "---" }.into(),
+            // The folder may hold anything: a huge file is none of a pocket computer's.
+            kind: if e.meta.len() > crate::wav_cmd::MAX_IMAGE {
+                "unknown".into()
+            } else {
+                kind_column(std::fs::read(&e.path))
+            },
+            name: e.name,
+        })
+        .collect();
+    Ok(Directory {
+        place: Place::Host {
+            folder: dir.to_path_buf(),
+            unreadable: unreadable_names(dir)?,
+        },
+        files: Some(files),
+    })
 }
 
-/// One file of a listing.
-fn dir_line(name: &FileName, size: impl Display, time: impl Display, attrs: impl Display, kind: &str) -> String {
-    format!("  {:<12} {size:>6}  {time}  {attrs}  {kind}\n", name.to_string())
+/// The files of a host drive folder whose name is not 8.3, sorted; hidden ones left out.
+fn unreadable_names(dir: &Path) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(dir).with_context(|| format!("cannot read {}", dir.display()))? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with('.') && FileName::parse(&name).is_err() && entry.path().is_file() {
+            names.push(name);
+        }
+    }
+    names.sort();
+    Ok(names)
 }
 
 /// What a file is, from its bytes, or why it can't be read.
@@ -155,48 +214,50 @@ fn kind_column(bytes: Result<Vec<u8>, impl Display>) -> String {
     }
 }
 
-fn file_count(n: usize) -> String {
-    format!("{n} file{}", if n == 1 { "" } else { "s" })
-}
-
-fn dir_floppy(image: &Path, side: Option<Side>, pattern: Option<&Pattern>) -> Result<String> {
+fn floppy_directories(
+    image: &Path,
+    side: Option<Side>,
+    pattern: Option<&Pattern>,
+) -> Result<Vec<Directory>> {
     let img = load(image)?;
     let sides: Vec<Side> = match side {
         Some(s) => vec![s],
         None => Side::BOTH.to_vec(),
     };
-    let mut out = String::new();
-    for (i, side) in sides.into_iter().enumerate() {
-        if i > 0 {
-            out.push('\n');
-        }
-        out.push_str(&format!(
-            "Disk \"{}\" ({}), side {side}\n",
-            img.disk_name,
-            image.display()
-        ));
+    let mut out = Vec::new();
+    for side in sides {
         let vol = match Volume::open_floppy_side(img.side(side)) {
-            Ok(v) => v,
-            Err(DiskError::NotFormatted) => {
-                out.push_str("  not formatted\n");
-                continue;
-            }
+            Ok(v) => Some(v),
+            Err(DiskError::NotFormatted) => None,
             Err(e) => return Err(e.into()),
         };
-        let entries: Vec<DirEntry> = match pattern {
-            Some(p) => vol.glob(p),
-            None => vol.list(),
-        };
-        for e in &entries {
-            out.push_str(&dir_line(&e.name, e.size, e.timestamp(), e.attr_letters(), &kind_column(vol.read(e))));
-        }
-        out.push_str(&format!(
-            "  {}, {} bytes free\n",
-            file_count(entries.len()),
-            vol.free_bytes()
-        ));
+        let files = vol.as_ref().map(|vol| {
+            let entries: Vec<DirEntry> = match pattern {
+                Some(p) => vol.glob(p),
+                None => vol.list(),
+            };
+            entries
+                .into_iter()
+                .map(|e| FileEntry {
+                    size: u64::from(e.size),
+                    time: e.timestamp(),
+                    attributes: e.attr_letters().to_string(),
+                    kind: kind_column(vol.read(&e)),
+                    name: e.name,
+                })
+                .collect()
+        });
+        out.push(Directory {
+            place: Place::Floppy {
+                image: image.to_path_buf(),
+                disk_name: img.disk_name.to_string(),
+                side,
+                free_bytes: vol.map_or(0, |v| v.free_bytes() as u64),
+            },
+            files,
+        });
     }
-    Ok(out.trim_end().to_string())
+    Ok(out)
 }
 
 fn describe_kind(bytes: &[u8]) -> String {
@@ -285,14 +346,14 @@ fn disk_file_device(stored: &[u8]) -> Option<Device> {
         .or_else(|| header::find(stored).filter(|h| h.offset == 0).map(|h| h.device))
 }
 
-/// One file taken off a drive, written to `dest` as a listing, text or machine code of
+/// One file taken off a drive, to write to `dest` as a listing, text or machine code of
 /// your computer (or unchanged).
-pub fn write_off(
+pub fn plan_off(
     file: &DiskFile,
     dest: &Dest,
     o: &DiskGetOptions,
     mon: &mut dyn Monitor,
-) -> Result<String> {
+) -> Result<Plan> {
     let name = &file.name;
     let stored = &file.bytes[..];
     let stored_device = disk_file_device(stored);
@@ -302,7 +363,7 @@ pub fn write_off(
         let files = crate::wav_cmd::tape_files_from(stored, &name.stem(), device, None, None, tape)
             .with_context(|| name.to_string())?;
         let path = dest.path(&format!("{}.wav", name.stem()), "wav");
-        return crate::wav_cmd::write_tape(&files, &path, tape, false, mon);
+        return crate::wav_cmd::plan_tape(&files, &path, tape, mon);
     }
     let (bytes, host_name, what) = if o.raw {
         (stored.to_vec(), name.to_string(), "unchanged".to_string())
@@ -322,7 +383,12 @@ pub fn write_off(
         (x.bytes, host, x.content.describe().to_string())
     };
     let path = dest.path(&host_name, "");
-    crate::paths::write_got_file(&name.to_string(), &path, &bytes, &what, false)
+    let summary = format!("{name} -> {} ({what}, {} bytes)", path.display(), bytes.len());
+    Ok(Plan {
+        writes: vec![Write::new(path, bytes, what, device)],
+        summary,
+        ..Plan::default()
+    })
 }
 
 /// A PC-1403 or PC-1360 text file (`SAVE …,A`, `PRINT#`) in host characters; `-f binary`
@@ -392,18 +458,30 @@ pub struct DiskPutOptions {
     pub start_address: Option<u32>,
     pub run_address: Option<u32>,
     pub raw: bool,
-    pub force: bool,
 }
 
-/// `sde convert <input>... <image>:<side>:[NAME]` or `… host:[<folder>:][NAME]`.
-pub fn run_store(
+/// What [`plan_store`] found to store, and where.
+pub struct StorePlan {
+    pub files: Vec<StoreFile>,
+    target: Target,
+}
+
+enum Target {
+    Floppy { image: PathBuf, side: Side },
+    /// The folder of each file.
+    Host(Vec<PathBuf>),
+}
+
+/// `sde convert <input>... <image>:<side>:[NAME]` or `… host:[<folder>:][NAME]`: every
+/// input converted; nothing is written yet.
+pub fn plan_store(
     inputs: Vec<StoreInput>,
     arg: &str,
     addr: &DiskAddr,
     o: &DiskPutOptions,
     config: &Config,
     mon: &mut dyn Monitor,
-) -> Result<String> {
+) -> Result<StorePlan> {
     if addr.name.is_some() && inputs.len() > 1 {
         bail!("{arg}: a file name on the drive can only be given for a single input file");
     }
@@ -415,22 +493,59 @@ pub fn run_store(
     match &addr.drive {
         Drive::Floppy { image, .. } => {
             let side = addr.require_side(arg)?;
-            let puts = prepare_disk_puts(inputs, arg, addr, o, config, mon)?;
-            store_floppy(&puts, image, side, o.force)
+            Ok(StorePlan {
+                files: prepare_store(inputs, arg, addr, o, config, mon)?,
+                target: Target::Floppy {
+                    image: image.clone(),
+                    side,
+                },
+            })
         }
         Drive::Host(folder) => {
-            let puts = prepare_disk_puts(inputs, arg, addr, o, config, mon)?;
+            let files = prepare_store(inputs, arg, addr, o, config, mon)?;
             // Every folder first, so that a missing one writes nothing.
-            let dirs = puts
+            let dirs = files
                 .iter()
                 .map(|p| location::host_to_read(folder, p.device.or(o.device), config))
                 .collect::<Result<Vec<_>>>()?;
-            store_host(&puts, &dirs, o.force)
+            Ok(StorePlan {
+                files,
+                target: Target::Host(dirs),
+            })
         }
     }
 }
 
-fn store_floppy(puts: &[DiskPut], image: &Path, side: Side, force: bool) -> Result<String> {
+impl StorePlan {
+    /// Which of the files are on the drive already, in the order of `files`.
+    pub fn replaces(&self) -> Result<Vec<bool>> {
+        match &self.target {
+            Target::Floppy { image, side } => {
+                let img = load(image)?;
+                let vol = Volume::open_floppy_side(img.side(*side))?;
+                let there = vol.list();
+                Ok(self.files.iter().map(|f| there.iter().any(|e| e.name == f.name)).collect())
+            }
+            Target::Host(dirs) => self
+                .files
+                .iter()
+                .zip(dirs)
+                .map(|(f, dir)| Ok(host_entries(dir, None)?.iter().any(|e| e.name == f.name)))
+                .collect(),
+        }
+    }
+
+    /// Store every file; `force` replaces files that are there already, protected ones too.
+    /// On a floppy image all are stored or none. Returns the text to report.
+    pub fn run(&self, force: bool) -> Result<String> {
+        match &self.target {
+            Target::Floppy { image, side } => store_floppy(&self.files, image, *side, force),
+            Target::Host(dirs) => store_host(&self.files, dirs, force),
+        }
+    }
+}
+
+fn store_floppy(puts: &[StoreFile], image: &Path, side: Side, force: bool) -> Result<String> {
     let mut img = load(image)?;
     let mut side_bytes = img.side(side).to_vec();
     let mut vol = Volume::open_floppy_side(&mut side_bytes[..])?;
@@ -439,7 +554,7 @@ fn store_floppy(puts: &[DiskPut], image: &Path, side: Side, force: bool) -> Resu
     for p in puts {
         // The CE-140F has no clock: the PC-1403's and PC-1360's files carry no time stamp.
         let ts = if p.device.is_some_and(Device::has_ce140f) { DosTimestamp::default() } else { now };
-        vol.write(&p.name, &p.out.bytes, ts, force)?;
+        vol.write(&p.name, &p.bytes, ts, force)?;
         msgs.push(p.report());
     }
     let free = vol.free_bytes();
@@ -451,7 +566,7 @@ fn store_floppy(puts: &[DiskPut], image: &Path, side: Side, force: bool) -> Resu
 
 /// Files into host drive folders, such as Calc-U-1600's `S3:`: new names are created
 /// upper-case, an existing file keeps its host spelling.
-fn store_host(puts: &[DiskPut], dirs: &[PathBuf], force: bool) -> Result<String> {
+fn store_host(puts: &[StoreFile], dirs: &[PathBuf], force: bool) -> Result<String> {
     let mut msgs = Vec::new();
     for (p, dir) in puts.iter().zip(dirs) {
         let path = host_disk_path(dir, &p.name, force)?;
@@ -460,7 +575,7 @@ fn store_host(puts: &[DiskPut], dirs: &[PathBuf], force: bool) -> Result<String>
             std::fs::remove_file(&path)
                 .with_context(|| format!("cannot replace {}", path.display()))?;
         }
-        std::fs::write(&path, &p.out.bytes)
+        std::fs::write(&path, &p.bytes)
             .with_context(|| format!("cannot write {}", path.display()))?;
         msgs.push(p.report());
     }
@@ -493,24 +608,26 @@ fn host_disk_path(dir: &Path, name: &FileName, force: bool) -> Result<PathBuf> {
 /// The computers with a disk drive.
 const DISK_COMPUTERS: [Device; 3] = [Device::Pc1600, Device::Pc1403, Device::Pc1360];
 
-/// One input file, converted for a disk.
-struct DiskPut {
-    input: String,
-    name: FileName,
-    out: transfer::PutBytes,
-    /// The computer it was stored for (`None` with `--raw`, or for a copy of a file the
+/// One input file, converted for a drive.
+pub struct StoreFile {
+    pub input: String,
+    pub name: FileName,
+    pub bytes: Vec<u8>,
+    /// How it is stored: `tokenized BASIC`, `text`, `stored as-is`.
+    pub what: &'static str,
+    /// The computer it is stored for (`None` with `--raw`, or for a copy of a file the
     /// bytes don't name the computer of).
-    device: Option<Device>,
+    pub device: Option<Device>,
 }
 
-impl DiskPut {
+impl StoreFile {
     fn report(&self) -> String {
         format!(
             "{} -> {} ({}, {} bytes)",
             self.input,
             self.name,
-            describe_put(self.out.kind),
-            self.out.bytes.len()
+            self.what,
+            self.bytes.len()
         )
     }
 }
@@ -519,15 +636,15 @@ impl DiskPut {
 /// the address's if given (one input only), else the host name per [`transfer::disk_ext_for`].
 /// Each file is stored for its own computer (step ②: `-d`, its header, clues, the setting
 /// `device`); only the PC-1600, the PC-1403 and the PC-1360 have a disk drive. The decision
-/// line of each goes to stderr. A file off another drive is copied as stored.
-fn prepare_disk_puts(
+/// line of each is reported. A file off another drive is copied as stored.
+fn prepare_store(
     inputs: Vec<StoreInput>,
     arg: &str,
     addr: &DiskAddr,
     o: &DiskPutOptions,
     config: &Config,
     mon: &mut dyn Monitor,
-) -> Result<Vec<DiskPut>> {
+) -> Result<Vec<StoreFile>> {
     if let Some(d) = o.device {
         location::require_drive(d)?;
     }
@@ -538,7 +655,7 @@ fn prepare_disk_puts(
         Drive::Floppy { .. } => "give it a name on the disk after the side, e.g. <image>:0:NAME.EXT",
         Drive::Host(_) => "rename it to an 8.3 name (NAME.EXT) first",
     };
-    let mut puts: Vec<DiskPut> = Vec::new();
+    let mut puts: Vec<StoreFile> = Vec::new();
     for input in inputs {
         let put = match input {
             StoreInput::Disk(f) => {
@@ -547,15 +664,12 @@ fn prepare_disk_puts(
                     Some(n) => FileName::parse(n)?,
                     None => f.name,
                 };
-                DiskPut {
+                StoreFile {
                     input: label,
                     name,
                     device: disk_file_device(&f.bytes),
-                    out: transfer::PutBytes {
-                        kind: PutKind::AsIs,
-                        header_len: 0,
-                        bytes: f.bytes,
-                    },
+                    what: describe_put(PutKind::AsIs),
+                    bytes: f.bytes,
                 }
             }
             StoreInput::Host(input) => convert_for_disk(&input, name, name_hint, o, config, &target, mon)?,
@@ -576,7 +690,7 @@ fn convert_for_disk(
     config: &Config,
     target: &str,
     mon: &mut dyn Monitor,
-) -> Result<DiskPut> {
+) -> Result<StoreFile> {
     let (raw, tape_name) = crate::wav_cmd::Source::read(input, mon)?.into_image(mon)?;
     let from_tape = tape_name.is_some();
     let input = tape_name.unwrap_or_else(|| input.to_string());
@@ -626,10 +740,11 @@ fn convert_for_disk(
         mon.note(format!("{name} holds tokenized BASIC; BASIC is .BAS in both forms"),
         );
     }
-    Ok(DiskPut {
+    Ok(StoreFile {
         input,
         name,
-        out,
+        what: describe_put(out.kind),
+        bytes: out.bytes,
         device: decision,
     })
 }
@@ -743,6 +858,17 @@ mod tests {
     use super::*;
     use crate::monitor::Silent;
 
+    fn run_store(
+        inputs: Vec<StoreInput>,
+        arg: &str,
+        addr: &DiskAddr,
+        o: &DiskPutOptions,
+        force: bool,
+        config: &Config,
+    ) -> Result<String> {
+        plan_store(inputs, arg, addr, o, config, &mut Silent)?.run(force)
+    }
+
     #[test]
     fn host_names() {
         let n = |s| FileName::parse(s).unwrap();
@@ -796,32 +922,41 @@ mod tests {
         let input = || vec![StoreInput::Host(src.to_string_lossy().to_string())];
         let arg = format!("host:{}:", s3.display());
         let addr = location::parse(&arg).unwrap().unwrap();
-        let o = |format, force| DiskPutOptions {
+        let o = |format| DiskPutOptions {
             device: None,
             format,
             start_address: None,
             run_address: None,
             raw: false,
-            force,
         };
         let config = Config::from_text("");
 
         // A new file is tokenized, upper-case.
-        run_store(input(), &arg, &addr, &o(None, false), &config, &mut Silent).unwrap();
+        run_store(input(), &arg, &addr, &o(None), false, &config).unwrap();
         let stored = std::fs::read(s3.join("PROG.BAS")).unwrap();
         assert!(matches!(
             transfer::classify_disk_file(&stored),
             DiskFileKind::Basic { .. }
         ));
 
+        // Asked for before storing: which files are there, and which names can't be read.
+        std::fs::write(s3.join("too long a name.bas"), "x").unwrap();
+        let p = plan_store(input(), &arg, &addr, &o(None), &config, &mut Silent).unwrap();
+        assert_eq!(p.replaces().unwrap(), [true]);
+        let Place::Host { unreadable, .. } = &directories(&arg, None, &config).unwrap()[0].place else {
+            panic!("a host drive");
+        };
+        assert_eq!(unreadable, &["too long a name.bas"]);
+        std::fs::remove_file(s3.join("too long a name.bas")).unwrap();
+
         // An existing file (any case) needs --force and keeps its host spelling.
         std::fs::rename(s3.join("PROG.BAS"), s3.join("prog.bas")).unwrap();
-        let e = run_store(input(), &arg, &addr, &o(None, false), &config, &mut Silent).unwrap_err();
+        let e = run_store(input(), &arg, &addr, &o(None), false, &config).unwrap_err();
         assert!(
             matches!(e.downcast_ref::<DiskError>(), Some(DiskError::Exists(_))),
             "{e:#}"
         );
-        run_store(input(), &arg, &addr, &o(Some(Format::Ascii), true), &config, &mut Silent).unwrap();
+        run_store(input(), &arg, &addr, &o(Some(Format::Ascii)), true, &config).unwrap();
         let names: Vec<_> = std::fs::read_dir(&s3)
             .unwrap()
             .map(|e| e.unwrap().file_name())
@@ -834,8 +969,10 @@ mod tests {
         );
 
         // dir and del see it under its 8.3 name.
-        let listing = run_dir(&arg, None, &config).unwrap();
-        assert!(listing.contains("PROG.BAS") && listing.contains("1 file"), "{listing}");
+        let listing = directories(&arg, None, &config).unwrap();
+        let files = listing[0].files.as_ref().unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!((files[0].name.to_string(), files[0].kind.as_str()), ("PROG.BAS".into(), "BASIC (ASCII)"));
         run_del(&[format!("{arg}*.BAS")], false, false, &mut Silent, None, &config).unwrap();
         assert_eq!(std::fs::read_dir(&s3).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(&d);

@@ -9,6 +9,8 @@ pub use monitor::{Cancelled, Event, Monitor};
 
 /// `.asm` sources for `convert` and `put`, assembled by the cuasm library.
 pub mod asm;
+/// `convert` of a file of your computer to a folder or file.
+pub mod convert;
 /// `dir`/`del`, and `convert` onto and off floppy images and host drives.
 pub mod disk_cmd;
 /// What to do on the pocket computer for a `put` or `get`.
@@ -19,10 +21,14 @@ pub mod link;
 pub mod location;
 /// Filesystem glue (extension rules, output-path derivation).
 pub mod paths;
+/// What a conversion writes, made before it is written.
+pub mod plan;
 /// The four `get`/`put` transport targets (superset of [`sharpdx::registry::Device`]).
 pub mod pocket_device;
 /// What a command reports while it runs, and how it is stopped.
 pub mod monitor;
+/// Options filled in from the settings of a computer.
+pub mod settings;
 /// The cassette-WAV forms of `get`/`put`/`convert`.
 pub mod wav_cmd;
 

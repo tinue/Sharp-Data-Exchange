@@ -29,8 +29,10 @@ use sharpdx_io::get_cmd::{self, GetOptions};
 use sharpdx_io::link::{self, Link};
 use sharpdx_io::pocket_device::PocketDevice;
 use sharpdx_io::put_cmd::{self, PutOptions};
-use sde::terminal::Terminal;
+use sde::terminal::{directory_text, Terminal};
 use sde::verbosity::{self, VerbosityFlag};
+use sharpdx_io::convert;
+use sharpdx_io::settings::{first_computer, Output, Settings, TapeRequest};
 use sharpdx_io::{Event, Monitor};
 use sharpdx_io::wav_cmd::{self, Source, TapeOptions, WavGetOptions};
 use sharpdx::config::Config;
@@ -394,13 +396,21 @@ enum FormatArg {
     Tap,
 }
 
-/// The host-file format of `-f`, `None` for `wav` (which is handled separately).
-fn host_format(f: Option<FormatArg>) -> Option<Format> {
-    match f? {
-        FormatArg::Ascii => Some(Format::Ascii),
-        FormatArg::Binary => Some(Format::Binary),
-        FormatArg::Wav | FormatArg::Img | FormatArg::Tap => None,
+impl From<FormatArg> for Output {
+    fn from(f: FormatArg) -> Self {
+        match f {
+            FormatArg::Ascii => Output::Ascii,
+            FormatArg::Binary => Output::Binary,
+            FormatArg::Wav => Output::Wav,
+            FormatArg::Img => Output::Img,
+            FormatArg::Tap => Output::Tap,
+        }
     }
+}
+
+/// The file format of `-f`; `None` for tapes and bare lines, which are made separately.
+fn file_format(f: Option<Output>) -> Option<Format> {
+    f.and_then(Output::file_format)
 }
 
 /// `--hints`/`--no-hints`, resolved against the setting `hints`.
@@ -418,7 +428,7 @@ struct HintArgs {
 impl HintArgs {
     /// On or off for the computer whose settings `s` reads.
     fn resolve(self, s: &Settings) -> bool {
-        !self.no_hints && (self.hints || s.config.flag("hints", s.scope))
+        !self.no_hints && s.flag(self.hints, "hints")
     }
 }
 
@@ -446,52 +456,6 @@ impl VerbosityArgs {
     }
 }
 
-/// The settings as seen by one command for one computer: an option typed
-/// on the command line comes first, then `--set`, the computer's key, the key, the
-/// built-in default.
-struct Settings<'a> {
-    config: &'a Config,
-    scope: Option<&'static str>,
-}
-
-impl<'a> Settings<'a> {
-    /// The settings for `device`.
-    fn of(config: &'a Config, device: Device) -> Self {
-        Settings {
-            config,
-            scope: Some(decide::computer_key(device)),
-        }
-    }
-
-    fn get(&self, key: &str) -> Option<&str> {
-        self.config.get_for(key, self.scope)
-    }
-
-    /// A true/false option: on if typed, else the setting.
-    fn flag(&self, typed: bool, key: &str) -> bool {
-        typed || self.config.flag(key, self.scope)
-    }
-
-    fn eol(&self, typed: Option<EolArg>) -> LineEnding {
-        let set = match self.get("eol") {
-            Some("lf") => Some(EolArg::Lf),
-            Some("crlf") => Some(EolArg::Crlf),
-            Some("cr") => Some(EolArg::Cr),
-            _ => None,
-        };
-        typed.or(set).unwrap_or(EolArg::Auto).into()
-    }
-
-    /// `-f`, else the setting `format` (`ascii` / `binary`).
-    fn format(&self, typed: Option<FormatArg>) -> Option<FormatArg> {
-        typed.or(match self.get("format") {
-            Some("ascii") => Some(FormatArg::Ascii),
-            Some("binary") => Some(FormatArg::Binary),
-            _ => None,
-        })
-    }
-}
-
 /// `--name`, `--sample-rate`, `--leader`: how `-f wav` writes a tape.
 #[derive(Args, Clone)]
 struct TapeArgs {
@@ -510,34 +474,13 @@ struct TapeArgs {
     leader: Option<Leader>,
 }
 
-impl TapeArgs {
-    /// The options, the settings `sample-rate` and `leader` filling in what isn't given.
-    fn options(&self, s: &Settings) -> TapeOptions {
-        let rate = s.get("sample-rate").and_then(|v| v.parse().ok());
-        let leader = s.get("leader").and_then(|v| wav_cmd::parse_leader(v).ok());
-        TapeOptions {
-            name: self.name.clone(),
-            sample_rate: self
-                .sample_rate
-                .or(rate)
-                .unwrap_or(wav_cmd::DEFAULT_SAMPLE_RATE),
-            leader: self.leader.or(leader).unwrap_or(Leader::Default),
+impl From<&TapeArgs> for TapeRequest {
+    fn from(a: &TapeArgs) -> Self {
+        TapeRequest {
+            name: a.name.clone(),
+            sample_rate: a.sample_rate,
+            leader: a.leader,
         }
-    }
-
-    /// The options for `-f wav` (`-f tap`: only `--name`); an error if they're given
-    /// without it.
-    fn for_format(&self, format: Option<FormatArg>, s: &Settings) -> Result<Option<TapeOptions>> {
-        if format == Some(FormatArg::Tap) && (self.sample_rate.is_some() || self.leader.is_some()) {
-            bail!("--sample-rate and --leader only apply with -f wav");
-        }
-        if matches!(format, Some(FormatArg::Wav | FormatArg::Tap)) {
-            return Ok(Some(self.options(s)));
-        }
-        if self.name.is_some() || self.sample_rate.is_some() || self.leader.is_some() {
-            bail!("--name, --sample-rate and --leader only apply with -f wav");
-        }
-        Ok(None)
     }
 }
 
@@ -705,7 +648,7 @@ fn run() -> Result<()> {
         Command::Dir { target, device } => {
             println!(
                 "{}",
-                disk_cmd::run_dir(&target, device.map(Device::from), &config)?
+                directory_text(&disk_cmd::directories(&target, device.map(Device::from), &config)?)
             );
             Ok(())
         }
@@ -747,7 +690,7 @@ struct ConvertOptions {
 
 /// The options of `get` whose settings depend on the computer.
 struct GetSettings {
-    format: Option<FormatArg>,
+    format: Option<Output>,
     eol: LineEnding,
     dry_run: bool,
     skip_header: bool,
@@ -756,15 +699,15 @@ struct GetSettings {
 
 impl GetArgs {
     fn settle(&self, s: &Settings) -> Result<GetSettings> {
-        let format = s.format(self.format);
+        let format = s.format(self.format.map(Output::from));
         Ok(GetSettings {
             format,
-            eol: s.eol(self.eol),
+            eol: s.eol(self.eol.map(LineEnding::from)),
             dry_run: s.flag(self.dry_run, "dry-run"),
             // The setting only counts where --skip-header would apply.
             skip_header: self.skip_header
-                || (s.flag(false, "skip-header") && format == Some(FormatArg::Binary)),
-            tape: self.tape.for_format(format, s)?,
+                || (s.flag(false, "skip-header") && format == Some(Output::Binary)),
+            tape: TapeRequest::from(&self.tape).for_format(format, s)?,
         })
     }
 }
@@ -837,11 +780,11 @@ fn get_by_audio(
         get: WavGetOptions {
             machine_as_ce140f: false,
             device: Some(d),
-            format: host_format(g.format),
+            format: file_format(g.format),
             skip_header: g.skip_header,
             eol: g.eol,
-            dry_run: g.dry_run,
         },
+        dry_run: g.dry_run,
         tape: g.tape,
     };
     println!("{}", wav_cmd::run_get_audio(&o, term)?);
@@ -885,10 +828,10 @@ fn get_by_serial(a: GetArgs, g: GetSettings, config: &Config, term: &mut Termina
     let opts = GetOptions {
         device: pocket,
         port,
-        format: host_format(g.format),
+        format: file_format(g.format),
         tape: g.tape,
         skip_header: g.skip_header,
-        eol: s.eol(a.eol),
+        eol: s.eol(a.eol.map(LineEnding::from)),
         raw: a.raw,
         dry_run: g.dry_run,
         no_flow_control,
@@ -957,7 +900,7 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
         config,
     )?;
     let s = Settings::of(config, d.device);
-    let format = s.format(a.format);
+    let format = s.format(a.format.map(Output::from));
     let dry_run = s.flag(a.dry_run, "dry-run");
     // ③ and ④: the link, and its port or output.
     if forced.is_none() {
@@ -999,7 +942,7 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
                 output,
                 start_address: a.start_address,
                 run_address: a.run_address,
-                tape: a.tape.options(&s),
+                tape: TapeRequest::from(&a.tape).options(&s),
                 hints: a.hints.resolve(&s),
                 entry: tape_entry(d.device, &source.bytes, start.entry),
                 usage: start.usage,
@@ -1009,7 +952,7 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
             return Ok(());
         }
     };
-    a.tape.for_format(None, &s)?;
+    TapeRequest::from(&a.tape).for_format(None, &s)?;
     let what = put_what(&kind, kind.recording, format, a.raw, a.start_address);
     let show_hints = a.hints.resolve(&s);
     if show_hints {
@@ -1022,7 +965,7 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
     let opts = PutOptions {
         device: Some(pocket),
         port,
-        format: host_format(format),
+        format: file_format(format),
         start_address: a.start_address,
         run_address: a.run_address,
         raw: a.raw,
@@ -1122,7 +1065,7 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
             bail!("-f needs an input file");
         }
         let scope = c.typed.unwrap_or_else(|| first_computer(config));
-        return run_stdio(c.typed, Settings::of(config, scope).eol(c.args.eol), config);
+        return run_stdio(c.typed, Settings::of(config, scope).eol(c.args.eol.map(LineEnding::from)), config);
     }
     let (input_args, last) = match args.split_last() {
         Some((last, rest)) if !rest.is_empty() => (rest, Some(last.as_str())),
@@ -1159,27 +1102,34 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
     if c.args.force {
         bail!("--force only applies onto a floppy side or a host drive");
     }
+    let request = convert::Request {
+        device: c.typed,
+        format: c.args.format.map(Output::from),
+        eol: c.args.eol.map(LineEnding::from),
+        start_address: c.args.start_address,
+        run_address: c.args.run_address,
+        tape: TapeRequest::from(&c.args.tape),
+        include_dirs: c.args.include.clone(),
+        raw: c.args.raw,
+    };
     for input in &inputs {
         let msg = match input {
             StoreInput::Disk(f) => {
                 if matches!(c.args.format, Some(FormatArg::Img | FormatArg::Tap)) {
                     bail!("-f img and -f tap don't apply to a file off a floppy side or a host drive");
                 }
-                let s = Settings {
-                    config,
-                    scope: c.typed.map(decide::computer_key),
-                };
-                let tape = c.args.tape.for_format(c.args.format, &s)?;
+                let s = Settings::for_typed(config, c.typed);
+                let tape = request.tape.for_format(request.format, &s)?;
                 let o = disk_cmd::DiskGetOptions {
                     device: c.typed,
-                    format: host_format(c.args.format),
+                    format: file_format(request.format),
                     tape,
                     raw: c.args.raw,
-                    eol: s.eol(c.args.eol),
+                    eol: s.eol(request.eol),
                 };
-                disk_cmd::write_off(f, &dest, &o, term)?
+                disk_cmd::plan_off(f, &dest, &o, term)?.run(true, term)?
             }
-            StoreInput::Host(path) => convert_file(path, &dest, &c, config, term)?,
+            StoreInput::Host(path) => convert::plan(path, &dest, &request, config, term)?.run(true, term)?,
         };
         println!("{msg}");
     }
@@ -1203,124 +1153,13 @@ fn convert_onto_drive(
     }
     let opts = disk_cmd::DiskPutOptions {
         device: c.typed,
-        format: host_format(c.args.format),
+        format: file_format(c.args.format.map(Output::from)),
         start_address: c.args.start_address,
         run_address: c.args.run_address,
         raw: c.args.raw,
-        force: c.args.force,
     };
-    println!("{}", disk_cmd::run_store(inputs, arg, addr, &opts, config, mon)?);
+    println!("{}", disk_cmd::plan_store(inputs, arg, addr, &opts, config, mon)?.run(c.args.force)?);
     Ok(())
-}
-
-/// `convert` of one file of your computer to `dest`.
-fn convert_file(
-    input: &str,
-    dest: &sharpdx_io::paths::Dest,
-    c: &ConvertOptions,
-    config: &Config,
-    mon: &mut dyn Monitor,
-) -> Result<String> {
-    let (typed, format, start_address) = (c.typed, c.args.format, c.args.start_address);
-    if c.args.raw {
-        bail!("--raw only applies onto and off a floppy side or a host drive");
-    }
-    // An assembly source: cuasm assembles it, sharpdx makes its loadable file.
-    if sharpdx_io::asm::is_source(input) {
-        if typed.is_some() || format.is_some() || start_address.is_some() {
-            bail!("{input}: -d, -f and --start-address do not apply to an assembly source (its .machine, .org and .entry decide)");
-        }
-        if c.args.tape.sample_rate.is_some() || c.args.tape.leader.is_some() {
-            bail!("--sample-rate and --leader only apply with -f wav");
-        }
-        let o = sharpdx_io::asm::AsmOptions {
-            include_dirs: c.args.include.clone(),
-            name: c.args.tape.name.clone(),
-        };
-        return sharpdx_io::asm::run_convert(input, dest, &o, mon);
-    }
-    if !c.args.include.is_empty() {
-        bail!("-I only applies to an assembly source (.asm)");
-    }
-    // Steps ① and ② for an input file (a cassette WAV carries its own computer).
-    let mut kind = None;
-    let mut decided = None;
-    let path = std::path::Path::new(input);
-    // A WAV is not read here: it can be long, and it names its own computer (as does a
-    // tape image, once read).
-    let data = if wav_cmd::is_wav_file(path) {
-        None
-    } else {
-        std::fs::read(path)
-            .ok()
-            .filter(|d| !sharpdx::wav::is_recording(d))
-    };
-    if let Some(data) = data {
-        if !data.is_empty() {
-            let k = decide::kind_of(Some(path), &data, config);
-            let d = decide::decide_device(&k, &data, typed, &[], &decide::COMPUTERS, &[], config)?;
-            mon.event(Event::Note(format!(
-                "{}: {} → {}",
-                path.display(),
-                k.describe(),
-                d.describe()
-            )));
-            for line in &d.detail {
-                mon.event(Event::Note(format!("  {line}")));
-            }
-            kind = Some(k);
-            decided = Some(d.device);
-        }
-    }
-    let device: Device = decided.or(typed).unwrap_or_else(|| first_computer(config));
-    let s = Settings::of(config, device);
-    let eol = s.eol(c.args.eol);
-    let bare = format == Some(FormatArg::Img);
-    if bare && start_address.is_some() {
-        bail!("-f img tokenizes a listing file into bare program lines (no --start-address)");
-    }
-    let tape = c.args.tape.for_format(format, &s)?;
-    if let Some(t) = tape {
-        wav_cmd::check_run_address_fits(device, c.args.run_address)?;
-        let run = if format == Some(FormatArg::Tap) {
-            wav_cmd::run_convert_to_tap
-        } else {
-            wav_cmd::run_convert_to_wav
-        };
-        return run(&wav_cmd::ToTape {
-            infile: input,
-            dest,
-            device,
-            start_address,
-            run_address: c.args.run_address,
-            tape: &t,
-        }, mon);
-    }
-    // A cassette WAV converts to the files on it (`tape.wav:NAME`: that one).
-    if let Some(src) = wav_cmd::tape_source(input) {
-        if start_address.is_some() {
-            bail!("--start-address does not apply to a cassette WAV (its files carry their addresses)");
-        }
-        let o = WavGetOptions {
-            machine_as_ce140f: true,
-            device: typed,
-            format: None,
-            skip_header: false,
-            eol,
-            dry_run: false,
-        };
-        return wav_cmd::run_get_wav(&src, dest, &o, mon);
-    }
-    let opts = sharpdx_io::paths::ConvertOptions {
-        device,
-        eol,
-        start_address,
-        run_address: c.args.run_address,
-        bare,
-        text_or_bytes: host_format(format),
-        kind,
-    };
-    sharpdx_io::paths::run_convert(input, dest, &opts, mon)
 }
 
 /// `sde config …`.
@@ -1529,7 +1368,7 @@ fn serial_link(pocket: PocketDevice, no_flow_control: bool) -> (Link, bool) {
 fn put_what(
     kind: &decide::Kind,
     recording: bool,
-    format: Option<FormatArg>,
+    format: Option<Output>,
     raw: bool,
     start_address: Option<u32>,
 ) -> sharpdx_io::hints::What {
@@ -1545,7 +1384,7 @@ fn put_what(
         return What::Basic;
     }
     match kind.content {
-        Content::AsciiBasic if format == Some(FormatArg::Ascii) => What::AsciiListing,
+        Content::AsciiBasic if format == Some(Output::Ascii) => What::AsciiListing,
         Content::AsciiBasic => What::Basic,
         c if c.is_basic() => What::Basic,
         c if c.is_machine() => What::Machine,
@@ -1563,15 +1402,6 @@ fn describe_kind(kind: &decide::Kind, data: &[u8]) -> String {
         }
         _ => kind.describe(),
     }
-}
-
-/// The first computer of the setting `device`.
-fn first_computer(config: &Config) -> Device {
-    config
-        .device_order()
-        .first()
-        .and_then(|k| decide::computer_from_key(k))
-        .unwrap_or(Device::Pc1500)
 }
 
 fn run_stdio(typed: Option<Device>, eol: LineEnding, config: &Config) -> Result<()> {

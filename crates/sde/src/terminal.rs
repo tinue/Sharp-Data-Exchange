@@ -4,6 +4,7 @@ use std::io::{IsTerminal, Write};
 use std::time::{Duration, Instant};
 
 use sharpdx::wav::live::Progress;
+use sharpdx_io::disk_cmd::{Directory, Place};
 use sharpdx_io::{Event, Monitor};
 
 pub struct Terminal {
@@ -100,4 +101,41 @@ fn status_line(p: &Progress) -> String {
         "Receiving {what} … {bytes}{:.1} s (level {level})",
         p.seconds
     )
+}
+
+/// `sde dir`: the files of a host drive, or of each side of a floppy image.
+pub fn directory_text(dirs: &[Directory]) -> String {
+    let texts: Vec<String> = dirs.iter().map(one_directory).collect();
+    texts.join("\n").trim_end().to_string()
+}
+
+fn one_directory(d: &Directory) -> String {
+    let (mut out, free) = match &d.place {
+        Place::Host { folder, .. } => (format!("Host drive {}\n", folder.display()), String::new()),
+        Place::Floppy {
+            image,
+            disk_name,
+            side,
+            free_bytes,
+        } => (
+            format!("Disk \"{disk_name}\" ({}), side {side}\n", image.display()),
+            format!(", {free_bytes} bytes free"),
+        ),
+    };
+    let Some(files) = &d.files else {
+        return out + "  not formatted\n";
+    };
+    for f in files {
+        out.push_str(&format!(
+            "  {:<12} {:>6}  {}  {}  {}\n",
+            f.name.to_string(),
+            f.size,
+            f.time,
+            f.attributes,
+            f.kind
+        ));
+    }
+    let plural = if files.len() == 1 { "" } else { "s" };
+    out.push_str(&format!("  {} file{plural}{free}\n", files.len()));
+    out
 }

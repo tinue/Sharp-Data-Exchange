@@ -3,7 +3,7 @@
 Step 1 of the build order in [Specification.md](Specification.md) (D8): the code the GUI and `sde` share moves out
 of the `sde` crate (D4). `sde` behaves exactly as before: same files, same text, same exit codes.
 
-Status: approved 2026-12-19. Milestones done: 1 to 3.
+Status: approved 2026-12-19. Milestones done: 1 to 5.
 
 ## The new crate
 
@@ -73,7 +73,7 @@ One commit each, tests green before the next.
    that name the paths (`library.md`, `development.md`, `Autodetection-Design.md`).
 3. **Events and cancel.** No printing left in `sharpdx-io`. Tests cancel a send and a receive on the in-memory port.
 4. **Convert as plan and run,** tapes and assembly sources included.
-5. **Drives.** A directory listing as data; storing and deleting as plan and run.
+5. **Drives.** A directory listing as data, storing as plan and run. Deleting stays one call with a dry run.
 6. **Put and Get.** The chain from `main.rs`: file, computer, link, port, hints, as one plan.
 7. **The C binding's feature `io`:** plan and run of a conversion, with events and cancel. Enough for step 2.
 

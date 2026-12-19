@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 
 use crate::monitor::Monitor;
+use crate::plan::{Plan, Write};
 use sharpdx::detect::Content;
 use sharpdx::detokenize::LineEnding;
 use sharpdx::header;
@@ -18,7 +19,7 @@ use sharpdx::filename::{
     IMG_EXT, MACHINE_EXT, PC1600_TAG, PURE_TAG, TAP_EXT,
 };
 
-/// Options for [`run_convert`].
+/// Options for [`plan_convert`].
 pub struct ConvertOptions {
     /// Keyword table + header flavor when tokenizing or adding a machine header.
     pub device: Device,
@@ -39,8 +40,7 @@ pub struct ConvertOptions {
     pub kind: Option<sharpdx::decide::Kind>,
 }
 
-/// Run one `convert`: read `infile`, convert, write the derived (or given) output file.
-/// Returns a one-line human summary.
+/// One `convert`: read `infile`, convert, and plan the derived (or given) output file.
 ///
 /// * ASCII BASIC -> tokenized (`.bbas`); tokenized BASIC -> listing (`.bas`). Tokenized
 ///   BASIC named `.bas` (as on a PC-1600 disk) whose listing would overwrite it is
@@ -51,12 +51,12 @@ pub struct ConvertOptions {
 ///
 /// The input is recognized by content; its extension is only narrated when it disagrees.
 /// The output never overwrites the input file.
-pub fn run_convert(
+pub fn plan_convert(
     infile: &str,
     dest: &Dest,
     opts: &ConvertOptions,
     mon: &mut dyn Monitor,
-) -> Result<String> {
+) -> Result<Plan> {
     let in_path = Path::new(infile);
     let raw = read_input(in_path)?;
     mon.note(format!("Read {} bytes from {}", raw.len(), in_path.display()),
@@ -98,8 +98,7 @@ pub fn run_convert(
         );
         let listing = sharpdx::convert::detokenize_payload(&raw, opts.device, opts.eol)?;
         let out_path = derive_convert_output(dest, in_path, ASCII_EXT)?;
-        write_output(in_path, &out_path, listing.as_bytes(), mon)?;
-        return Ok(format!(
+        return one_file(in_path, &out_path, listing.into_bytes(), "BASIC listing", Some(opts.device), format!(
             "Converted {} -> {} (ASCII, {:?}, from bare program lines)",
             in_path.display(),
             out_path.display(),
@@ -177,45 +176,67 @@ pub fn run_convert(
     let out_path = derive_convert_output(dest, in_path, target_ext)?;
     // Tokenized `PROG.BAS` (a PC-1600 disk's naming): its listing's default name is the
     // input itself, so the input moves aside to `PROG.bbas`, sde's name for it.
-    let renamed = if !tokenizing && dest.is_dir() && same_file(in_path, &out_path) {
-        Some(move_aside(in_path, mon)?)
+    let aside = if !tokenizing && dest.is_dir() && same_file(in_path, &out_path) {
+        Some(name_aside(in_path, mon)?)
     } else {
         None
     };
-    if let Err(e) = write_output(
-        renamed.as_deref().unwrap_or(in_path),
-        &out_path,
-        &outcome.bytes,
-        mon,
-    ) {
-        if let Some(aside) = &renamed {
-            let _ = std::fs::rename(aside, in_path);
-        }
-        return Err(e);
-    }
-
-    Ok(if tokenizing {
-        format!(
+    let (what, device, summary) = if tokenizing {
+        let summary = format!(
             "Converted {} -> {} (tokenized, {:?})",
             in_path.display(),
             out_path.display(),
             opts.device
-        )
+        );
+        ("tokenized BASIC", opts.device, summary)
     } else {
-        let note = renamed
+        let note = aside
+            .as_ref()
             .map(|a| format!("; input renamed to {}", a.display()))
             .unwrap_or_default();
-        format!(
+        let summary = format!(
             "Converted {} -> {} (ASCII, {:?}{note})",
             in_path.display(),
             out_path.display(),
             outcome.device
-        )
+        );
+        ("BASIC listing", outcome.device, summary)
+    };
+    let plan = Plan {
+        writes: vec![Write::new(out_path, outcome.bytes, what, Some(device))],
+        rename: aside.map(|a| (in_path.to_path_buf(), a)),
+        input: Some(in_path.to_path_buf()),
+        note_writes: true,
+        summary,
+        ..Plan::default()
+    };
+    if plan.rename.is_none() {
+        plan.check_input(in_path)?;
+    }
+    Ok(plan)
+}
+
+/// A plan of one file made from `in_path`, which it must not overwrite.
+fn one_file(
+    in_path: &Path,
+    out_path: &Path,
+    bytes: Vec<u8>,
+    what: impl Into<String>,
+    device: Option<Device>,
+    summary: String,
+) -> Result<Plan> {
+    refuse_overwrite(in_path, out_path)?;
+    Ok(Plan {
+        writes: vec![Write::new(out_path.to_path_buf(), bytes, what, device)],
+        input: Some(in_path.to_path_buf()),
+        note_writes: true,
+        summary,
+        ..Plan::default()
     })
 }
 
-/// Move `in_path` aside to its `.bbas` name, so that its listing can take the `.bas` name.
-fn move_aside(in_path: &Path, mon: &mut dyn Monitor) -> Result<PathBuf> {
+/// The `.bbas` name `in_path` moves aside to, so that its listing can take the `.bas` name.
+fn name_aside(in_path: &Path, mon: &mut dyn Monitor) -> Result<PathBuf> {
     let aside = in_path.with_extension(TOKENIZED_EXT);
     if aside.exists() {
         bail!(
@@ -232,8 +253,6 @@ fn move_aside(in_path: &Path, mon: &mut dyn Monitor) -> Result<PathBuf> {
             aside.display()
         ),
     );
-    std::fs::rename(in_path, &aside)
-        .with_context(|| format!("cannot rename {} to {}", in_path.display(), aside.display()))?;
     Ok(aside)
 }
 
@@ -246,7 +265,7 @@ fn convert_text(
     content: Content,
     opts: &ConvertOptions,
     mon: &mut dyn Monitor,
-) -> Result<String> {
+) -> Result<Plan> {
     use sharpdx::text::TextForm;
     use sharpdx::transfer::Format;
     let form = sharpdx::text::text_form(raw);
@@ -276,8 +295,7 @@ fn convert_text(
         .and_then(|n| n.to_str())
         .unwrap_or("text.txt");
     let out_path = dest.path(name, "");
-    write_output(in_path, &out_path, text.as_bytes(), mon)?;
-    Ok(format!(
+    one_file(in_path, &out_path, text.into_bytes(), "text in your computer's form", None, format!(
         "Converted {} -> {} (text in your computer's form)",
         in_path.display(),
         out_path.display()
@@ -293,7 +311,7 @@ fn add_header(
     start: u32,
     opts: &ConvertOptions,
     mon: &mut dyn Monitor,
-) -> Result<String> {
+) -> Result<Plan> {
     if content.tape_series().is_some() && content != Content::Pc1403Data {
         bail!(
             "{} is already a {}; convert it without --start-address first to strip it",
@@ -335,8 +353,7 @@ fn add_header(
             ),
         );
         let out_path = derive_machine_output(dest, in_path, CE140F_TAG)?;
-        write_output(in_path, &out_path, &bytes, mon)?;
-        return Ok(format!(
+        return one_file(in_path, &out_path, bytes, "CE-140F header added", Some(device), format!(
             "Converted {} -> {} (CE-140F header added, load=0x{start:04X}{run_note})",
             in_path.display(),
             out_path.display(),
@@ -364,8 +381,7 @@ fn add_header(
 
     let tag = if device == Device::Pc1600 { PC1600_TAG } else { CE158_TAG };
     let out_path = derive_machine_output(dest, in_path, tag)?;
-    write_output(in_path, &out_path, &bytes, mon)?;
-    Ok(format!(
+    one_file(in_path, &out_path, bytes, format!("{} header added", device.header_name()), Some(device), format!(
         "Converted {} -> {} ({} header added, load=0x{:0w$X})",
         in_path.display(),
         out_path.display(),
@@ -380,7 +396,7 @@ fn strip_header(
     dest: &Dest,
     raw: &[u8],
     mon: &mut dyn Monitor,
-) -> Result<String> {
+) -> Result<Plan> {
     let s = sharpdx::convert::strip_machine_header(raw)?;
     let h = &s.header;
     let w = h.device.addr_hex_width();
@@ -403,8 +419,7 @@ fn strip_header(
     }
 
     let out_path = derive_machine_output(dest, in_path, PURE_TAG)?;
-    write_output(in_path, &out_path, s.payload, mon)?;
-    Ok(format!(
+    one_file(in_path, &out_path, s.payload.to_vec(), "header stripped", Some(h.device), format!(
         "Converted {} -> {} ({} header stripped, load=0x{:0w$X} run=0x{:0w$X})",
         in_path.display(),
         out_path.display(),
@@ -422,15 +437,14 @@ fn strip_tape(
     raw: &[u8],
     opts: &ConvertOptions,
     mon: &mut dyn Monitor,
-) -> Result<String> {
+) -> Result<Plan> {
     use sharpdx::pc1403::disk::{self, DiskFile};
     if let Ok(DiskFile::Machine { code, start, entry }) = disk::parse(raw) {
         mon.note("Stripping the CE-140F header (load/run addresses are not kept)",
         );
         let out_path = derive_machine_output(dest, in_path, PURE_TAG)?;
-        write_output(in_path, &out_path, &code, mon)?;
         let run = entry.map(|e| format!(" run=0x{e:04X}")).unwrap_or_default();
-        return Ok(format!(
+        return one_file(in_path, &out_path, code, "header stripped", None, format!(
             "Converted {} -> {} (CE-140F header stripped, load=0x{start:04X}{run})",
             in_path.display(),
             out_path.display(),
@@ -454,8 +468,7 @@ fn strip_tape(
     let series = opts.device.tape_series().unwrap_or_default();
     let bytes = disk::from_tap(raw, series)?;
     let out_path = derive_machine_output(dest, in_path, CE140F_TAG)?;
-    write_output(in_path, &out_path, &bytes, mon)?;
-    Ok(format!(
+    one_file(in_path, &out_path, bytes, "CE-140F header added", Some(series.device()), format!(
         "Converted {} -> {} (CE-140F header added, load=0x{:04X})",
         in_path.display(),
         out_path.display(),
@@ -523,39 +536,6 @@ impl Dest {
     }
 }
 
-fn write_output(in_path: &Path, out_path: &Path, bytes: &[u8], mon: &mut dyn Monitor) -> Result<()> {
-    refuse_overwrite(in_path, out_path)?;
-    std::fs::write(out_path, bytes)
-        .with_context(|| format!("cannot write {}", out_path.display()))?;
-    mon.note(format!("Wrote {} bytes to {}", bytes.len(), out_path.display()),
-    );
-    Ok(())
-}
-
-/// Write one file got from a disk image or tape (`label` names it there), or under
-/// `dry_run` only say what would be written. Returns the line to report.
-pub(crate) fn write_got_file(
-    label: &str,
-    path: &Path,
-    bytes: &[u8],
-    what: &str,
-    dry_run: bool,
-) -> Result<String> {
-    if dry_run {
-        return Ok(format!(
-            "Dry run: would write {} bytes to {} ({what})",
-            bytes.len(),
-            path.display()
-        ));
-    }
-    std::fs::write(path, bytes).with_context(|| format!("cannot write {}", path.display()))?;
-    Ok(format!(
-        "{label} -> {} ({what}, {} bytes)",
-        path.display(),
-        bytes.len()
-    ))
-}
-
 /// An error if writing `output` would overwrite `input`.
 pub(crate) fn refuse_overwrite(input: &Path, output: &Path) -> Result<()> {
     if same_file(input, output) {
@@ -618,6 +598,10 @@ fn derive_convert_output(dest: &Dest, in_path: &Path, target_ext: &str) -> Resul
 mod tests {
     use super::*;
     use crate::monitor::Silent;
+
+    fn run_convert(infile: &str, dest: &Dest, opts: &ConvertOptions, mon: &mut dyn Monitor) -> Result<String> {
+        plan_convert(infile, dest, opts, mon)?.run(true, mon)
+    }
 
     #[test]
     fn derive_output() {

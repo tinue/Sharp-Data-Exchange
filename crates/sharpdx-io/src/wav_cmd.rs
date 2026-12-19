@@ -11,6 +11,7 @@ use anyhow::{bail, Context, Result};
 #[cfg(feature = "audio")]
 use crate::monitor::Event;
 use crate::monitor::Monitor;
+use crate::plan::{Plan, Write};
 use sharpdx::detokenize::LineEnding;
 use sharpdx::filename;
 use sharpdx::header;
@@ -369,14 +370,13 @@ fn pc1403_tape_file(
     Ok(wav::from_image(&tap, None)?)
 }
 
-/// Encode `files` and write them as one WAV.
-pub fn write_tape(
+/// Encode `files` as one WAV, to write to `out`.
+pub fn plan_tape(
     files: &[TapeFile],
     out: &Path,
     opts: &TapeOptions,
-    dry_run: bool,
     mon: &mut dyn Monitor,
-) -> Result<String> {
+) -> Result<Plan> {
     let bytes = wav::encode(
         files,
         &EncodeOptions {
@@ -391,18 +391,21 @@ pub fn write_tape(
     for f in files {
         mon.note(format!("Encoding {} as a {fmt} tape", describe(f)));
     }
-    if dry_run {
-        return Ok(format!(
-            "Dry run: would write {what} to {} ({fmt} tape, {secs:.1} s)",
-            out.display()
-        ));
-    }
-    std::fs::write(out, &bytes).with_context(|| format!("cannot write {}", out.display()))?;
-    Ok(format!(
-        "{what} -> {} ({fmt} tape, {secs:.1} s, {} Hz)",
-        out.display(),
-        opts.sample_rate
-    ))
+    let device = files.first().map(|f| f.device_for(None));
+    let mut write = Write::new(out.to_path_buf(), bytes, format!("{fmt} tape, {secs:.1} s"), device);
+    write.dry = format!(
+        "Dry run: would write {what} to {} ({fmt} tape, {secs:.1} s)",
+        out.display()
+    );
+    Ok(Plan {
+        writes: vec![write],
+        summary: format!(
+            "{what} -> {} ({fmt} tape, {secs:.1} s, {} Hz)",
+            out.display(),
+            opts.sample_rate
+        ),
+        ..Plan::default()
+    })
 }
 
 // ── get / convert from a WAV ──────────────────────────────────────────────
@@ -416,81 +419,99 @@ pub struct WavGetOptions {
     pub format: Option<Format>,
     pub skip_header: bool,
     pub eol: LineEnding,
-    pub dry_run: bool,
-}
-
-/// `sde convert <tape.wav>[:NAME] [output]`: each file on the tape, written as `get`
-/// writes a received file.
-pub fn run_get_wav(
-    src: &TapeSource,
-    dest: &crate::paths::Dest,
-    o: &WavGetOptions,
-    mon: &mut dyn Monitor,
-) -> Result<String> {
-    let files = decode_source(src, mon)?;
-    write_tape_files(&files, &src.path.display().to_string(), dest, o, mon)
 }
 
 /// Tape files written as `get` writes received files: into a folder named after each
 /// tape file, or the only one to a file. `source` names the tape in errors.
-pub fn write_tape_files(
+pub fn plan_tape_files(
     files: &[TapeFile],
     source: &str,
     dest: &crate::paths::Dest,
     o: &WavGetOptions,
     mon: &mut dyn Monitor,
-) -> Result<String> {
+) -> Result<Plan> {
     dest.require_folder_for(files.len(), "the tape")?;
-    let mut msgs = Vec::new();
-    for f in files {
-        let image = match wav::to_image(f) {
-            Ok(i) => i,
-            Err(e) => {
-                mon.warn(format!("skipping {}: {e}", describe(f)));
-                continue;
-            }
-        };
-        let spec = GetSpec {
-            format: o.format,
-            skip_header: o.skip_header,
-            eol: o.eol,
-        };
-        let device = f.device_for(o.device);
-        if o.machine_as_ce140f
-            && f.kind == wav::TapeKind::Machine
-            && f.format == wav::TapeFormat::Pc1403Ce126p
-        {
-            let series = device.tape_series().unwrap_or_default();
-            let bytes = sharpdx::pc1403::disk::from_tap(&image, series)
-                .with_context(|| describe(f))?;
-            let name = format!("{}.{}.{}", file_stem(&f.name), filename::CE140F_TAG, filename::MACHINE_EXT);
-            let path = dest.path(&name, filename::MACHINE_EXT);
-            msgs.push(crate::paths::write_got_file(
-                &describe(f),
-                &path,
-                &bytes,
-                &format!("machine language ({}), CE-140F header", sharpdx::decide::computer_name(device)),
-                o.dry_run,
-            )?);
-            continue;
-        }
-        let x = transfer::extract_for(&image, &spec, Some(device)).with_context(|| describe(f))?;
-        for note in &x.notes {
-            mon.warn(format!("{}: {note}", describe(f)));
-        }
-        let path = dest.path(&host_name(f, &x), x.ext);
-        msgs.push(crate::paths::write_got_file(
-            &describe(f),
-            &path,
-            &x.bytes,
-            x.content.describe(),
-            o.dry_run,
-        )?);
-    }
-    if msgs.is_empty() {
+    let plan = plan_each(files, |f| plan_tape_file(f, dest, o, mon))?;
+    if plan.writes.is_empty() {
         bail!("{source}: nothing on the tape could be converted");
     }
-    Ok(msgs.join("\n"))
+    Ok(plan)
+}
+
+/// The plan of several tape files, `one` giving each one's file (or none) and its line of
+/// the report. An error ends it: what comes before is still written.
+fn plan_each(
+    files: &[TapeFile],
+    mut one: impl FnMut(&TapeFile) -> Result<Option<Write>>,
+) -> Result<Plan> {
+    let mut plan = Plan::default();
+    let mut lines = Vec::new();
+    for f in files {
+        match one(f) {
+            Ok(None) => {}
+            Ok(Some(w)) => {
+                lines.push(format!(
+                    "{} -> {} ({}, {} bytes)",
+                    describe(f),
+                    w.path.display(),
+                    w.what,
+                    w.bytes.len()
+                ));
+                plan.writes.push(w);
+            }
+            Err(e) if plan.writes.is_empty() => return Err(e),
+            Err(e) => {
+                plan.error = Some(e);
+                break;
+            }
+        }
+    }
+    plan.summary = lines.join("\n");
+    Ok(plan)
+}
+
+/// One file of a tape, as `get` writes it; `None` for one that can't be a file (a warning).
+fn plan_tape_file(
+    f: &TapeFile,
+    dest: &crate::paths::Dest,
+    o: &WavGetOptions,
+    mon: &mut dyn Monitor,
+) -> Result<Option<Write>> {
+    let image = match wav::to_image(f) {
+        Ok(i) => i,
+        Err(e) => {
+            mon.warn(format!("skipping {}: {e}", describe(f)));
+            return Ok(None);
+        }
+    };
+    let device = f.device_for(o.device);
+    if o.machine_as_ce140f
+        && f.kind == wav::TapeKind::Machine
+        && f.format == wav::TapeFormat::Pc1403Ce126p
+    {
+        let series = device.tape_series().unwrap_or_default();
+        let bytes =
+            sharpdx::pc1403::disk::from_tap(&image, series).with_context(|| describe(f))?;
+        let name = format!("{}.{}.{}", file_stem(&f.name), filename::CE140F_TAG, filename::MACHINE_EXT);
+        let computer = sharpdx::decide::computer_name(device);
+        return Ok(Some(Write::new(
+            dest.path(&name, filename::MACHINE_EXT),
+            bytes,
+            format!("machine language ({computer}), CE-140F header"),
+            Some(device),
+        )));
+    }
+    let spec = GetSpec {
+        format: o.format,
+        skip_header: o.skip_header,
+        eol: o.eol,
+    };
+    let x = transfer::extract_for(&image, &spec, Some(device)).with_context(|| describe(f))?;
+    for note in &x.notes {
+        mon.warn(format!("{}: {note}", describe(f)));
+    }
+    let path = dest.path(&host_name(f, &x), x.ext);
+    Ok(Some(Write::new(path, x.bytes, x.content.describe(), Some(device))))
 }
 
 /// Host file name for a tape file: its tape name (characters a file system can't take
@@ -525,13 +546,18 @@ pub struct ToTape<'a> {
 }
 
 /// `sde convert <input> [output] -f wav`.
-pub fn run_convert_to_wav(c: &ToTape, mon: &mut dyn Monitor) -> Result<String> {
+pub fn plan_convert_to_wav(c: &ToTape, mon: &mut dyn Monitor) -> Result<Plan> {
     let (raw, files) = c.input()?;
     let in_path = Path::new(c.infile);
     let clean = if wav::is_wav(&raw) { "-clean" } else { "" };
     let out = c.dest.path(&format!("{}{clean}.wav", input_stem(in_path)), "wav");
     crate::paths::refuse_overwrite(in_path, &out)?;
-    write_tape(&files, &out, c.tape, false, mon)
+    let mut plan = plan_tape(&files, &out, c.tape, mon)?;
+    plan.input = Some(in_path.to_path_buf());
+    for w in &mut plan.writes {
+        w.device = Some(c.device_of(&files[0]));
+    }
+    Ok(plan)
 }
 
 fn input_stem(p: &Path) -> &str {
@@ -539,6 +565,11 @@ fn input_stem(p: &Path) -> &str {
 }
 
 impl ToTape<'_> {
+    /// The computer of a file that goes on the tape.
+    fn device_of(&self, f: &TapeFile) -> Device {
+        f.device_for(Some(self.device))
+    }
+
     /// The input's bytes, and the files that go on the tape.
     fn input(&self) -> Result<(Vec<u8>, Vec<TapeFile>)> {
         let raw = crate::paths::read_input(Path::new(self.infile))?;
@@ -550,12 +581,11 @@ impl ToTape<'_> {
 /// `sde convert <input> [output] -f tap`: the tape image of each file that `-f wav` would
 /// record. One file is named after the input; several go into a folder, named after their
 /// tape names.
-pub fn run_convert_to_tap(c: &ToTape, mon: &mut dyn Monitor) -> Result<String> {
+pub fn plan_convert_to_tap(c: &ToTape, mon: &mut dyn Monitor) -> Result<Plan> {
     let (_, files) = c.input()?;
     let in_path = Path::new(c.infile);
     c.dest.require_folder_for(files.len(), c.infile)?;
-    let mut msgs = Vec::new();
-    for f in &files {
+    let mut plan = plan_each(&files, |f| {
         let image = wav::to_tap(f).with_context(|| describe(f))?;
         let stem = if files.len() > 1 {
             file_stem(&f.name)
@@ -567,21 +597,12 @@ pub fn run_convert_to_tap(c: &ToTape, mon: &mut dyn Monitor) -> Result<String> {
             out = c.dest.path(&format!("{stem}-clean.{}", filename::TAP_EXT), filename::TAP_EXT);
         }
         crate::paths::refuse_overwrite(in_path, &out)?;
-        mon.note(format!(
-                "Writing {} as a {} tape image",
-                describe(f),
-                f.describe_tape()
-            ),
-        );
-        msgs.push(crate::paths::write_got_file(
-            &describe(f),
-            &out,
-            &image,
-            &format!("{} tape image", f.describe_tape()),
-            false,
-        )?);
-    }
-    Ok(msgs.join("\n"))
+        let tape = f.describe_tape();
+        mon.note(format!("Writing {} as a {tape} tape image", describe(f)));
+        Ok(Some(Write::new(out, image, format!("{tape} tape image"), Some(c.device_of(f)))))
+    })?;
+    plan.input = Some(in_path.to_path_buf());
+    Ok(plan)
 }
 
 // ── put -f wav: play through the audio output ─────────────────────────────
@@ -697,6 +718,7 @@ pub struct AudioGetOptions {
     pub input: Option<String>,
     pub output: Option<String>,
     pub get: WavGetOptions,
+    pub dry_run: bool,
     /// `-f wav`: write a cleanly re-encoded tape instead.
     pub tape: Option<TapeOptions>,
 }
@@ -749,26 +771,16 @@ pub fn run_get_audio(o: &AudioGetOptions, mon: &mut dyn Monitor) -> Result<Strin
             f.end_time - f.start_time
         ),
     );
-    match &o.tape {
+    let dest = crate::paths::Dest::of(o.output.as_deref())?;
+    let files = std::slice::from_ref(&f);
+    let plan = match &o.tape {
         Some(t) => {
-            let out = crate::paths::Dest::of(o.output.as_deref())?
-                .path(&format!("{}.wav", file_stem(&f.name)), "wav");
-            write_tape(
-                std::slice::from_ref(&f),
-                &out,
-                t,
-                o.get.dry_run,
-                mon,
-            )
+            let out = dest.path(&format!("{}.wav", file_stem(&f.name)), "wav");
+            plan_tape(files, &out, t, mon)?
         }
-        None => write_tape_files(
-            std::slice::from_ref(&f),
-            "the tape",
-            &crate::paths::Dest::of(o.output.as_deref())?,
-            &o.get,
-            mon,
-        ),
-    }
+        None => plan_tape_files(files, "the tape", &dest, &o.get, mon)?,
+    };
+    plan.run_or_say(o.dry_run, mon)
 }
 
 /// What the leader says about the connection: the levels as a note, problems as warnings.

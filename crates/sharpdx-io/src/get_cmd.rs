@@ -95,13 +95,8 @@ fn write_received_tape(
     let header = header::find(raw);
     let dest = crate::paths::Dest::of(opts.output_file.as_deref())?;
     let path = resolve_output_path(&dest, header.as_ref(), "wav", mon);
-    crate::wav_cmd::write_tape(
-        &files,
-        std::path::Path::new(&path),
-        tape,
-        opts.dry_run,
-        mon,
-    )
+    crate::wav_cmd::plan_tape(&files, std::path::Path::new(&path), tape, mon)?
+        .run_or_say(opts.dry_run, mon)
 }
 
 /// `--raw` mode: strip a same-family header if found, leave a wrong-family one in

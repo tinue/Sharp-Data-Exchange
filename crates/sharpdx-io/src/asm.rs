@@ -12,6 +12,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail, Context, Result};
 use crate::monitor::{Event, Monitor};
+use crate::plan::{Plan, Write};
 use cuasm::{Diagnostic, FileOptions, FilesError, Options, Resolver, SourceText};
 use sharpdx::filename;
 
@@ -88,6 +89,8 @@ pub struct StartInfo {
     /// theirs (the PC-1401, PC-1402 and PC-1421 get the PC-1403's): the disk file `convert`
     /// writes names it. `None` for the other machines.
     pub series: Option<sharpdx::pc1403::tape::Series>,
+    /// The computer of the first `.machine`.
+    pub device: Option<sharpdx::registry::Device>,
 }
 
 /// Assemble `source` into its loadable files, one per output, and what it says about
@@ -157,60 +160,69 @@ pub fn assemble(
             bytes: l.bytes,
         });
     }
+    let device = asm
+        .machines
+        .first()
+        .and_then(|m| sharpdx::decide::computer_of_machine(m));
     let start = StartInfo {
         entry,
         usage: asm.usage.into_iter().map(|(l, _)| l).collect(),
-        series: asm
-            .machines
-            .first()
-            .and_then(|m| sharpdx::decide::computer_of_machine(m))
-            .and_then(sharpdx::registry::Device::tape_series),
+        series: device.and_then(sharpdx::registry::Device::tape_series),
+        device,
     };
     Ok((files, start))
 }
 
-/// `sde convert X.asm [OUT]`: write the loadable files into a folder (the current one by
-/// default), or the only one to a file. Returns the line to report.
-pub fn run_convert(
+/// `sde convert X.asm [OUT]`: the loadable files, to write into a folder (the current one by
+/// default), or the only one to a file.
+pub fn plan_convert(
     source: &str,
     dest: &crate::paths::Dest,
     o: &AsmOptions,
     mon: &mut dyn Monitor,
-) -> Result<String> {
+) -> Result<Plan> {
     use crate::paths::Dest;
     let (files, start) = assemble(source, o, "nothing written", mon)?;
     let files: Vec<Loadable> = files
         .into_iter()
         .map(|f| ce140f_file(f, start.entry, start.series))
         .collect::<Result<_>>()?;
-    let targets: Vec<(String, &[u8])> = match dest {
-        Dest::File(out) if files.len() == 1 => {
-            vec![(out.to_string_lossy().into_owned(), &files[0].bytes)]
-        }
+    let n = files.len();
+    let targets: Vec<(String, Vec<u8>)> = match dest {
+        Dest::File(out) if n == 1 => files
+            .into_iter()
+            .map(|f| (out.to_string_lossy().into_owned(), f.bytes))
+            .collect(),
         Dest::File(_) => bail!(
             "{source} has {} outputs, one loadable file each; give a folder instead of a file name",
-            files.len()
+            n
         ),
         Dest::Dir(_) => files
-            .iter()
+            .into_iter()
             .map(|f| {
                 let name = Path::new(&f.path)
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_else(|| f.path.clone());
-                (dest.path(&name, "").to_string_lossy().into_owned(), f.bytes.as_slice())
+                (dest.path(&name, "").to_string_lossy().into_owned(), f.bytes)
             })
             .collect(),
     };
-    for (path, _) in &targets {
-        crate::paths::refuse_overwrite(Path::new(source), Path::new(path))?;
-    }
-    let mut written = Vec::new();
-    for (path, bytes) in &targets {
-        std::fs::write(path, bytes).with_context(|| format!("cannot write {path}"))?;
-        written.push(format!("{path} ({} bytes)", bytes.len()));
-    }
-    Ok(format!("Assembled {source} -> {}", written.join(", ")))
+    let written: Vec<String> = targets
+        .iter()
+        .map(|(path, bytes)| format!("{path} ({} bytes)", bytes.len()))
+        .collect();
+    let plan = Plan {
+        writes: targets
+            .into_iter()
+            .map(|(path, bytes)| Write::new(path.into(), bytes, "machine code", start.device))
+            .collect(),
+        input: Some(source.into()),
+        summary: format!("Assembled {source} -> {}", written.join(", ")),
+        ..Plan::default()
+    };
+    plan.check_input(Path::new(source))?;
+    Ok(plan)
 }
 
 /// A PC-1403's or PC-1360's loadable file, the `CSAVE M` tape image `X.tap`, as the file
@@ -266,6 +278,10 @@ pub fn stand_in(source: &str, o: &AsmOptions, mon: &mut dyn Monitor) -> Result<(
 mod tests {
     use super::*;
     use crate::monitor::Silent;
+
+    fn run_convert(source: &str, dest: &crate::paths::Dest, o: &AsmOptions, mon: &mut dyn Monitor) -> Result<String> {
+        plan_convert(source, dest, o, mon)?.run(true, mon)
+    }
 
     fn dir(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("sde-asm-{name}-{}", std::process::id()));
@@ -346,6 +362,7 @@ mod tests {
             start,
             StartInfo {
                 series: Some(sharpdx::pc1403::tape::Series::New),
+                device: Some(sharpdx::registry::Device::Pc1403),
                 ..StartInfo::default()
             }
         );
@@ -367,6 +384,7 @@ mod tests {
                 entry: Some(0x40C6),
                 usage: vec!["CALL &40C6".into()],
                 series: None,
+                device: Some(sharpdx::registry::Device::Pc1500),
             }
         );
 
