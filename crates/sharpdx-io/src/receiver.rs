@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use sharpdx::Result;
 
 use crate::monitor::{Event, Monitor};
 use crate::serial::Transport;
@@ -86,7 +86,7 @@ pub fn receive_until_done<T: Transport>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::monitor::{Cancelled, Silent};
+    use crate::monitor::Silent;
     use crate::serial::FakeSerial;
 
     #[test]
@@ -147,6 +147,6 @@ mod tests {
         }
         let mut t = FakeSerial::new();
         let e = receive_until_done(&mut t, Duration::from_millis(10), false, &mut Stop(0.into())).unwrap_err();
-        assert!(e.downcast_ref::<Cancelled>().is_some(), "{e}");
+        assert!(e.code() == sharpdx::Code::RunCancelled, "{e}");
     }
 }

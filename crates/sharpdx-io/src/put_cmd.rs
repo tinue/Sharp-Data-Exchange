@@ -2,7 +2,7 @@
 //! byte sequence to transmit, and sends it — or, under `--dry-run`, reports what would
 //! have been sent without opening the port.
 
-use anyhow::{bail, Result};
+use sharpdx::{bail, msg, Message, Result};
 
 use crate::monitor::Monitor;
 use crate::pocket_device::PocketDevice;
@@ -48,7 +48,7 @@ pub fn resolve_effective_device(
     match h.device {
         sharpdx::registry::Device::Pc1500 => match explicit {
             Some(d) if d.is_pc1600_family() => {
-                bail!("file has a PC-1500/CE-158 header, but --device {d} is PC-1600 family")
+                bail!(msg::put_other_computer(d))
             }
             Some(d) => Ok(d),
             None => Ok(PocketDevice::Pc1500),
@@ -92,7 +92,7 @@ pub fn run_put(
     source: crate::wav_cmd::Source,
     opts: &PutOptions,
     mon: &mut dyn Monitor,
-) -> Result<String> {
+) -> Result<Message> {
     // A cassette WAV becomes the serial image of the file on it.
     let (raw, _) = source.into_image(mon)?;
 
@@ -102,26 +102,17 @@ pub fn run_put(
         .unwrap_or_else(|| detect::detect_from_header(header.as_ref(), &raw));
 
     if let Some(h) = &header {
-        mon.note(format!(
-                "Header already present ({:?}, offset {})",
-                h.file_type, h.offset
-            ),
-        );
+        mon.note(msg::put_header(format!("{:?}", h.file_type), h.offset));
     } else {
-        mon.note(format!(
-                "No header present; detected content: {}",
-                content.describe()
-            ),
-        );
+        mon.note(msg::put_no_header(content.term()));
     }
 
     let device = resolve_effective_device(opts.device, header.as_ref())?;
     if let Some(explicit) = opts.device.filter(|d| *d != device) {
-        mon.warn(format!("file has a PC-1600 header; using --device {device} instead of {explicit}"
-        ));
+        mon.warn(msg::put_header_decides(device, explicit));
     }
     device.check_no_flow_control(opts.no_flow_control)?;
-    mon.note(format!("Using device {device}"));
+    mon.note(msg::put_device(device));
 
     // An explicit `--format ascii` on headerless ASCII BASIC input
     // sends it line-by-line, untokenized, instead of the normal tokenized-binary path.
@@ -143,41 +134,33 @@ pub fn run_put(
         PutKind::MachineWrapped => {
             if let Some(h) = header::find(&bytes) {
                 let w = device.addr_hex_width();
-                mon.note(format!(
-                        "Adding MACHINE header: load=0x{:0w$X} run=0x{:0w$X}",
-                        h.start_addr,
-                        h.run_addr,
-                        w = w
-                    ),
-                );
+                mon.note(msg::put_adding_header(crate::paths::load_run(h.start_addr, h.run_addr, w)));
             }
         }
         PutKind::Reserve => {
-            mon.note("Tokenized Reserve Area input before sending")
+            mon.note(msg::put_tokenized_reserve())
         }
         PutKind::Variables => {
-            mon.note("Tokenized Variables input before sending")
+            mon.note(msg::put_tokenized_variables())
         }
         PutKind::TokenizedBasic => {
-            mon.note("Tokenized ASCII BASIC input before sending")
+            mon.note(msg::put_tokenized_basic())
         }
-        PutKind::Text | PutKind::AsciiListing => mon.note("Converted text to CP437 with CRLF line endings",
-        ),
-        PutKind::Raw => mon.note("Sending raw bytes unmodified (no header, --raw)",
-        ),
+        PutKind::Text | PutKind::AsciiListing => mon.note(msg::put_converted_text()),
+        PutKind::Raw => mon.note(msg::put_unchanged()),
     }
 
-    let at = loaded_at(&bytes);
+    let address = load_address(&bytes);
     if opts.dry_run {
-        return Ok(format!(
-            "Dry run: would send {} bytes to {} (header_len={header_len}, device={device}){at}; nothing transmitted",
-            bytes.len(),
-            opts.input_file
-        ));
+        let (n, input) = (bytes.len(), &opts.input_file);
+        return Ok(match address {
+            Some(a) => msg::put_would_send_at(n, input, header_len, device, a),
+            None => msg::put_would_send(n, input, header_len, device),
+        });
     }
 
     let port_name = opts.port.clone();
-    mon.note(format!("Using port {port_name}"));
+    mon.note(msg::port_using(&port_name));
     let mut transport = serial::open_transport(&port_name, device, opts.no_flow_control)?;
     sender::send_data(
         &mut transport,
@@ -188,20 +171,17 @@ pub fn run_put(
         mon,
     )?;
 
-    Ok(format!(
-        "Sent {} bytes to {port_name} ({device}){at}",
-        bytes.len()
-    ))
+    Ok(match address {
+        Some(a) => msg::put_sent_at(bytes.len(), port_name, device, a),
+        None => msg::put_sent(bytes.len(), port_name, device),
+    })
 }
 
-/// Where machine code goes, from the header of the bytes sent: `, loaded at &40C5`; empty for anything else.
-pub fn loaded_at(bytes: &[u8]) -> String {
-    match header::find(bytes) {
-        Some(h) if h.file_type == header::FileType::Machine => {
-            format!(", loaded at {}", crate::hints::address(h.start_addr))
-        }
-        _ => String::new(),
-    }
+/// Where machine code goes (`&40C5`), from the header of the bytes sent; `None` for anything else.
+fn load_address(bytes: &[u8]) -> Option<String> {
+    header::find(bytes)
+        .filter(|h| h.file_type == header::FileType::Machine)
+        .map(|h| crate::hints::address(h.start_addr))
 }
 
 /// Line-by-line ASCII send for headerless ASCII BASIC input, when `--format ascii` is
@@ -211,7 +191,7 @@ fn run_put_ascii_lines(
     opts: &PutOptions,
     device: PocketDevice,
     mon: &mut dyn Monitor,
-) -> Result<String> {
+) -> Result<Message> {
     let text = sharpdx::text::decode_bas_listing(raw);
     sharpdx::text::require_ascii_for_pc1500(&text, device.to_registry_device())?;
     let lines: Vec<String> = text
@@ -219,31 +199,24 @@ fn run_put_ascii_lines(
         .filter(|l| !l.trim().is_empty())
         .map(str::to_string)
         .collect();
-    mon.note(format!("Sending {} lines as ASCII (no tokenization)", lines.len()),
-    );
+    mon.note(msg::put_sending_lines(lines.len()));
 
     if opts.dry_run {
-        return Ok(format!(
-            "Dry run: would send {} ASCII lines to {} (device={device}); nothing transmitted",
-            lines.len(),
-            opts.input_file
-        ));
+        return Ok(msg::put_would_send_lines(lines.len(), &opts.input_file, device));
     }
 
     let port_name = opts.port.clone();
-    mon.note(format!("Using port {port_name}"));
+    mon.note(msg::port_using(&port_name));
     let mut transport = serial::open_transport(&port_name, device, opts.no_flow_control)?;
     sender::send_ascii_lines(&mut transport, device, &lines, opts.no_flow_control, mon)?;
 
-    Ok(format!(
-        "Sent {} ASCII lines to {port_name} ({device})",
-        lines.len()
-    ))
+    Ok(msg::put_sent_lines(lines.len(), &port_name, device))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sharpdx::Code;
     use crate::monitor::Silent;
     use sharpdx::header::FileType;
     use sharpdx::registry::Device as RegDevice;
@@ -473,7 +446,7 @@ mod tests {
         let o = opts("prog.bin");
         let err =
             build_put_bytes(&raw, None, Content::Unknown, &o, PocketDevice::Pc1500).unwrap_err();
-        assert!(err.to_string().contains("--start-address"));
+        assert_eq!(err.code(), Code::TransferNoStartAddress);
     }
 
     #[test]
@@ -483,7 +456,7 @@ mod tests {
         o.dry_run = true;
         let msg =
             run_put_ascii_lines(b"10 PRINT \"HI\"\n20 END\n", &o, PocketDevice::Pc1500, &mut Silent).unwrap();
-        assert!(msg.contains("2 ASCII lines"));
+        assert_eq!(msg, msg::put_would_send_lines(2, "prog.bas", PocketDevice::Pc1500));
     }
 
     #[test]
@@ -496,9 +469,6 @@ mod tests {
         let source = crate::wav_cmd::Source::read(&o.input_file, &mut Silent).unwrap();
         let msg = run_put(source, &o, &mut Silent).unwrap();
         std::fs::remove_file(&dir).ok();
-        assert!(
-            msg.contains("ASCII lines"),
-            "expected ascii-lines dry-run message, got: {msg}"
-        );
+        assert_eq!(msg.code(), Code::PutWouldSendLines);
     }
 }

@@ -1,20 +1,24 @@
-//! What a running command reports, and how it is stopped. This crate never prints: `sde`
-//! turns the events into its text, the GUI into its log and progress bar.
+//! What a running command reports, and how it is stopped. This crate never prints, and its
+//! messages are codes: `sde` turns the events into its text, the GUI into its log and
+//! progress bar.
 
-use std::fmt;
 use std::time::Duration;
+
+use sharpdx::{msg, Message, Result};
 
 /// Something a command reports while it runs.
 #[derive(Clone, Debug)]
 pub enum Event {
     /// A step along the way (`sde -v`).
-    Note(String),
+    Note(Message),
+    /// More about the note or status before it, with which it belongs (`sde -v`).
+    Detail(Message),
     /// Something the user should know; the command goes on.
-    Warning(String),
+    Warning(Message),
     /// What is happening, always shown: the decision line, `Playing …`.
-    Status(String),
+    Status(Message),
     /// Part of the result, shown before the command's last line.
-    Result(String),
+    Result(Message),
     /// The assembler's messages, in its own layout, line ends included.
     Diagnostics(String),
     /// What to do on the pocket computer.
@@ -44,29 +48,33 @@ pub trait Monitor {
     fn ready(&mut self) {}
 
     /// Asked wherever a command waits for the pocket computer; `true` ends it with
-    /// [`Cancelled`].
+    /// the error `run.cancelled`.
     fn cancelled(&self) -> bool {
         false
     }
 }
 
 impl dyn Monitor + '_ {
-    pub(crate) fn note(&mut self, text: impl Into<String>) {
-        self.event(Event::Note(text.into()));
+    pub(crate) fn note(&mut self, message: impl Into<Message>) {
+        self.event(Event::Note(message.into()));
     }
 
-    pub(crate) fn warn(&mut self, text: impl Into<String>) {
-        self.event(Event::Warning(text.into()));
+    pub(crate) fn detail(&mut self, message: impl Into<Message>) {
+        self.event(Event::Detail(message.into()));
     }
 
-    pub(crate) fn status(&mut self, text: impl Into<String>) {
-        self.event(Event::Status(text.into()));
+    pub(crate) fn warn(&mut self, message: impl Into<Message>) {
+        self.event(Event::Warning(message.into()));
+    }
+
+    pub(crate) fn status(&mut self, message: impl Into<Message>) {
+        self.event(Event::Status(message.into()));
     }
 
     /// An error once the command has been cancelled.
-    pub(crate) fn check_cancelled(&self) -> anyhow::Result<()> {
+    pub(crate) fn check_cancelled(&self) -> Result<()> {
         if self.cancelled() {
-            return Err(Cancelled.into());
+            sharpdx::bail!(msg::run_cancelled());
         }
         Ok(())
     }
@@ -78,15 +86,3 @@ pub struct Silent;
 impl Monitor for Silent {
     fn event(&mut self, _: Event) {}
 }
-
-/// The error of a command that its [`Monitor`] cancelled (`downcast_ref` finds it).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cancelled;
-
-impl fmt::Display for Cancelled {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str("cancelled")
-    }
-}
-
-impl std::error::Error for Cancelled {}

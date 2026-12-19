@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Result};
+use sharpdx::{bail, msg, Message, Result};
 
 use sharpdx::config::{expand_home, Config, KEY_HOST_CE1600F, KEY_HOST_CE140F};
 use sharpdx::floppy_image::{Side, FILE_SUFFIX};
@@ -43,17 +43,17 @@ impl DiskAddr {
                 side: Some(side), ..
             } => Ok(*side),
             Drive::Floppy { image, side: None } => {
-                bail!("{arg}: give the disk side, e.g. {}:0:", image.display())
+                bail!(msg::drive_no_side(arg, image))
             }
             Drive::Host(_) => unreachable!("only a floppy address has a side"),
         }
     }
 
     /// The name, or an error that names what is missing.
-    pub fn require_name(&self, arg: &str, what: &str) -> Result<&str> {
+    pub fn require_name(&self, arg: &str, what: Message) -> Result<&str> {
         match self.name.as_deref() {
             Some(n) => Ok(n),
-            None => bail!("{arg}: give the {what} after the last `:`"),
+            None => bail!(msg::drive_no_name(arg, what)),
         }
     }
 }
@@ -75,7 +75,7 @@ pub fn is_disk_addr(arg: &str) -> bool {
 fn parse_host(arg: &str, rest: &str) -> Result<DiskAddr> {
     if let Some((folder, name)) = rest.rsplit_once(':') {
         if folder.is_empty() {
-            bail!("{arg}: give the folder of the host drive between `host:` and `:`, or `host:` alone for the one in the settings");
+            bail!(msg::drive_no_folder_name(arg));
         }
         return Ok(DiskAddr {
             drive: Drive::Host(Some(expand_home(folder))),
@@ -91,7 +91,7 @@ fn parse_host(arg: &str, rest: &str) -> Result<DiskAddr> {
     // A part without `:` is a name on the default host drive; one that looks like a
     // folder is a host drive whose closing `:` is missing.
     if rest.contains(['/', '\\']) || rest.starts_with('~') || expand_home(rest).is_dir() {
-        bail!("{arg}: the `:` after the folder is missing: {arg}:");
+        bail!(msg::drive_colon_missing(arg, arg));
     }
     Ok(DiskAddr {
         drive: Drive::Host(None),
@@ -122,7 +122,7 @@ fn parse_floppy(arg: &str) -> Result<Option<DiskAddr>> {
     };
     let (side, name) = rest.split_once(':').unwrap_or((rest, ""));
     let side = Side::from_str_ci(side)
-        .ok_or_else(|| anyhow::anyhow!("{arg}: the disk side must be 0 or 1, got {side:?}"))?;
+        .ok_or_else(|| msg::drive_bad_side(arg, side))?;
     Ok(Some(DiskAddr {
         drive: Drive::Floppy {
             image: image.into(),
@@ -155,12 +155,14 @@ fn expand_in_folder(arg: &str) -> Result<Vec<String>> {
     }
     let dir = p.parent().filter(|d| !d.as_os_str().is_empty());
     let mut found = Vec::new();
-    for entry in std::fs::read_dir(dir.unwrap_or(Path::new(".")))? {
-        let entry = entry?;
+    let folder = dir.unwrap_or(Path::new("."));
+    let unreadable = |e: std::io::Error| msg::file_read(folder, e);
+    for entry in std::fs::read_dir(folder).map_err(unreadable)? {
+        let entry = entry.map_err(unreadable)?;
         let Some(n) = entry.file_name().to_str().map(str::to_string) else {
             continue;
         };
-        if entry.file_type()?.is_file() && wildcard_match(name, &n) {
+        if entry.file_type().map_err(unreadable)?.is_file() && wildcard_match(name, &n) {
             found.push(match dir {
                 Some(d) => d.join(&n).to_string_lossy().into_owned(),
                 None => n,
@@ -168,7 +170,7 @@ fn expand_in_folder(arg: &str) -> Result<Vec<String>> {
         }
     }
     if found.is_empty() {
-        bail!("{arg}: no file matches");
+        bail!(msg::file_no_match(arg));
     }
     found.sort();
     Ok(found)
@@ -203,12 +205,7 @@ pub fn host_key(device: Device) -> Option<&'static str> {
 
 /// [`host_key`], or the error for a computer without a disk drive.
 pub fn require_drive(device: Device) -> Result<&'static str> {
-    host_key(device).ok_or_else(|| {
-        anyhow::anyhow!(
-            "the {} has no disk drive: floppy images and host drives are for the PC-1600, the PC-1403 and the PC-1360",
-            sharpdx::decide::computer_name(device)
-        )
-    })
+    host_key(device).ok_or_else(|| msg::drive_none(sharpdx::decide::computer_name(device)).into())
 }
 
 /// The folder of the default host drive named by `key`: the setting's folder, which must
@@ -219,7 +216,7 @@ pub fn host_folder(key: &str, config: &Config) -> Result<PathBuf> {
         Some(v) => {
             let dir = expand_home(v);
             if !dir.is_dir() {
-                bail!("{key}: {v} doesn't exist");
+                bail!(msg::drive_setting_folder_none(key, v));
             }
             Ok(dir)
         }
@@ -260,7 +257,7 @@ pub fn host_to_read(folder: &Option<PathBuf>, typed: Option<Device>, config: &Co
     match folder {
         Some(f) => {
             if !f.is_dir() {
-                bail!("{}: no such folder", f.display());
+                bail!(msg::drive_no_such_folder(f));
             }
             Ok(f.clone())
         }
@@ -271,6 +268,7 @@ pub fn host_to_read(folder: &Option<PathBuf>, typed: Option<Device>, config: &Co
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sharpdx::Code;
 
     fn floppy(image: &str, side: Option<Side>, name: Option<&str>) -> Option<DiskAddr> {
         Some(DiskAddr {
@@ -317,8 +315,8 @@ mod tests {
             parse("host:C:\\pc\\s3:HI.BAS").unwrap(),
             host(Some("C:\\pc\\s3"), Some("HI.BAS"))
         );
-        let e = parse("host:~/s3").unwrap_err().to_string();
-        assert!(e.contains("`:` after the folder is missing"), "{e}");
+        let e = parse("host:~/s3").unwrap_err();
+        assert_eq!(e.code(), Code::DriveColonMissing);
         assert!(parse("host::X").is_err());
         if let Some(home) = std::env::var_os("HOME") {
             assert_eq!(
@@ -362,8 +360,8 @@ mod tests {
         // Only one is set: reading takes it.
         assert_eq!(default_host_to_read(None, &c).unwrap(), dir);
         let missing = cfg(&[(KEY_HOST_CE1600F, "/no/such/dir")]);
-        let e = default_host_for(Device::Pc1600, &missing).unwrap_err().to_string();
-        assert_eq!(e, "host.ce1600f: /no/such/dir doesn't exist");
+        let e = default_host_for(Device::Pc1600, &missing).unwrap_err();
+        assert_eq!(*e.message(), msg::drive_setting_folder_none(KEY_HOST_CE1600F, "/no/such/dir"));
         assert!(default_host_for(Device::Pc1500, &none).is_err());
     }
 }

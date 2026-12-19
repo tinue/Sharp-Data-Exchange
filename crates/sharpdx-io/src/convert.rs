@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use anyhow::{bail, Result};
+use sharpdx::{bail, msg, Result};
 
 use crate::asm::{self, AsmOptions};
 use crate::monitor::Monitor;
@@ -41,18 +41,18 @@ pub fn plan(
 ) -> Result<Plan> {
     mon.check_cancelled()?;
     if r.raw {
-        bail!("--raw only applies onto and off a floppy side or a host drive");
+        bail!(msg::convert_raw_only_drives());
     }
     // An assembly source: cuasm assembles it, sharpdx makes its loadable file.
     if asm::is_source(input) {
         if r.device.is_some() {
-            bail!("{input}: -d does not apply to an assembly source (its .machine decides)");
+            bail!(msg::convert_source_names_computer(input));
         }
         if matches!(r.format, Some(Output::Ascii | Output::Img)) {
-            bail!("{input}: an assembly source becomes machine code: -f takes binary, wav or tap");
+            bail!(msg::convert_source_format(input));
         }
         if r.format != Some(Output::Wav) && (r.tape.sample_rate.is_some() || r.tape.leader.is_some()) {
-            bail!("--sample-rate and --leader only apply with -f wav");
+            bail!(msg::tape_rate_and_leader_only_wav());
         }
         let o = AsmOptions {
             include_dirs: r.include_dirs.clone(),
@@ -66,7 +66,7 @@ pub fn plan(
         return asm::plan_convert(input, dest, &o, mon);
     }
     if !r.include_dirs.is_empty() {
-        bail!("-I only applies to an assembly source (.asm)");
+        bail!(msg::convert_includes_only_source());
     }
     check_addresses(r.start_address, r.run_address)?;
     let decision = decide_input(input, r.device, config, mon)?;
@@ -83,7 +83,7 @@ pub fn plan(
 /// Bytes without a header need the load address before a run address.
 pub(crate) fn check_addresses(start: Option<u32>, run: Option<u32>) -> Result<()> {
     if run.is_some() && start.is_none() {
-        bail!("--run-address needs --start-address");
+        bail!(msg::address_run_without_start());
     }
     Ok(())
 }
@@ -109,14 +109,9 @@ fn decide_input(
     };
     let kind = decide::kind_of(Some(path), &data, config);
     let device = decide::decide_device(&kind, &data, typed, &[], &decide::COMPUTERS, &[], config)?;
-    mon.note(format!(
-        "{}: {} → {}",
-        path.display(),
-        kind.describe(),
-        device.describe()
-    ));
+    mon.note(msg::decision_line(input, kind.term(), device.term()));
     for line in &device.detail {
-        mon.note(format!("  {line}"));
+        mon.detail(line.clone());
     }
     Ok(Some(Decision { kind, device }))
 }
@@ -134,7 +129,7 @@ fn plan_decided(
     let eol = s.eol(r.eol);
     let bare = r.format == Some(Output::Img);
     if bare && r.start_address.is_some() {
-        bail!("-f img tokenizes a listing file into bare program lines (no --start-address)");
+        bail!(msg::convert_bare_with_address());
     }
     if let Some(t) = r.tape.for_format(r.format, &s)? {
         wav_cmd::check_run_address_fits(device, r.run_address)?;
@@ -156,7 +151,7 @@ fn plan_decided(
     // A cassette WAV converts to the files on it (`tape.wav:NAME`: that one).
     if let Some(src) = wav_cmd::tape_source(input) {
         if r.start_address.is_some() {
-            bail!("--start-address does not apply to a cassette WAV (its files carry their addresses)");
+            bail!(msg::tape_no_start_address());
         }
         let o = WavGetOptions {
             machine_as_ce140f: true,
@@ -166,7 +161,7 @@ fn plan_decided(
             eol,
         };
         let files = wav_cmd::decode_source(&src, mon)?;
-        return wav_cmd::plan_tape_files(&files, &src.path.display().to_string(), dest, &o, mon);
+        return wav_cmd::plan_tape_files(&files, msg::file_in(&src.path), dest, &o, mon);
     }
     let opts = paths::ConvertOptions {
         device,
@@ -221,7 +216,7 @@ mod tests {
         let p = plan_in(&d, "p.bas", &r);
         assert_eq!(names(&d), ["p.bas"]);
         assert_eq!(p.writes[0].path, d.join("p.bbas"));
-        assert_eq!(p.writes[0].what, "tokenized BASIC");
+        assert_eq!(p.writes[0].what, msg::form_tokenized());
         assert_eq!(p.writes[0].device, Some(Device::Pc1500));
         assert_eq!(p.decision.as_ref().unwrap().device.device, Device::Pc1500);
         assert!(!p.replaces(&p.writes[0]));
@@ -229,7 +224,7 @@ mod tests {
         std::fs::write(d.join("p.bbas"), "mine").unwrap();
         assert!(p.replaces(&p.writes[0]));
         let e = p.run(false, &mut Silent).unwrap_err();
-        assert!(e.to_string().ends_with("p.bbas already exists"), "{e}");
+        assert_eq!(*e.message(), msg::file_exists(d.join("p.bbas")));
         assert_eq!(std::fs::read(d.join("p.bbas")).unwrap(), b"mine");
 
         plan_in(&d, "p.bas", &r).run(true, &mut Silent).unwrap();

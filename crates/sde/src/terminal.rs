@@ -7,6 +7,8 @@ use sharpdx::wav::live::Progress;
 use sharpdx_io::disk_cmd::{Directory, Place};
 use sharpdx_io::{Event, Monitor};
 
+use crate::text;
+
 pub struct Terminal {
     /// `-v`: show the notes.
     verbose: bool,
@@ -24,6 +26,14 @@ impl Terminal {
         }
     }
 
+    /// Something only `-v` shows.
+    pub fn note(&mut self, text: &str) {
+        if self.verbose {
+            self.clear_status();
+            eprintln!("{text}");
+        }
+    }
+
     /// Take the status line away, before other text or at the end.
     fn clear_status(&mut self) {
         if self.drawn.take().is_some() {
@@ -35,16 +45,17 @@ impl Terminal {
 impl Monitor for Terminal {
     fn event(&mut self, event: Event) {
         match event {
-            Event::Note(_) if !self.verbose => {}
-            Event::Note(text) | Event::Status(text) => {
+            Event::Note(m) => self.note(&text::message(&m)),
+            Event::Detail(m) => self.note(&format!("  {}", text::message(&m))),
+            Event::Status(m) => {
                 self.clear_status();
-                eprintln!("{text}");
+                eprintln!("{}", text::message(&m));
             }
-            Event::Warning(text) => {
+            Event::Warning(m) => {
                 self.clear_status();
-                eprintln!("WARNING: {text}");
+                eprintln!("WARNING: {}", text::message(&m));
             }
-            Event::Result(text) => println!("{text}"),
+            Event::Result(m) => println!("{}", text::message(&m)),
             Event::Diagnostics(text) => eprint!("{text}"),
             Event::Hints(lines) => lines.iter().for_each(|l| eprintln!("{l}")),
             Event::Sent { .. } | Event::Received { .. } => {}
@@ -132,7 +143,7 @@ fn one_directory(d: &Directory) -> String {
             f.size,
             f.time,
             f.attributes,
-            f.kind
+            text::message(&f.kind)
         ));
     }
     let plural = if files.len() == 1 { "" } else { "s" };

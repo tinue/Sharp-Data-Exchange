@@ -5,7 +5,7 @@
 /// The assembler, as pinned here (one pin for this crate and its users).
 pub use cuasm;
 
-pub use monitor::{Cancelled, Event, Monitor};
+pub use monitor::{Event, Monitor};
 
 /// `.asm` sources for `convert` and `put`, assembled by the cuasm library.
 pub mod asm;

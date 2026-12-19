@@ -1,0 +1,2482 @@
+# What the libraries report: every code with its values and its text. The libraries
+# `sharpdx` and `sharpdx-io` know only the codes and the values; the crate
+# `sharpdx-messages` has the texts, for `sde`, the GUI and the C library.
+#
+#   [area.what]            The code. Permanent once released: GUIs react to it.
+#   values = name:kind, …  Kinds: text, quoted (in quotes), path, int, hex, hex2, hex4,
+#                          hex6 (at least that many digits), dec, dec0, dec1, dec2 (digits
+#                          after the point), message (another code); `list` before a kind:
+#                          several of them.
+#   text   = …             The wording for everyone. It never names an option or a command.
+#   sde    = …             The wording for `sde`, only where it differs.
+#
+# In a text: {name} is a value, {n|file|files} the word for one or for several,
+# {names~ or } a list with that between its parts (", " without it), {{ and }} a brace.
+# What caused a message follows it after a colon; no text ends with a period for that
+# reason, unless it has several sentences.
+#
+# To add one: an entry here, then `msg::area_what(values)` in the library. The build
+# checks this file and stops with the line of a mistake.
+
+[address.run-without-start]
+text   = a run address needs a start address
+sde    = --run-address needs --start-address
+
+[address.past]
+values = address:message, a:hex, max:hex
+text   = {address} {a} is past {max}
+
+[address.start]
+text   = the start address
+sde    = --start-address
+
+[address.run]
+text   = the run address
+sde    = --run-address
+
+[address.load]
+values = start:text
+text   = load=0x{start}
+
+[address.load-run]
+values = start:text, run:text
+text   = load=0x{start} run=0x{run}
+
+[asm.address-needs-one]
+values = source:text, count:int, address:message
+text   = {source} has {count} outputs; {address} needs a source with one
+
+[asm.address-replaced]
+values = address:message, a:hex
+text   = {address} {a} goes into the header in place of the source's address; the code is as assembled
+
+[asm.no-entry-on-tape]
+values = address:hex4
+text   = The tape has no place for .entry: CALL &{address} starts the program
+
+[asm.needs-folder]
+values = source:text, count:int
+text   = {source} has {count} outputs, one loadable file each; give a folder instead of a file name
+
+[asm.written]
+values = path:path, bytes:int
+text   = {path} ({bytes} bytes)
+
+[asm.assembled]
+values = source:path, files:list message
+text   = Assembled {source} -> {files}
+
+[asm.not-named]
+values = source:text, computer:text
+text   = {source}: its .machine does not name the {computer}
+
+[asm.not-from-disk]
+values = source:text
+text   = {source}: code for the LH5801 or LH5803 loads from a tape or over the CE-158, not from a disk
+
+[asm.in-memory]
+values = source:text, version:text, path:path, bytes:int
+text   = {source}: assembled by cuasm {version} → {path} ({bytes} bytes, not written)
+
+[asm.failed]
+values = source:path, errors:int, outcome:message
+text   = {source}: {errors} {errors|error|errors}; {outcome}
+
+[asm.no-machine]
+values = source:path, outcome:message
+text   = {source}: the source has no `.machine`, so there is no loadable file to write; {outcome}
+
+[asm.files]
+values = source:path, reason:text, outcome:message
+text   = {source}: {reason}; {outcome}
+
+[asm.header]
+values = place:text, problem:message, outcome:message
+text   = {place}: {problem}; {outcome}
+
+[asm.header-warning]
+values = place:text, problem:message
+text   = {place}: {problem}
+
+[asm.nothing-written]
+text   = nothing written
+
+[asm.nothing-sent]
+text   = nothing sent
+
+[asm.nothing-stored]
+text   = nothing stored
+
+[asm.several-outputs]
+values = source:path, count:int, names:list text, instead:message
+text   = {source} has {count} outputs ({names}); {instead}
+
+[asm.tape-takes-one]
+values = source:path
+text   = a tape takes one: write the files and convert each
+sde    = a tape takes one: write them with `sde convert {source}` and convert each
+
+[asm.put-sends-one]
+values = source:path
+text   = only one file can be sent: write the files and send each
+sde    = put sends one file: write them with `sde convert {source}` and put each
+
+[asm.only-one-for-a-drive]
+text   = only a source with one output can be assembled onto a drive
+
+[asm.unknown-cpu]
+values = cpu:text
+text   = unknown CPU '{cpu}'
+
+[audio.no-input]
+text   = no audio input device found
+
+[audio.input-settings]
+values = reason:text
+text   = cannot query the audio input: {reason}
+
+[audio.input-format]
+values = format:text
+text   = unsupported audio input sample format {format}
+
+[audio.input-error]
+values = reason:text
+text   = audio input error: {reason}
+
+[audio.input-failed]
+text   = the audio input failed while recording
+
+[audio.input-stopped]
+text   = the audio input stopped
+
+[audio.not-connected]
+values = device:message, name:quoted
+text   = the audio {device} {name} is not connected
+
+[audio.input-list]
+values = reason:text
+text   = cannot list the audio inputs: {reason}
+
+[audio.output-list]
+values = reason:text
+text   = cannot list the audio outputs: {reason}
+
+[audio.output-settings]
+values = reason:text
+text   = cannot query the audio output: {reason}
+
+[audio.no-output]
+text   = no audio output device found
+sde    = no audio output device found (write a WAV file with `sde convert <file> -f wav` instead)
+
+[audio.output-format]
+values = format:text
+text   = unsupported audio output sample format {format}
+
+[audio.output-error]
+values = reason:text
+text   = audio output error: {reason}
+
+[audio.output-failed]
+text   = audio output failed during playback
+
+[audio.several]
+values = device:message, name:quoted, how:message, names:list text
+text   = the {device} {name} ({how}) matches several: {names}
+
+[audio.input]
+text   = audio input
+
+[audio.output]
+text   = audio output
+
+[audio.default-output]
+text   = the default audio output
+
+[audio.none-connected]
+values = device:message, name:quoted, how:message
+text   = the {device} {name} ({how}) is not connected. Connected: none
+
+[audio.others-connected]
+values = device:message, name:quoted, how:message, names:list text
+text   = the {device} {name} ({how}) is not connected. Connected: {names}
+
+[basic.cut-header]
+values = offset:int
+text   = malformed payload: truncated line header at offset {offset}
+
+[basic.zero-length]
+values = line:int, offset:int
+text   = malformed payload: zero length byte for line {line} at offset {offset}
+
+[basic.line-cut]
+values = line:int, offset:int, length:int, left:int
+text   = malformed payload: line {line} at offset {offset} declares length {length} but only {left} bytes remain
+
+[basic.not-ascii]
+values = line:int, column:int, code:hex4, character:text
+text   = PC-1500 BASIC is 7-bit ASCII: line {line}, column {column} has U+{code} '{character}'
+
+[basic.line-too-long]
+values = line:int, length:int, limit:int
+text   = line {line} is too long: {length} tokenized bytes (max {limit})
+
+[basic.line-number]
+values = line:int, number:text, limit:int, computer:text
+text   = line {line}: line number {number} is outside 1–{limit} (the {computer} gives ERROR 4)
+
+[basic.character]
+values = line:int, column:int, code:hex4, character:text, computer:text
+text   = line {line}, column {column}: U+{code} '{character}' is not in the {computer} character set
+
+[basic.no-line-end]
+values = line:int, offset:int
+text   = malformed payload: line {line} at offset {offset} does not end with 0D
+
+[basic.unknown-byte]
+values = byte:hex2, offset:int, computer:text
+text   = byte {byte} at offset {offset} is neither a {computer} token nor a character
+
+[basic.ef-token]
+values = offset:int
+text   = byte EF at offset {offset} is not followed by a known second-table token
+
+[basic.line-too-long-pc1360]
+values = line:int, length:int, limit:int
+text   = line {line} is too long: {length} tokenized bytes (the PC-1360 takes {limit}, ERROR 3)
+
+[basic.fe-token]
+values = offset:int
+text   = byte FE at offset {offset} is not followed by a PC-1360 keyword code
+
+[basic.line-reference]
+values = offset:int
+text   = byte 1F at offset {offset} is not followed by a line number
+
+[basic.byte]
+values = byte:hex2, offset:int
+text   = byte 0x{byte} at offset {offset} is not a PC-1403 character
+
+[basic.no-character]
+values = line:int, computer:text, character:text
+text   = line {line}: the {computer} has no character '{character}'
+
+[basic.no-numbered-lines]
+text   = the input has no numbered BASIC lines
+sde    = --format binary: the input has no numbered BASIC lines
+
+[basic.line]
+values = line:int
+text   = line {line}
+
+[basic.not-a-listing]
+text   = the input does not tokenize as a BASIC listing
+sde    = --format binary: the input does not tokenize as a BASIC listing
+
+[block.body]
+values = number:int
+text   = body block {number}
+
+[block.final]
+text   = final
+
+[block.label]
+values = number:int
+text   = label {number}
+
+[block.item]
+values = number:int
+text   = block {number} item
+
+[block.data]
+values = number:int
+text   = block {number} data
+
+[block.password]
+text   = password
+
+[block.header]
+text   = header
+
+[block.name]
+text   = name
+
+[clue.keywords]
+values = keywords:list text
+text   = keywords: {keywords}
+
+[clue.uses-keywords]
+values = keywords:list text
+text   = the listing uses {keywords}
+
+[clue.characters]
+values = characters:text
+text   = characters: {characters}
+
+[clue.uses-characters]
+values = characters:text
+text   = the listing uses {characters}
+
+[clue.structure]
+text   = structure
+
+[clue.token-format]
+text   = the token format of the program lines
+
+[clue.cpu]
+values = cpu:text
+text   = cpu: {cpu}
+
+[clue.looks-like-cpu]
+values = cpu:text
+text   = the code looks like {cpu} code
+
+[clue.port]
+text   = port
+
+[content.listing]
+text   = ASCII BASIC
+
+[content.basic-ce158]
+text   = tokenized BASIC (CE-158 header)
+
+[content.basic-pc1600]
+text   = tokenized BASIC (PC-1600 header)
+
+[content.machine-ce158]
+text   = machine language (CE-158 header)
+
+[content.machine-pc1600]
+text   = machine language (PC-1600 header)
+
+[content.reserve]
+text   = Reserve Area (CE-158 header)
+
+[content.variables]
+text   = Variables (CE-158 header)
+
+[content.basic-pc1403]
+text   = tokenized BASIC (PC-1403)
+
+[content.machine-pc1403]
+text   = machine language (PC-1403)
+
+[content.data-pc1403]
+text   = PRINT# data (PC-1403 tape image)
+
+[content.basic-pc1360]
+text   = tokenized BASIC (PC-1360)
+
+[content.machine-pc1360]
+text   = machine language (PC-1360)
+
+[content.text]
+text   = text
+
+[content.unknown]
+text   = unrecognized content
+
+[convert.only-basic]
+values = content:message
+text   = convert only handles BASIC; got {content}. A tokenized file must include a CE-158, PC-1600 or PC-1403 tape header.
+
+[convert.machine-as-text]
+text   = machine language cannot be converted to text
+sde    = machine language cannot be converted to ASCII; use --format binary
+
+[convert.no-listing]
+values = content:message
+text   = cannot produce an ASCII listing from this content ({content})
+
+[convert.not-as-text]
+values = content:message
+text   = {content} cannot be converted to text
+sde    = {content} cannot be converted to ASCII; use --format binary
+
+[convert.data-without-header]
+text   = a PRINT# file has no header to skip; its blocks are the file
+
+[convert.raw-only-drives]
+text   = storing a file unchanged only applies to a floppy side or a host drive
+sde    = --raw only applies onto and off a floppy side or a host drive
+
+[convert.source-names-computer]
+values = input:text
+text   = {input}: an assembly source names its computer itself (.machine)
+sde    = {input}: -d does not apply to an assembly source (its .machine decides)
+
+[convert.source-format]
+values = input:text
+text   = {input}: an assembly source becomes machine code or a tape
+sde    = {input}: an assembly source becomes machine code: -f takes binary, wav or tap
+
+[convert.includes-only-source]
+text   = include folders only apply to an assembly source (.asm)
+sde    = -I only applies to an assembly source (.asm)
+
+[convert.bare-with-address]
+text   = a listing becomes bare program lines without a start address
+sde    = -f img tokenizes a listing file into bare program lines (no --start-address)
+
+[convert.content]
+values = content:message
+text   = Detected content: {content}
+
+[convert.extension-ignored]
+values = extension:text, suggests:message, content:message
+text   = .{extension} suggests {suggests}; the content is {content}, so the extension was ignored
+
+[convert.bare-needs-listing]
+values = path:path, content:message
+text   = only a BASIC listing becomes bare program lines; {path} is {content}
+sde    = -f img tokenizes a BASIC listing; {path} is {content}
+
+[convert.detokenizing-bare]
+values = computer:text
+text   = Headerless program lines; de-tokenizing as {computer} BASIC
+
+[convert.variables]
+values = path:path
+text   = {path} holds variables saved by PRINT# (PC-1403 tape ID 74); there is nothing to convert them to
+sde    = {path} holds variables saved by PRINT# (PC-1403 tape ID 74); there is nothing to convert them to. `sde info` lists them
+
+[convert.only-basic-and-machine]
+values = content:message
+text   = convert handles BASIC and machine language only; got {content}
+
+[convert.tokenizing-bare]
+values = computer:text
+text   = Tokenizing with the {computer} keyword table, no header (bare program lines)
+
+[convert.tokenizing-tape]
+values = computer:text, id:hex2
+text   = Tokenizing with the {computer} keyword table, writing a {computer} tape image (CSAVE, ID {id})
+
+[convert.tokenizing]
+values = computer:text, header:text
+text   = Tokenizing with the {computer} keyword table, adding a {header} BASIC header
+
+[convert.aside-exists]
+values = path:path, aside:path
+text   = {path} holds tokenized BASIC, and its listing would overwrite it; {aside} exists, so it can't be renamed there. Give a file name
+
+[convert.no-header]
+values = path:path, content:message
+text   = {path} has no header and is not a BASIC listing ({content}). To add a machine-language header, give a start address (and optionally a run address)
+sde    = {path} has no header and is not a BASIC listing ({content}). To add a machine-language header, give --start-address (and optionally --run-address)
+
+[convert.already-host-text]
+values = path:path
+text   = {path} is already text in your computer's form; nothing to convert. To store it as the pocket computer saves it, give a floppy side or a host drive as the location
+
+[convert.text-or-bytes]
+values = path:path
+text   = {path} could be text or machine code: say which it is
+sde    = {path} could be text or bytes without a header: give -f ascii or -f binary
+
+[convert.already-a-tape]
+values = path:path, content:message
+text   = {path} is already a {content}; convert it without a start address first to strip it
+sde    = {path} is already a {content}; convert it without --start-address first to strip it
+
+[convert.has-header]
+values = path:path, header:text
+text   = {path} already has a {header} header; convert it without a start address first to strip it
+sde    = {path} already has a {header} header; convert it without --start-address first to strip it
+
+[convert.damaged-tape]
+values = path:path, problem:message
+text   = {path} is a damaged PC-1403 tape image: {problem}
+
+[convert.trailing-tape]
+values = bytes:int
+text   = Dropping {bytes} trailing bytes past the tape file
+
+[convert.done]
+values = input:path, output:path, how:message
+text   = Converted {input} -> {output} ({how})
+
+[convert.detokenizing]
+text   = De-tokenizing; keyword table taken from the header
+
+[convert.renaming-aside]
+values = path:path, extension:text, aside:path
+text   = {path} holds tokenized BASIC under .{extension} (as a PC-1600 disk stores it); renaming it to {aside} so the listing can take its name
+
+[convert.sharp-text]
+text   = Text in the Sharp form; writing it in your computer's form
+
+[convert.listing-as-machine]
+text   = Input looks like a BASIC listing; treating it as machine code anyway (a start address is given)
+sde    = Input looks like a BASIC listing; treating it as machine code anyway (--start-address)
+
+[convert.as-machine]
+text   = No header; treating the input as machine code (a start address is given)
+sde    = No header; treating the input as machine code (--start-address)
+
+[convert.adding-ce140f]
+values = computer:text, addresses:message, bytes:int
+text   = Adding the {computer} CE-140F header (SAVE M): {addresses}, {bytes} bytes
+
+[convert.adding-header]
+values = header:text, length:int, fields:list message, payload:int
+text   = Adding {header} MACHINE header ({length} bytes): {fields~ }, payload {payload} bytes
+
+[convert.header-found]
+values = header:text, offset:int, length:int, fields:list message, payload:int
+text   = Found {header} MACHINE header at offset {offset} ({length} bytes): {fields~ }, payload {payload} bytes
+
+[convert.stripping]
+text   = Stripping the header (load/run addresses are not kept)
+
+[convert.stripping-ce140f]
+text   = Stripping the CE-140F header (load/run addresses are not kept)
+
+[convert.trailing]
+values = bytes:int
+text   = Dropping {bytes} trailing bytes past the payload
+
+[convert.machine-tape]
+values = name:quoted, start:hex4, length:int, reserved:text
+text   = CSAVE M tape image: name={name} start=0x{start}, {length} bytes; header bytes 1-4: {reserved}
+
+[decision.not-used]
+values = clue:message, why:message
+text   = {clue} would rule out every computer left ({why}); not used
+
+[decision.ruled-out]
+values = clue:message, computers:list text, why:message
+text   = {clue} rules out {computers} ({why})
+
+[decision.setting]
+values = computers:list text, order:list text, computer:text
+text   = {computers} fit; the order in the settings ({order}) picks {computer}
+sde    = {computers} fit; the setting device ({order}) picks {computer}
+
+[decision.line]
+values = input:path, kind:message, device:message
+text   = {input}: {kind} → {device}
+
+[decision.route]
+values = input:path, kind:message, device:message, route:message
+text   = {input}: {kind} → {device} → {route}
+
+[decision.extension-ignored]
+values = kind:message, extension:text
+text   = {kind} (extension .{extension} ignored)
+
+[device.typed]
+values = computer:text
+text   = {computer} (chosen)
+sde    = {computer} (-d)
+
+[device.certain]
+values = computer:text
+text   = {computer}
+
+[device.clues]
+values = computer:text, clues:list message
+text   = {computer} ({clues~; })
+
+[device.setting]
+values = computer:text
+text   = {computer} (from the settings)
+sde    = {computer} (setting device)
+
+[device.mismatch]
+values = computers:list text, kind:message, computer:text
+text   = the file is for the {computers~ or } ({kind}), not for the {computer}
+sde    = the file is for the {computers~ or } ({kind}), but -d says {computer}
+
+[device.not-taken]
+values = computers:list text
+text   = the file is for the {computers~ or }, which this target doesn't take
+
+[device.not-for-target]
+values = key:text, computer:text
+text   = this target doesn't take files for the {computer}
+sde    = -d {key}: this target doesn't take files for the {computer}
+
+[device.the-target]
+text   = the target
+
+[device.none-fits]
+values = clues:list message, computers:list text, clue:message, why:message
+text   = no pocket computer fits: {clues~; } left {computers}, and {clue} rules them out ({why}). Choose the computer
+sde    = no pocket computer fits: {clues~; } left {computers}, and {clue} rules them out ({why}). -d decides
+
+[device.several]
+values = computers:list text, order:list text
+text   = several pocket computers fit ({computers}), and the order in the settings ({order}) names none of them. Choose the computer
+sde    = several pocket computers fit ({computers}), and the setting device ({order}) names none of them. -d decides for this command, `sde config set device …` for good
+
+[device.from-source]
+values = computer:text
+text   = {computer} (.machine)
+
+[dir.machine]
+values = load:hex6
+text   = machine, load {load}
+
+[dir.machine-run]
+values = load:hex6, run:hex6
+text   = machine, load {load}, run {run}
+
+[dir.unreadable]
+values = problem:message
+text   = ? ({problem})
+
+[dir.basic]
+text   = BASIC
+
+[dir.listing]
+text   = BASIC (ASCII)
+
+[dir.text]
+text   = text
+
+[dir.unknown]
+text   = unknown
+
+[disk.pc1500-header]
+text   = file has a PC-1500 (CE-158) header; the floppy is PC-1600 only. Convert a BASIC program to a listing first, or store the file unchanged
+sde    = file has a PC-1500 (CE-158) header; the floppy is PC-1600 only. Convert a BASIC program with `sde convert` to a listing first, or use --raw to store it unchanged
+
+[disk.has-header-pc1600]
+text   = file already has a PC-1600 header, with its own addresses
+sde    = file already has a PC-1600 header; --start-address/--run-address cannot override it
+
+[disk.only-pc1500]
+values = content:message
+text   = {content} files are PC-1500 only and cannot be stored on a PC-1600 floppy
+
+[disk.no-start-address]
+text   = binary input without a header needs a start address (to store it as a machine-language file), or must be stored unchanged
+sde    = binary input without a header needs --start-address (to store it as a machine-language file) or --raw (to store it unchanged)
+
+[disk.other-header]
+values = header:text, computer:text
+text   = file has a {header} header: it is not for the {computer}
+
+[disk.other-computer]
+values = other:text, content:message, computer:text
+text   = file is a {other} {content}: the {computer} doesn't load it
+
+[disk.has-header]
+values = computer:text, content:message
+text   = file is already {computer} {content}, with its own addresses
+sde    = file is already {computer} {content}; --start-address/--run-address cannot override it
+
+[disk.tape-data]
+text   = PRINT# data on a tape has no disk form; a disk data file is text
+
+[disk.address-range]
+values = computer:text
+text   = the {computer}'s addresses are 16 bits (up to FFFF)
+sde    = the {computer}'s addresses are 16 bits (--start-address/--run-address up to 0xFFFF)
+
+[disk.no-start-address-save-m]
+text   = binary input without a header needs a start address (to store it as SAVE M machine code), or must be stored unchanged
+sde    = binary input without a header needs --start-address (to store it as SAVE M machine code) or --raw (to store it unchanged)
+
+[disk.not-formatted]
+text   = side is not formatted (no CE-1600F FAT)
+
+[disk.not-found]
+values = name:text
+text   = file not found: {name}
+
+[disk.exists]
+values = name:text
+text   = {name} already exists
+sde    = {name} already exists (use --force to replace it)
+
+[disk.protected]
+values = name:text
+text   = {name} is write-protected
+sde    = {name} is write-protected (use --force)
+
+[disk.full]
+values = needed:int, free:int
+text   = disk full: need {needed} bytes, {free} bytes free
+
+[disk.directory-full]
+text   = directory full (48 files per side)
+
+[disk.bad-name]
+values = name:quoted
+text   = invalid file name {name}
+
+[disk.corrupt]
+text   = filesystem is corrupt
+
+[disk.side-size]
+values = length:int, expected:int
+text   = side is {length} bytes, expected {expected}
+
+[disk.cluster-range]
+values = name:text, cluster:hex2
+text   = {name}: cluster 0x{cluster} out of range
+
+[disk.chain-loops]
+values = name:text, cluster:hex2
+text   = {name}: cluster chain loops at 0x{cluster}
+
+[disk.chain-ends]
+values = name:text
+text   = {name}: chain runs into free cluster
+
+[disk.chain-short]
+values = name:text, clusters:int, length:int
+text   = {name}: {clusters} clusters for {length} bytes
+
+[diskfile.no-header]
+text   = not a PC-1403 or PC-1360 disk file (no FF 20 or FF 30 header)
+
+[diskfile.length]
+values = length:int, left:int
+text   = disk file: the header says {length} bytes of code, the file holds {left}
+
+[diskfile.tape-data]
+text   = PRINT# data on a tape has no disk form (a disk data file is text: PRINT# #n)
+
+[drive.no-match]
+values = folder:path, name:text
+text   = {folder}: no file matches {name}
+
+[drive.file-on-disk]
+values = name:text, bytes:text
+text   = {name}: {bytes} bytes on disk
+
+[drive.file-on-host]
+values = name:text, bytes:int
+text   = {name}: {bytes} bytes on the host drive
+
+[drive.taken]
+values = name:text, path:path, what:message, bytes:int
+text   = {name} -> {path} ({what}, {bytes} bytes)
+
+[drive.name-for-one-only]
+values = address:text
+text   = {address}: a file name on the drive can only be given for a single input file
+
+[drive.no-pattern]
+values = address:text
+text   = {address}: a name to write to takes no pattern
+
+[drive.would-be-free]
+values = image:path, side:text, free:int
+text   = {image} side {side}: {free} bytes would be free
+
+[drive.free]
+values = image:path, side:text, free:int
+text   = {image} side {side}: {free} bytes free
+
+[drive.stored]
+values = input:text, name:text, what:message, bytes:int
+text   = {input} -> {name} ({what}, {bytes} bytes)
+
+[drive.same-target]
+values = input:text, name:text
+text   = {input}: {name} is the target of more than one input file
+
+[drive.source-as-text]
+values = input:text
+text   = {input}: an assembly source is stored as text; to assemble it, store it as machine code
+sde    = {input}: an assembly source is stored as text; add -f binary to assemble it
+
+[drive.pc1500-file]
+values = input:text
+text   = {input}: a PC-1500 file; the PC-1500 has no disk drive
+
+[drive.basic-extension]
+values = name:text
+text   = {name} holds tokenized BASIC; BASIC is .BAS in both forms
+
+[drive.freed]
+values = name:text, bytes:int
+text   = {name}: freed {bytes} bytes
+
+[drive.no-side]
+values = address:text, image:path
+text   = {address}: give the disk side, e.g. {image}:0:
+
+[drive.no-name]
+values = address:text, what:message
+text   = {address}: give the {what} after the last `:`
+
+[drive.no-folder-name]
+values = address:text
+text   = {address}: give the folder of the host drive between `host:` and `:`, or `host:` alone for the one in the settings
+
+[drive.colon-missing]
+values = address:text, arg:text
+text   = {address}: the `:` after the folder is missing: {arg}:
+
+[drive.bad-side]
+values = address:text, side:quoted
+text   = {address}: the disk side must be 0 or 1, got {side}
+
+[drive.none]
+values = computer:text
+text   = the {computer} has no disk drive: floppy images and host drives are for the PC-1600, the PC-1403 and the PC-1360
+
+[drive.setting-folder-none]
+values = setting:text, folder:text
+text   = {setting}: {folder} doesn't exist
+
+[drive.no-such-folder]
+values = path:path
+text   = {path}: no such folder
+
+[drive.floppy-side]
+values = image:path, side:text
+text   = floppy {image}:{side}:
+
+[drive.floppy]
+values = image:path
+text   = floppy {image}
+
+[drive.host]
+values = folder:text
+text   = host drive {folder}:
+
+[drive.host-default]
+text   = host drive host:
+
+[drive.not-a-drive]
+values = address:text
+text   = {address}: not a floppy image or a host drive (<file>.floppy.yaml[:<side>:] or host:<folder>:)
+
+[drive.not-a-file]
+values = address:text
+text   = {address}: not a floppy image or host drive address (<file>.floppy.yaml:0:NAME, host:<folder>:NAME)
+
+[drive.name-or-pattern]
+text   = file name or a pattern
+
+[drive.files-to-delete]
+text   = file or files to delete
+
+[drive.would-store]
+values = stored:message
+text   = Dry run: would store {stored}
+
+[drive.name-on-the-disk]
+text   = give it a name on the disk
+sde    = give it a name on the disk after the side, e.g. <image>:0:NAME.EXT
+
+[drive.rename-first]
+text   = rename it to an 8.3 name (NAME.EXT) first
+
+[drive.name-unusable]
+values = input:path, problem:message, hint:message
+text   = {input}: {problem}; {hint}
+
+[drive.deleted]
+values = name:text, folder:path
+text   = Deleted {name} from {folder}
+
+[drive.would-delete]
+values = name:text, folder:path
+text   = Would delete {name} from {folder}
+
+[drive.deleted-side]
+values = name:text, image:path, side:text
+text   = Deleted {name} from {image} side {side}
+
+[drive.would-delete-side]
+values = name:text, image:path, side:text
+text   = Would delete {name} from {image} side {side}
+
+[drive.nothing-deleted]
+text   = Dry run: nothing deleted
+
+[extension.basic]
+text   = BASIC
+
+[extension.basic-tokenized]
+text   = tokenized BASIC
+
+[extension.machine]
+text   = machine code
+
+[extension.tape-image]
+text   = a PC-1403 tape image
+
+[extension.bare-basic]
+text   = bare BASIC lines
+
+[extension.wav]
+text   = a cassette recording
+
+[extension.reserve]
+text   = a Reserve Area
+
+[extension.variables]
+text   = Variables
+
+[extension.text]
+text   = text
+
+[file.read]
+values = path:path, reason:text
+text   = cannot read {path}: {reason}
+
+[file.in]
+values = path:path
+text   = {path}
+
+[file.create]
+values = path:path, reason:text
+text   = cannot create {path}: {reason}
+
+[file.replace]
+values = path:path, reason:text
+text   = cannot replace {path}: {reason}
+
+[file.no-home]
+text   = could not determine home directory ($HOME / %USERPROFILE% not set)
+
+[file.write]
+values = path:path, reason:text
+text   = cannot write {path}: {reason}
+
+[file.holds-files]
+text   = a cassette WAV holds files; decode one first
+
+[file.unusable]
+values = problems:list message
+text   = unusable file: {problems~; }
+
+[file.working-directory]
+values = reason:text
+text   = cannot read the working directory: {reason}
+
+[file.delete]
+values = path:path, reason:text
+text   = cannot delete {path}: {reason}
+
+[file.no-match]
+values = path:text
+text   = {path}: no file matches
+
+[file.was-read]
+values = bytes:int, path:path
+text   = Read {bytes} bytes from {path}
+
+[file.overwrites-input]
+values = path:path
+text   = output {path} would overwrite the input file; give a different output file
+
+[file.empty]
+values = path:path
+text   = {path} is empty
+
+[file.extension-for-basic]
+values = path:path, extension:text
+text   = output {path} has extension .{extension}, which is for BASIC
+
+[file.extension-wrong]
+values = path:path, extension:text, expected:text
+text   = output {path} has extension .{extension} but this conversion produces .{expected}
+
+[file.exists]
+values = path:path
+text   = {path} already exists
+
+[file.rename]
+values = from:path, to:path, reason:text
+text   = cannot rename {from} to {to}: {reason}
+
+[file.about]
+values = path:path, about:message
+text   = {path}: {about}
+
+[folder.create]
+values = path:path, reason:text
+text   = {path}: cannot create the folder: {reason}
+
+[folder.none]
+values = path:text, folder:path
+text   = {path}: the folder {folder} doesn't exist
+
+[folder.needed]
+values = path:path, what:message, count:int
+text   = {path}: {what} holds {count} files, so the output must be a folder
+
+[form.computer-text-as-is]
+values = computer:text
+text   = {computer} text, unchanged
+
+[form.computer-listing]
+values = computer:text
+text   = {computer} listing
+
+[form.computer-text]
+values = computer:text
+text   = {computer} text
+
+[form.tape]
+values = tape:text, seconds:dec1
+text   = {tape} tape, {seconds} s
+
+[form.machine-ce140f]
+values = computer:text
+text   = machine language ({computer}), CE-140F header
+
+[form.machine]
+text   = machine code
+
+[form.listing]
+text   = BASIC listing
+
+[form.tokenized]
+text   = tokenized BASIC
+
+[form.host-text]
+text   = text in your computer's form
+
+[form.header-added]
+values = header:text
+text   = {header} header added
+
+[form.header-stripped]
+text   = header stripped
+
+[form.unchanged]
+text   = unchanged
+
+[form.as-is]
+text   = stored as-is
+
+[form.ascii-listing]
+text   = BASIC as ASCII
+
+[form.machine-wrapped]
+text   = machine language, header added
+
+[form.text]
+text   = text
+
+[form.raw]
+text   = raw
+
+[form.pc1500-data]
+text   = PC-1500 data
+
+[form.assembled]
+text   = assembled, header added
+
+[get.nothing-to-skip]
+text   = no header was found; saving all bytes
+sde    = --skip-header given but no header was found; saving all bytes
+
+[get.without-header]
+text   = The header is left out of the saved file. The file cannot be identified or reloaded without it.
+sde    = --skip-header omits the header from the saved file. The file cannot be identified or reloaded without it.
+
+[get.unrecognized]
+text   = unrecognized content, saved unchanged
+
+[get.without-tape-header]
+text   = the tape header (name, addresses) is left out: the file cannot be identified later
+sde    = --skip-header leaves out the tape header (name, addresses): the file cannot be identified later
+
+[get.raw-needs-file]
+text   = receiving a file unchanged needs a file name
+sde    = --raw requires an explicit output file
+
+[get.received]
+values = bytes:int
+text   = Received {bytes} bytes
+
+[get.saving]
+values = path:path
+text   = Saving to {path}
+
+[get.header-kept]
+values = header:text, computer:text
+text   = Not stripping {header} header, as device is {computer}
+
+[get.received-for]
+values = bytes:int, path:path
+text   = Received {bytes} bytes (target: {path})
+
+[get.checksum]
+values = checksum:hex4
+text   = Checksum (16-bit sum): 0x{checksum}
+
+[get.header]
+values = kind:text, computer:text
+text   = Header found: {kind} ({computer})
+
+[get.other-computer]
+values = computer:text, header:text, expected:text, baud:int
+text   = the file came from a {computer} ({header} header), but the port was opened for the {expected} ({baud} baud); if it is garbled, choose the {computer}
+sde    = the file came from a {computer} ({header} header), but the port was opened for the {expected} ({baud} baud); if it is garbled, give -d
+
+[get.content]
+values = content:message
+text   = Content: {content}
+
+[get.no-name]
+values = ext:text
+text   = No filename provided on command line or in header, saving to unnamed.{ext}
+
+[get.not-for-tape]
+text   = a tape can't be written from a file received unchanged or without its header
+sde    = --skip-header and --raw do not apply with -f wav
+
+[get.not-for-audio]
+text   = receiving unchanged and flow control do not apply to the audio input
+sde    = --raw and --no-flowcontrol do not apply to the audio input
+
+[get.waiting-emulator]
+values = socket:text, computer:text
+text   = Waiting on {socket} ({computer} in Calc-U-1600) …
+
+[get.waiting]
+values = port:text, computer:text, how:message, baud:int
+text   = Waiting on {port} ({computer} ({how}), {baud} baud) …
+
+[get.stripping-header]
+text   = Stripping detected header
+
+[get.no-header]
+text   = No header in received data
+
+[get.unknown-header]
+text   = No recognizable header in received data
+
+[get.checksum-is]
+values = checksum:hex4
+text   = checksum 0x{checksum}
+
+[header.none]
+text   = no CE-158 or PC-1600 header found
+
+[header.not-machine]
+values = type_name:text
+text   = header is not a machine-language header ({type_name})
+
+[header.cut]
+values = length:int, left:int
+text   = header records {length} payload bytes, but only {left} follow it (truncated file?)
+
+[header.none-of-any]
+text   = no CE-158, PC-1600 or PC-1403 tape header found
+
+[header.name]
+values = name:text
+text   = name={name}
+
+[header.no-auto-start]
+text   = (no auto-start)
+
+[how.bare-lines]
+values = computer:text
+text   = ASCII, {computer}, from bare program lines
+
+[how.tokenized]
+values = computer:text
+text   = tokenized, {computer}
+
+[how.listing]
+values = computer:text
+text   = ASCII, {computer}
+
+[how.listing-renamed]
+values = computer:text, aside:path
+text   = ASCII, {computer}; input renamed to {aside}
+
+[how.tape-image]
+values = computer:text, addresses:message
+text   = {computer} tape image, {addresses}
+
+[how.header-added]
+values = header:text, addresses:message
+text   = {header} header added, {addresses}
+
+[how.header-stripped]
+values = header:text, addresses:message
+text   = {header} header stripped, {addresses}
+
+[how.unpacked]
+values = addresses:message
+text   = tape image unpacked, {addresses}
+
+[image.not-a-floppy]
+values = tag:text
+text   = not a floppy-disk file (expected 'format: {tag}')
+
+[image.no-version]
+text   = missing 'format-version'
+
+[image.bad-version]
+values = version:quoted
+text   = 'format-version' is not an integer: {version}
+
+[image.unsupported-version]
+values = version:int, current:int, old_tag:text
+text   = unsupported floppy format-version {version} (supported: {current}, and 2 and 1 as {old_tag})
+sde    = unsupported floppy format-version {version} (sde reads {current}, and 2 and 1 as {old_tag})
+
+[image.no-name]
+text   = missing 'disk-name'
+
+[image.empty-name]
+text   = empty 'disk-name'
+
+[image.bad-template]
+values = value:quoted
+text   = 'template' must be true or false, not {value}
+
+[image.bad-menu-sort]
+values = value:quoted
+text   = 'menu-sort' is not an integer: {value}
+
+[image.no-sides]
+text   = missing 'sides' mapping
+
+[image.no-side]
+values = side:text
+text   = side '{side}': missing
+
+[image.bad-encoding]
+values = side:text
+text   = side '{side}': expected 'encoding: addressed-hex'
+
+[image.no-bytes]
+values = side:text
+text   = side '{side}': missing 'bytes'
+
+[image.side]
+values = side:text
+text   = side '{side}'
+
+[image.unknown-key]
+values = key:text
+text   = unknown key '{key}'
+
+[image.not-a-scalar]
+values = key:text
+text   = '{key}' must be a scalar
+
+[image.not-a-mapping]
+values = key:text
+text   = '{key}' must be a mapping
+
+[image.tab]
+values = line:int
+text   = line {line}: tabs are not allowed for indentation
+
+[image.indentation]
+values = line:int
+text   = line {line}: unexpected indentation
+
+[image.no-key]
+values = line:int
+text   = line {line}: expected 'key: value'
+
+[image.no-space]
+values = line:int
+text   = line {line}: expected a space after ':'
+
+[image.duplicate-key]
+values = line:int, key:text
+text   = line {line}: duplicate key '{key}'
+
+[image.bad-quotes]
+values = line:int
+text   = line {line}: unterminated or malformed quoted value
+
+[image.hex-start]
+values = line:text
+text   = addressed-hex line must start with '$': '{line}'
+
+[image.hex-colon]
+values = line:text
+text   = addressed-hex line missing ':': '{line}'
+
+[image.hex-address]
+values = line:text
+text   = bad address in addressed-hex line: '{line}'
+
+[image.hex-empty]
+values = line:text
+text   = empty addressed-hex line: '{line}'
+
+[image.hex-run]
+values = line:text
+text   = bad run byte in addressed-hex line: '{line}'
+
+[image.hex-pair]
+values = text:text, line:text
+text   = '{text}' is not a hex byte pair in addressed-hex line: '{line}'
+
+[image.hex-none]
+text   = addressed-hex block has no lines
+
+[image.hex-gap]
+values = address:hex4
+text   = addressed-hex lines have a gap or overlap at/near ${address}
+
+[image.hex-run-length]
+values = address:hex4
+text   = addressed-hex run at ${address} has an invalid length
+
+[image.hex-overrun]
+values = address:hex4
+text   = addressed-hex line at ${address} overruns the block
+
+[image.hex-size]
+values = length:hex, expected:hex
+text   = addressed-hex block covers 0x{length} bytes but needs 0x{expected}
+
+[image.name-not-writable]
+values = name:quoted
+text   = disk name {name} cannot be written (empty, or contains '"' or a newline)
+
+[image.text-not-writable]
+values = key:message, value:quoted
+text   = {key} {value} cannot be written (a newline, or both quote characters)
+
+[image.side-size]
+values = side:text, length:int, expected:int
+text   = side {side} is {length} bytes, expected {expected}
+
+[image.description]
+text   = description
+
+[image.insert-notice]
+text   = insert notice
+
+[info.not-parsed]
+text   = does not parse
+
+[info.not-detokenized]
+text   = payload does not de-tokenize
+
+[info.not-decoded]
+text   = payload does not decode
+
+[info.noise]
+values = count:int
+text   = {count} bytes of 00 noise before the header
+
+[info.cut]
+values = length:int, left:int
+text   = truncated: the header records {length} payload bytes, only {left} follow it
+
+[info.trailing]
+values = count:int
+text   = {count} trailing bytes after the payload
+
+[info.header-cut]
+values = header:text
+text   = starts like a {header} header, but the header is cut short or has an unknown type byte
+
+[info.trailing-tape]
+values = count:int
+text   = {count} trailing bytes after the tape file
+
+[info.extension-ignored]
+values = extension:text, suggests:message, kind:message
+text   = .{extension} suggests {suggests}; content is {kind}, so it was ignored
+
+[kind.wav]
+text   = cassette WAV
+
+[kind.bare-basic]
+text   = BASIC program lines, no header
+
+[kind.listing]
+text   = BASIC listing
+
+[kind.basic-ce158]
+text   = tokenized BASIC, CE-158 header
+
+[kind.basic-pc1600]
+text   = tokenized BASIC, PC-1600 header
+
+[kind.machine-ce158]
+text   = machine code, CE-158 header
+
+[kind.machine-pc1600]
+text   = machine code, PC-1600 header
+
+[kind.reserve]
+text   = Reserve Area
+
+[kind.variables]
+text   = Variables
+
+[kind.basic-pc1403]
+text   = PC-1403 BASIC
+
+[kind.machine-pc1403]
+text   = PC-1403 machine code
+
+[kind.data-pc1403]
+text   = PC-1403 tape image, PRINT# data
+
+[kind.basic-pc1360]
+text   = PC-1360 BASIC
+
+[kind.machine-pc1360]
+text   = PC-1360 machine code
+
+[kind.text]
+text   = text
+
+[kind.unknown]
+text   = binary data, no header
+
+[kind.assembly]
+text   = assembly source
+
+[library.panic]
+text   = panic in sharpdx
+
+[link.none-set]
+values = computer:text, link:text, has:text, key:text
+text   = the {computer} has no {link} link (setting link), only {has}
+sde    = the {computer} has no {link} link (setting link), only {has}: `sde config set {key}.link {has}`
+
+[link.setting]
+values = setting:text
+text   = setting {setting}
+
+[link.no-socket]
+values = computer:text
+text   = emulator: Calc-U-1600 has no serial socket for the {computer}
+
+[link.unreachable]
+values = computer:text, tried:list message
+text   = the {computer} can't be reached: {tried~; }
+
+[link.given]
+text   = given
+sde    = --port
+
+[link.computer-given]
+text   = chosen
+sde    = -d
+
+[link.by-port]
+text   = port
+
+[link.only-one]
+text   = the only one plugged in
+
+[link.no-serial]
+text   = serial: no USB serial port is plugged in
+
+[link.not-plugged-in]
+values = port:text, setting:text
+text   = serial: {port} ({setting}) is not plugged in
+
+[link.not-plugged-in-others]
+values = port:text, setting:text, others:list text
+text   = serial: {port} ({setting}) is not plugged in; plugged in: {others}
+
+[link.no-emulator]
+values = socket:text
+text   = emulator: {socket} doesn't exist (is Calc-U-1600 running the PC-1600?)
+
+[link.no-emulator-ce158]
+values = socket:text
+text   = emulator: {socket} doesn't exist (is Calc-U-1600 running with its CE-158 powered?)
+
+[live.ended]
+text   = the tape signal ended before a file could be read
+
+[live.no-lock]
+values = seconds:dec0, tape:text
+text   = a signal for {seconds} s, but no {tape} tape (another computer?)
+sde    = a signal for {seconds} s, but no {tape} tape (another computer? give it with -d)
+
+[live.cut-off]
+values = seconds:dec1, problem:message, level:list message
+text   = the tape signal ended inside the file, after {seconds} s ({problem}){level}
+
+[live.no-file]
+values = seconds:dec1, tape:text, level:list message
+text   = {seconds} s of {tape} tape signal, but no file could be read from it{level}
+
+[live.level]
+values = level:dec0
+text   = ; leader level {level} dBFS
+
+[live.level-snr]
+values = level:dec0, snr:dec0
+text   = ; leader level {level} dBFS, {snr} dB above the noise
+
+[loadable.none-for]
+values = machine:text, cpu:text
+text   = no loadable file for machine {machine} with cpu {cpu}
+
+[loadable.machines-differ]
+values = machines:list text
+text   = the machines {machines} load different files
+
+[loadable.no-machine]
+text   = no machine: no loadable file
+
+[loadable.no-output]
+values = number:int
+text   = there is no output {number}
+
+[loadable.tape]
+text   = cannot write the PC-1403 tape
+
+[loadable.tape-name]
+values = name:text
+text   = the tape name is `{name}`: a PC-1403 tape name has at most 7 characters
+
+[loadable.file-name]
+values = name:text, limit:int
+text   = the file name is `{name}`: a CE-158 file name has at most {limit} characters
+
+[loadable.empty-ce158]
+text   = the output is empty: a CE-158 file needs at least one byte
+
+[loadable.empty-pc1600]
+text   = the output is empty: a PC-1600 file needs at least one byte
+
+[loadable.past-end-ce158]
+values = start:hex4, end:hex
+text   = the output runs from {start} to {end}, past FFFF: a CE-158 file has 16-bit addresses
+
+[loadable.past-end-pc1600]
+values = start:hex4, end:hex
+text   = the output runs from {start} to {end}, past FFFF: a PC-1600 file's addresses are 16 bits in a bank
+
+[loadable.ce158-name]
+values = name:text, character:text
+text   = cannot write the CE-158 header: name "{name}" has `{character}`, which is not printable ASCII
+
+[loadable.bank]
+values = bank:int
+text   = bank number {bank} does not fit the PC-1600 file's bank byte (0..255)
+
+[loadable.entry-bank]
+values = bank:int
+text   = the `.entry` bank {bank} does not fit the PC-1600 file's bank byte (0..255)
+
+[machine.empty]
+text   = no machine code to store
+
+[machine.past-end]
+values = length:int, start:hex4
+text   = {length} bytes from 0x{start} run past the end of the 16-bit address space
+
+[machine.start-range]
+values = start:hex
+text   = start address 0x{start} does not fit in 16 bits (the address space)
+
+[machine.no-start]
+text   = machine code needs a start address
+
+[machine.empty-payload]
+text   = machine-language payload is empty
+
+[machine.start-fits]
+values = start:hex, limit:message
+text   = start address 0x{start} does not fit in {limit}
+
+[machine.run-fits]
+values = run:hex, limit:message
+text   = run address 0x{run} does not fit in {limit}
+
+[machine.too-large]
+values = length:int, device:text
+text   = machine-language payload of {length} bytes is too large for a {device} header
+
+[machine.bits16]
+text   = 16 bits (PC-1500 address)
+
+[machine.bits24]
+text   = 24 bits (bank + 16-bit address)
+
+[name.empty]
+text   = empty name
+
+[name.too-long]
+values = limit:int
+text   = name longer than {limit} characters
+
+[name.extension-too-long]
+values = limit:int
+text   = extension longer than {limit} characters
+
+[name.pattern-too-long]
+text   = name too long
+
+[name.pattern-extension-too-long]
+text   = extension too long
+
+[name.character]
+values = character:text
+text   = character {character} is not allowed
+
+[number.size]
+values = length:int
+text   = BCD numeric value must be exactly 8 bytes, got {length}
+
+[number.range]
+values = exponent:int
+text   = numeric value out of range for PC-1500 storage (exponent {exponent}, must be -99..=99)
+
+[number.invalid]
+values = text:quoted
+text   = invalid decimal value: {text}
+
+[plan.would-write]
+values = bytes:int, path:path, what:message
+text   = Dry run: would write {bytes} bytes to {path} ({what})
+
+[plan.wrote]
+values = bytes:int, path:path
+text   = Wrote {bytes} bytes to {path}
+
+[plan.would-rename]
+values = from:path, to:path
+text   = Dry run: would rename {from} to {to}
+
+[plan.replacing]
+values = action:message
+text   = {action}, replacing the file there
+
+[port.using]
+values = port:text
+text   = Using port {port}
+
+[port.several]
+values = port:text, ports:list text
+text   = {port} matches several ports: {ports}
+sde    = --port {port} matches several ports: {ports}
+
+[port.setting-several]
+values = port:text, ports:list text
+text   = the setting port ({port}) matches several ports: {ports}
+
+[port.plugged-in]
+values = ports:list text
+text   = plugged in: {ports}
+
+[port.none-for]
+values = computer:text
+text   = no serial port for the {computer} is plugged in
+
+[port.none-for-get]
+text   = no USB serial port is plugged in
+sde    = no USB serial port is plugged in (get never listens on the audio input without -d)
+
+[port.name-one]
+values = count:int, ports:list text
+text   = {count} serial ports are plugged in ({ports}); name one
+sde    = {count} serial ports are plugged in ({ports}); name one: --port, or for good `sde config pick <computer>.port`
+
+[port.several-assigned]
+values = ports:list text
+text   = several assigned serial ports are plugged in ({ports}); name one
+sde    = several assigned serial ports are plugged in ({ports}); name one with --port
+
+[port.no-flow-control]
+text   = only a PC-1600 has flow control that can be turned off
+sde    = --no-flowcontrol only applies to --device pc1600
+
+[port.open]
+values = port:text, reason:text
+text   = could not open serial port {port}: {reason}
+
+[port.no-data]
+text   = serial write failed: port accepted no data
+
+[port.write]
+values = reason:text
+text   = serial write failed: {reason}
+
+[port.read]
+values = reason:text
+text   = serial read failed: {reason}
+
+[port.open-terminal]
+values = port:text, reason:text
+text   = could not open pty {port}: {reason}
+
+[port.write-terminal]
+values = reason:text
+text   = pty write failed: {reason}
+
+[port.read-terminal]
+values = reason:text
+text   = pty read failed: {reason}
+
+[port.list]
+values = reason:text
+text   = could not list serial ports: {reason}
+
+[port.no-cts]
+values = unsent:int
+text   = {unsent} bytes not sent: the PC-1600 never raised CTS. Check that it waits in LOAD "COM1:" with OUTSTAT "COM1:" set, and the RTS/CTS wires (crossed and inverted), or send without flow control
+sde    = {unsent} bytes not sent: the PC-1600 never raised CTS. Check that it waits in LOAD "COM1:" with OUTSTAT "COM1:" set, and the RTS/CTS wires (crossed and inverted), or retry with --no-flowcontrol
+
+[port.terminal]
+values = call:text, port:text, reason:text
+text   = {call} failed on pty {port}: {reason}
+
+[port.none]
+text   = no USB serial port is plugged in
+
+[port.not-assigned]
+values = count:int, ports:list text, computer:text, key:text
+text   = {count} serial ports are plugged in ({ports}), and none is assigned to the {computer}. Name one
+sde    = {count} serial ports are plugged in ({ports}), and none is assigned to the {computer}. Name one: --port, or for good `sde config pick {key}.port`
+
+[put.other-computer]
+values = device:text
+text   = file has a PC-1500/CE-158 header, but the computer is {device}
+sde    = file has a PC-1500/CE-158 header, but --device {device} is PC-1600 family
+
+[put.header]
+values = kind:text, offset:int
+text   = Header already present ({kind}, offset {offset})
+
+[put.no-header]
+values = content:message
+text   = No header present; detected content: {content}
+
+[put.header-decides]
+values = device:text, typed:text
+text   = file has a PC-1600 header; using {device} instead of {typed}
+sde    = file has a PC-1600 header; using --device {device} instead of {typed}
+
+[put.device]
+values = device:text
+text   = Using device {device}
+
+[put.sending-lines]
+values = lines:int
+text   = Sending {lines} lines as ASCII (no tokenization)
+
+[put.would-send-lines]
+values = lines:int, input:text, device:text
+text   = Dry run: would send {lines} ASCII lines to {input} (device={device}); nothing transmitted
+
+[put.sent-lines]
+values = lines:int, port:text, device:text
+text   = Sent {lines} ASCII lines to {port} ({device})
+
+[put.not-for-tape]
+text   = sending unchanged and flow control do not apply to a tape
+sde    = --no-flowcontrol and --raw do not apply to a tape
+
+[put.tokenized-reserve]
+text   = Tokenized Reserve Area input before sending
+
+[put.tokenized-variables]
+text   = Tokenized Variables input before sending
+
+[put.tokenized-basic]
+text   = Tokenized ASCII BASIC input before sending
+
+[put.converted-text]
+text   = Converted text to CP437 with CRLF line endings
+
+[put.unchanged]
+text   = Sending the bytes unchanged (no header)
+sde    = Sending raw bytes unmodified (no header, --raw)
+
+[put.adding-header]
+values = addresses:message
+text   = Adding MACHINE header: {addresses}
+
+[put.would-send]
+values = bytes:int, input:path, header:int, device:text
+text   = Dry run: would send {bytes} bytes to {input} (header_len={header}, device={device}); nothing transmitted
+
+[put.would-send-at]
+values = bytes:int, input:path, header:int, device:text, address:text
+text   = Dry run: would send {bytes} bytes to {input} (header_len={header}, device={device}), loaded at {address}; nothing transmitted
+
+[put.sent]
+values = bytes:int, port:text, device:text
+text   = Sent {bytes} bytes to {port} ({device})
+
+[put.sent-at]
+values = bytes:int, port:text, device:text, address:text
+text   = Sent {bytes} bytes to {port} ({device}), loaded at {address}
+
+[request.null]
+text   = request: NULL
+
+[request.not-utf8]
+text   = request: not UTF-8
+
+[request.not-json]
+values = reason:text
+text   = request: {reason}
+
+[request.dir-or-file]
+text   = request: give either `dir` or `file`
+
+[request.unknown-device]
+values = device:text
+text   = request: unknown device `{device}`
+
+[request.unknown-format]
+values = format:text
+text   = request: unknown format `{format}`
+
+[request.unknown-eol]
+values = eol:text
+text   = request: unknown eol `{eol}`
+
+[request.leader]
+values = problem:message
+text   = request: leader {problem}
+
+[request.no-plan]
+text   = plan: NULL
+
+[reserve.payload-size]
+values = expected:int, length:int
+text   = Reserve Area payload must be exactly {expected} bytes, got {length}
+
+[reserve.unknown-key]
+values = code:hex2, offset:int
+text   = Reserve Area pool: unrecognized key code 0x{code} at payload offset {offset}
+
+[reserve.no-terminator]
+values = size:int
+text   = Reserve Area pool: missing terminator within {size}-byte pool region
+
+[reserve.pool-full]
+values = size:int, needed:int
+text   = Reserve Area key content overflows the {size}-byte pool (need {needed}, have {size}); shorten a key's content
+
+[reserve.bad-layer]
+values = line:text
+text   = Reserve Area ASCII: bad layer header: {line}
+
+[reserve.layer-range]
+values = line:text
+text   = Reserve Area ASCII: layer number out of range: {line}
+
+[reserve.no-layer]
+values = line:text
+text   = Reserve Area ASCII: line outside any [layer N] section: {line}
+
+[reserve.bad-key]
+values = line:text
+text   = Reserve Area ASCII: malformed key line: {line}
+
+[reserve.bad-key-number]
+values = line:text
+text   = Reserve Area ASCII: bad key number: {line}
+
+[reserve.key-range]
+values = line:text
+text   = Reserve Area ASCII: key number out of range: {line}
+
+[reserve.unknown-line]
+values = line:text
+text   = Reserve Area ASCII: unrecognized line: {line}
+
+[route.serial]
+values = port:text
+text   = serial {port}
+
+[route.emulator]
+values = socket:text
+text   = emulator {socket}
+
+[route.tape]
+values = name:text
+text   = tape via "{name}"
+
+[route.tape-default]
+text   = tape via "system default"
+
+[route.no-port]
+text   = serial (no port)
+
+[route.no-emulator]
+text   = emulator (no socket)
+
+[route.no-audio]
+text   = tape via "(not connected)"
+
+[route.handshake]
+values = route:message
+text   = {route} (RTS/CTS)
+
+[run.cancelled]
+text   = cancelled
+
+[setting.alias]
+values = key:text, meant:text, name:text, computer:text
+text   = {key}: did you mean {meant}? {name} is only another name for {computer}
+
+[setting.unknown]
+values = key:quoted
+text   = unknown setting {key}
+sde    = unknown setting {key} (`sde config list` shows them all)
+
+[setting.no-link]
+values = key:text, computer:text, link:text, has:text
+text   = {key}: the {computer} has no {link} link, only {has}
+
+[setting.twice]
+values = key:text, word:text
+text   = {key}: {word} is listed twice
+
+[setting.give-one]
+values = key:text, words:list text
+text   = {key}: give at least one of {words}
+
+[setting.no-value]
+values = key:text
+text   = {key}: give a value
+sde    = {key}: give a value (`sde config unset {key}` removes it)
+
+[setting.set-form]
+values = setting:quoted
+text   = setting {setting}: write it as key=value
+sde    = --set {setting}: write it as key=value
+
+[setting.set]
+values = setting:text
+text   = setting {setting}
+sde    = --set {setting}
+
+[setting.not-bool]
+values = key:text, value:quoted
+text   = {key}: {value} is not true or false
+
+[setting.not-one-of]
+values = key:text, value:quoted, words:list text
+text   = {key}: {value} is not one of {words}
+
+[setting.not-a-list]
+values = key:text, value:quoted, words:list text
+text   = {key}: {value} is not a list of {words}
+
+[setting.not-a-leader]
+values = key:text, value:quoted
+text   = {key}: {value} is not seconds (at most 600), default or rom
+
+[setting.not-a-rate]
+values = key:text, value:quoted
+text   = {key}: {value} is not a sample rate from 16000 to 192000
+
+[setting.yes-ignored]
+values = key:text, value:text
+text   = {key} = {value}: not true or false; ignored
+sde    = {key} = {value}: not true or false; ignored (`sde config unset {key}` removes it)
+
+[setting.yes]
+values = key:text, new:text, value:text
+text   = {key} is now {new} (the reverse): read as {new} = {value}
+sde    = {key} is now {new} (the reverse): read as {new} = {value}; `sde config set {new} {value}` and `sde config unset {key}` update the file
+
+[setting.clean]
+values = key:text
+text   = {key} is gone: a tape is always freshly encoded; ignored
+sde    = {key} is gone: put always plays a freshly encoded tape; ignored (`sde config unset {key}` removes it)
+
+[setting.ignored]
+values = problem:message, key:text
+text   = {problem}; ignored ({key})
+sde    = {problem}; ignored (`sde config unset {key}` removes it)
+
+[system.error]
+values = reason:text
+text   = {reason}
+
+[tape.no-run-address]
+text   = a CSAVE M tape file has no run address (it saves only the start address and length)
+
+[tape.name-length]
+values = what:message, name:quoted
+text   = {what} {name} is longer than 7 characters
+
+[tape.name-character]
+values = what:message, name:quoted, code:hex4, character:text
+text   = {what} {name}: U+{code} '{character}' is not in the PC-1403 character set
+
+[tape.not-pc1403]
+text   = not a PC-1403 tape image
+
+[tape.variables-length]
+values = length:int
+text   = fixed variables are 8 bytes each, not {length} bytes in all
+
+[tape.label-length]
+values = length:int, left:int
+text   = the label promises {length} data bytes, the block has {left}
+
+[tape.password-type]
+text   = a password needs the BASIC-with-password type (71)
+
+[tape.no-password]
+text   = type 71 needs a password
+
+[tape.data-builder]
+text   = a data file (74) is written with build_data
+
+[tape.machine-length]
+values = length:int
+text   = machine code of {length} bytes does not fit a tape header (1–65536)
+
+[tape.header-length]
+values = length:int, left:int
+text   = the header's length {length} is not the payload's {left}
+
+[tape.damaged]
+text   = damaged PC-1403 tape image
+
+[tape.checksum]
+values = what:message, offset:int
+text   = {what} checksum does not match (offset {offset})
+
+[tape.cut]
+text   = the tape image ends before the file's end mark
+
+[tape.bad-lines]
+values = offset:int
+text   = the BASIC body is not a sequence of lines (offset {offset})
+
+[tape.unsupported]
+text   = unsupported
+
+[tape.no-signal]
+text   = no PC-1500 (CE-150), PC-1600 (CE-1600P) or PC-1403 tape signal found in the WAV file
+
+[tape.corrupt]
+text   = tape could not be decoded safely
+
+[tape.issue-named]
+values = kind:message, name:text, problem:message, seconds:dec2
+text   = {kind} "{name}": {problem} (at {seconds} s)
+
+[tape.issue-kind]
+values = kind:message, problem:message, seconds:dec2
+text   = {kind}: {problem} (at {seconds} s)
+
+[tape.issue]
+values = problem:message, seconds:dec2
+text   = {problem} (at {seconds} s)
+
+[tape.image]
+values = tape:text
+text   = {tape} tape image
+
+[tape.not-an-image]
+text   = not a tape image
+
+[tape.empty-image]
+text   = no file in it
+
+[tape.not-converted]
+values = kind:message, tape:text
+text   = {kind} on a {tape} tape can't be converted yet
+
+[tape.no-header]
+text   = the input has no CE-158 / PC-1600 header to put on tape
+
+[tape.variables]
+text   = variables can't be saved to tape
+
+[tape.too-long]
+values = length:int
+text   = {length} bytes is too long for a tape file
+
+[tape.too-long-for]
+values = length:int, computer:text
+text   = {length} bytes is too long for a {computer} tape
+
+[tape.writing]
+values = kind:message
+text   = writing a {kind} to tape
+
+[tape.empty-file]
+text   = an empty file can't be written to a PC-1500 tape
+
+[tape.header-checksum]
+text   = header checksum error
+
+[tape.data-checksum]
+text   = data checksum error
+
+[tape.block-checksum]
+values = start:int, end:int
+text   = checksum error in bytes {start}..{end}
+
+[tape.ends-in-header]
+text   = tape ends inside the header
+
+[tape.ends-before-data]
+text   = tape ends before the data
+
+[tape.ends-after]
+values = count:int, length:int
+text   = tape ends after {count} of {length} bytes
+
+[tape.data-breaks-off]
+values = count:int, length:int
+text   = data breaks off after {count} of {length} bytes
+
+[tape.unknown-type]
+values = code:hex2
+text   = unknown file type {code}
+
+[tape.kind-unsupported]
+values = kind:message
+text   = {kind} files are not supported
+
+[tape.also-unsupported]
+values = problem:message
+text   = {problem} (this file type is not supported)
+
+[tape.no-end-mark]
+text   = BASIC program without its FF end mark
+
+[tape.rate-and-leader-only-wav]
+text   = sample rate and leader only apply to a WAV file
+sde    = --sample-rate and --leader only apply with -f wav
+
+[tape.no-start-address]
+text   = a start address does not apply to a cassette WAV (its files carry their addresses)
+sde    = --start-address does not apply to a cassette WAV (its files carry their addresses)
+
+[tape.options-only-wav]
+text   = name, sample rate and leader only apply to a WAV file
+sde    = --name, --sample-rate and --leader only apply with -f wav
+
+[tape.bad-leader]
+values = value:quoted
+text   = {value}: give seconds (e.g. 5 or 0.5, at most 600), `default` or `rom`
+
+[tape.image-read]
+values = path:path, tape:text, files:int
+text   = {path}: {tape} tape image, {files} file(s)
+
+[tape.recording]
+values = path:path, rate:int, bits:int, seconds:dec1, files:int
+text   = {path}: {rate} Hz {bits}-bit, {seconds} s, {files} file(s) decoded
+
+[tape.no-file]
+values = path:path, name:quoted, names:list text
+text   = {path}: no file {name} on the tape (it holds: {names})
+
+[tape.pick-one]
+values = input:text, files:int, path:path, names:list text
+text   = {input} holds {files} files; pick one with {path}:NAME ({names})
+
+[tape.using]
+values = input:text, file:message, header:text
+text   = {input}: using {file} as a {header} image
+
+[tape.has-header]
+values = input:text
+text   = {input} already has a CE-140F header: leave out the start address
+sde    = {input} already has a CE-140F header: leave out --start-address
+
+[tape.not-for-tape]
+values = input:text, content:message
+text   = {input}: {content} can't be put on tape
+
+[tape.no-variables]
+values = input:text
+text   = {input}: variables can't be put on tape
+
+[tape.other-header]
+values = input:text, header:text, computer:text
+text   = {input} has a {header} header: it is not a {computer} file
+
+[tape.not-for-computer]
+values = input:text, content:message, computer:text
+text   = {input}: {content} can't be put on a {computer} tape (machine code needs a start address)
+sde    = {input}: {content} can't be put on a {computer} tape (machine code needs --start-address)
+
+[tape.encoding]
+values = file:message, tape:text
+text   = Encoding {file} as a {tape} tape
+
+[tape.would-write]
+values = files:list message, path:path, tape:text, seconds:dec1
+text   = Dry run: would write {files} to {path} ({tape} tape, {seconds} s)
+
+[tape.made]
+values = files:list message, path:path, tape:text, seconds:dec1, rate:int
+text   = {files} -> {path} ({tape} tape, {seconds} s, {rate} Hz)
+
+[tape.nothing-converted]
+values = source:message
+text   = {source}: nothing on the tape could be converted
+
+[tape.converted]
+values = file:message, path:path, what:message, bytes:int
+text   = {file} -> {path} ({what}, {bytes} bytes)
+
+[tape.skipping]
+values = file:message, problem:message
+text   = skipping {file}: {problem}
+
+[tape.writing-image]
+values = file:message, tape:text
+text   = Writing {file} as a {tape} tape image
+
+[tape.run-address-nowhere]
+values = computer:text
+text   = a run address doesn't fit a {computer} tape, and the {computer} has no other file: CALL starts the program there
+sde    = --run-address doesn't fit a {computer} tape, and the {computer} has no other file: CALL starts the program there
+
+[tape.run-address-no-place]
+values = computer:text, key:text
+text   = a run address doesn't fit a {computer} tape: convert the program to a file with a CE-140F header first
+sde    = --run-address doesn't fit a {computer} tape: add the header with sde convert -d {key} first
+
+[tape.playing]
+values = files:list message, tape:text, seconds:dec1, output:text
+text   = Playing {files}: {tape} tape, {seconds} s, on {output}.
+
+[tape.waiting]
+values = input:text, computer:text
+text   = Waiting for the tape on "{input}" ({computer}) …
+
+[tape.listening]
+values = rate:int, tape:text
+text   = Recording at {rate} Hz, listening for a {tape} tape
+
+[tape.stopped]
+text   = recording stopped before a file was received
+
+[tape.no-name]
+text   = (no name)
+
+[tape.name]
+values = name:text
+text   = "{name}"
+
+[tape.the-tape]
+text   = the tape
+
+[tape.about]
+values = file:message, about:message
+text   = {file}: {about}
+
+[tape.data-file]
+values = name:message, blocks:int
+text   = {name} (PRINT# data, {blocks} {blocks|block|blocks})
+
+[tape.file]
+values = name:message, kind:message, bytes:int
+text   = {name} ({kind}, {bytes} bytes)
+
+[tape.machine-file]
+values = name:message, kind:message, bytes:int, address:text
+text   = {name} ({kind}, {bytes} bytes, at {address})
+
+[tape.none-safe]
+text   = no file could be decoded safely
+
+[tape.found]
+values = file:message, time:dec1, tape:text, speed:text
+text   = {file} at {time} s, {tape}, speed {speed} %
+
+[tape.would-play]
+values = files:list message, tape:text, seconds:dec1, output:message
+text   = Dry run: would play {files} ({tape} tape, {seconds} s) through {output}; nothing played
+
+[tape.played]
+values = files:list message
+text   = Played {files}
+
+[tape.received]
+values = file:message, seconds:dec1
+text   = Received {file} ({seconds} s of tape)
+
+[tape.lock]
+values = time:dec1, level:dec0, speed:text
+text   = Tape found at {time} s: level {level} dBFS, speed {speed} %
+
+[tape.lock-snr]
+values = time:dec1, level:dec0, snr:dec0, speed:text
+text   = Tape found at {time} s: level {level} dBFS, {snr} dB above the noise, speed {speed} %
+
+[tape.clips]
+text   = the tape signal clips (reaches full scale): turn the input volume down
+
+[tape.quiet]
+values = level:dec0
+text   = the tape signal is very quiet ({level} dBFS): set the input volume to maximum (Audio MIDI Setup on macOS), and check that the MIC plug is in the input
+
+[tape.noisy]
+values = snr:dec0
+text   = the tape signal is only {snr} dB above the noise: check the cable, and set the input volume higher
+
+[tape.no-such-file]
+values = index:int, files:int
+text   = file {index} requested, the tape has {files}
+
+[tape-kind.basic]
+text   = BASIC program
+
+[tape-kind.machine]
+text   = machine code
+
+[tape-kind.reserve]
+text   = reserve area
+
+[tape-kind.def-keys]
+text   = DEF key file
+
+[tape-kind.data]
+text   = data file
+
+[tape-kind.ascii]
+text   = ASCII program
+
+[text.not-utf8]
+values = offset:int
+text   = text input is not valid UTF-8 (byte offset {offset})
+
+[text.no-equivalent]
+values = line:int, column:int, code:hex4, character:text
+text   = line {line}, column {column}: U+{code} '{character}' has no equivalent in the Sharp character set
+
+[transfer.text-only-pc1600]
+text   = plain text transfer is only supported for the PC-1600 family
+sde    = plain text transfer is only supported for the PC-1600 family (use --raw to send the file unmodified)
+
+[transfer.no-start-address]
+text   = headerless machine-language input needs a start address
+sde    = headerless machine-language input needs --start-address (or --raw to send it completely unmodified)
+
+[transfer.only-pc1500]
+values = content:message
+text   = {content} files are PC-1500 only
+
+[variables.no-separator]
+values = offset:int
+text   = Variables payload: expected record separator at offset {offset}
+
+[variables.record-cut]
+values = offset:int
+text   = Variables payload: truncated record prefix at offset {offset}
+
+[variables.record-length]
+values = offset:int, length:int
+text   = Variables payload: record at offset {offset} declares an impossible length {length}
+
+[variables.record-short]
+values = offset:int, length:int, left:int
+text   = Variables payload: record at offset {offset} declares {length} bytes but only {left} remain
+
+[variables.number-length]
+values = offset:int, length:int, expected:int
+text   = Variables payload: numeric scalar at offset {offset} has data length {length}, expected {expected}
+
+[variables.string-length]
+values = offset:int, length:int, expected:int
+text   = Variables payload: string scalar at offset {offset} has data length {length}, expected {expected}
+
+[variables.number-array-length]
+values = offset:int, length:int, expected:int
+text   = Variables payload: numeric array at offset {offset} has data length {length}, expected {expected}
+
+[variables.string-array-length]
+values = offset:int, length:int, expected:int
+text   = Variables payload: string array at offset {offset} has data length {length}, expected {expected}
+
+[variables.element-too-long]
+values = length:int
+text   = Variables string array element length {length} exceeds 255
+
+[variables.empty-array]
+text   = Variables array must have at least one element
+
+[variables.too-many-elements]
+values = count:int
+text   = array too large to encode: {count} elements exceeds the format's 256-element limit
+
+[variables.array-too-long]
+values = length:int
+text   = array too large to encode: {length} data bytes exceeds the format's 8-bit record-length limit
+
+[variables.bad-escape]
+text   = Variables ASCII: bad \x escape
+
+[variables.bad-escape-code]
+values = code:text
+text   = Variables ASCII: bad \x escape: {code}
+
+[variables.unknown-escape]
+values = offset:int
+text   = Variables ASCII: unknown escape sequence at byte {offset}
+
+[variables.bad-count]
+values = line:text
+text   = Variables ASCII: bad Count line: {line}
+
+[variables.bad-string-array]
+values = line:text
+text   = Variables ASCII: malformed string array header: {line}
+
+[variables.bad-dimension]
+values = line:text
+text   = Variables ASCII: bad dimension in: {line}
+
+[variables.bad-element-length]
+values = line:text
+text   = Variables ASCII: bad element length in: {line}
+
+[variables.bad-number-array]
+values = line:text
+text   = Variables ASCII: malformed numeric array header: {line}
+
+[variables.count-differs]
+values = declared:int, found:int
+text   = Variables ASCII: declared Count {declared} does not match {found} parsed value(s)
+
+[variables.array-cut]
+text   = Variables ASCII: unexpected end of input while reading an array
+
+[variables.unterminated-string]
+values = line:text
+text   = Variables ASCII: unterminated quoted string: {line}
+
+[wav.not-wav]
+text   = not a WAV file
+
+[wav.no-signature]
+text   = no RIFF/WAVE signature
+
+[wav.no-chunk]
+values = chunk:text
+text   = no {chunk} chunk
+
+[wav.encoding]
+values = tag:hex4, bits:int
+text   = WAV encoding 0x{tag} with {bits} bits per sample (use PCM or float)
+
+[wav.channels]
+values = channels:int, rate:int, least:int
+text   = {channels} channel(s) at {rate} Hz (need at least {least} Hz)
+
+[wav.rate-too-low]
+values = rate:int, least:int
+text   = sample rate {rate} Hz (a tape needs at least {least} Hz to load reliably)
+
+[wav.rate]
+values = rate:int
+text   = sample rate {rate} Hz
+
+[wav.leader]
+values = seconds:dec
+text   = leader length {seconds} s

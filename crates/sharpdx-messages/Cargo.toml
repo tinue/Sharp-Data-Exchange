@@ -1,0 +1,12 @@
+[package]
+name = "sharpdx-messages"
+version.workspace = true
+edition.workspace = true
+description = "The wording of what sharpdx and sharpdx-io report as codes, from messages/messages.txt"
+authors.workspace = true
+readme = "../../README.md"
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sharpdx.workspace = true

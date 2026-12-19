@@ -1,3 +1,4 @@
+use crate::{msg, Code};
 use super::*;
 
 fn cfg(text: &str) -> Config {
@@ -122,7 +123,7 @@ fn a_header_is_certain() {
     let c = cfg("");
     let k = kind_of(None, &ml, &c);
     let e = decide_device(&k, &ml, Some(Device::Pc1600), &[], &COMPUTERS, &[], &c).unwrap_err();
-    assert!(e.to_string().contains("-d says PC-1600"), "{e}");
+    assert_eq!(e.code(), Code::DeviceMismatch);
 }
 
 #[test]
@@ -134,18 +135,18 @@ fn keywords_rule_out() {
     )
     .unwrap();
     assert_eq!(d.device, Device::Pc1600);
-    assert_eq!(d.describe(), "PC-1600 (keywords: PSET, LLINE, TIME$)");
+    assert_eq!(d.how, How::Clues(vec![msg::clue_keywords(["PSET", "LLINE", "TIME$"])]));
     // PSET alone: the PC-1600 and the PC-1360 have it.
     let d = device("x.bas", b"10 PSET (1,2)\n", "").unwrap();
     assert_eq!((d.device, d.how), (Device::Pc1600, How::Setting));
     let d = device("circle.bas", b"10 CIRCLE (5,5),3\n", "").unwrap();
-    assert_eq!(d.describe(), "PC-1360 (keywords: CIRCLE)");
+    assert_eq!(d.term(), msg::device_clues("PC-1360", [msg::clue_keywords(["CIRCLE"])]));
     // DECI: the PC-1403, the PC-1401 and the PC-1421 have it; the setting prefers the PC-1403.
     let d = device("charset.bas", b"10 DECI\n20 PRINT \"HELLO\"\n", "").unwrap();
     assert_eq!((d.device, d.how), (Device::Pc1403, How::Setting));
     // A financial word leaves the PC-1421.
     let d = device("loan.bas", b"10 n=12:i=0.5:PV=1000:PRINT PMT\n", "").unwrap();
-    assert_eq!(d.describe(), "PC-1421 (keywords: PMT)");
+    assert_eq!(d.term(), msg::device_clues("PC-1421", [msg::clue_keywords(["PMT"])]));
     // Two letters are no evidence: PV is a variable on the PC-1500.
     let d = device("x.bas", b"10 PV=1:PRINT PV\n", "").unwrap();
     assert_eq!((d.device, d.how), (Device::Pc1500, How::Setting));
@@ -173,8 +174,8 @@ fn keywords_rule_out() {
 fn only_common_keywords_the_setting_decides() {
     let hello = b"10 PRINT \"HELLO\"\n20 GOTO 10\n";
     assert_eq!(
-        device("hello.bas", hello, "").unwrap().describe(),
-        "PC-1500 (setting device)"
+        device("hello.bas", hello, "").unwrap().term(),
+        msg::device_setting("PC-1500")
     );
     assert_eq!(
         device("hello.bas", hello, "device = pc1600\n")
@@ -183,17 +184,13 @@ fn only_common_keywords_the_setting_decides() {
         Device::Pc1600
     );
     let e = device("hello.bas", b"10 CLS\n", "device = pc1403\n").unwrap_err();
-    assert!(
-        e.to_string()
-            .contains("several pocket computers fit (pc1500, pc1600, pc1360)"),
-        "{e}"
-    );
+    assert_eq!(e, msg::device_several(["pc1500", "pc1600", "pc1360"], ["pc1403"]).into());
 }
 
 #[test]
 fn characters_rule_out() {
     let d = device("x.bas", "10 PRINT \"♥\"\n20 END\n".as_bytes(), "").unwrap();
-    assert_eq!(d.describe(), "PC-1403 (characters: ♥)");
+    assert_eq!(d.term(), msg::device_clues("PC-1403", [msg::clue_characters("♥")]));
     // √ leaves the PC-1403 and the PC-1360: the setting decides.
     let d = device("x.bas", "10 PRINT \"√2\"\n20 END\n".as_bytes(), "").unwrap();
     assert_eq!((d.device, d.how), (Device::Pc1403, How::Setting));
@@ -213,10 +210,11 @@ fn characters_rule_out() {
 #[test]
 fn contradicting_clues_stop() {
     let e = device("x.bas", "10 PSET (1,2)\n20 PRINT \"♥\"\n".as_bytes(), "").unwrap_err();
-    assert!(e.to_string().contains("no pocket computer fits"), "{e}");
+    assert_eq!(e.code(), Code::DeviceNoneFits);
     // PSET and √ together: only the PC-1360 has both.
     let d = device("x.bas", "10 PSET (1,2)\n20 PRINT \"√\"\n".as_bytes(), "").unwrap();
-    assert_eq!(d.describe(), "PC-1360 (keywords: PSET; characters: √)");
+    let clues = [msg::clue_keywords(["PSET"]), msg::clue_characters("√")];
+    assert_eq!(d.term(), msg::device_clues("PC-1360", clues));
 }
 
 #[test]
@@ -228,8 +226,8 @@ fn structure_of_bare_lines() {
         "PC-1403 one-byte tokens are not PC-1500 tokens"
     );
     assert_eq!(
-        device("CHRONO.img", &img, "").unwrap().describe(),
-        "PC-1403 (structure)"
+        device("CHRONO.img", &img, "").unwrap().term(),
+        msg::device_clues("PC-1403", [msg::clue_structure()])
     );
     // PC-1500 program lines: the payload of a CE-158 BASIC file.
     let bas = fixture("depreciation-tokenized-ce158header.bin");
@@ -251,9 +249,9 @@ fn outside_clues_and_allowed_targets() {
     let k = kind_of(None, hello, &c);
     let port = Clue {
         detector: "ports",
-        label: "port".into(),
+        label: msg::clue_structure(),
         keeps: vec![Device::Pc1600, Device::Pc1403],
-        why: "".into(),
+        why: msg::clue_token_format(),
     };
     let d = decide_device(
         &k,
@@ -300,9 +298,9 @@ fn a_ports_clue_that_rules_out_everything_is_not_used() {
     let k = kind_of(None, globe, &c);
     let port = Clue {
         detector: "ports",
-        label: "port".into(),
+        label: msg::clue_structure(),
         keeps: vec![Device::Pc1403],
-        why: "none".into(),
+        why: msg::clue_token_format(),
     };
     let d = decide_device(&k, globe, None, &[], &COMPUTERS, &[port], &c).unwrap();
     assert_eq!(d.device, Device::Pc1600);

@@ -26,11 +26,12 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
 use sharpdx_io::disk_cmd::{self, StoreInput};
 use sharpdx_io::link;
+use sde::text;
 use sde::terminal::{directory_text, Terminal};
 use sde::verbosity::{self, VerbosityFlag};
 use sharpdx_io::{convert, get, put};
 use sharpdx_io::settings::{first_computer, Output, Settings, TapeRequest};
-use sharpdx_io::{Event, Monitor};
+use sharpdx_io::Monitor;
 use sharpdx_io::wav_cmd;
 use sharpdx::config::Config;
 use sharpdx::decide;
@@ -475,7 +476,7 @@ struct TapeArgs {
     sample_rate: Option<u32>,
     /// `-f wav`: lead-in tone before each file, in seconds; `default` (about 2 s on the
     /// PC-1500, 3 s on the PC-1600) or `rom` (the original length, about 8 s / 3.3 s).
-    #[arg(long, value_name = "SECONDS|rom", value_parser = wav_cmd::parse_leader)]
+    #[arg(long, value_name = "SECONDS|rom", value_parser = parse_leader)]
     leader: Option<Leader>,
 }
 
@@ -522,9 +523,13 @@ fn parse_hex_u32(s: &str) -> Result<u32, String> {
     u32::from_str_radix(digits, 16).map_err(|e| format!("invalid hex value {s:?}: {e}"))
 }
 
+fn parse_leader(s: &str) -> Result<sharpdx::wav::Leader, String> {
+    wav_cmd::parse_leader(s).map_err(|e| text::message(e.message()))
+}
+
 fn main() {
     if let Err(e) = run() {
-        eprintln!("error: {e:#}");
+        eprintln!("error: {}", text::error(&e));
         std::process::exit(1);
     }
 }
@@ -624,7 +629,7 @@ fn run() -> Result<()> {
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     let config = Config::load_with(&cli.set)?;
     for p in config.problems() {
-        eprintln!("WARNING: ~/.sderc: {p}");
+        eprintln!("WARNING: ~/.sderc: {}", text::message(p));
     }
     match cli.command {
         Command::Convert(a) => run_convert_command(a, &config),
@@ -636,13 +641,13 @@ fn run() -> Result<()> {
             println!("{}", info.summary);
             let width = info.details.iter().map(|(k, _)| k.len()).max().unwrap_or(0) + 1;
             for (key, value) in &info.details {
-                println!("  {:<width$} {value}", format!("{key}:"), width = width);
+                println!("  {:<width$} {}", format!("{key}:"), text::value(value), width = width);
             }
             for w in &info.warnings {
-                println!("  warning: {w}");
+                println!("  warning: {}", text::message(w));
             }
             for line in &info.evidence {
-                term.event(Event::Note(line.clone()));
+                term.note(&text::value(line));
             }
             Ok(())
         }
@@ -668,14 +673,14 @@ fn run() -> Result<()> {
             let mut term = Terminal::new(verbosity.resolve(&config));
             println!(
                 "{}",
-                disk_cmd::run_del(
+                text::lines(&disk_cmd::run_del(
                     &targets,
                     force,
                     dry_run,
                     &mut term,
                     device.map(Device::from),
                     &config
-                )?
+                )?)
             );
             Ok(())
         }
@@ -728,7 +733,7 @@ fn run_get_command(mut a: GetArgs, config: &Config) -> Result<()> {
     }
     let term = &mut Terminal::new(a.verbosity.resolve(config));
     let plan = get::plan(request, config, &link::RealProbe::default(), term)?;
-    println!("{}", plan.run(term)?);
+    println!("{}", text::lines(&plan.run(term)?));
     Ok(())
 }
 
@@ -760,7 +765,8 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
         hints: a.hints.given(),
     };
     let term = &mut Terminal::new(a.verbosity.resolve(config));
-    put::plan(request, config, &link::RealProbe::default(), term)?.run(term)
+    put::plan(request, config, &link::RealProbe::default(), term)?.run(term)?;
+    Ok(())
 }
 
 /// `sde convert <input>... [<file or location>]`: every input to the location.
@@ -835,7 +841,7 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
         raw: c.args.raw,
     };
     for input in &inputs {
-        let msg = match input {
+        let report = match input {
             StoreInput::Disk(f) => {
                 if matches!(c.args.format, Some(FormatArg::Img | FormatArg::Tap)) {
                     bail!("-f img and -f tap don't apply to a file off a floppy side or a host drive");
@@ -853,7 +859,7 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
             }
             StoreInput::Host(path) => convert::plan(path, &dest, &request, config, term)?.run_or_say(dry_run, term)?,
         };
-        println!("{msg}");
+        println!("{}", text::lines(&report));
     }
     Ok(())
 }
@@ -884,7 +890,7 @@ fn convert_onto_drive(
         raw: c.args.raw,
     };
     let plan = disk_cmd::plan_store(inputs, arg, addr, &opts, config, mon)?;
-    println!("{}", plan.run(c.args.force, c.args.dry_run)?);
+    println!("{}", text::lines(&plan.run(c.args.force, c.args.dry_run)?));
     Ok(())
 }
 

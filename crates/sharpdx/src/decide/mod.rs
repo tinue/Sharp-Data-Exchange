@@ -10,10 +10,11 @@
 //! tape image, a tape signal), clues (extension, keywords, characters, line structure,
 //! connected ports), the settings, the built-in defaults.
 
+use crate::bail;
+use crate::message::{Message, msg, Result};
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
-use anyhow::{bail, Result};
 
 use crate::config::Config;
 use crate::detect::{self, Content};
@@ -153,17 +154,18 @@ impl ExtKind {
         })
     }
 
-    pub fn describe(self) -> &'static str {
+    /// What it names, as a message.
+    pub fn term(self) -> Message {
         match self {
-            ExtKind::Basic => "BASIC",
-            ExtKind::BasicTokenized => "tokenized BASIC",
-            ExtKind::Machine => "machine code",
-            ExtKind::TapeImage => "a PC-1403 tape image",
-            ExtKind::BareBasic => "bare BASIC lines",
-            ExtKind::Wav => "a cassette recording",
-            ExtKind::Reserve => "a Reserve Area",
-            ExtKind::Variables => "Variables",
-            ExtKind::Text => "text",
+            ExtKind::Basic => msg::extension_basic(),
+            ExtKind::BasicTokenized => msg::extension_basic_tokenized(),
+            ExtKind::Machine => msg::extension_machine(),
+            ExtKind::TapeImage => msg::extension_tape_image(),
+            ExtKind::BareBasic => msg::extension_bare_basic(),
+            ExtKind::Wav => msg::extension_wav(),
+            ExtKind::Reserve => msg::extension_reserve(),
+            ExtKind::Variables => msg::extension_variables(),
+            ExtKind::Text => msg::extension_text(),
         }
     }
 }
@@ -217,30 +219,29 @@ pub struct Kind {
 
 impl Kind {
     /// For the decision line: `BASIC listing`, `machine code, CE-158 header`, …
-    pub fn describe(&self) -> String {
+    pub fn term(&self) -> Message {
         if self.wav {
-            return "cassette WAV".into();
+            return msg::kind_wav();
         }
         if self.bare_basic {
-            return "BASIC program lines, no header".into();
+            return msg::kind_bare_basic();
         }
         match self.content {
-            Content::AsciiBasic => "BASIC listing",
-            Content::Ce158Basic => "tokenized BASIC, CE-158 header",
-            Content::Pc1600Basic => "tokenized BASIC, PC-1600 header",
-            Content::Ce158Machine => "machine code, CE-158 header",
-            Content::Pc1600Machine => "machine code, PC-1600 header",
-            Content::Ce158Reserve => "Reserve Area",
-            Content::Ce158Variables => "Variables",
-            Content::Pc1403Basic => "PC-1403 BASIC",
-            Content::Pc1403Machine => "PC-1403 machine code",
-            Content::Pc1403Data => "PC-1403 tape image, PRINT# data",
-            Content::Pc1360Basic => "PC-1360 BASIC",
-            Content::Pc1360Machine => "PC-1360 machine code",
-            Content::Text => "text",
-            Content::Unknown => "binary data, no header",
+            Content::AsciiBasic => msg::kind_listing(),
+            Content::Ce158Basic => msg::kind_basic_ce158(),
+            Content::Pc1600Basic => msg::kind_basic_pc1600(),
+            Content::Ce158Machine => msg::kind_machine_ce158(),
+            Content::Pc1600Machine => msg::kind_machine_pc1600(),
+            Content::Ce158Reserve => msg::kind_reserve(),
+            Content::Ce158Variables => msg::kind_variables(),
+            Content::Pc1403Basic => msg::kind_basic_pc1403(),
+            Content::Pc1403Machine => msg::kind_machine_pc1403(),
+            Content::Pc1403Data => msg::kind_data_pc1403(),
+            Content::Pc1360Basic => msg::kind_basic_pc1360(),
+            Content::Pc1360Machine => msg::kind_machine_pc1360(),
+            Content::Text => msg::kind_text(),
+            Content::Unknown => msg::kind_unknown(),
         }
-        .into()
     }
 
     /// The computer a header, tape image or the text form of a PC-1500 file names, when
@@ -378,22 +379,22 @@ pub struct Clue {
     /// The detector's name in `detect.device` (`ports`).
     pub detector: &'static str,
     /// How the decision line names it (`port`).
-    pub label: String,
+    pub label: Message,
     /// The computers it keeps; the others are ruled out.
     pub keeps: Vec<Device>,
     /// Why, for `-v`.
-    pub why: String,
+    pub why: Message,
 }
 
 /// How the computer was found.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum How {
     /// `-d`.
     Typed,
     /// A header, tape image or tape signal.
     Certain,
     /// Clues left one computer: their labels (`keywords: PSET`).
-    Clues(Vec<String>),
+    Clues(Vec<Message>),
     /// The setting `device` picked among several.
     Setting,
 }
@@ -404,18 +405,18 @@ pub struct DeviceDecision {
     pub device: Device,
     pub how: How,
     /// What each clue ruled out, for `-v`.
-    pub detail: Vec<String>,
+    pub detail: Vec<Message>,
 }
 
 impl DeviceDecision {
     /// `PC-1600 (keywords: PSET)` for the decision line.
-    pub fn describe(&self) -> String {
+    pub fn term(&self) -> Message {
         let name = computer_name(self.device);
         match &self.how {
-            How::Typed => format!("{name} (-d)"),
-            How::Certain => name.to_string(),
-            How::Clues(l) => format!("{name} ({})", l.join("; ")),
-            How::Setting => format!("{name} (setting device)"),
+            How::Typed => msg::device_typed(name),
+            How::Certain => msg::device_certain(name),
+            How::Clues(l) => msg::device_clues(name, l.clone()),
+            How::Setting => msg::device_setting(name),
         }
     }
 }
@@ -439,21 +440,10 @@ pub fn decide_device(
         certain.to_vec()
     };
     if !certain.is_empty() {
-        let names = || {
-            certain
-                .iter()
-                .map(|d| computer_name(*d))
-                .collect::<Vec<_>>()
-                .join(" or ")
-        };
+        let names = || certain.iter().map(|d| computer_name(*d));
         if let Some(t) = typed {
             if !certain.contains(&base_computer(t)) {
-                bail!(
-                    "the file is for the {} ({}), but -d says {}",
-                    names(),
-                    kind.describe(),
-                    computer_name(t)
-                );
+                bail!(msg::device_mismatch(names(), kind.term(), computer_name(t)));
             }
         }
         let fits: Vec<Device> = certain
@@ -462,10 +452,7 @@ pub fn decide_device(
             .filter(|d| allowed.contains(d))
             .collect();
         if fits.is_empty() {
-            bail!(
-                "the file is for the {}, which this target doesn't take",
-                names()
-            );
+            bail!(msg::device_not_taken(names()));
         }
         if let Some(t) = typed {
             return Ok(DeviceDecision {
@@ -485,11 +472,7 @@ pub fn decide_device(
     }
     if let Some(t) = typed {
         if !allowed.contains(&base_computer(t)) {
-            bail!(
-                "-d {}: this target doesn't take files for the {}",
-                computer_key(t),
-                computer_name(t)
-            );
+            bail!(msg::device_not_for_target(computer_key(t), computer_name(t)));
         }
         return Ok(DeviceDecision {
             device: t,
@@ -552,34 +535,19 @@ pub fn decide_device(
         }
         if clue.detector == "ports" && out.len() == left.len() {
             // Nothing that fits can be reached: the link step says what is missing.
-            detail.push(format!(
-                "{} would rule out every computer left ({}); not used",
-                clue.label, clue.why
-            ));
+            detail.push(msg::decision_not_used(clue.label.clone(), clue.why.clone()));
             continue;
         }
-        let names: Vec<&str> = out.iter().map(|d| computer_name(*d)).collect();
-        detail.push(format!(
-            "{} rules out {} ({})",
-            clue.label,
-            names.join(", "),
-            clue.why
-        ));
+        let names = out.iter().map(|d| computer_name(*d));
+        detail.push(msg::decision_ruled_out(clue.label.clone(), names, clue.why.clone()));
         let before = left.clone();
         left.retain(|d| clue.keeps.contains(d));
         if left.is_empty() {
-            let all: Vec<&str> = before.iter().map(|d| computer_name(*d)).collect();
-            bail!(
-                "no pocket computer fits: {} left {}, and {} rules them out ({}). -d decides",
-                if labels.is_empty() {
-                    "the target".to_string()
-                } else {
-                    labels.join("; ")
-                },
-                all.join(", "),
-                clue.label,
-                clue.why
-            );
+            let all = before.iter().map(|d| computer_name(*d));
+            if labels.is_empty() {
+                labels.push(msg::device_the_target());
+            }
+            bail!(msg::device_none_fits(labels, all, clue.label.clone(), clue.why.clone()));
         }
         labels.push(clue.label.clone());
     }
@@ -596,7 +564,7 @@ pub fn decide_device(
 /// The first computer of the setting `device` among `left`, or an error naming them.
 fn by_setting(
     left: Vec<Device>,
-    mut detail: Vec<String>,
+    mut detail: Vec<Message>,
     config: &Config,
 ) -> Result<DeviceDecision> {
     let order = config.device_order();
@@ -605,26 +573,16 @@ fn by_setting(
         .filter_map(|k| computer_from_key(k))
         .find(|d| left.contains(d))
     {
-        let names: Vec<&str> = left.iter().map(|d| computer_name(*d)).collect();
-        detail.push(format!(
-            "{} fit; the setting device ({}) picks {}",
-            names.join(", "),
-            order.join(", "),
-            computer_name(d)
-        ));
+        let names = left.iter().map(|d| computer_name(*d));
+        detail.push(msg::decision_setting(names, &order, computer_name(d)));
         return Ok(DeviceDecision {
             device: d,
             how: How::Setting,
             detail,
         });
     }
-    let names: Vec<&str> = left.iter().map(|d| computer_key(*d)).collect();
-    bail!(
-        "several pocket computers fit ({}), and the setting device ({}) names none of them. \
-         -d decides for this command, `sde config set device …` for good",
-        names.join(", "),
-        order.join(", ")
-    )
+    let names = left.iter().map(|d| computer_key(*d));
+    bail!(msg::device_several(names, &order))
 }
 
 /// Whether `d`'s BASIC has the keyword `name`.
@@ -702,12 +660,11 @@ fn keyword_clue(text: &str) -> Option<Clue> {
     if deciding.is_empty() {
         return None;
     }
-    let shown: Vec<&str> = deciding.iter().take(3).copied().collect();
-    Some(Clue {
+        Some(Clue {
         detector: "keywords",
-        label: format!("keywords: {}", shown.join(", ")),
+        label: msg::clue_keywords(deciding.iter().take(3)),
         keeps,
-        why: format!("the listing uses {}", deciding.join(", ")),
+        why: msg::clue_uses_keywords(&deciding),
     })
 }
 
@@ -737,9 +694,9 @@ fn character_clue(text: &str) -> Option<Clue> {
     let shown: String = odd.iter().take(3).collect();
     Some(Clue {
         detector: "characters",
-        label: format!("characters: {shown}"),
+        label: msg::clue_characters(shown),
         keeps,
-        why: format!("the listing uses {}", odd.iter().collect::<String>()),
+        why: msg::clue_uses_characters(odd.iter().collect::<String>()),
     })
 }
 
@@ -752,9 +709,9 @@ fn structure_clue(data: &[u8]) -> Option<Clue> {
         .collect();
     Some(Clue {
         detector: "structure",
-        label: "structure".into(),
+        label: msg::clue_structure(),
         keeps,
-        why: "the token format of the program lines".into(),
+        why: msg::clue_token_format(),
     })
 }
 
@@ -811,9 +768,9 @@ fn cpu_clue(data: &[u8]) -> Option<Clue> {
     };
     Some(Clue {
         detector: "cpu",
-        label: format!("cpu: {cpu}"),
+        label: msg::clue_cpu(cpu),
         keeps,
-        why: format!("the code looks like {cpu} code"),
+        why: msg::clue_looks_like_cpu(cpu),
     })
 }
 

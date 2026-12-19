@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use sharpdx::{bail, msg, Error, Message, Result};
 
 use crate::monitor::Monitor;
 use crate::paths::{refuse_overwrite, same_file};
@@ -15,22 +15,17 @@ use sharpdx::registry::Device;
 pub struct Write {
     pub path: PathBuf,
     pub bytes: Vec<u8>,
-    /// What the file will be: `tokenized BASIC`, `CE-158 header added`.
-    pub what: String,
+    /// What the file will be: `form.tokenized`, `form.header-added`.
+    pub what: Message,
     /// The computer it is for, when known.
     pub device: Option<Device>,
     /// The line of a dry run.
-    pub(crate) dry: String,
+    pub(crate) dry: Message,
 }
 
 impl Write {
-    pub(crate) fn new(path: PathBuf, bytes: Vec<u8>, what: impl Into<String>, device: Option<Device>) -> Self {
-        let what = what.into();
-        let dry = format!(
-            "Dry run: would write {} bytes to {} ({what})",
-            bytes.len(),
-            path.display()
-        );
+    pub(crate) fn new(path: PathBuf, bytes: Vec<u8>, what: Message, device: Option<Device>) -> Self {
+        let dry = msg::plan_would_write(bytes.len(), &path, what.clone());
         Write {
             path,
             bytes,
@@ -64,13 +59,13 @@ pub struct Plan {
     pub rename: Option<(PathBuf, PathBuf)>,
     /// A file of the input (a tape with several) that can't be converted: running the plan
     /// writes the ones before it, then fails with this.
-    pub error: Option<anyhow::Error>,
+    pub error: Option<Error>,
     /// The input, which is never overwritten.
     pub(crate) input: Option<PathBuf>,
     /// Report each file as it is written.
     pub(crate) note_writes: bool,
-    /// The report once everything is written.
-    pub(crate) summary: String,
+    /// The report once everything is written, a line each.
+    pub(crate) summary: Vec<Message>,
 }
 
 impl Plan {
@@ -82,17 +77,17 @@ impl Plan {
     }
 
     /// Write everything. With `replace`, over files that are there already; without, such
-    /// a file is an error and nothing is written. Returns the text to report.
-    pub fn run(self, replace: bool, mon: &mut dyn Monitor) -> Result<String> {
+    /// a file is an error and nothing is written. Returns the report, a line each.
+    pub fn run(self, replace: bool, mon: &mut dyn Monitor) -> Result<Vec<Message>> {
         mon.check_cancelled()?;
         if !replace {
             if let Some(w) = self.writes.iter().find(|w| self.replaces(w)) {
-                bail!("{} already exists", w.path.display());
+                bail!(msg::file_exists(&w.path));
             }
         }
         if let Some((from, to)) = &self.rename {
             std::fs::rename(from, to)
-                .with_context(|| format!("cannot rename {} to {}", from.display(), to.display()))?;
+                .map_err(|e| msg::file_rename(from, to, e))?;
         }
         if let Err(e) = self.write(mon) {
             if let Some((from, to)) = &self.rename {
@@ -114,9 +109,9 @@ impl Plan {
         }
         for w in &self.writes {
             std::fs::write(&w.path, &w.bytes)
-                .with_context(|| format!("cannot write {}", w.path.display()))?;
+                .map_err(|e| msg::file_write(&w.path, e))?;
             if self.note_writes {
-                mon.note(format!("Wrote {} bytes to {}", w.bytes.len(), w.path.display()));
+                mon.note(msg::plan_wrote(w.bytes.len(), &w.path));
             }
         }
         Ok(())
@@ -128,21 +123,20 @@ impl Plan {
     }
 
     /// Write everything, replacing files; under `dry_run` only say what would be written.
-    pub fn run_or_say(self, dry_run: bool, mon: &mut dyn Monitor) -> Result<String> {
+    pub fn run_or_say(self, dry_run: bool, mon: &mut dyn Monitor) -> Result<Vec<Message>> {
         if !dry_run {
             return self.run(true, mon);
         }
         let mut lines = Vec::new();
         if let Some((from, to)) = &self.rename {
-            lines.push(format!("Dry run: would rename {} to {}", from.display(), to.display()));
+            lines.push(msg::plan_would_rename(from, to));
         }
         for w in &self.writes {
-            let replaces = if self.replaces(w) { ", replacing the file there" } else { "" };
-            lines.push(format!("{}{replaces}", w.dry));
+            lines.push(if self.replaces(w) { msg::plan_replacing(w.dry.clone()) } else { w.dry.clone() });
         }
         match self.error {
             Some(e) => Err(e),
-            None => Ok(lines.join("\n")),
+            None => Ok(lines),
         }
     }
 }

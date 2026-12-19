@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use sharpdx::Result;
 
 use crate::monitor::{Event, Monitor};
 use crate::pocket_device::PocketDevice;
@@ -172,7 +172,7 @@ pub fn send_ascii_lines<T: Transport>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::monitor::{Cancelled, Silent};
+    use crate::monitor::Silent;
     use crate::serial::FakeSerial;
 
     #[test]
@@ -215,8 +215,7 @@ mod tests {
         let mut t = FakeSerial::new();
         t.pending_after_drain = 3;
         let err = send_data(&mut t, PocketDevice::Pc1600, 0, &[1u8, 2, 3], false, &mut Silent).unwrap_err();
-        assert!(err.to_string().starts_with("3 bytes not sent"), "{err}");
-        assert!(err.to_string().contains("--no-flowcontrol"), "{err}");
+        assert_eq!(*err.message(), sharpdx::msg::port_no_cts(3));
 
         let mut t = FakeSerial::new();
         t.pending_after_drain = 2;
@@ -296,7 +295,7 @@ mod tests {
             t.blocked = true;
             let mut mon = CancelAfter { after: 3, asked: Default::default(), sent: vec![] };
             let e = send_data(&mut t, device, 0, &[1, 2, 3], false, &mut mon).unwrap_err();
-            assert!(e.downcast_ref::<Cancelled>().is_some(), "{e}");
+            assert!(e.code() == sharpdx::Code::RunCancelled, "{e}");
             assert_eq!((t.written.len(), t.discards), (0, 1));
         }
         // Everything written, but still queued in the port.
@@ -304,7 +303,7 @@ mod tests {
         t.pending_after_drain = 3;
         let mut mon = CancelAfter { after: 1, asked: Default::default(), sent: vec![] };
         let e = send_data(&mut t, PocketDevice::Pc1600, 0, &[1, 2, 3], false, &mut mon).unwrap_err();
-        assert!(e.downcast_ref::<Cancelled>().is_some(), "{e}");
+        assert!(e.code() == sharpdx::Code::RunCancelled, "{e}");
         assert_eq!(t.discards, 1);
     }
 

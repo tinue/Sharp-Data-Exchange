@@ -1,15 +1,16 @@
-# Four crates (see docs/development.md, "Building"):
+# Five crates (see docs/development.md, "Building"):
 #   crates/sharpdx      the library: formats, headers, tokenizer (no I/O transports)
+#   crates/sharpdx-messages  the wording of its messages, from messages/messages.txt
 #   crates/sharpdx-ffi  its C ABI: libsharpdx.a / libsharpdx.{dylib,so,dll}, include/sharpdx.h
 #   crates/sharpdx-io   what sde and the GUI share: files, drives, serial, audio
 #   crates/sde          the command-line program
 #
 # Every member is a default member: a plain `cargo build` / `cargo test` covers all
-# four. `-p sharpdx-ffi` builds only the C library (what embedders such as Calc-U
+# five. `-p sharpdx-ffi` builds only the C library (what embedders such as Calc-U
 # build), `-p sde` only the program.
 [workspace]
 resolver = "2"
-members = ["crates/sharpdx", "crates/sharpdx-ffi", "crates/sharpdx-io", "crates/sde"]
+members = ["crates/sharpdx", "crates/sharpdx-messages", "crates/sharpdx-ffi", "crates/sharpdx-io", "crates/sde"]
 
 [workspace.package]
 version = "1.2.0"
@@ -21,6 +22,7 @@ publish = false
 [workspace.dependencies]
 anyhow = "1"
 sharpdx = { path = "crates/sharpdx" }
+sharpdx-messages = { path = "crates/sharpdx-messages" }
 sharpdx-io = { path = "crates/sharpdx-io" }
 
 [profile.release]

@@ -12,7 +12,9 @@
 //! An image is read by the tape's own reader, so it is checked as a recording is: every
 //! checksum must match.
 
-use super::{issue_text, pc1403, pc1500, pc1600, TapeError, TapeFile, TapeFormat, TapeIssue};
+use crate::bail;
+use crate::message::{Message, msg, Result};
+use super::{pc1403, pc1500, pc1600, TapeFile, TapeFormat, TapeIssue};
 
 /// The tape format of a tape image, from its content; `None` when `raw` isn't one.
 pub fn tap_format(raw: &[u8]) -> Option<TapeFormat> {
@@ -35,9 +37,9 @@ fn is_pc1500_image(raw: &[u8]) -> bool {
 /// Every file of a tape image. An error unless `raw` is a tape image whose every file
 /// passes its checksums; the files of a PC-1500 or PC-1600 image follow each other as on
 /// tape. `name` renames the file of a single-file image.
-pub fn decode_tap(raw: &[u8], name: Option<&str>) -> Result<Vec<TapeFile>, TapeError> {
+pub fn decode_tap(raw: &[u8], name: Option<&str>) -> Result<Vec<TapeFile>> {
     let format =
-        tap_format(raw).ok_or_else(|| TapeError::Unsupported("not a tape image".into()))?;
+        tap_format(raw).ok_or_else(|| msg::tape_unsupported().because(msg::tape_not_an_image()))?;
     let (mut files, issues): (Vec<TapeFile>, Vec<TapeIssue>) = match format {
         TapeFormat::Pc1403Ce126p => {
             let name = name.map(|n| crate::pc1403::tape_name(Some(n)));
@@ -49,12 +51,12 @@ pub fn decode_tap(raw: &[u8], name: Option<&str>) -> Result<Vec<TapeFile>, TapeE
         }
         TapeFormat::Pc1600Ce1600p => pc1600::parse_image(raw),
     };
-    let bad = |m: String| TapeError::Corrupt(format!("{} tape image: {m}", format.describe()));
+    let bad = |why: Message| msg::tape_corrupt().because(msg::tape_image(format.describe()).because(why));
     if let Some(i) = issues.first() {
-        return Err(bad(issue_text(i)));
+        bail!(bad(i.message()));
     }
     if files.is_empty() {
-        return Err(bad("no file in it".into()));
+        bail!(bad(msg::tape_empty_image()));
     }
     if let (Some(n), [f]) = (name, files.as_mut_slice()) {
         f.name = n.to_string();
@@ -63,7 +65,7 @@ pub fn decode_tap(raw: &[u8], name: Option<&str>) -> Result<Vec<TapeFile>, TapeE
 }
 
 /// The tape image of `f`: the bytes its tape carries.
-pub fn to_tap(f: &TapeFile) -> Result<Vec<u8>, TapeError> {
+pub fn to_tap(f: &TapeFile) -> Result<Vec<u8>> {
     match f.format {
         TapeFormat::Pc1403Ce126p => Ok(f.header.clone()),
         TapeFormat::Pc1600Ce1600p => pc1600::tape_bytes(f),
@@ -93,7 +95,7 @@ pub fn is_recording(data: &[u8]) -> bool {
 }
 
 /// The files of a recording ([`is_recording`]); an error unless one passed its checks.
-pub fn recorded_files(data: &[u8]) -> Result<Vec<TapeFile>, TapeError> {
+pub fn recorded_files(data: &[u8]) -> Result<Vec<TapeFile>> {
     if super::is_wav(data) {
         super::decode_files(data)
     } else {

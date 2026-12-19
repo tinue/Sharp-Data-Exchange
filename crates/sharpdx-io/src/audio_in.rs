@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Context, Result};
+use sharpdx::{bail, msg, Message, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 
@@ -29,11 +29,11 @@ impl Input {
             Some(name) => find_device(true, name)?,
             None => cpal::default_host()
                 .default_input_device()
-                .ok_or_else(|| anyhow!("no audio input device found"))?,
+                .ok_or_else(msg::audio_no_input)?,
         };
         let config = device
             .default_input_config()
-            .context("cannot query the audio input")?;
+            .map_err(msg::audio_input_settings)?;
         Ok(Input { device, config })
     }
 
@@ -63,7 +63,7 @@ impl Input {
             SampleFormat::U32 => self.run::<u32>(config, mon, on_chunk),
             SampleFormat::F32 => self.run::<f32>(config, mon, on_chunk),
             SampleFormat::F64 => self.run::<f64>(config, mon, on_chunk),
-            f => bail!("unsupported audio input sample format {f}"),
+            f => bail!(msg::audio_input_format(f)),
         }
     }
 
@@ -80,7 +80,7 @@ impl Input {
         let channels = (config.channels as usize).max(1);
         let (tx, rx) = mpsc::channel::<Vec<f32>>();
         // The messages of the device's thread.
-        let failed = Arc::new(Mutex::new(Vec::<String>::new()));
+        let failed = Arc::new(Mutex::new(Vec::<Message>::new()));
         let f = failed.clone();
         let stream = self.device.build_input_stream(
             config,
@@ -89,23 +89,23 @@ impl Input {
                 let _ = tx.send(data.iter().map(|&s| s.to_sample::<f32>()).collect());
             },
             move |e| {
-                f.lock().unwrap().push(format!("audio input error: {e}"));
+                f.lock().unwrap().push(msg::audio_input_error(&e));
             },
             None,
-        )?;
-        stream.play()?;
+        ).map_err(msg::system_error)?;
+        stream.play().map_err(msg::system_error)?;
         let mut mix = Downmix::new(channels);
         loop {
             mon.check_cancelled()?;
             let errors = std::mem::take(&mut *failed.lock().unwrap());
             if !errors.is_empty() {
                 errors.into_iter().for_each(|e| mon.status(e));
-                bail!("the audio input failed while recording");
+                bail!(msg::audio_input_failed());
             }
             let more = match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(frames) => on_chunk(&mix.mono(frames), mon),
                 Err(mpsc::RecvTimeoutError::Timeout) => on_chunk(&[], mon),
-                Err(mpsc::RecvTimeoutError::Disconnected) => bail!("the audio input stopped"),
+                Err(mpsc::RecvTimeoutError::Disconnected) => bail!(msg::audio_input_stopped()),
             };
             if !more {
                 return Ok(());

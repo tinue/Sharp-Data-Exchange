@@ -54,7 +54,8 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use anyhow::{bail, Result};
+use crate::bail;
+use crate::message::{msg, Context, Result};
 
 use crate::keywords::{Keyword, Kind};
 use crate::registry::Device;
@@ -330,7 +331,7 @@ pub fn tokenize_as(dialect: Dialect, listing: &str) -> Result<Vec<u8>> {
                 .iter()
                 .filter(|c| c.is_ascii_digit())
                 .collect();
-            bail!("line {src_line}: line number {digits} is outside 1–{MAX_LINE_NUMBER} (the {} gives ERROR 4)", dialect.name());
+            bail!(msg::basic_line_number(src_line, &digits, MAX_LINE_NUMBER, dialect.name()));
         }
         let number = number as u16;
         let body = scan_body(dialect, &chars[body_start..]).map_err(|(col, c)| {
@@ -342,10 +343,7 @@ pub fn tokenize_as(dialect: Dialect, listing: &str) -> Result<Vec<u8>> {
             )
         })?;
         if body.len() > MAX_BODY {
-            bail!(
-                "line {number} is too long: {} tokenized bytes (max {MAX_BODY})",
-                body.len()
-            );
+            bail!(msg::basic_line_too_long(number, body.len(), MAX_BODY));
         }
         if body.is_empty() {
             // Typing a line number alone deletes that line.
@@ -364,12 +362,8 @@ pub fn tokenize_as(dialect: Dialect, listing: &str) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn bad_char(dialect: Dialect, line: usize, col: usize, c: char) -> anyhow::Error {
-    anyhow::anyhow!(
-        "line {line}, column {col}: U+{:04X} '{c}' is not in the {} character set",
-        c as u32,
-        dialect.name()
-    )
+fn bad_char(dialect: Dialect, line: usize, col: usize, c: char) -> crate::message::Message {
+    msg::basic_character(line, col, c as u32, c, dialect.name())
 }
 
 /// The line number (digits, spaces between them skipped) and where the body starts (after
@@ -478,20 +472,17 @@ pub(crate) fn split_lines(data: &[u8], mut pos: usize) -> Result<(Vec<RawLine<'_
     let mut lines = Vec::new();
     while pos < data.len() && data[pos] != END_MARKER {
         if pos + 3 > data.len() {
-            bail!("malformed payload: truncated line header at offset {pos}");
+            bail!(msg::basic_cut_header(pos));
         }
         let number = u16::from_be_bytes([data[pos], data[pos + 1]]);
         let len = data[pos + 2] as usize;
         let body_start = pos + 3;
         let end = body_start + len; // one past the 0D
         if len == 0 || end > data.len() {
-            bail!(
-                "malformed payload: line {number} at offset {pos} declares length {len}, {} bytes remain",
-                data.len() - body_start
-            );
+            bail!(msg::basic_line_cut(number, pos, len, data.len() - body_start));
         }
         if data[end - 1] != CR {
-            bail!("malformed payload: line {number} at offset {pos} does not end with 0D");
+            bail!(msg::basic_no_line_end(number, pos));
         }
         lines.push((number, &data[body_start..end - 1]));
         pos = end;
@@ -520,7 +511,7 @@ pub fn detokenize_as(dialect: Dialect, payload: &[u8]) -> Result<Vec<Line>> {
         .into_iter()
         .map(|(number, body)| {
             let text = detokenize_body(dialect, body)
-                .map_err(|e| anyhow::anyhow!("line {number}: {e}"))?;
+                .with_context(|| msg::basic_line(number))?;
             Ok(Line { number, text })
         })
         .collect()
@@ -561,10 +552,7 @@ fn detokenize_body(dialect: Dialect, body: &[u8]) -> Result<String> {
     let t = tables(dialect);
     let byte_to_char = |b| dialect.byte_to_char(b);
     let no_char = |b: u8, at: usize| {
-        anyhow::anyhow!(
-            "byte {b:02X} at offset {at} is neither a {} token nor a character",
-            dialect.name()
-        )
+        msg::basic_unknown_byte(b, at, dialect.name())
     };
     let mut s = String::new();
     // A body starting with a digit or `:` would be read as part of the line number or
@@ -590,7 +578,7 @@ fn detokenize_body(dialect: Dialect, body: &[u8]) -> Result<String> {
                 match body.get(i + 1).and_then(|&lo| t.ef[lo as usize]) {
                     Some(kw) => (kw, 2),
                     None => {
-                        bail!("byte EF at offset {i} is not followed by a known second-table token")
+                        bail!(msg::basic_ef_token(i))
                     }
                 }
             }
@@ -726,11 +714,8 @@ mod tests {
             body("A$=\"♠♥♦♣■□\\~\""),
             [b'A', b'$', b'=', b'"', 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0x5C, 0x7E, b'"']
         );
-        let e = tokenize("10 PRINT \"ü\"\n").unwrap_err().to_string();
-        assert!(
-            e.contains("line 1, column 11") && e.contains("U+00FC"),
-            "{e}"
-        );
+        let e = tokenize("10 PRINT \"ü\"\n").unwrap_err();
+        assert_eq!(e, msg::basic_character(1, 11, 'ü', 'ü', "PC-1403").into());
     }
 
     #[test]

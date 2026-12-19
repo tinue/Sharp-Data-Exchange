@@ -9,6 +9,5 @@ license.workspace = true
 publish.workspace = true
 
 # No I/O transports and no C ABI: those are `sde` (serial, audio, the CLI) and
-# `sharpdx-ffi` (libsharpdx). Its only dependency is `anyhow`.
+# `sharpdx-ffi` (libsharpdx). It has no dependency.
 [dependencies]
-anyhow.workspace = true

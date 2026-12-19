@@ -23,7 +23,8 @@ doc = false
 # release.yaml).
 [dependencies]
 sharpdx.workspace = true
-anyhow.workspace = true
+# The text of the messages, which the libraries report as codes.
+sharpdx-messages.workspace = true
 # cuasm's C functions (`cuasm_*`, src/asm.rs): the disassembler, and the assembler by
 # request (`cuasm_assemble`, JSON in and out: cuasm's feature `request`). cuasm writes
 # the plain bytes only; the loadable files (`.tap`, CE-158, PC-1600) are sharpdx's

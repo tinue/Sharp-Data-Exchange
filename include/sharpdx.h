@@ -619,9 +619,10 @@ typedef const uint8_t *(*cuasm_read_fn)(void *ctx, const char *path, size_t *len
 
 /*
  Called with each event of a running call, on the thread that made the call:
- `event_json` is `{"event": "note" | "warning" | "status" | "result" | "diagnostics",
- "text": "…"}`, valid during the callback only. More events may be added: ignore those
- you don't know. It must not unwind (throw). The pointer itself may be NULL: no events.
+ `event_json` is `{"event": "note" | "detail" | "warning" | "status" | "result",
+ "message": {…}}` (a message for `sde_message_text`) or `{"event": "diagnostics",
+ "text": "…"}` (the assembler's own text), valid during the callback only. More events
+ may be added: ignore those you don't know. It must not unwind (throw). The pointer itself may be NULL: no events.
  */
 typedef void (*sde_io_event_fn)(void *ctx, const char *event_json);
 
@@ -640,6 +641,13 @@ const char *sde_version(void);
  Last error message on this thread. Never NULL; empty string if no error.
  */
 const char *sde_last_error(void);
+
+/*
+ The code of the last error on this thread, e.g. `"disk.not-found"`: what to react to,
+ where the message is what to show. Codes stay the same between versions, and more may
+ come. Never NULL; empty string if no error. Valid until the next call on this thread.
+ */
+const char *sde_last_error_code(void);
 
 /*
  Release a buffer returned via an `out` / `out_len` pair.
@@ -988,7 +996,8 @@ void cuasm_free(char *answer);
  whether each replaces one. Only in a library built with the feature `io`.
 
  On success `*out` is the plan, for `sde_io_run` or `sde_io_plan_free`; otherwise NULL,
- and the answer has `"ok": false` and `"error"`. `event` and `cancel` may be NULL.
+ and the answer has `"ok": false` and `"error"`, a message for `sde_message_text`.
+ `event` and `cancel` may be NULL.
 
  Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
 
@@ -1007,8 +1016,9 @@ char *sde_io_plan(const char *request_json,
  nothing is written. The plan is used up, whatever the answer: don't free it. Only in a
  library built with the feature `io`.
 
- Returns JSON as `sde_io_plan` does: `{"ok": true, "text": "…"}` with the line `sde`
- prints, or `{"ok": false, "error": "…", "cancelled": …}`.
+ Returns JSON as `sde_io_plan` does: `{"ok": true, "report": [{…}]}`, the lines
+ `sde` prints, or `{"ok": false, "error": {…}}`; all of them messages for
+ `sde_message_text`.
 
  # Safety
  `plan` is NULL or from `sde_io_plan`, used once; the rest as for `sde_io_plan`.
@@ -1029,8 +1039,21 @@ char *sde_io_run(sde_io_conversion *plan,
 void sde_io_plan_free(sde_io_conversion *plan);
 
 /*
- Release an answer of `sde_io_plan` or `sde_io_run`. NULL is ignored. Only in a library
- built with the feature `io`.
+ The text of a message: `message_json` is a message (`{"code": …, "values": {…},
+ "cause": {…}}`) from an answer or an event of `sde_io_*`. A code this library doesn't
+ know gives its name, anything else that isn't a message an empty string. Only in a
+ library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ `message_json` is NULL or a NUL-terminated string.
+ */
+char *sde_message_text(const char *message_json);
+
+/*
+ Release an answer of `sde_io_plan` or `sde_io_run`, or a text of `sde_message_text`. NULL is
+ ignored. Only in a library built with the feature `io`.
 
  # Safety
  `answer` is NULL or such an answer, released once.
@@ -1045,8 +1068,8 @@ sde_io_canceller *sde_io_canceller_new(void);
 
 /*
  Stop the calls that were given `cancel`, now and later ones; their answer has
- `"cancelled": true`. From any thread. NULL is ignored. Only in a library built with the
- feature `io`.
+ the error code `run.cancelled`. From any thread. NULL is ignored. Only in a library
+ built with the feature `io`.
 
  # Safety
  `cancel` is NULL or from `sde_io_canceller_new`, not yet released.

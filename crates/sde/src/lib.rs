@@ -8,7 +8,10 @@ pub mod verbosity;
 #[cfg(feature = "cli")]
 pub mod numfmt;
 
-/// What a command reports, as text.
+/// The text of what the libraries report.
+pub mod text;
+
+/// What a command reports, on the terminal.
 #[cfg(feature = "cli")]
 pub mod terminal;
 

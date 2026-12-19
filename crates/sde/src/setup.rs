@@ -371,7 +371,7 @@ impl Setup<'_> {
                     if input { "input" } else { "output" }
                 )?)
             }
-            Err(e) => return Ok(writeln!(self.out, "Cannot list the audio devices: {e:#}")?),
+            Err(e) => return Ok(writeln!(self.out, "Cannot list the audio devices: {}", crate::text::message(e.message()))?),
         };
         let mut options: Vec<(String, String)> = devices
             .into_iter()
@@ -542,7 +542,7 @@ mod tests {
         fn exists(&self, _: &str) -> bool {
             false
         }
-        fn audio_devices(&self, inputs: bool) -> Result<Vec<(String, bool)>> {
+        fn audio_devices(&self, inputs: bool) -> sharpdx::Result<Vec<(String, bool)>> {
             Ok(if inputs {
                 vec![("Mic".into(), true), ("TS4 In".into(), false)]
             } else {

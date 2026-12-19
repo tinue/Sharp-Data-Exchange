@@ -1,7 +1,8 @@
 //! 8.3 file names and DOS-style wildcard patterns as stored in a directory entry.
 
-use super::DiskError;
 
+use crate::bail;
+use crate::message::{Message, msg, Result};
 /// Characters allowed in a stored name besides `A-Z` and `0-9` (MS-DOS's set, minus
 /// anything the PC-1600's `"X:NAME.EXT"` syntax would trip over).
 const EXTRA_CHARS: &[u8] = b"!#$%&'()-@^_`{}~";
@@ -16,20 +17,20 @@ pub struct FileName {
 impl FileName {
     /// Parse `NAME` or `NAME.EXT` (case-insensitive; stored upper-case). The stem must be
     /// 1–8 characters, the extension 0–3.
-    pub fn parse(s: &str) -> Result<FileName, DiskError> {
-        let bad = |why: &str| DiskError::BadName(format!("{s:?}: {why}"));
+    pub fn parse(s: &str) -> Result<FileName> {
+        let bad = |why: Message| msg::disk_bad_name(s).because(why);
         let (stem, ext) = match s.rsplit_once('.') {
             Some((stem, ext)) => (stem, ext),
             None => (s, ""),
         };
         if stem.is_empty() {
-            return Err(bad("empty name"));
+            bail!(bad(msg::name_empty()));
         }
         if stem.len() > 8 {
-            return Err(bad("name longer than 8 characters"));
+            bail!(bad(msg::name_too_long(8)));
         }
         if ext.len() > 3 {
-            return Err(bad("extension longer than 3 characters"));
+            bail!(bad(msg::name_extension_too_long(3)));
         }
         let mut name = FileName {
             stem: [b' '; 8],
@@ -39,7 +40,7 @@ impl FileName {
             for (i, c) in src.bytes().enumerate() {
                 let c = c.to_ascii_uppercase();
                 if !(c.is_ascii_uppercase() || c.is_ascii_digit() || EXTRA_CHARS.contains(&c)) {
-                    return Err(bad(&format!("character {:?} is not allowed", c as char)));
+                    bail!(bad(msg::name_character(format!("{:?}", c as char))));
                 }
                 dst[i] = c;
             }
@@ -99,8 +100,8 @@ pub struct Pattern {
 }
 
 impl Pattern {
-    pub fn parse(s: &str) -> Result<Pattern, DiskError> {
-        let bad = |why: &str| DiskError::BadName(format!("{s:?}: {why}"));
+    pub fn parse(s: &str) -> Result<Pattern> {
+        let bad = |why: Message| msg::disk_bad_name(s).because(why);
         let (stem, ext) = match s.rsplit_once('.') {
             Some((stem, ext)) => (stem, ext),
             None if s == "*" => ("*", "*"),
@@ -111,13 +112,13 @@ impl Pattern {
             ext: [b' '; 3],
         };
         for (dst, src, what) in [
-            (&mut p.stem[..], stem, "name"),
-            (&mut p.ext[..], ext, "extension"),
+            (&mut p.stem[..], stem, msg::name_pattern_too_long as fn() -> Message),
+            (&mut p.ext[..], ext, msg::name_pattern_extension_too_long),
         ] {
             let mut i = 0;
             for c in src.bytes() {
                 if i == dst.len() {
-                    return Err(bad(&format!("{what} too long")));
+                    bail!(bad(what()));
                 }
                 let c = c.to_ascii_uppercase();
                 if c == b'*' {
@@ -130,14 +131,14 @@ impl Pattern {
                     || c.is_ascii_digit()
                     || EXTRA_CHARS.contains(&c))
                 {
-                    return Err(bad(&format!("character {:?} is not allowed", c as char)));
+                    bail!(bad(msg::name_character(format!("{:?}", c as char))));
                 }
                 dst[i] = c;
                 i += 1;
             }
         }
         if p.stem == [b' '; 8] {
-            return Err(bad("empty name"));
+            bail!(bad(msg::name_empty()));
         }
         Ok(p)
     }

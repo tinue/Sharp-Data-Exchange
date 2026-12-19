@@ -12,8 +12,10 @@
 //! * A BASIC body ends with the `FF` end mark, which the length counts (verified on
 //!   real-world and ROM-made recordings); machine code has none.
 
+use crate::bail;
+use crate::message::{Message, msg, Result};
 use super::encode::Synth;
-use super::{find_steady, Leader, TapeError, TapeFile, TapeFormat, TapeIssue, TapeKind, Tracker};
+use super::{find_steady, Leader, TapeFile, TapeFormat, TapeIssue, TapeKind, Tracker};
 
 const F1: f64 = 2500.0;
 const F0: f64 = 1250.0;
@@ -278,13 +280,13 @@ fn parse_stream(bits: &[Bit], speed: f64, files: &mut Vec<TapeFile>, issues: &mu
         };
         let name = trim_name(&hdr[9..25]);
         // Out of bits (not a frame without its stop bit): the rest may still come.
-        let mut issue = |r: &Reader, msg: String, bytes: usize| {
+        let mut issue = |r: &Reader, problem: Message, bytes: usize| {
             issues.push(TapeIssue {
                 format: TapeFormat::Pc1500Ce150,
                 time: r.time(),
                 name: (!name.is_empty()).then(|| name.clone()),
                 kind,
-                message: msg,
+                problem,
                 truncated: r.k + 5 > r.bits.len(),
                 bytes,
             })
@@ -292,16 +294,16 @@ fn parse_stream(bits: &[Bit], speed: f64, files: &mut Vec<TapeFile>, issues: &mu
         match r.checksum() {
             Some(c) if c == sum16(&hdr) => {}
             Some(_) => {
-                issue(&r, "header checksum error".into(), 0);
+                issue(&r, msg::tape_header_checksum(), 0);
                 continue;
             }
             None => {
-                issue(&r, "tape ends inside the header".into(), 0);
+                issue(&r, msg::tape_ends_in_header(), 0);
                 return;
             }
         }
         let Some(kind) = kind else {
-            issue(&r, format!("unknown file type {:02X}", hdr[8]), 0);
+            issue(&r, msg::tape_unknown_type(hdr[8]), 0);
             continue;
         };
         let len = u16::from_be_bytes([hdr[36], hdr[37]]) as usize + 1;
@@ -313,7 +315,7 @@ fn parse_stream(bits: &[Bit], speed: f64, files: &mut Vec<TapeFile>, issues: &mu
             if block.len() < n {
                 // Count the bytes of the broken-off block too: they show how far the tape got.
                 bad = Some((
-                    format!("tape ends after {} of {len} bytes", body.len()),
+                    msg::tape_ends_after(body.len(), len),
                     body.len() + block.len(),
                 ));
                 break;
@@ -322,34 +324,34 @@ fn parse_stream(bits: &[Bit], speed: f64, files: &mut Vec<TapeFile>, issues: &mu
                 Some(c) if c == sum16(&block) => body.extend_from_slice(&block),
                 Some(_) => {
                     bad = Some((
-                        format!("checksum error in bytes {}..{}", body.len(), body.len() + n),
+                        msg::tape_block_checksum(body.len(), body.len() + n),
                         body.len(),
                     ));
                     break;
                 }
                 None => {
                     bad = Some((
-                        format!("tape ends after {} of {len} bytes", body.len() + n),
+                        msg::tape_ends_after(body.len() + n, len),
                         body.len() + n,
                     ));
                     break;
                 }
             }
         }
-        if let Some((msg, got)) = bad {
-            let msg = if matches!(kind, TapeKind::Data | TapeKind::DefKeys) {
-                format!("{msg} (this file type is not supported)")
+        if let Some((problem, got)) = bad {
+            let problem = if matches!(kind, TapeKind::Data | TapeKind::DefKeys) {
+                msg::tape_also_unsupported(problem)
             } else {
-                msg
+                problem
             };
-            issue(&r, msg, got);
+            issue(&r, problem, got);
             continue;
         }
         if kind == TapeKind::Basic {
             if body.last() != Some(&0xFF) {
                 issue(
                     &r,
-                    "BASIC program without its FF end mark".into(),
+                    msg::tape_no_end_mark(),
                     body.len(),
                 );
                 continue;
@@ -393,7 +395,7 @@ pub(super) enum Step {
 }
 
 /// Every step of `f` on a PC-1500 tape, from the ident nibble to the `55` end byte.
-pub(super) fn steps(f: &TapeFile) -> Result<Vec<Step>, TapeError> {
+pub(super) fn steps(f: &TapeFile) -> Result<Vec<Step>> {
     let (sub, body, start, entry) = match f.kind {
         TapeKind::Basic => {
             let mut b = f.payload.clone();
@@ -403,23 +405,15 @@ pub(super) fn steps(f: &TapeFile) -> Result<Vec<Step>, TapeError> {
         TapeKind::Machine => (0x00, f.payload.clone(), f.load & 0xFFFF, f.entry & 0xFFFF),
         TapeKind::Reserve => (0x02, f.payload.clone(), f.load & 0xFFFF, 0),
         k => {
-            return Err(TapeError::Unsupported(format!(
-                "writing a {} to tape",
-                k.describe()
-            )))
+            bail!(msg::tape_unsupported().because(msg::tape_writing(k.term())))
         }
     };
     if body.is_empty() {
         // The length field stores count - 1, so it can't express an empty file.
-        return Err(TapeError::Unsupported(
-            "an empty file can't be written to a PC-1500 tape".into(),
-        ));
+        bail!(msg::tape_unsupported().because(msg::tape_empty_file()));
     }
     if body.len() > 0x1_0000 {
-        return Err(TapeError::Unsupported(format!(
-            "{} bytes is too long for a PC-1500 tape",
-            body.len()
-        )));
+        bail!(msg::tape_unsupported().because(msg::tape_too_long_for(body.len(), "PC-1500")));
     }
     let mut hdr = vec![0u8; HEADER_LEN];
     hdr[..8].copy_from_slice(&[0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17]);
@@ -445,7 +439,7 @@ pub(super) fn steps(f: &TapeFile) -> Result<Vec<Step>, TapeError> {
     Ok(out)
 }
 
-pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), TapeError> {
+pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<()> {
     let steps = steps(f)?;
     let leader_bits = leader.bits(DEFAULT_LEADER_SECS, ROM_LEADER_BITS, BIT_SECS);
     let mut w = Writer { s };

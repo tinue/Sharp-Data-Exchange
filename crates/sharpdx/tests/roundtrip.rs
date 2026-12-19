@@ -107,5 +107,5 @@ fn line_length_boundary() {
         sharpdx::SegmentMarker::Wire,
     )
     .unwrap_err();
-    assert!(err.to_string().contains("too long"));
+    assert_eq!(err.code(), sharpdx::Code::BasicLineTooLong);
 }

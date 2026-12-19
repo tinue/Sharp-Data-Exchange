@@ -36,7 +36,8 @@
 //! ...
 //! ```
 
-use anyhow::{bail, Result};
+use crate::bail;
+use crate::message::{msg, Result};
 
 use crate::cp437;
 use crate::registry::Registry;
@@ -75,10 +76,7 @@ pub struct ReserveLayout {
 /// Decode a 188-byte Reserve Area payload (CE-158 header already stripped).
 pub fn decode_payload(payload: &[u8], reg: &Registry) -> Result<ReserveLayout> {
     if payload.len() != PAYLOAD_SIZE {
-        bail!(
-            "Reserve Area payload must be exactly {PAYLOAD_SIZE} bytes, got {}",
-            payload.len()
-        );
+        bail!(msg::reserve_payload_size(PAYLOAD_SIZE, payload.len()));
     }
 
     let mut layout = ReserveLayout::default();
@@ -99,10 +97,7 @@ pub fn decode_payload(payload: &[u8], reg: &Registry) -> Result<ReserveLayout> {
             break;
         }
         let Some((layer, key)) = key_index(code) else {
-            bail!(
-                "Reserve Area pool: unrecognized key code 0x{code:02X} at payload offset {}",
-                NUM_LAYERS * LABEL_SIZE + pos
-            );
+            bail!(msg::reserve_unknown_key(code, NUM_LAYERS * LABEL_SIZE + pos));
         };
         pos += 1;
 
@@ -113,7 +108,7 @@ pub fn decode_payload(payload: &[u8], reg: &Registry) -> Result<ReserveLayout> {
         layout.keys[layer][key] = detokenize_content(&pool[content_start..pos], reg);
     }
     if !terminated {
-        bail!("Reserve Area pool: missing terminator within {POOL_SIZE}-byte pool region");
+        bail!(msg::reserve_no_terminator(POOL_SIZE));
     }
 
     Ok(layout)
@@ -159,10 +154,7 @@ pub fn encode_payload(layout: &ReserveLayout, reg: &Registry) -> Result<[u8; PAY
             let tokenized = tokenize_content(content, reg);
             let needed = pool.len() + 1 + tokenized.len() + 1; // + this entry's code byte + terminator
             if needed > POOL_SIZE {
-                bail!(
-                    "Reserve Area key content overflows the {POOL_SIZE}-byte pool \
-                     (need {needed}, have {POOL_SIZE}); shorten a key's content"
-                );
+                bail!(msg::reserve_pool_full(POOL_SIZE, needed));
             }
             pool.push(code);
             pool.extend_from_slice(&tokenized);
@@ -253,32 +245,32 @@ pub fn from_ascii(text: &str) -> Result<ReserveLayout> {
             let n: usize = rest
                 .trim()
                 .parse()
-                .map_err(|_| anyhow::anyhow!("Reserve Area ASCII: bad layer header: {trimmed}"))?;
+                .map_err(|_| msg::reserve_bad_layer(trimmed))?;
             if n == 0 || n > NUM_LAYERS {
-                bail!("Reserve Area ASCII: layer number out of range: {trimmed}");
+                bail!(msg::reserve_layer_range(trimmed));
             }
             current_layer = Some(n - 1);
             continue;
         }
         let Some(layer) = current_layer else {
-            bail!("Reserve Area ASCII: line outside any [layer N] section: {trimmed}");
+            bail!(msg::reserve_no_layer(trimmed));
         };
         if let Some(rest) = trimmed.strip_prefix("label:") {
             layout.labels[layer] = rest.strip_prefix(' ').unwrap_or(rest).to_string();
         } else if let Some(rest) = trimmed.strip_prefix("key ") {
             let (num_str, content) = rest.split_once(':').ok_or_else(|| {
-                anyhow::anyhow!("Reserve Area ASCII: malformed key line: {trimmed}")
+                msg::reserve_bad_key(trimmed)
             })?;
             let key: usize = num_str
                 .trim()
                 .parse()
-                .map_err(|_| anyhow::anyhow!("Reserve Area ASCII: bad key number: {trimmed}"))?;
+                .map_err(|_| msg::reserve_bad_key_number(trimmed))?;
             if key == 0 || key > NUM_KEYS {
-                bail!("Reserve Area ASCII: key number out of range: {trimmed}");
+                bail!(msg::reserve_key_range(trimmed));
             }
             layout.keys[layer][key - 1] = content.strip_prefix(' ').unwrap_or(content).to_string();
         } else {
-            bail!("Reserve Area ASCII: unrecognized line: {trimmed}");
+            bail!(msg::reserve_unknown_line(trimmed));
         }
     }
 

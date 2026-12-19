@@ -14,9 +14,11 @@
 //!   more "1" before each label, and 100 more before the `F0` after fixed variables.
 //! * Leader ≈ 8 s of "1"s before the ID; `CLOAD` needs only 128 cycles of it.
 
+use crate::bail;
+use crate::message::{Message, msg, Result};
 use super::encode::Synth;
 use super::pc1500::{decode_runs, Bit, RunFormat};
-use super::{Leader, TapeError, TapeFile, TapeFormat, TapeIssue, TapeKind};
+use super::{Leader, TapeFile, TapeFormat, TapeIssue, TapeKind};
 use crate::pc1403::tape::{self as image, TapeType};
 
 const F1: f64 = 4000.0;
@@ -131,7 +133,7 @@ fn parse_stream(
                 time: bytes[s].t,
                 name: (!f.name.is_empty()).then(|| f.name.clone()),
                 kind: Some(kind),
-                message: p.to_string(),
+                problem: p.message(),
                 truncated: *p == image::TapeProblem::Truncated,
                 bytes: f.payload.len() + f.blocks.iter().map(|b| b.data.len()).sum::<usize>(),
             });
@@ -154,11 +156,11 @@ fn parse_stream(
 
 /// A tape file from a `.tap` image. `name` (made a PC-1403 tape name by the caller, up
 /// to 7 characters) replaces the image's.
-pub(super) fn from_tap(raw: &[u8], name: Option<&str>) -> Result<TapeFile, TapeError> {
-    let bad = |e: String| TapeError::Unsupported(format!("PC-1403 tape image: {e}"));
-    let f = image::parse(raw).ok_or_else(|| bad("not a tape image".into()))?;
+pub(super) fn from_tap(raw: &[u8], name: Option<&str>) -> Result<TapeFile> {
+    let bad = |why: Message| msg::tape_unsupported().because(msg::tape_image("PC-1403").because(why));
+    let f = image::parse(raw).ok_or_else(|| bad(msg::tape_not_an_image()))?;
     if let Some(p) = f.problems.first() {
-        return Err(bad(p.to_string()));
+        bail!(bad(p.message()));
     }
     let used = &raw[..raw.len() - f.trailing];
     let tap = match name {
@@ -166,7 +168,7 @@ pub(super) fn from_tap(raw: &[u8], name: Option<&str>) -> Result<TapeFile, TapeE
             TapeType::Data => image::build_data(n, &f.blocks),
             k => image::build_for(f.series, k, n, f.password.as_deref(), f.machine, &f.payload),
         }
-        .map_err(|e| bad(format!("{e:#}")))?,
+        .map_err(|e| bad(e.into()))?,
         _ => used.to_vec(),
     };
     Ok(TapeFile {
@@ -219,11 +221,11 @@ const FIXED_END_BITS: usize = 101;
 /// The ROM's framing of a tape image: each byte with the "1"s before its first nibble
 /// (the stop bits of the byte before it, or a leader), and the "1"s after the last byte.
 /// Measured on the ROM's own recordings (Calc-U-1403); `tests` compares them.
-fn schedule(tap: &[u8], leader_bits: usize) -> Result<(Vec<(u8, usize)>, usize), TapeError> {
+fn schedule(tap: &[u8], leader_bits: usize) -> Result<(Vec<(u8, usize)>, usize)> {
     let f = image::parse(tap)
-        .ok_or_else(|| TapeError::Unsupported("not a PC-1403 tape image".into()))?;
+        .ok_or_else(|| msg::tape_unsupported().because(msg::tape_not_pc1403()))?;
     if let Some(p) = f.problems.first() {
-        return Err(TapeError::Unsupported(format!("PC-1403 tape image: {p}")));
+        bail!(msg::tape_unsupported().because(msg::tape_image("PC-1403").because(p.message())));
     }
     let tap = &tap[..tap.len() - f.trailing];
     let mut out = Vec::with_capacity(tap.len());
@@ -266,7 +268,7 @@ fn schedule(tap: &[u8], leader_bits: usize) -> Result<(Vec<(u8, usize)>, usize),
     Ok((out, 6))
 }
 
-pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), TapeError> {
+pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<()> {
     let leader_bits = leader.bits(DEFAULT_LEADER_SECS, ROM_LEADER_BITS, BIT_SECS);
     let (bytes, tail) = schedule(&f.header, leader_bits)?;
     let bit = |s: &mut Synth, v: u8| {

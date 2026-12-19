@@ -40,9 +40,9 @@ impl PocketDevice {
     /// Reject `--no-flowcontrol` for every device but a real PC-1600: the others never
     /// use RTS/CTS (the CE-158 has no handshake lines, the emulator's pseudo-terminal has
     /// none either), so there is nothing to turn off.
-    pub fn check_no_flow_control(self, no_flow_control: bool) -> anyhow::Result<()> {
+    pub fn check_no_flow_control(self, no_flow_control: bool) -> sharpdx::Result<()> {
         if no_flow_control && self != Self::Pc1600 {
-            anyhow::bail!("--no-flowcontrol only applies to --device pc1600");
+            sharpdx::bail!(sharpdx::msg::port_no_flow_control());
         }
         Ok(())
     }

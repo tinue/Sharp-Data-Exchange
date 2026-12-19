@@ -15,16 +15,17 @@ Debian/Ubuntu, `alsa-lib-devel` and `systemd-devel` on Fedora). The C
 library alone (`cargo build --release -p sharpdx-ffi`) needs neither. On macOS, `install.sh` builds the release
 binary and copies it to `~/.local/bin`.
 
-The repository is a Cargo workspace of four crates:
+The repository is a Cargo workspace of five crates:
 
 | Crate | Path | Builds |
 |---|---|---|
-| `sharpdx` | `crates/sharpdx` | the Rust library: formats, headers, tokenizer (only dependency `anyhow`) |
+| `sharpdx` | `crates/sharpdx` | the Rust library: formats, headers, tokenizer (no dependencies) |
+| `sharpdx-messages` | `crates/sharpdx-messages` | the text of everything the libraries report |
 | `sharpdx-ffi` | `crates/sharpdx-ffi` | its C ABI: `libsharpdx.a`, `libsharpdx.dylib`/`.so`/`sharpdx.dll`, `include/sharpdx.h` |
 | `sharpdx-io` | `crates/sharpdx-io` | what `sde` and the GUI share: files, floppy images, host drives, serial, audio, assembling |
 | `sde` | `crates/sde` | the `sde` program: arguments, prompts, text, setup |
 
-A plain `cargo build --release` builds all four. The C library's feature `asm`
+A plain `cargo build --release` builds all of them. The C library's feature `asm`
 (`cargo build --release -p sharpdx-ffi --features asm`, as in the release archives) adds the disassembler and the
 assembler of [cuasm](https://github.com/tinue/Calc-U-Asm): see [library.md](../library.md#disassembler-feature-asm).
 
@@ -74,6 +75,27 @@ git submodule update --init                 # in an existing clone
   table) and a row in its Sets table in Sharp-BASIC-Ref, add a `Device` variant for the new set in
   `crates/sharpdx/src/registry.rs` and its facts there (`tape_series`, `has_ce140f`, `keyword_set`), then update the
   submodule pointer.
+
+## Messages
+
+The libraries (`sharpdx`, `sharpdx-io`) report codes with values, never text. `sde`, the GUI and the C library turn
+them into text with the crate `sharpdx-messages`. Codes, values and texts are in one table,
+[`messages/messages.txt`](../messages/messages.txt), whose head explains the format. The build generates the enum
+`sharpdx::Code` and one constructor per code (`sharpdx::msg`) from it, and fails with file:line on a mistake.
+
+To add an error or a note:
+
+1. Add an entry to the table. `text` is for everyone and never names an option or a command; add `sde` where the
+   user of `sde` needs to know one.
+2. Report it: `bail!(msg::area_what(values))`, `.with_context(|| msg::area_what(values))` to say what was being done when
+   another error came up, or `mon.note(msg::area_what(values))` in `sharpdx-io`.
+
+Rules:
+
+- A code is permanent once released. Its wording may change.
+- Text from elsewhere (the system, a driver, cuasm) is passed on as a value.
+- Tests in the libraries compare codes; tests that run `sde` compare its text.
+- What stays text: `sde info`, the hints, cuasm's diagnostics, and the errors of `sde`'s own argument handling.
 
 ## The manual
 

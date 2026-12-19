@@ -7,8 +7,9 @@
 use std::ffi::c_char;
 
 use super::info::{c_name, SDE_FILE_NAME_SIZE};
-use super::{finish_bytes, guard, opt_str, set_error, slice, SDE_ERR_ARGS, SDE_OK};
-use sharpdx::wav::{self, EncodeOptions, Leader, TapeError, TapeFormat, TapeKind};
+use super::{finish_bytes, guard, opt_str, set_error, slice, SDE_ERR, SDE_ERR_ARGS, SDE_OK};
+use sharpdx::{msg, Code, Error};
+use sharpdx::wav::{self, EncodeOptions, Leader, TapeFormat, TapeKind};
 
 /// Not a RIFF/WAVE file (or a WAV encoding that can't be read).
 pub const SDE_ERR_WAV_FORMAT: i32 = -12;
@@ -71,17 +72,19 @@ pub struct SdeWavFile {
     pub speed_permille: u32,
 }
 
-fn code(e: &TapeError) -> i32 {
-    match e {
-        TapeError::NotWav(_) => SDE_ERR_WAV_FORMAT,
-        TapeError::NoSignal => SDE_ERR_WAV_NO_SIGNAL,
-        TapeError::Corrupt(_) => SDE_ERR_WAV_CORRUPT,
-        TapeError::Unsupported(_) => SDE_ERR_WAV_UNSUPPORTED,
+fn code(e: &Error) -> i32 {
+    match e.code() {
+        Code::WavNotWav => SDE_ERR_WAV_FORMAT,
+        Code::TapeNoSignal => SDE_ERR_WAV_NO_SIGNAL,
+        Code::TapeCorrupt => SDE_ERR_WAV_CORRUPT,
+        Code::TapeUnsupported => SDE_ERR_WAV_UNSUPPORTED,
+        _ => SDE_ERR,
     }
 }
 
-fn fail(e: TapeError) -> i32 {
-    set_error(&e.to_string());
+fn fail(e: impl Into<Error>) -> i32 {
+    let e = e.into();
+    set_error(e.message());
     code(&e)
 }
 
@@ -115,7 +118,7 @@ pub unsafe extern "C" fn sde_wav_count(
             *out_issues = r.issues.len();
         }
         if r.files.is_empty() && r.issues.is_empty() {
-            return fail(TapeError::NoSignal);
+            return fail(msg::tape_no_signal());
         }
         SDE_OK
     })
@@ -152,10 +155,10 @@ pub unsafe extern "C" fn sde_wav_decode(
         };
         let Some(f) = r.files.get(index) else {
             return fail(match (r.files.len(), r.issues.first()) {
-                (0, Some(i)) => TapeError::Corrupt(wav::issue_text(i)),
-                (0, None) => TapeError::NoSignal,
+                (0, Some(i)) => msg::tape_corrupt().because(i.message()),
+                (0, None) => msg::tape_no_signal(),
                 (n, _) => {
-                    set_error(&format!("file {index} requested, the tape has {n}"));
+                    set_error(&msg::tape_no_such_file(index, n));
                     return SDE_ERR_ARGS;
                 }
             });

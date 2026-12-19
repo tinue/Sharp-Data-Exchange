@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use sharpdx::{bail, msg, Message, Result};
 
 use crate::monitor::{Event, Monitor};
 use crate::pocket_device::PocketDevice;
@@ -41,23 +41,23 @@ pub struct GetOptions {
 pub struct Outcome {
     pub path: String,
     pub bytes: Vec<u8>,
-    /// Human-readable one-line summary, printed regardless of verbosity.
-    pub summary: String,
+    /// What was received, for the line of a dry run.
+    pub summary: Message,
 }
 
-pub fn run_get(opts: &GetOptions, mon: &mut dyn Monitor) -> Result<String> {
+pub fn run_get(opts: &GetOptions, mon: &mut dyn Monitor) -> Result<Vec<Message>> {
     let dest = crate::paths::Dest::of(opts.output_file.as_deref())?;
     if opts.raw && dest.is_dir() {
-        bail!("--raw requires an explicit output file");
+        bail!(msg::get_raw_needs_file());
     }
 
     opts.device.check_no_flow_control(opts.no_flow_control)?;
     let port_name = opts.port.clone();
-    mon.note(format!("Using port {port_name}"));
+    mon.note(msg::port_using(&port_name));
     let mut transport = serial::open_transport(&port_name, opts.device, opts.no_flow_control)?;
     let idle_timeout = Duration::from_millis(opts.device.idle_timeout_ms());
     let raw = receiver::receive_until_done(&mut transport, idle_timeout, opts.raw, mon)?;
-    mon.note(format!("Received {} bytes", raw.len()));
+    mon.note(msg::get_received(raw.len()));
 
     if let Some(tape) = &opts.tape {
         return write_received_tape(&raw, opts, tape, mon);
@@ -70,17 +70,12 @@ pub fn run_get(opts: &GetOptions, mon: &mut dyn Monitor) -> Result<String> {
     };
 
     if opts.dry_run {
-        return Ok(format!(
-            "Dry run: would write {} bytes to {} ({})",
-            outcome.bytes.len(),
-            outcome.path,
-            outcome.summary
-        ));
+        return Ok(vec![msg::plan_would_write(outcome.bytes.len(), &outcome.path, outcome.summary)]);
     }
 
     std::fs::write(&outcome.path, &outcome.bytes)
-        .with_context(|| format!("cannot write {}", outcome.path))?;
-    Ok(format!("Saving to {}", outcome.path))
+        .map_err(|e| msg::file_write(&outcome.path, e))?;
+    Ok(vec![msg::get_saving(&outcome.path)])
 }
 
 /// `-f wav`: the received file as a cassette WAV, named like a normal `get` names it.
@@ -89,7 +84,7 @@ fn write_received_tape(
     opts: &GetOptions,
     tape: &crate::wav_cmd::TapeOptions,
     mon: &mut dyn Monitor,
-) -> Result<String> {
+) -> Result<Vec<Message>> {
     let device = opts.device.to_registry_device();
     let files = crate::wav_cmd::tape_files_from(raw, "unnamed", device, None, None, tape)?;
     let header = header::find(raw);
@@ -109,15 +104,10 @@ fn process_raw(raw: &[u8], opts: &GetOptions, mon: &mut dyn Monitor) -> Result<O
     if let Some(h) = header::find(raw) {
         let same_family = h.device == opts.device.to_registry_device();
         if same_family {
-            mon.note("Stripping detected header");
+            mon.note(msg::get_stripping_header());
             bytes = [&raw[..h.offset], &raw[h.payload_start()..]].concat();
         } else {
-            mon.note(format!(
-                    "Not stripping {} header, as device is {}",
-                    h.device.header_name(),
-                    opts.device
-                ),
-            );
+            mon.note(msg::get_header_kept(h.device.header_name(), opts.device));
         }
     }
 
@@ -127,13 +117,13 @@ fn process_raw(raw: &[u8], opts: &GetOptions, mon: &mut dyn Monitor) -> Result<O
     // Wording avoids claiming anything was saved -- under --dry-run nothing is written
     // to disk; the caller's final message ("Saving to ..." / "Dry run: would write ...")
     // is what actually reports the save/no-save outcome.
-    mon.event(Event::Result(format!("Received {} bytes (target: {path})", bytes.len())));
-    mon.event(Event::Result(format!("Checksum (16-bit sum): 0x{checksum:04X}")));
+    mon.event(Event::Result(msg::get_received_for(bytes.len(), &path)));
+    mon.event(Event::Result(msg::get_checksum(checksum)));
 
     Ok(Outcome {
         path,
         bytes,
-        summary: format!("checksum 0x{checksum:04X}"),
+        summary: msg::get_checksum_is(checksum),
     })
 }
 
@@ -142,9 +132,9 @@ fn process_normal(raw: &[u8], opts: &GetOptions, mon: &mut dyn Monitor) -> Resul
     let header = header::find(raw);
 
     match &header {
-        Some(h) => mon.note(format!("Header found: {:?} ({:?})", h.file_type, h.device),
+        Some(h) => mon.note(msg::get_header(format!("{:?}", h.file_type), format!("{:?}", h.device)),
         ),
-        None => mon.note("No header in received data"),
+        None => mon.note(msg::get_no_header()),
     }
     // The file is written for the computer that sent it; the port only ran at the
     // expected computer's speed.
@@ -152,14 +142,7 @@ fn process_normal(raw: &[u8], opts: &GetOptions, mon: &mut dyn Monitor) -> Resul
         .as_ref()
         .filter(|h| h.device != opts.device.to_registry_device())
     {
-        mon.warn(format!(
-            "the file came from a {} ({} header), but the port was opened for the {} ({} baud); \
-             if it is garbled, give -d",
-            sharpdx::decide::computer_name(h.device),
-            h.device.header_name(),
-            sharpdx::decide::computer_name(opts.device.to_registry_device()),
-            opts.device.baud_rate()
-        ));
+        mon.warn(msg::get_other_computer(sharpdx::decide::computer_name(h.device), h.device.header_name(), sharpdx::decide::computer_name(opts.device.to_registry_device()), opts.device.baud_rate()));
     }
 
     let extracted = transfer::extract(
@@ -171,12 +154,11 @@ fn process_normal(raw: &[u8], opts: &GetOptions, mon: &mut dyn Monitor) -> Resul
         },
     )?;
     if header.is_none() && extracted.content == sharpdx::detect::Content::Unknown {
-        mon.warn("No recognizable header in received data");
+        mon.warn(msg::get_unknown_header());
     }
-    mon.note(format!("Content: {}", extracted.content.describe()),
-    );
+    mon.note(msg::get_content(extracted.content.term()));
     for note in &extracted.notes {
-        mon.warn(note.as_str());
+        mon.warn(note.clone());
     }
     let content = extracted.content;
     let bytes = extracted.bytes;
@@ -186,7 +168,7 @@ fn process_normal(raw: &[u8], opts: &GetOptions, mon: &mut dyn Monitor) -> Resul
     Ok(Outcome {
         path,
         bytes,
-        summary: content.describe().to_string(),
+        summary: content.term(),
     })
 }
 
@@ -207,7 +189,7 @@ fn resolve_output_path(
     let name = match derived {
         Some(name) => filename::append_ext_if_missing(&name, ext),
         None => {
-            mon.warn(format!("No filename provided on command line or in header, saving to unnamed.{ext}"));
+            mon.warn(msg::get_no_name(ext));
             format!("unnamed.{ext}")
         }
     };
@@ -217,6 +199,7 @@ fn resolve_output_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sharpdx::Code;
     use crate::monitor::Silent;
     use sharpdx::header::FileType;
     use sharpdx::registry::Device as RegDevice;
@@ -249,7 +232,7 @@ mod tests {
         let mut data = raw;
         data.extend_from_slice(&[1, 2, 3, 4]);
         let err = process_normal(&data, &opts(), &mut Silent).unwrap_err();
-        assert!(err.to_string().contains("--format binary"));
+        assert_eq!(err.code(), Code::ConvertMachineAsText, "{err}");
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! Pure, content-driven conversion — the shared core behind the CLI and the C ABI.
 //! No filesystem access. Mirrors `SharpDataExchange.runConvert` / `encodeAsciiBasic`.
 
-use anyhow::{bail, Result};
+use crate::bail;
+use crate::message::{msg, Result};
 
 use crate::detect::{self, Content};
 use crate::detokenize::LineEnding;
@@ -147,10 +148,7 @@ pub fn convert_with(
         | Content::Ce158Reserve
         | Content::Ce158Variables
         | Content::Text
-        | Content::Unknown => bail!(
-            "convert only handles BASIC; got {}. A tokenized file must include a CE-158, PC-1600 or PC-1403 tape header.",
-            content.describe()
-        ),
+        | Content::Unknown => bail!(msg::convert_only_basic(content.term())),
     }
 }
 
@@ -168,14 +166,14 @@ pub fn add_machine_header(
     run_addr: Option<u32>,
 ) -> Result<Vec<u8>> {
     if payload.is_empty() {
-        bail!("machine-language payload is empty");
+        bail!(msg::machine_empty_payload());
     }
     // (address limit, its description, run address for "no auto-start", length limit)
     let (max, what, no_autorun, max_len) = match device {
-        Device::Pc1500 => (0xFFFF, "16 bits (PC-1500 address)", 0xFFFF, 0x1_0000),
+        Device::Pc1500 => (0xFFFF, msg::machine_bits16(), 0xFFFF, 0x1_0000),
         Device::Pc1600 => (
             0xFF_FFFF,
-            "24 bits (bank + 16-bit address)",
+            msg::machine_bits24(),
             (start_addr & 0xFF_0000) | crate::transfer::PC1600_NO_AUTORUN,
             0xFF_FFFF,
         ),
@@ -183,16 +181,13 @@ pub fn add_machine_header(
     };
     let run_addr = run_addr.unwrap_or(no_autorun);
     if start_addr > max {
-        bail!("start address {start_addr:#X} does not fit in {what}");
+        bail!(msg::machine_start_fits(start_addr, what));
     }
     if run_addr > max {
-        bail!("run address {run_addr:#X} does not fit in {what}");
+        bail!(msg::machine_run_fits(run_addr, what));
     }
     if payload.len() > max_len {
-        bail!(
-            "machine-language payload of {} bytes is too large for a {device:?} header",
-            payload.len()
-        );
+        bail!(msg::machine_too_large(payload.len(), format!("{:?}", device)));
     }
     let mut out = header::build_header(header::BuildHeader {
         device,
@@ -220,22 +215,15 @@ pub struct StrippedMachine<'a> {
 /// payload. A file shorter than the header's recorded length is an error.
 pub fn strip_machine_header(input: &[u8]) -> Result<StrippedMachine<'_>> {
     let Some(h) = header::find(input) else {
-        bail!("no CE-158 or PC-1600 header found");
+        bail!(msg::header_none());
     };
     if h.file_type != header::FileType::Machine {
-        bail!(
-            "header is not a machine-language header ({:?})",
-            h.file_type
-        );
+        bail!(msg::header_not_machine(format!("{:?}", h.file_type)));
     }
     let start = h.payload_start();
     let end = start + h.length;
     if end > input.len() {
-        bail!(
-            "header records {} payload bytes, but only {} follow it (truncated file?)",
-            h.length,
-            input.len() - start.min(input.len())
-        );
+        bail!(msg::header_cut(h.length, input.len() - start.min(input.len())));
     }
     Ok(StrippedMachine {
         payload: &input[start..end],
@@ -379,7 +367,7 @@ mod tests {
             true,
         )
         .unwrap_err();
-        assert!(e.to_string().contains("7-bit"));
+        assert_eq!(e.code(), crate::Code::BasicNotAscii);
         // PC-1600 accepts it
         assert!(convert(
             "10 PRINT \"\u{00dc}\"\n".as_bytes(),

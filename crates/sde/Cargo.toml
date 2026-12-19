@@ -15,6 +15,7 @@ required-features = ["cli"]
 
 [dependencies]
 sharpdx.workspace = true
+sharpdx-messages.workspace = true
 sharpdx-io = { workspace = true, optional = true }
 anyhow.workspace = true
 # numfmt: the locale's thousands separator on Linux.

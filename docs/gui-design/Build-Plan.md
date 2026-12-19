@@ -7,13 +7,12 @@ Status: approved 2026-12-19. All milestones done and committed on `dev-1.2.0`, n
 
 ## Where it stands (2026-12-19)
 
-Paused by the user after step 1. To pick it up, in this order:
+Step 1 is done. What came after it:
 
 1. **Hardware checks: passed** (the user, 2026-12-19, `sde` of commit 8985b47). PC-1600 over RTS/CTS and PC-1403 over
    audio, `put` and `get` each. With a PC-1600 that isn't in `LOAD`, `put` sends everything and reports success, and
    Ctrl-C stops it: the PC-1600 only uses the handshake while it receives, so `sde` can't tell. Not a bug.
-2. **Open item O20** (errors that name `sde`'s options). Recommended to the user: such an error gets a code, the GUI has
-   its own text for it, `sde`'s text stays. Not answered yet; needed before step 2. O19 is open as well.
+2. **Errors and messages are codes** (D31, was O20): done. O19 is open, and only concerns the served drive.
 3. **"After step 1"** below. Its first item, the changes to `sde`, is done; the GUI is next.
 
 What the last session checked: 482 tests with all features, 351 with none, and 5962 cases in which the old and the new

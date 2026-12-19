@@ -1,7 +1,7 @@
 //! `get` from start to end: the link, the port or audio input and the computer ([`plan`]),
 //! then receiving and writing the file ([`GetPlan::run`]).
 
-use anyhow::{bail, Result};
+use sharpdx::{bail, msg, Message, Result};
 
 use crate::get_cmd::{self, GetOptions};
 use crate::hints;
@@ -73,7 +73,7 @@ impl Request {
         });
         let g = self.settle(&Settings::of(config, expected))?;
         if g.tape.is_some() && (self.skip_header || self.raw) {
-            bail!("--skip-header and --raw do not apply with -f wav");
+            bail!(msg::get_not_for_tape());
         }
         Ok(g)
     }
@@ -128,7 +128,7 @@ fn plan_audio(
     probe: &dyn Probe,
 ) -> Result<GetPlan> {
     if r.raw || r.no_flow_control {
-        bail!("--raw and --no-flowcontrol do not apply to the audio input");
+        bail!(msg::get_not_for_audio());
     }
     let input = link::audio_device(d, r.port.as_deref(), config, probe, true)?;
     let hints = if Settings::of(config, d).hints(r.hints) {
@@ -171,20 +171,12 @@ fn plan_serial(
             Some(p) => p,
             None => link::emulator_socket(dev, config).expect("PC-1500 and PC-1600 have a socket"),
         };
-        mon.status(format!(
-            "Waiting on {socket} ({} in Calc-U-1600) …",
-            decide::computer_name(dev)
-        ));
+        mon.status(msg::get_waiting_emulator(&socket, decide::computer_name(dev)));
         (pocket_device(dev, Link::Emulator), socket)
     } else {
         let (port, dev, how) = link::get_route(r.port.as_deref(), r.device, config, probe)?;
         let pocket = pocket_device(dev, Link::Serial);
-        mon.status(format!(
-            "Waiting on {} ({} ({how}), {} baud) …",
-            link::port_basename(&port),
-            decide::computer_name(dev),
-            pocket.baud_rate()
-        ));
+        mon.status(msg::get_waiting(link::port_basename(&port), decide::computer_name(dev), how, pocket.baud_rate()));
         (pocket, port)
     };
     let dev = pocket.to_registry_device();
@@ -218,9 +210,9 @@ fn plan_serial(
 }
 
 impl GetPlan {
-    /// Wait for the file and write it. Returns the text to report. Cancelled, it writes
+    /// Wait for the file and write it. Returns the report. Cancelled, it writes
     /// nothing.
-    pub fn run(self, mon: &mut dyn Monitor) -> Result<String> {
+    pub fn run(self, mon: &mut dyn Monitor) -> Result<Vec<Message>> {
         match self.receive {
             Receive::Audio(o) => wav_cmd::run_get_audio(&o, mon),
             Receive::Serial(o) => {

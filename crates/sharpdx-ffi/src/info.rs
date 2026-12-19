@@ -205,7 +205,7 @@ pub unsafe extern "C" fn sde_tape_image_info(
             return SDE_ERR_ARGS;
         }
         let Some((f, problems)) = info::pc1403_tape(data) else {
-            set_error("not a PC-1403 tape image");
+            set_error(&sharpdx::msg::tape_not_an_image());
             return SDE_ERR;
         };
         let h = f.machine;

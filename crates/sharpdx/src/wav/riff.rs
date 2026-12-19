@@ -1,8 +1,9 @@
 //! RIFF/WAVE container: a tolerant reader (any common PCM / float layout, mono or
 //! multi-channel) and a plain 16-bit mono PCM writer.
 
-use super::TapeError;
 
+use crate::bail;
+use crate::message::{msg, Result};
 /// A WAV's audio, read in place: the source facts plus the channel the decoder uses
 /// (the loudest one, for multi-channel files), decoded sample by sample on demand so a
 /// long recording is never copied whole.
@@ -57,9 +58,9 @@ const FMT_EXTENSIBLE: u16 = 0xFFFE;
 /// cycle, so 5 kHz is the practical floor; 4 kHz leaves a little room for slow tapes.
 const MIN_RATE: u32 = 4000;
 
-pub fn read(buf: &[u8]) -> Result<Pcm<'_>, TapeError> {
+pub fn read(buf: &[u8]) -> Result<Pcm<'_>> {
     if !is_wav(buf) {
-        return Err(TapeError::NotWav("no RIFF/WAVE signature".into()));
+        bail!(msg::wav_not_wav().because(msg::wav_no_signature()));
     }
     let mut fmt: Option<(u16, u16, u32, u16, u16)> = None; // tag, channels, rate, align, bits
     let mut data: Option<&[u8]> = None;
@@ -87,21 +88,17 @@ pub fn read(buf: &[u8]) -> Result<Pcm<'_>, TapeError> {
         pos = body_start.saturating_add(size + (size & 1));
     }
     let (tag, channels, rate, align, bits) =
-        fmt.ok_or_else(|| TapeError::NotWav("no fmt chunk".into()))?;
-    let data = data.ok_or_else(|| TapeError::NotWav("no data chunk".into()))?;
+        fmt.ok_or_else(|| msg::wav_not_wav().because(msg::wav_no_chunk("fmt")))?;
+    let data = data.ok_or_else(|| msg::wav_not_wav().because(msg::wav_no_chunk("data")))?;
     let float = match (tag, bits) {
         (FMT_PCM, 8 | 16 | 24 | 32) => false,
         (FMT_FLOAT, 32 | 64) => true,
         _ => {
-            return Err(TapeError::Unsupported(format!(
-                "WAV encoding {tag:#06x} with {bits} bits per sample (use PCM or float)"
-            )))
+            bail!(msg::tape_unsupported().because(msg::wav_encoding(tag, bits)))
         }
     };
     if channels == 0 || rate < MIN_RATE {
-        return Err(TapeError::Unsupported(format!(
-            "{channels} channel(s) at {rate} Hz (need at least {MIN_RATE} Hz)"
-        )));
+        bail!(msg::tape_unsupported().because(msg::wav_channels(channels, rate, MIN_RATE)));
     }
     let bytes = (bits / 8) as usize;
     let frame = (align as usize).max(bytes * channels as usize);

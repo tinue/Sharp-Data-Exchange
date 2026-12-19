@@ -18,7 +18,8 @@
 
 use std::path::Path;
 
-use anyhow::{anyhow, bail, Context, Result};
+use crate::bail;
+use crate::message::{Context, msg, Result};
 
 /// Bytes per side (16 tracks × 8 sectors × 512 bytes).
 pub const SIDE_SIZE: usize = 0x10000;
@@ -109,20 +110,20 @@ pub fn parse(text: &str) -> Result<FloppyImage> {
     let format = root.scalar("format")?;
     let tag = format.as_deref();
     if tag != Some(FORMAT_TAG) && tag != Some(OLD_FORMAT_TAG) {
-        bail!("not a floppy-disk file (expected 'format: {FORMAT_TAG}')");
+        bail!(msg::image_not_a_floppy(FORMAT_TAG));
     }
     let version = root
         .scalar("format-version")?
-        .ok_or_else(|| anyhow!("missing 'format-version'"))?;
+        .ok_or_else(msg::image_no_version)?;
     let version = parse_int(&version)
-        .ok_or_else(|| anyhow!("'format-version' is not an integer: {version:?}"))?;
+        .ok_or_else(|| msg::image_bad_version(&version))?;
     let known = if tag == Some(FORMAT_TAG) {
         version == FORMAT_VERSION
     } else {
         version == 1 || version == 2
     };
     if !known {
-        bail!("unsupported floppy format-version {version} (sde reads {FORMAT_VERSION}, and 2 and 1 as {OLD_FORMAT_TAG})");
+        bail!(msg::image_unsupported_version(version, FORMAT_VERSION, OLD_FORMAT_TAG));
     }
     if version == 1 {
         root.require_only(&["format", "format-version", "disk-name", "saved", "sides"])?;
@@ -141,45 +142,45 @@ pub fn parse(text: &str) -> Result<FloppyImage> {
     }
     let disk_name = root
         .scalar("disk-name")?
-        .ok_or_else(|| anyhow!("missing 'disk-name'"))?;
+        .ok_or_else(msg::image_no_name)?;
     if disk_name.is_empty() {
-        bail!("empty 'disk-name'");
+        bail!(msg::image_empty_name());
     }
     let description = root.scalar("description")?.unwrap_or_default();
     let insert_notice = root.scalar("insert-notice")?.unwrap_or_default();
     let is_template = match root.scalar("template")?.as_deref() {
         None | Some("false") => false,
         Some("true") => true,
-        Some(v) => bail!("'template' must be true or false, not {v:?}"),
+        Some(v) => bail!(msg::image_bad_template(v)),
     };
     // A bundled template's place in the emulator's picker: checked, not kept, as Calc-U's
     // own writer never writes it.
     if let Some(v) = root.scalar("menu-sort")? {
         if parse_int(&v).is_none() {
-            bail!("'menu-sort' is not an integer: {v:?}");
+            bail!(msg::image_bad_menu_sort(&v));
         }
     }
     let saved = root.scalar("saved")?;
 
     let sides = root
         .map("sides")?
-        .ok_or_else(|| anyhow!("missing 'sides' mapping"))?;
+        .ok_or_else(msg::image_no_sides)?;
     sides.require_only(&[Side::A.key(version), Side::B.key(version)])?;
     let mut out = [Vec::new(), Vec::new()];
     for side in Side::BOTH {
         let key = side.key(version);
         let node = sides
             .map(key)?
-            .ok_or_else(|| anyhow!("side '{key}': missing"))?;
+            .ok_or_else(|| msg::image_no_side(key))?;
         node.require_only(&["encoding", "bytes"])?;
         if node.scalar("encoding")?.as_deref() != Some("addressed-hex") {
-            bail!("side '{key}': expected 'encoding: addressed-hex'");
+            bail!(msg::image_bad_encoding(key));
         }
         let bytes = node
             .scalar("bytes")?
-            .ok_or_else(|| anyhow!("side '{key}': missing 'bytes'"))?;
+            .ok_or_else(|| msg::image_no_bytes(key))?;
         out[side.index()] =
-            parse_addressed_hex(&bytes, SIDE_SIZE).with_context(|| format!("side '{key}'"))?;
+            parse_addressed_hex(&bytes, SIDE_SIZE).with_context(|| msg::image_side(key))?;
     }
     Ok(FloppyImage {
         disk_name,
@@ -194,8 +195,8 @@ pub fn parse(text: &str) -> Result<FloppyImage> {
 /// Read and parse a `.floppy.yaml` file from disk.
 pub fn read_path(path: &Path) -> Result<FloppyImage> {
     let text =
-        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
-    parse(&text).with_context(|| format!("{}", path.display()))
+        std::fs::read_to_string(path).map_err(|e| msg::file_read(path, e))?;
+    parse(&text).with_context(|| msg::file_in(path))
 }
 
 /// Decimal, or `0x…` hex (Calc-U-1600's `asInt`).
@@ -239,7 +240,7 @@ impl Node {
     fn require_only(&self, allowed: &[&str]) -> Result<()> {
         for (k, _) in self.entries() {
             if !allowed.contains(&k.as_str()) {
-                bail!("unknown key '{k}'");
+                bail!(msg::image_unknown_key(k));
             }
         }
         Ok(())
@@ -249,7 +250,7 @@ impl Node {
         match self.get(key) {
             None => Ok(None),
             Some(Node::Scalar(s)) => Ok(Some(s.clone())),
-            Some(Node::Map(_)) => bail!("'{key}' must be a scalar"),
+            Some(Node::Map(_)) => bail!(msg::image_not_a_scalar(key)),
         }
     }
 
@@ -257,7 +258,7 @@ impl Node {
         match self.get(key) {
             None => Ok(None),
             Some(n @ Node::Map(_)) => Ok(Some(n)),
-            Some(Node::Scalar(_)) => bail!("'{key}' must be a mapping"),
+            Some(Node::Scalar(_)) => bail!(msg::image_not_a_mapping(key)),
         }
     }
 }
@@ -277,7 +278,7 @@ fn parse_yaml_maps(text: &str) -> Result<Node> {
         let trimmed = raw.trim_start_matches(' ');
         let indent = raw.len() - trimmed.len();
         if trimmed.starts_with('\t') {
-            bail!("line {}: tabs are not allowed for indentation", i + 1);
+            bail!(msg::image_tab(i + 1));
         }
         let body = trimmed.trim_end();
         let body = if body.is_empty() || body.starts_with('#') {
@@ -295,7 +296,7 @@ fn parse_yaml_maps(text: &str) -> Result<Node> {
     let mut pos = 0;
     let root = parse_map(&lines, &mut pos, 0)?;
     if let Some(l) = lines[pos..].iter().find(|l| l.body.is_some()) {
-        bail!("line {}: unexpected indentation", l.no);
+        bail!(msg::image_indentation(l.no));
     }
     Ok(root)
 }
@@ -313,17 +314,17 @@ fn parse_map(lines: &[Line], pos: &mut usize, indent: usize) -> Result<Node> {
             break;
         }
         if line.indent > indent {
-            bail!("line {}: unexpected indentation", line.no);
+            bail!(msg::image_indentation(line.no));
         }
         let (key, rest) = body
             .split_once(':')
-            .ok_or_else(|| anyhow!("line {}: expected 'key: value'", line.no))?;
+            .ok_or_else(|| msg::image_no_key(line.no))?;
         let key = key.trim().to_string();
         if !rest.is_empty() && !rest.starts_with(' ') {
-            bail!("line {}: expected a space after ':'", line.no);
+            bail!(msg::image_no_space(line.no));
         }
         if entries.iter().any(|(k, _)| *k == key) {
-            bail!("line {}: duplicate key '{key}'", line.no);
+            bail!(msg::image_duplicate_key(line.no, &key));
         }
         let value = strip_comment(rest.trim());
         *pos += 1;
@@ -394,7 +395,7 @@ fn unquote(s: &str, line: usize) -> Result<String> {
         if let Some(rest) = s.strip_prefix(q) {
             return match rest.strip_suffix(q) {
                 Some(inner) if !inner.contains(q) => Ok(inner.to_string()),
-                _ => bail!("line {line}: unterminated or malformed quoted value"),
+                _ => bail!(msg::image_bad_quotes(line)),
             };
         }
     }
@@ -417,20 +418,20 @@ pub fn parse_addressed_hex(text: &str, len: usize) -> Result<Vec<u8>> {
             continue;
         }
         let Some(rest) = s.strip_prefix('$') else {
-            bail!("addressed-hex line must start with '$': '{s}'");
+            bail!(msg::image_hex_start(s));
         };
         let (addr, data) = rest
             .split_once(':')
-            .ok_or_else(|| anyhow!("addressed-hex line missing ':': '{s}'"))?;
+            .ok_or_else(|| msg::image_hex_colon(s))?;
         let addr = usize::from_str_radix(addr, 16)
-            .map_err(|_| anyhow!("bad address in addressed-hex line: '{s}'"))?;
+            .map_err(|_| msg::image_hex_address(s))?;
         let toks: Vec<&str> = data.split_ascii_whitespace().collect();
         if toks.is_empty() {
-            bail!("empty addressed-hex line: '{s}'");
+            bail!(msg::image_hex_empty(s));
         }
         if toks.len() == 1 && toks[0].len() == 5 && toks[0].ends_with("...") {
             let v = hex_pair(&toks[0][..2])
-                .ok_or_else(|| anyhow!("bad run byte in addressed-hex line: '{s}'"))?;
+                .ok_or_else(|| msg::image_hex_run(s))?;
             lines.push(HexLine {
                 addr,
                 run: Some(v),
@@ -440,7 +441,7 @@ pub fn parse_addressed_hex(text: &str, len: usize) -> Result<Vec<u8>> {
             let mut bytes = Vec::with_capacity(toks.len());
             for t in toks {
                 bytes.push(hex_pair(t).ok_or_else(|| {
-                    anyhow!("'{t}' is not a hex byte pair in addressed-hex line: '{s}'")
+                    msg::image_hex_pair(t, s)
                 })?);
             }
             lines.push(HexLine {
@@ -451,7 +452,7 @@ pub fn parse_addressed_hex(text: &str, len: usize) -> Result<Vec<u8>> {
         }
     }
     if lines.is_empty() {
-        bail!("addressed-hex block has no lines");
+        bail!(msg::image_hex_none());
     }
     lines.sort_by_key(|l| l.addr);
 
@@ -460,13 +461,13 @@ pub fn parse_addressed_hex(text: &str, len: usize) -> Result<Vec<u8>> {
     for i in 0..lines.len() {
         let line = &lines[i];
         if line.addr != cursor {
-            bail!("addressed-hex lines have a gap or overlap at/near ${cursor:04X}");
+            bail!(msg::image_hex_gap(cursor));
         }
         match line.run {
             Some(b) => {
                 let end = lines.get(i + 1).map_or(len, |n| n.addr);
                 if end <= cursor || end > len {
-                    bail!("addressed-hex run at ${cursor:04X} has an invalid length");
+                    bail!(msg::image_hex_run_length(cursor));
                 }
                 out[cursor..end].fill(b);
                 cursor = end;
@@ -474,7 +475,7 @@ pub fn parse_addressed_hex(text: &str, len: usize) -> Result<Vec<u8>> {
             None => {
                 let end = cursor + line.bytes.len();
                 if end > len {
-                    bail!("addressed-hex line at ${cursor:04X} overruns the block");
+                    bail!(msg::image_hex_overrun(cursor));
                 }
                 out[cursor..end].copy_from_slice(&line.bytes);
                 cursor = end;
@@ -482,7 +483,7 @@ pub fn parse_addressed_hex(text: &str, len: usize) -> Result<Vec<u8>> {
         }
     }
     if cursor != len {
-        bail!("addressed-hex block covers 0x{cursor:X} bytes but needs 0x{len:X}");
+        bail!(msg::image_hex_size(cursor, len));
     }
     Ok(out)
 }
@@ -501,17 +502,14 @@ fn hex_pair(t: &str) -> Option<u8> {
 /// `formatFloppyFile` for the same inputs, but for the comment line, which names sde.
 pub fn format_with_saved(img: &FloppyImage, saved: &str) -> Result<String> {
     if img.disk_name.is_empty() || img.disk_name.contains(['"', '\n', '\r']) {
-        bail!(
-            "disk name {:?} cannot be written (empty, or contains '\"' or a newline)",
-            img.disk_name
-        );
+        bail!(msg::image_name_not_writable(&img.disk_name));
     }
     for (key, value) in [
-        ("description", &img.description),
-        ("insert notice", &img.insert_notice),
+        (msg::image_description(), &img.description),
+        (msg::image_insert_notice(), &img.insert_notice),
     ] {
         if value.contains(['\n', '\r']) || (value.contains('"') && value.contains('\'')) {
-            bail!("{key} {value:?} cannot be written (a newline, or both quote characters)");
+            bail!(msg::image_text_not_writable(key, value));
         }
     }
     let mut out = String::with_capacity(4096);
@@ -533,7 +531,7 @@ pub fn format_with_saved(img: &FloppyImage, saved: &str) -> Result<String> {
     for side in Side::BOTH {
         let bytes = img.side(side);
         if bytes.len() != SIDE_SIZE {
-            bail!("side {side} is {} bytes, expected {SIDE_SIZE}", bytes.len());
+            bail!(msg::image_side_size(side, bytes.len(), SIDE_SIZE));
         }
         out.push_str(&format!("  {}:\n", side.key(FORMAT_VERSION)));
         out.push_str("    encoding: addressed-hex\n");
@@ -642,11 +640,11 @@ pub fn write_path_atomic(path: &Path, text: &str) -> Result<()> {
     let tmp = dir.join(format!(".{name}.sde-{}.tmp", std::process::id()));
     let result = (|| -> Result<()> {
         let mut f = std::fs::File::create(&tmp)
-            .with_context(|| format!("cannot create {}", tmp.display()))?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
+            .map_err(|e| msg::file_create(&tmp, e))?;
+        f.write_all(text.as_bytes()).map_err(|e| msg::file_write(&tmp, e))?;
+        f.sync_all().map_err(|e| msg::file_write(&tmp, e))?;
         drop(f);
-        std::fs::rename(&tmp, path).with_context(|| format!("cannot replace {}", path.display()))
+        std::fs::rename(&tmp, path).map_err(|e| msg::file_replace(path, e).into())
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -657,6 +655,7 @@ pub fn write_path_atomic(path: &Path, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Code;
 
     fn fixture(name: &str) -> String {
         let p = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -712,75 +711,75 @@ mod tests {
     fn reader_rejects() {
         let ok_a = "      $0000: 00...\n";
         assert!(parse(&minimal("", ok_a)).is_ok());
-        let cases: Vec<(String, &str)> = vec![
+        let cases: Vec<(String, Code)> = vec![
             (
                 minimal("", ok_a).replace("format-version: 1", "format-version: 4"),
-                "format-version 4",
+                Code::ImageUnsupportedVersion,
             ),
             (
                 minimal("", ok_a).replace("format-version: 1", "format-version: 2"),
-                "unknown key 'a'",
+                Code::ImageUnknownKey,
             ),
             (
                 minimal("description: \"d\"\n", ok_a),
-                "unknown key 'description'",
+                Code::ImageUnknownKey,
             ),
             (
                 minimal("", ok_a).replace("format-version: 1\n", ""),
-                "missing 'format-version'",
+                Code::ImageNoVersion,
             ),
             (
                 minimal("", ok_a).replace("ce1600f-floppy", "ce1600m-card"),
-                "not a floppy-disk file",
+                Code::ImageNotAFloppy,
             ),
             (
                 minimal("", ok_a).replace("\"X\"", "\"\""),
-                "empty 'disk-name'",
+                Code::ImageEmptyName,
             ),
-            (minimal("colour: red\n", ok_a), "unknown key 'colour'"),
-            (minimal("disk-name: \"Y\"\n", ok_a), "duplicate key"),
+            (minimal("colour: red\n", ok_a), Code::ImageUnknownKey),
+            (minimal("disk-name: \"Y\"\n", ok_a), Code::ImageDuplicateKey),
             (
                 minimal("", ok_a).replace(
                     "  b:\n    encoding: addressed-hex\n    bytes: |\n      $0000: 00...\n",
                     "",
                 ),
-                "side 'b': missing",
+                Code::ImageNoSide,
             ),
             (
                 minimal("", ok_a).replacen("encoding: addressed-hex", "encoding: hex", 1),
-                "expected 'encoding: addressed-hex'",
+                Code::ImageBadEncoding,
             ),
             (
                 minimal("", "      $0000: 00 01\n      $0004: 00...\n"),
-                "gap or overlap",
+                Code::ImageHexGap,
             ),
             (
                 minimal("", "      $0000: 00...\n      $0000: 00...\n"),
-                "invalid length",
+                Code::ImageHexRunLength,
             ),
             (
                 minimal("", "      $0000: 00 01\n      $0001: 00...\n"),
-                "gap or overlap",
+                Code::ImageHexGap,
             ),
-            (minimal("", "      $0000: 00 01\n"), "covers 0x2 bytes"),
+            (minimal("", "      $0000: 00 01\n"), Code::ImageHexSize),
             (
                 minimal("", "      $FFFF: 00...\n      $0000: 0G...\n"),
-                "bad run byte",
+                Code::ImageHexRun,
             ),
-            (minimal("", "      $0000: 00 1\n"), "not a hex byte pair"),
+            (minimal("", "      $0000: 00 1\n"), Code::ImageHexPair),
             (
                 minimal("", "      $0000: 00 FF...\n"),
-                "not a hex byte pair",
+                Code::ImageHexPair,
             ),
             (
                 minimal("", "      $FFFF: 00 01\n      $0000: 00...\n"),
-                "overruns",
+                Code::ImageHexOverrun,
             ),
-            (minimal("", ok_a).replace("  a:", "\ta:"), "tabs"),
+            (minimal("", ok_a).replace("  a:", "\ta:"), Code::ImageTab),
         ];
         for (text, want) in cases {
-            let err = format!("{:#}", parse(&text).unwrap_err());
-            assert!(err.contains(want), "expected {want:?} in {err:?}");
+            let err = parse(&text).unwrap_err();
+            assert!(err.has(want), "expected {want:?} in {err:?}");
         }
     }
 
@@ -808,14 +807,11 @@ mod tests {
         let sorted = v3.replace("template: true\n", "template: true\nmenu-sort: 20\n");
         assert_eq!(parse(&sorted).unwrap(), img);
         let bad = sorted.replace("menu-sort: 20", "menu-sort: x");
-        assert!(format!("{:#}", parse(&bad).unwrap_err()).contains("'menu-sort'"));
+        assert_eq!(parse(&bad).unwrap_err().code(), Code::ImageBadMenuSort);
         let v2 = format!("format: ce1600f-floppy\nformat-version: 2\n{body}");
         assert_eq!(parse(&v2).unwrap(), img);
-        assert!(format!(
-            "{:#}",
-            parse(&v3.replace("format-version: 3", "format-version: 2")).unwrap_err()
-        )
-        .contains("format-version 2"));
+        let old = parse(&v3.replace("format-version: 3", "format-version: 2")).unwrap_err();
+        assert!(old.to_string().contains("version=2"), "{old}");
     }
 
     #[test]

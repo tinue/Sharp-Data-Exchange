@@ -371,7 +371,8 @@ fn disk_list_and_get() {
         )
     };
     assert_eq!(rc, SDE_ERR_NOT_FOUND);
-    assert!(last_error().contains("NOPE.BAS"));
+    assert_eq!(last_error(), "file not found: NOPE.BAS");
+    assert_eq!(unsafe { CStr::from_ptr(sde_last_error_code()) }, c"disk.not-found");
 
     let blank = floppy_side("dw.floppy.yaml", Side::B);
     let mut count = 0usize;

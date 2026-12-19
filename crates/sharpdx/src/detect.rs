@@ -1,6 +1,7 @@
 //! Content-type detection. `convert` chooses its direction from this, never from the
 //! file name.
 
+use crate::message::{Message, msg};
 use crate::header::{self, FileType};
 use crate::registry::Device;
 
@@ -71,22 +72,23 @@ impl Content {
         }
     }
 
-    pub fn describe(self) -> &'static str {
+    /// What it is, as a message.
+    pub fn term(self) -> Message {
         match self {
-            Content::AsciiBasic => "ASCII BASIC",
-            Content::Ce158Basic => "tokenized BASIC (CE-158 header)",
-            Content::Pc1600Basic => "tokenized BASIC (PC-1600 header)",
-            Content::Ce158Machine => "machine language (CE-158 header)",
-            Content::Pc1600Machine => "machine language (PC-1600 header)",
-            Content::Ce158Reserve => "Reserve Area (CE-158 header)",
-            Content::Ce158Variables => "Variables (CE-158 header)",
-            Content::Pc1403Basic => "tokenized BASIC (PC-1403)",
-            Content::Pc1403Machine => "machine language (PC-1403)",
-            Content::Pc1403Data => "PRINT# data (PC-1403 tape image)",
-            Content::Pc1360Basic => "tokenized BASIC (PC-1360)",
-            Content::Pc1360Machine => "machine language (PC-1360)",
-            Content::Text => "text",
-            Content::Unknown => "unrecognized content",
+            Content::AsciiBasic => msg::content_listing(),
+            Content::Ce158Basic => msg::content_basic_ce158(),
+            Content::Pc1600Basic => msg::content_basic_pc1600(),
+            Content::Ce158Machine => msg::content_machine_ce158(),
+            Content::Pc1600Machine => msg::content_machine_pc1600(),
+            Content::Ce158Reserve => msg::content_reserve(),
+            Content::Ce158Variables => msg::content_variables(),
+            Content::Pc1403Basic => msg::content_basic_pc1403(),
+            Content::Pc1403Machine => msg::content_machine_pc1403(),
+            Content::Pc1403Data => msg::content_data_pc1403(),
+            Content::Pc1360Basic => msg::content_basic_pc1360(),
+            Content::Pc1360Machine => msg::content_machine_pc1360(),
+            Content::Text => msg::content_text(),
+            Content::Unknown => msg::content_unknown(),
         }
     }
 }

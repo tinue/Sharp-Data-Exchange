@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Context, Result};
+use sharpdx::{bail, msg, Message, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 
@@ -31,24 +31,33 @@ pub(crate) fn device_name(d: &cpal::Device) -> Option<String> {
     d.description().map(|d| d.name().to_string()).ok()
 }
 
+/// What a message calls the device: an audio input, or an output.
+pub(crate) fn kind(inputs: bool) -> Message {
+    if inputs {
+        msg::audio_input()
+    } else {
+        msg::audio_output()
+    }
+}
+
 /// The output (`inputs`: input) named `name`, as [`device_names`] lists it.
 pub(crate) fn find_device(inputs: bool, name: &str) -> Result<cpal::Device> {
-    let what = if inputs { "input" } else { "output" };
+    let device = kind(inputs);
     devices(&cpal::default_host(), inputs)?
         .find(|d| device_name(d).as_deref() == Some(name))
-        .ok_or_else(|| anyhow!("the audio {what} {name:?} is not connected"))
+        .ok_or_else(|| msg::audio_not_connected(device, name).into())
 }
 
 fn devices(host: &cpal::Host, inputs: bool) -> Result<Box<dyn Iterator<Item = cpal::Device>>> {
     Ok(if inputs {
         Box::new(
             host.input_devices()
-                .context("cannot list the audio inputs")?,
+                .map_err(msg::audio_input_list)?,
         )
     } else {
         Box::new(
             host.output_devices()
-                .context("cannot list the audio outputs")?,
+                .map_err(msg::audio_output_list)?,
         )
     })
 }
@@ -68,18 +77,18 @@ impl Output {
         let device = find_device(false, name)?;
         let config = device
             .default_output_config()
-            .context("cannot query the audio output")?;
+            .map_err(msg::audio_output_settings)?;
         Ok(Output { device, config })
     }
 
     pub fn open_default() -> Result<Self> {
         let host = cpal::default_host();
         let device = host.default_output_device().ok_or_else(|| {
-            anyhow!("no audio output device found (write a WAV file with `sde convert <file> -f wav` instead)")
+            msg::audio_no_output()
         })?;
         let config = device
             .default_output_config()
-            .context("cannot query the audio output")?;
+            .map_err(msg::audio_output_settings)?;
         Ok(Output { device, config })
     }
 
@@ -105,7 +114,7 @@ impl Output {
             SampleFormat::U32 => self.run::<u32>(config, samples, mon),
             SampleFormat::F32 => self.run::<f32>(config, samples, mon),
             SampleFormat::F64 => self.run::<f64>(config, samples, mon),
-            f => bail!("unsupported audio output sample format {f}"),
+            f => bail!(msg::audio_output_format(f)),
         }
     }
 
@@ -128,7 +137,7 @@ impl Output {
         let seconds = total as f64 / rate;
         let progress = |mon: &mut dyn Monitor, done| mon.event(Event::Playing { done, seconds });
         // The messages of the device's thread.
-        let failed = Arc::new(Mutex::new(Vec::<String>::new()));
+        let failed = Arc::new(Mutex::new(Vec::<Message>::new()));
         let (p, l, f) = (pos.clone(), latency.clone(), failed.clone());
         let stream = self.device.build_output_stream(
             config,
@@ -145,11 +154,11 @@ impl Output {
                 p.store(i, Ordering::Relaxed);
             },
             move |e| {
-                f.lock().unwrap().push(format!("audio output error: {e}"));
+                f.lock().unwrap().push(msg::audio_output_error(&e));
             },
             None,
-        )?;
-        stream.play()?;
+        ).map_err(msg::system_error)?;
+        stream.play().map_err(msg::system_error)?;
         // `pos` counts samples handed to the device, which runs ahead of what is heard by
         // the output latency. Stopping the stream when `pos` reaches the end would cut off
         // the tail of the tape (the last bytes and the end mark), so wait until the last
@@ -162,7 +171,7 @@ impl Output {
             let errors = std::mem::take(&mut *failed.lock().unwrap());
             if !errors.is_empty() {
                 errors.into_iter().for_each(|e| mon.status(e));
-                bail!("audio output failed during playback");
+                bail!(msg::audio_output_failed());
             }
             let i = pos.load(Ordering::Relaxed);
             let lat = Duration::from_micros(latency.load(Ordering::Relaxed));

@@ -1,6 +1,6 @@
 # Sharp-Data-Exchange GUI: specification
 
-Status: 2026-12-19, two open items (O19, O20). The one place for decisions and open items. [README.md](README.md)
+Status: 2026-12-19, one open item (O19). The one place for decisions and open items. [README.md](README.md)
 describes the screens and follows these decisions; where the two differ, this document wins.
 
 A new question goes under "Open items" and moves up to "Decisions" once it is settled. "(was O…)"
@@ -213,6 +213,14 @@ tokenized if they fit the machine, text in the Sharp form), and files it saves a
 column "Served as" shows the result per file. Disabled for a floppy image, which already holds the disk
 form.
 
+### D31. The libraries report codes, one table has the texts
+
+Errors, notes, warnings and status lines of `sharpdx` and `sharpdx-io` are codes with values (`file.read` with the
+path and the reason), never text. `messages/messages.txt` has the wording: a neutral one for the GUI and the
+emulators, and one for `sde` where it names options. The GUI gets its text from the library
+(`sde_message_text`) and has no second table. What it does about a code (a button, a marked field) is the GUI's
+code. [library.md](../../library.md#converting-files-feature-io) has the form of a message.
+
 ## Open items
 
 ### O19. When is a saved file converted back?
@@ -220,9 +228,3 @@ form.
 With "Convert on the fly" (D30), a file the pocket computer saves is converted back into your
 computer's form. To settle: when (probably once the pocket computer has closed the file), what happens
 if the folder already holds a file of that name, and what happens with a file that does not convert.
-
-### O20. Errors that name `sde`'s options
-
-Many errors of the shared layer tell the user what to type: "give `-f ascii` or `-f binary`", "retry with
-`--no-flowcontrol`". In the GUI these are buttons and fields. To settle before step 2: probably the layer
-also gives such an error a code, and the GUI has its own text for those codes; `sde`'s text stays.

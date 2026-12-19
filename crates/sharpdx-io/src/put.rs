@@ -1,7 +1,7 @@
 //! `put` from start to end: the file, its computer, the link and the port or audio output
 //! ([`plan`]), then sending it ([`PutPlan::run`]).
 
-use anyhow::{bail, Result};
+use sharpdx::{bail, msg, Error, Message, Result};
 
 use crate::asm::{self, AsmOptions, StartInfo};
 use crate::hints::{self, What};
@@ -47,7 +47,7 @@ pub struct PutPlan {
     pub hints: Vec<String>,
     pub after: Vec<String>,
     /// Why the computer can't be reached now; only a dry run gets this far then.
-    pub unreachable: Option<anyhow::Error>,
+    pub unreachable: Option<Error>,
     show_hints: bool,
     dry_run: bool,
     send: Send,
@@ -108,27 +108,27 @@ pub fn plan(
     };
     let pocket = pocket_device(device, route.link());
     let no_flow_control = no_flow_control(r.no_flow_control, pocket, &s);
-    let mut line = format!("{}: {}", source.name, describe_kind(&kind, &source.bytes));
+    let mut what = describe_kind(&kind, &source.bytes);
     if let Some((ext, _)) = &kind.ext_ignored {
-        line.push_str(&format!(" (extension .{ext} ignored)"));
+        what = msg::decision_extension_ignored(what, ext);
     }
-    line.push_str(&format!(" → {} → {}", d.describe(), route.describe()));
+    let mut via = route.term();
     if pocket.uses_hardware_flow_control(no_flow_control) && route.link() == Link::Serial {
-        line.push_str(" (RTS/CTS)");
+        via = msg::route_handshake(via);
     }
-    mon.status(line);
+    mon.status(msg::decision_route(&source.name, what, d.term(), via));
     if let Some(e) = &unreachable {
-        mon.warn(format!("{e:#}"));
+        mon.warn(e.clone());
     }
     for l in &d.detail {
-        mon.note(format!("  {l}"));
+        mon.detail(l.clone());
     }
 
     let show_hints = s.hints(r.hints);
-    let (what, via, flow, entry, send) = match &route {
-        Route::Audio { output, .. } => {
+    let (what, via, flow, entry, send) = match route.link() {
+        Link::Audio => {
             if r.no_flow_control || r.raw {
-                bail!("--no-flowcontrol and --raw do not apply to a tape");
+                bail!(msg::put_not_for_tape());
             }
             wav_cmd::check_run_address_fits(device, r.run_address)?;
             let entry = tape_entry(device, &source.bytes, start.entry);
@@ -153,17 +153,17 @@ pub fn plan(
             };
             let o = PlayOptions {
                 files,
-                output: output.clone(),
+                output: route.address().map(str::to_string),
                 tape,
             };
             (what, Link::Audio, false, entry, Send::Tape(o))
         }
-        Route::Serial { port, .. } | Route::Emulator { socket: port } => {
+        Link::Serial | Link::Emulator => {
             r.tape.for_format(None, &s)?;
             let what = put_what(&kind, kind.recording, format, r.raw, r.start_address);
             let o = PutOptions {
                 device: Some(pocket),
-                port: port.clone(),
+                port: route.address().unwrap_or_default().to_string(),
                 format: format.and_then(Output::file_format),
                 start_address: r.start_address,
                 run_address: r.run_address,
@@ -240,7 +240,7 @@ impl PutPlan {
 fn read_source(r: &mut Request, mon: &mut dyn Monitor) -> Result<(Source, StartInfo)> {
     let assemble = asm::is_source(&r.input) && !r.raw;
     if !r.include_dirs.is_empty() && !assemble {
-        bail!("-I only applies to sending one assembly source (.asm)");
+        bail!(msg::convert_includes_only_source());
     }
     if assemble && std::path::Path::new(&r.input).is_file() {
         let o = AsmOptions {
@@ -262,26 +262,19 @@ fn read_source(r: &mut Request, mon: &mut dyn Monitor) -> Result<(Source, StartI
     crate::convert::check_addresses(r.start_address, r.run_address)?;
     let source = Source::read(&r.input, mon)?;
     if source.bytes.is_empty() {
-        bail!("{} is empty", source.path.display());
+        bail!(msg::file_empty(&source.path));
     }
     Ok((source, StartInfo::default()))
 }
 
 /// For a dry run, which still answers "what would you do?" when the computer can't be
-/// reached now: the route it would take, saying what is missing.
+/// reached now: the route it would take.
 fn unreachable_route(d: Device, forced: Option<Link>, config: &Config) -> Route {
-    match forced.or_else(|| link::links_for(d, config).first().copied()) {
-        Some(Link::Audio) => Route::Audio {
-            output: None,
-            name: "(not connected)".into(),
-        },
-        Some(Link::Emulator) => Route::Emulator {
-            socket: link::emulator_socket(d, config).unwrap_or_else(|| "(no socket)".into()),
-        },
-        _ => Route::Serial {
-            port: "(no port)".into(),
-            how: String::new(),
-        },
+    let link = forced.or_else(|| link::links_for(d, config).first().copied());
+    let link = link.unwrap_or(Link::Serial);
+    match link::emulator_socket(d, config).filter(|_| link == Link::Emulator) {
+        Some(socket) => Route::Emulator { socket },
+        None => Route::Missing(link),
     }
 }
 
@@ -328,18 +321,19 @@ fn put_what(
 }
 
 /// For the decision line: what step ① found, a tape image named as one.
-fn describe_kind(kind: &decide::Kind, data: &[u8]) -> String {
+fn describe_kind(kind: &decide::Kind, data: &[u8]) -> Message {
     match sharpdx::wav::tap_format(data) {
         Some(f) if kind.recording && !kind.wav => {
-            format!("{} tape image", f.describe())
+            msg::tape_image(f.describe())
         }
-        _ => kind.describe(),
+        _ => kind.term(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sharpdx::Code;
 
     /// One serial port, one audio output.
     struct Fake;
@@ -357,7 +351,7 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct Log(Vec<String>);
+    struct Log(Vec<Message>);
 
     impl Monitor for Log {
         fn event(&mut self, e: Event) {
@@ -389,9 +383,10 @@ mod tests {
         assert_eq!(p.decision.device.device, Device::Pc1600);
         assert_eq!(p.route.link(), Link::Serial);
         assert!(p.hints.iter().any(|l| l.contains("LOAD \"COM1:\"")), "{:?}", p.hints);
-        assert!(log.0[0].ends_with("→ serial cu.usbserial-A (RTS/CTS)"), "{:?}", log.0);
+        let by = msg::route_handshake(msg::route_serial("cu.usbserial-A"));
+        assert_eq!(log.0[0].get("route"), Some(&by.into()));
         p.run(&mut log).unwrap();
-        assert!(log.0[1].contains("nothing transmitted"), "{:?}", log.0);
+        assert!(log.0[1].code() == Code::PutWouldSend, "{:?}", log.0);
     }
 
     #[test]
@@ -408,6 +403,6 @@ mod tests {
         assert_eq!(p.route.link(), Link::Audio);
         assert!(p.hints.is_empty());
         p.run(&mut log).unwrap();
-        assert!(log.0[1].contains("nothing played"), "{:?}", log.0);
+        assert!(log.0[1].code() == Code::TapeWouldPlay, "{:?}", log.0);
     }
 }

@@ -28,7 +28,8 @@
 //! string array is a `DIM $(<dimMax>)*<maxLen>` header followed by `dimMax + 1` quoted
 //! lines.
 
-use anyhow::{bail, Result};
+use crate::bail;
+use crate::message::{msg, Result};
 
 use crate::bcd;
 
@@ -62,25 +63,22 @@ pub fn decode_payload(payload: &[u8]) -> Result<VarFile> {
 
     while pos < payload.len() {
         if payload[pos] != 0x00 {
-            bail!("Variables payload: expected record separator at offset {pos}");
+            bail!(msg::variables_no_separator(pos));
         }
         if pos + 5 > payload.len() {
-            bail!("Variables payload: truncated record prefix at offset {pos}");
+            bail!(msg::variables_record_cut(pos));
         }
         let prefix = &payload[pos + 1..pos + 5];
         let record_len = prefix[0] as usize + 1;
         let dim_max = prefix[1];
         let type_byte = prefix[3];
         if record_len < 4 {
-            bail!("Variables payload: record at offset {pos} declares an impossible length {record_len}");
+            bail!(msg::variables_record_length(pos, record_len));
         }
         let data_len = record_len - 4;
         let data_start = pos + 5;
         if data_start + data_len > payload.len() {
-            bail!(
-                "Variables payload: record at offset {pos} declares {record_len} bytes but only {} remain",
-                payload.len() - data_start
-            );
+            bail!(msg::variables_record_short(pos, record_len, payload.len() - data_start));
         }
         let data = &payload[data_start..data_start + data_len];
 
@@ -88,16 +86,12 @@ pub fn decode_payload(payload: &[u8]) -> Result<VarFile> {
         let value = if dim_max == 0 {
             if is_numeric {
                 if data_len != NUMERIC_ELEM_LEN {
-                    bail!(
-                        "Variables payload: numeric scalar at offset {pos} has data length {data_len}, expected {NUMERIC_ELEM_LEN}"
-                    );
+                    bail!(msg::variables_number_length(pos, data_len, NUMERIC_ELEM_LEN));
                 }
                 VarValue::NumericScalar(bcd::decode(data)?)
             } else {
                 if data_len != type_byte as usize {
-                    bail!(
-                        "Variables payload: string scalar at offset {pos} has data length {data_len}, expected {type_byte}"
-                    );
+                    bail!(msg::variables_string_length(pos, data_len, type_byte));
                 }
                 VarValue::StringScalar(trim_trailing_nulls(data))
             }
@@ -105,10 +99,7 @@ pub fn decode_payload(payload: &[u8]) -> Result<VarFile> {
             let count = dim_max as usize + 1;
             if is_numeric {
                 if data_len != count * NUMERIC_ELEM_LEN {
-                    bail!(
-                        "Variables payload: numeric array at offset {pos} has data length {data_len}, expected {}",
-                        count * NUMERIC_ELEM_LEN
-                    );
+                    bail!(msg::variables_number_array_length(pos, data_len, count * NUMERIC_ELEM_LEN));
                 }
                 let elements = data
                     .as_chunks::<NUMERIC_ELEM_LEN>()
@@ -120,10 +111,7 @@ pub fn decode_payload(payload: &[u8]) -> Result<VarFile> {
             } else {
                 let max_len = type_byte as usize;
                 if data_len != count * max_len {
-                    bail!(
-                        "Variables payload: string array at offset {pos} has data length {data_len}, expected {}",
-                        count * max_len
-                    );
+                    bail!(msg::variables_string_array_length(pos, data_len, count * max_len));
                 }
                 let elements = data
                     .chunks_exact(max_len)
@@ -177,7 +165,7 @@ pub fn encode_payload(values: &[VarValue]) -> Result<Vec<u8>> {
             VarValue::StringArray { max_len, elements } => {
                 let dim_max = array_dim_max(elements.len())?;
                 let max_len_byte: u8 = (*max_len).try_into().map_err(|_| {
-                    anyhow::anyhow!("Variables string array element length {max_len} exceeds 255")
+                    msg::variables_element_too_long(max_len)
                 })?;
                 let data_len = elements.len() * max_len;
                 let record_len = record_len_byte(data_len)?;
@@ -193,19 +181,13 @@ pub fn encode_payload(values: &[VarValue]) -> Result<Vec<u8>> {
 
 fn array_dim_max(len: usize) -> Result<u8> {
     if len == 0 {
-        bail!("Variables array must have at least one element");
+        bail!(msg::variables_empty_array());
     }
-    (len - 1).try_into().map_err(|_| {
-        anyhow::anyhow!(
-            "array too large to encode: {len} elements exceeds the format's 256-element limit"
-        )
-    })
+    (len - 1).try_into().map_err(|_| msg::variables_too_many_elements(len).into())
 }
 
 fn record_len_byte(data_len: usize) -> Result<u8> {
-    (data_len + 4).checked_sub(1).and_then(|v| u8::try_from(v).ok()).ok_or_else(|| {
-        anyhow::anyhow!("array too large to encode: {data_len} data bytes exceeds the format's 8-bit record-length limit")
-    })
+    (data_len + 4).checked_sub(1).and_then(|v| u8::try_from(v).ok()).ok_or_else(|| msg::variables_array_too_long(data_len).into())
 }
 
 fn pad_slot(content: &[u8], len: usize) -> Vec<u8> {
@@ -289,13 +271,13 @@ fn unescape_string(text: &str) -> Result<Vec<u8>> {
                 }
                 b'x' if i + 3 < bytes.len() => {
                     let hex = std::str::from_utf8(&bytes[i + 2..i + 4])
-                        .map_err(|_| anyhow::anyhow!("Variables ASCII: bad \\x escape"))?;
+                        .map_err(|_| msg::variables_bad_escape())?;
                     let v = u8::from_str_radix(hex, 16)
-                        .map_err(|_| anyhow::anyhow!("Variables ASCII: bad \\x escape: {hex}"))?;
+                        .map_err(|_| msg::variables_bad_escape_code(hex))?;
                     out.push(v);
                     i += 4;
                 }
-                _ => bail!("Variables ASCII: unknown escape sequence at byte {i}"),
+                _ => bail!(msg::variables_unknown_escape(i)),
             }
         } else {
             out.push(bytes[i]);
@@ -324,7 +306,7 @@ pub fn from_ascii(text: &str) -> Result<VarFile> {
             declared_count = Some(
                 rest.trim()
                     .parse()
-                    .map_err(|_| anyhow::anyhow!("Variables ASCII: bad Count line: {line}"))?,
+                    .map_err(|_| msg::variables_bad_count(line))?,
             );
             continue;
         }
@@ -340,19 +322,19 @@ pub fn from_ascii(text: &str) -> Result<VarFile> {
         }
         if let Some(rest) = line.strip_prefix("DIM $(") {
             let (dim_str, after) = rest.split_once(')').ok_or_else(|| {
-                anyhow::anyhow!("Variables ASCII: malformed string array header: {line}")
+                msg::variables_bad_string_array(line)
             })?;
             let max_len_str = after.strip_prefix('*').ok_or_else(|| {
-                anyhow::anyhow!("Variables ASCII: malformed string array header: {line}")
+                msg::variables_bad_string_array(line)
             })?;
             let dim_max: usize = dim_str
                 .trim()
                 .parse()
-                .map_err(|_| anyhow::anyhow!("Variables ASCII: bad dimension in: {line}"))?;
+                .map_err(|_| msg::variables_bad_dimension(line))?;
             let max_len: usize = max_len_str
                 .trim()
                 .parse()
-                .map_err(|_| anyhow::anyhow!("Variables ASCII: bad element length in: {line}"))?;
+                .map_err(|_| msg::variables_bad_element_length(line))?;
             let mut elements = Vec::with_capacity(dim_max + 1);
             for _ in 0..=dim_max {
                 let (elem_line, next_i) = next_non_blank(&lines, i)?;
@@ -363,12 +345,12 @@ pub fn from_ascii(text: &str) -> Result<VarFile> {
             values.push(VarValue::StringArray { max_len, elements });
         } else if let Some(rest) = line.strip_prefix("DIM (") {
             let dim_str = rest.strip_suffix(')').ok_or_else(|| {
-                anyhow::anyhow!("Variables ASCII: malformed numeric array header: {line}")
+                msg::variables_bad_number_array(line)
             })?;
             let dim_max: usize = dim_str
                 .trim()
                 .parse()
-                .map_err(|_| anyhow::anyhow!("Variables ASCII: bad dimension in: {line}"))?;
+                .map_err(|_| msg::variables_bad_dimension(line))?;
             let mut elements = Vec::with_capacity(dim_max + 1);
             for _ in 0..=dim_max {
                 let (elem_line, next_i) = next_non_blank(&lines, i)?;
@@ -386,10 +368,7 @@ pub fn from_ascii(text: &str) -> Result<VarFile> {
 
     if let Some(declared) = declared_count {
         if declared != values.len() {
-            bail!(
-                "Variables ASCII: declared Count {declared} does not match {} parsed value(s)",
-                values.len()
-            );
+            bail!(msg::variables_count_differs(declared, values.len()));
         }
     }
 
@@ -404,14 +383,14 @@ fn next_non_blank<'a>(lines: &[&'a str], mut i: usize) -> Result<(&'a str, usize
             return Ok((line, i));
         }
     }
-    bail!("Variables ASCII: unexpected end of input while reading an array")
+    bail!(msg::variables_array_cut())
 }
 
 fn quoted_content(line: &str) -> Result<&str> {
     let inner = line
         .strip_prefix('"')
         .and_then(|s| s.strip_suffix('"'))
-        .ok_or_else(|| anyhow::anyhow!("Variables ASCII: unterminated quoted string: {line}"))?;
+        .ok_or_else(|| msg::variables_unterminated_string(line))?;
     Ok(inner)
 }
 

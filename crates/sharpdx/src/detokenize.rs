@@ -6,7 +6,8 @@
 //! bytes are emitted with no added spacing. Round-trip contract: the line-number
 //! sequence survives one pass, and the listing is a fixed point on further round-trips.
 
-use anyhow::{bail, Result};
+use crate::bail;
+use crate::message::{msg, Result};
 
 use crate::cp437;
 use crate::registry::{Registry, REM_CODE};
@@ -39,24 +40,17 @@ pub fn detokenize(payload: &[u8], reg: &Registry) -> Result<Vec<String>> {
             continue;
         }
         if pos + 2 >= payload.len() {
-            bail!("malformed payload: truncated line header at offset {pos}");
+            bail!(msg::basic_cut_header(pos));
         }
         let line_no = u16::from_be_bytes([payload[pos], payload[pos + 1]]);
         let length = payload[pos + 2] as usize;
         pos += 3;
         if length == 0 {
-            bail!(
-                "malformed payload: zero length byte for line {line_no} at offset {}",
-                pos - 1
-            );
+            bail!(msg::basic_zero_length(line_no, pos - 1));
         }
         let content_end = pos + length - 1; // index of the trailing 0x0D
         if content_end >= payload.len() {
-            bail!(
-                "malformed payload: line {line_no} at offset {} declares length {length} but only {} bytes remain",
-                pos - 3,
-                payload.len() - pos
-            );
+            bail!(msg::basic_line_cut(line_no, pos - 3, length, payload.len() - pos));
         }
 
         let mut s = format!("{line_no} ");

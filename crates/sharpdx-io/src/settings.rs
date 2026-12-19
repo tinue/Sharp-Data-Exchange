@@ -1,6 +1,6 @@
 //! The options of a command, filled in from the settings of the computer it works for.
 
-use anyhow::{bail, Result};
+use sharpdx::{bail, msg, Result};
 
 use crate::wav_cmd::{self, TapeOptions};
 use sharpdx::config::Config;
@@ -117,13 +117,13 @@ impl TapeRequest {
     /// without it.
     pub fn for_format(&self, format: Option<Output>, s: &Settings) -> Result<Option<TapeOptions>> {
         if format == Some(Output::Tap) && (self.sample_rate.is_some() || self.leader.is_some()) {
-            bail!("--sample-rate and --leader only apply with -f wav");
+            bail!(msg::tape_rate_and_leader_only_wav());
         }
         if matches!(format, Some(Output::Wav | Output::Tap)) {
             return Ok(Some(self.options(s)));
         }
         if self.name.is_some() || self.sample_rate.is_some() || self.leader.is_some() {
-            bail!("--name, --sample-rate and --leader only apply with -f wav");
+            bail!(msg::tape_options_only_wav());
         }
         Ok(None)
     }

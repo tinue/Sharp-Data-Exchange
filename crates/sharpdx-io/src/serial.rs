@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use sharpdx::{bail, msg, Error, Result};
 
 use crate::pocket_device::PocketDevice;
 
@@ -85,12 +85,8 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
 pub const STALL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The error for an RTS/CTS send that stalled with `unsent` bytes left.
-pub fn cts_stall_error(unsent: usize) -> anyhow::Error {
-    anyhow::anyhow!(
-        "{unsent} bytes not sent: the PC-1600 never raised CTS. Check that it waits in \
-         LOAD \"COM1:\" with OUTSTAT \"COM1:\" set, and the RTS/CTS wires (crossed and \
-         inverted), or retry with --no-flowcontrol"
-    )
+pub fn cts_stall_error(unsent: usize) -> Error {
+    msg::port_no_cts(unsent).into()
 }
 
 /// The most bytes handed to a serial port at once.
@@ -133,7 +129,7 @@ impl RealSerial {
         let builder = builder.exclusive(false);
         let port = builder
             .open()
-            .with_context(|| format!("could not open serial port {port_name}"))?;
+            .map_err(|e| msg::port_open(port_name, e))?;
         Ok(RealSerial { port })
     }
 }
@@ -145,10 +141,10 @@ impl Transport for RealSerial {
     fn write(&mut self, bytes: &[u8]) -> Result<usize> {
         use std::io::{ErrorKind, Write};
         match self.port.write(&bytes[..bytes.len().min(MAX_WRITE)]) {
-            Ok(0) => bail!("serial write failed: port accepted no data"),
+            Ok(0) => bail!(msg::port_no_data()),
             Ok(n) => Ok(n),
             Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::Interrupted) => Ok(0),
-            Err(e) => Err(e).context("serial write failed"),
+            Err(e) => Err(msg::port_write(e).into()),
         }
     }
 
@@ -159,7 +155,7 @@ impl Transport for RealSerial {
         match self.port.read(&mut buf) {
             Ok(n) => Ok(buf[..n].to_vec()),
             Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Ok(Vec::new()),
-            Err(e) => Err(e).context("serial read failed"),
+            Err(e) => Err(msg::port_read(e).into()),
         }
     }
 
@@ -225,7 +221,7 @@ impl PtySerial {
             .read(true)
             .write(true)
             .open(path)
-            .with_context(|| format!("could not open pty {path}"))?;
+            .map_err(|e| msg::port_open_terminal(path, e))?;
 
         // Put the fd into raw mode -- everything the `serialport` crate's own
         // `cfmakeraw()` call does (see `serialport-4.10.1/src/posix/tty.rs`), except we
@@ -241,26 +237,17 @@ impl PtySerial {
         let fd = file.as_raw_fd();
         let mut termios: libc::termios = unsafe { std::mem::zeroed() };
         if unsafe { libc::tcgetattr(fd, &mut termios) } != 0 {
-            bail!(
-                "tcgetattr failed on pty {path}: {}",
-                std::io::Error::last_os_error()
-            );
+            bail!(msg::port_terminal("tcgetattr", path, std::io::Error::last_os_error()));
         }
         termios.c_cflag |= libc::CREAD | libc::CLOCAL;
         unsafe { libc::cfmakeraw(&mut termios) };
         if unsafe { libc::tcsetattr(fd, libc::TCSANOW, &termios) } != 0 {
-            bail!(
-                "tcsetattr failed on pty {path}: {}",
-                std::io::Error::last_os_error()
-            );
+            bail!(msg::port_terminal("tcsetattr", path, std::io::Error::last_os_error()));
         }
 
         let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
         if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
-            bail!(
-                "fcntl failed on pty {path}: {}",
-                std::io::Error::last_os_error()
-            );
+            bail!(msg::port_terminal("fcntl", path, std::io::Error::last_os_error()));
         }
 
         Ok(PtySerial { file })
@@ -283,7 +270,7 @@ impl Transport for PtySerial {
         match self.file.write(bytes) {
             Ok(n) => Ok(n),
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => Ok(0),
-            Err(e) => Err(e).context("pty write failed"),
+            Err(e) => Err(msg::port_write_terminal(e).into()),
         }
     }
 
@@ -304,7 +291,7 @@ impl Transport for PtySerial {
         match self.file.read(&mut buf) {
             Ok(n) => Ok(buf[..n].to_vec()),
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(Vec::new()),
-            Err(e) => Err(e).context("pty read failed"),
+            Err(e) => Err(msg::port_read_terminal(e).into()),
         }
     }
 
@@ -351,7 +338,7 @@ pub fn open_transport(
 /// stable name in `/dev/serial/by-id` (`usb-FTDI_TTL232R_FTD4RJIR-if00-port0`, with the
 /// cable's serial number), not `ttyUSB0`, whose number depends on the order of plugging in.
 pub fn usb_serial_ports() -> Result<Vec<String>> {
-    let ports = serialport::available_ports().context("could not list serial ports")?;
+    let ports = serialport::available_ports().map_err(msg::port_list)?;
     let ports: Vec<String> = ports
         .into_iter()
         .filter(|p| {
@@ -599,7 +586,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_pty_nobody_reads_can_be_cancelled() {
-        use crate::monitor::{Cancelled, Event, Monitor};
+        use crate::monitor::{Event, Monitor};
         struct Stop(std::time::Instant);
         impl Monitor for Stop {
             fn event(&mut self, _: Event) {}
@@ -617,7 +604,7 @@ mod tests {
         let mut stop = Stop(std::time::Instant::now());
         let e = crate::sender::send_data(&mut t, PocketDevice::Pc1600Emul, data.len(), &data, false, &mut stop)
             .unwrap_err();
-        assert!(e.downcast_ref::<Cancelled>().is_some(), "{e}");
+        assert!(e.code() == sharpdx::Code::RunCancelled, "{e}");
         assert!(stop.0.elapsed() < Duration::from_secs(2));
         unsafe {
             libc::close(master);

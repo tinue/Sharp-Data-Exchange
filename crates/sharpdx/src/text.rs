@@ -46,13 +46,10 @@ pub fn first_non_ascii_for_pc1500(text: &str) -> Option<(usize, usize, char)> {
 }
 
 /// Reject `text` if targeting the PC-1500 and it contains a character outside 7-bit ASCII.
-pub fn require_ascii_for_pc1500(text: &str, device: crate::registry::Device) -> anyhow::Result<()> {
+pub fn require_ascii_for_pc1500(text: &str, device: crate::registry::Device) -> crate::message::Result<()> {
     if device == crate::registry::Device::Pc1500 {
         if let Some((line, col, ch)) = first_non_ascii_for_pc1500(text) {
-            anyhow::bail!(
-                "PC-1500 BASIC is 7-bit ASCII: line {line}, column {col} has U+{:04X} '{ch}'",
-                ch as u32
-            );
+            crate::bail!(crate::msg::basic_not_ascii(line, col, ch, ch));
         }
     }
     Ok(())

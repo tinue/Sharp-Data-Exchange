@@ -65,6 +65,11 @@ Every entry point:
 * on failure, leaves a human-readable message retrievable with `sde_last_error()`
   — a thread-local, NUL-terminated string valid until the next `sde_*` call **on
   the same thread**. It is never `NULL` (empty string when there is no error).
+  `sde_last_error_code()` gives the name of its code, such as `disk.not-found`.
+
+React to the number or to the code, and show the message: its wording may change, a code
+stays the same. The codes are finer than the numbers; all of them, with their texts, are in
+[`messages/messages.txt`](messages/messages.txt). New ones may come with any version.
 
 Functions that produce data write a **Rust-allocated** buffer through an
 `(uint8_t **out, size_t *out_len)` pair. The caller owns it and must release it
@@ -104,6 +109,7 @@ de-tokenizing.
 ```c
 const char *sde_version(void);          /* static, NUL-terminated "x.y.z" */
 const char *sde_last_error(void);       /* thread-local; never NULL       */
+const char *sde_last_error_code(void);  /* "disk.not-found"; the same     */
 void        sde_buf_free(uint8_t *ptr, size_t len);
 
 int32_t sde_detect(const uint8_t *in, size_t in_len, SdeContent *out_kind);
@@ -315,7 +321,7 @@ module target. See [`examples/embed_swift.swift`](examples/embed_swift.swift).
 sharpdx = { git = "https://github.com/tinue/Sharp-Data-Exchange" }
 ```
 
-The library has no features and depends only on `anyhow`. The `get`/`put` transports
+The library has no features and no dependencies. The `get`/`put` transports
 (serial, audio), files, floppy images and host drives live in the crate `sharpdx-io`
 (`crates/sharpdx-io`, features `serial` and `audio`), which `sde` is built on.
 
@@ -337,6 +343,18 @@ on Windows, `\n` elsewhere); CR / CRLF input to a tokenize is always accepted.
 Use `convert_with(&input, device, name, with_header, LineEnding::CrLf,
 SegmentMarker::Wire)` (or `::Lf` / `::Cr` / `::Platform`) to force a specific
 terminator; the last argument is the `#SEGMENT` form, as for `sde_tokenize`.
+
+An error (`sharpdx::Error`) is a code with its values, and possibly a cause: no text. The same
+goes for the notes and warnings in results (`sharpdx::Message`). React to `e.code()`, for
+example `Code::DiskNotFound`. The crate `sharpdx-messages` has the text:
+
+```rust
+use sharpdx_messages::{text, Reader};
+
+if let Err(e) = convert(&input, device, None, true) {
+    eprintln!("{}", text(e.message(), Reader::Gui)); // Reader::Sde names sde's options
+}
+```
 
 The disk modules are plain Rust too: `sharpdx::floppy_image` reads and writes
 `.floppy.yaml` files, `sharpdx::diskfs::Volume` works on one side, and
@@ -656,7 +674,8 @@ char *sde_io_plan(const char *request_json, sde_io_event_fn event, void *ctx,
 char *sde_io_run(sde_io_conversion *plan, bool replace, sde_io_event_fn event, void *ctx,
                  const sde_io_canceller *cancel);
 void  sde_io_plan_free(sde_io_conversion *plan);   /* a plan that was not run */
-void  sde_io_free(char *answer);
+char *sde_message_text(const char *message_json);
+void  sde_io_free(char *answer);                   /* an answer, or such a text */
 
 sde_io_canceller *sde_io_canceller_new(void);
 void sde_io_cancel(const sde_io_canceller *cancel);
@@ -669,24 +688,30 @@ void sde_io_canceller_free(sde_io_canceller *cancel);
   (numbers), `name`, `sample_rate`, `leader` (`"5"`, `"default"`, `"rom"`), `include_dirs`. For an assembly source the
   addresses replace `.org` and `.entry` in the header, each on its own. `settings` is the text of
   a settings file; without it `~/.sderc` is read. An unknown key is an error.
+- **A message** is `{"code": "file.read", "values": {"path": "…", "reason": "…"}, "cause": {…}}`: what the library
+  reports, without words. `values` and `cause` (another message) are left out when there are none; a value may be a
+  message itself. React to `code`; `sde_message_text` gives the sentence to show. The codes and their values are in
+  [`messages/messages.txt`](messages/messages.txt).
 - **The plan's answer:** `{"ok": true, "kind", "device", "device_why", "writes": [{"path", "what", "device", "size",
   "replaces"}], "rename", "incomplete"}`. `kind`, `device` and `device_why` say what the input is and how its computer
-  was recognized; they are `null` for a recording and an assembly source, whose `writes` name the computer. `rename`
-  (`{"from", "to"}` or `null`) is a tokenized input that gives its name to its listing. `incomplete` is `null`, or why
+  was recognized (`kind`, `device_why` and `what` are messages); they are `null` for a recording and an assembly source, whose `writes` name the computer. `rename`
+  (`{"from", "to"}` or `null`) is a tokenized input that gives its name to its listing. `incomplete` is `null`, or the message why
   a later file of a tape can't be converted: running the plan writes the files before it, then fails.
 - **Running** uses the plan up, whatever the answer. Without `replace`, a file that is there by then is an error and
-  nothing is written. The answer is `{"ok": true, "text"}`, `text` being the line `sde` prints.
-- **An error** of either call is `{"ok": false, "error", "cancelled"}`; the answer is never `NULL`.
-- **Events** (`event` may be `NULL`) are `{"event", "text"}` with `"note"`, `"warning"`, `"status"`, `"result"` or
-  `"diagnostics"` (the assembler's messages). Ignore names you don't know. They come on the thread that made the call.
+  nothing is written. The answer is `{"ok": true, "report"}`, `report` being a list of messages, the lines `sde` prints.
+- **An error** of either call is `{"ok": false, "error"}`, `error` being a message; the answer is never `NULL`.
+- **Events** (`event` may be `NULL`) are `{"event", "message"}` with `"note"`, `"detail"` (more about the
+  note or status before it), `"warning"`, `"status"` or `"result"`, and `{"event": "diagnostics", "text"}`, the
+  assembler's own text. Ignore names you don't know. They come on the thread that made the call.
 - **Cancel** (`cancel` may be `NULL`) from any thread. A canceller stays set: use a new one for the next call. A
-  conversion checks it before it starts to plan and before it starts to write.
+  conversion checks it before it starts to plan and before it starts to write. The error then has the code
+  `run.cancelled`.
 
 ## Threading
 
 The core holds no global mutable state; independent conversions on separate
-threads do not interfere. The only per-thread state is the `sde_last_error()`
-buffer, which is thread-local by design — read it on the same thread that made
+threads do not interfere. The only per-thread state is the last error (`sde_last_error()`,
+`sde_last_error_code()`), which is thread-local by design — read it on the same thread that made
 the failing call.
 
 ## Versioning and ABI stability
@@ -696,6 +721,10 @@ set, `Sde*` enum values, struct layouts) and the Rust API stay compatible. A bre
 version. Releases before 1.0.0 gave no such promise: a program built against one of them needs a look at the
 [changelog](https://github.com/tinue/Sharp-Data-Exchange/blob/main/CHANGELOG.md), and a rebuild against the current
 header.
+
+One exception: 1.2.0 changed the Rust API without a new major version. Errors, notes and warnings are codes
+(`sharpdx::Error`, `sharpdx::Message`) instead of `anyhow::Error`, `DiskError`, `TapeError` and text. The C ABI kept
+its promise.
 
 Additions come with minor versions and keep what exists: new functions, new enum values at the end
 (`SDE_DEVICE_PC1403 = 2`, `SDE_DEVICE_PC1401 = 3`, `SDE_CONTENT_PC1403_BASIC = 5`), new `sde_file_kind` tokens (whose

@@ -979,6 +979,7 @@ dependencies = [
  "libc",
  "sharpdx",
  "sharpdx-io",
+ "sharpdx-messages",
 ]
 
 [[package]]
@@ -1061,33 +1062,36 @@ dependencies = [
 [[package]]
 name = "sharpdx"
 version = "1.2.0"
-dependencies = [
- "anyhow",
-]
 
 [[package]]
 name = "sharpdx-ffi"
 version = "1.2.0"
 dependencies = [
- "anyhow",
  "cbindgen",
  "cuasm",
  "serde",
  "serde_json",
  "sharpdx",
  "sharpdx-io",
+ "sharpdx-messages",
 ]
 
 [[package]]
 name = "sharpdx-io"
 version = "1.2.0"
 dependencies = [
- "anyhow",
  "chrono",
  "cpal",
  "cuasm",
  "libc",
  "serialport",
+ "sharpdx",
+]
+
+[[package]]
+name = "sharpdx-messages"
+version = "1.2.0"
+dependencies = [
  "sharpdx",
 ]
 

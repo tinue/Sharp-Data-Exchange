@@ -10,12 +10,13 @@
 
 use std::path::Path;
 
-use anyhow::{anyhow, bail, Context, Result};
+use sharpdx::message::Context as _;
+use sharpdx::{bail, msg, Message, Result};
 use crate::monitor::{Event, Monitor};
 use crate::plan::{Plan, Write};
 use crate::settings::{Output, Settings};
 use crate::wav_cmd;
-use cuasm::{Diagnostic, FileOptions, FilesError, Options, Resolver, SourceText};
+use cuasm::{FileOptions, FilesError, Options, Resolver, SourceText, Span};
 use sharpdx::config::Config;
 use sharpdx::decide::computer_name;
 use sharpdx::filename;
@@ -86,8 +87,12 @@ impl Resolver for FsResolver {
     }
 }
 
-fn errors(n: usize) -> String {
-    format!("{n} error{}", if n == 1 { "" } else { "s" })
+/// Where in the sources `span` is: `file:line:column`, as cuasm writes it.
+fn place(asm: &cuasm::Assembly, span: Option<Span>, source: &str) -> String {
+    match span.and_then(|s| Some((s, asm.sources.get(s.source as usize)?))) {
+        Some((s, file)) => format!("{}:{}:{}", file.path, s.line, s.col),
+        None => source.to_string(),
+    }
 }
 
 /// What a source says about starting its program, for the hint after a `put`.
@@ -115,13 +120,13 @@ impl StartInfo {
 }
 
 /// Assemble `source` into its loadable files, one per output, and what it says about
-/// starting the program. Diagnostics are reported in cuasm's form, those about a header
-/// pointing at the output's `.org`. `nothing` ends the error message (`nothing written`,
-/// `nothing sent`).
+/// starting the program. Diagnostics are reported in cuasm's form; a problem with a header is
+/// a message that names the output's `.org`. `nothing` ends the error message
+/// (`asm.nothing-written`, `asm.nothing-sent`).
 pub fn assemble(
     source: &str,
     o: &AsmOptions,
-    nothing: &str,
+    nothing: Message,
     mon: &mut dyn Monitor,
 ) -> Result<(Vec<Loadable>, StartInfo)> {
     let mut resolver = FsResolver {
@@ -133,30 +138,30 @@ pub fn assemble(
         mon.event(Event::Diagnostics(diagnostics));
     }
     if !asm.ok() {
-        bail!("{source}: {}; {nothing}", errors(asm.error_count()));
+        bail!(msg::asm_failed(source, asm.error_count(), nothing));
     }
     let Some(cpu) = asm.cpu.as_deref().filter(|_| !asm.machines.is_empty()) else {
-        bail!("{source}: the source has no `.machine`, so there is no loadable file to write; {nothing}");
+        bail!(msg::asm_no_machine(source, nothing));
     };
-    let cwd = std::env::current_dir().context("cannot read the working directory")?;
+    let cwd = std::env::current_dir().map_err(msg::file_working_directory)?;
     let cwd = cwd.to_string_lossy().replace('\\', "/");
     let plain = match asm.files(source, &cwd, &FileOptions::default()) {
         Ok(f) => f.files,
-        Err(FilesError::Usage(e)) => return Err(anyhow!("{source}: {e}; {nothing}")),
+        Err(FilesError::Usage(e)) => bail!(msg::asm_files(source, e, nothing)),
     };
     let entry = asm.entry.map(|(a, _)| a);
     // Only a PC-1600 file's addresses have a bank.
     let banked = cpu.starts_with("z80");
-    for (option, address) in [("--start-address", o.start_address), ("--run-address", o.run_address)] {
-        let Some(a) = address else { continue };
+    for (address, given) in [(msg::address_start(), o.start_address), (msg::address_run(), o.run_address)] {
+        let Some(a) = given else { continue };
         if asm.outputs.len() != 1 {
-            bail!("{source} has {} outputs; {option} needs a source with one", asm.outputs.len());
+            bail!(msg::asm_address_needs_one(source, asm.outputs.len(), address));
         }
         let max = if banked { 0xFF_FFFF } else { 0xFFFF };
         if a > max {
-            bail!("{option} {a:X} is past {max:X}");
+            bail!(msg::address_past(address, a, max));
         }
-        mon.note(format!("{option} {a:X} goes into the header in place of the source's address; the code is as assembled"));
+        mon.note(msg::asm_address_replaced(address, a));
     }
     let bank = |a: u32| banked.then_some(i64::from(a >> 16));
     let program = sharpdx::loadable::Program {
@@ -180,15 +185,10 @@ pub fn assemble(
     for (i, (out, file)) in asm.outputs.iter().zip(&plain).enumerate() {
         let l = match program.loadable(i, &name) {
             Ok(l) => l,
-            Err(e) => {
-                let d = Diagnostic::error(out.origin, e).render(&asm.sources);
-                mon.event(Event::Diagnostics(d));
-                bail!("{source}: {}; {nothing}", errors(1));
-            }
+            Err(e) => bail!(msg::asm_header(place(&asm, out.origin, source), e, nothing)),
         };
         if let Some(w) = &l.name_warning {
-            let d = Diagnostic::warning(out.origin, w.clone()).render(&asm.sources);
-            mon.event(Event::Diagnostics(d));
+            mon.warn(msg::asm_header_warning(place(&asm, out.origin, source), w.clone()));
         }
         files.push(Loadable {
             path: sharpdx::loadable::with_extension(&file.path, l.extension),
@@ -219,11 +219,11 @@ pub fn plan_convert(
     mon: &mut dyn Monitor,
 ) -> Result<Plan> {
     use crate::paths::Dest;
-    let (files, start) = assemble(source, o, "nothing written", mon)?;
+    let (files, start) = assemble(source, o, msg::asm_nothing_written(), mon)?;
     if let (Some(d), None) = (start.device(), start.drive()) {
         wav_cmd::check_run_address_fits(d, o.run_address)?;
         if let (true, Some(e)) = (d.is_sc61860(), start.entry) {
-            mon.note(format!("The tape has no place for .entry: CALL &{e:04X} starts the program"));
+            mon.note(msg::asm_no_entry_on_tape(e));
         }
     }
     let files: Vec<Loadable> = files
@@ -236,10 +236,7 @@ pub fn plan_convert(
             .into_iter()
             .map(|f| (out.to_string_lossy().into_owned(), f.bytes))
             .collect(),
-        Dest::File(_) => bail!(
-            "{source} has {} outputs, one loadable file each; give a folder instead of a file name",
-            n
-        ),
+        Dest::File(_) => bail!(msg::asm_needs_folder(source, n)),
         Dest::Dir(_) => files
             .into_iter()
             .map(|f| {
@@ -251,17 +248,17 @@ pub fn plan_convert(
             })
             .collect(),
     };
-    let written: Vec<String> = targets
+    let written: Vec<Message> = targets
         .iter()
-        .map(|(path, bytes)| format!("{path} ({} bytes)", bytes.len()))
+        .map(|(path, bytes)| msg::asm_written(path, bytes.len()))
         .collect();
     let plan = Plan {
         writes: targets
             .into_iter()
-            .map(|(path, bytes)| Write::new(path.into(), bytes, "machine code", start.drive().or(start.device())))
+            .map(|(path, bytes)| Write::new(path.into(), bytes, msg::form_machine(), start.drive().or(start.device())))
             .collect(),
         input: Some(source.into()),
-        summary: format!("Assembled {source} -> {}", written.join(", ")),
+        summary: vec![msg::asm_assembled(source, written)],
         ..Plan::default()
     };
     plan.check_input(Path::new(source))?;
@@ -291,10 +288,10 @@ fn ce140f_file(f: Loadable, drive: Option<Device>) -> Result<Loadable> {
 }
 
 /// The only file of `files`; `instead` says what to do about several.
-fn only(source: &str, mut files: Vec<Loadable>, instead: &str) -> Result<Loadable> {
+fn only(source: &str, mut files: Vec<Loadable>, instead: Message) -> Result<Loadable> {
     if files.len() != 1 {
         let names: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
-        bail!("{source} has {} outputs ({}); {instead}", files.len(), names.join(", "));
+        bail!(msg::asm_several_outputs(source, files.len(), names, instead));
     }
     Ok(files.remove(0))
 }
@@ -308,10 +305,10 @@ pub fn plan_convert_to_tape(
     config: &Config,
     mon: &mut dyn Monitor,
 ) -> Result<Plan> {
-    let (files, start) = assemble(source, o, "nothing written", mon)?;
+    let (files, start) = assemble(source, o, msg::asm_nothing_written(), mon)?;
     let device = start.device().expect("a loadable file has a computer");
-    let instead = format!("a tape takes one: write them with `sde convert {source}` and convert each");
-    let f = only(source, files, &instead)?;
+    let instead = msg::asm_tape_takes_one(source);
+    let f = only(source, files, instead)?;
     wav_cmd::check_run_address_fits(device, o.run_address)?;
     let tape = r.tape.options(&Settings::of(config, device));
     let c = wav_cmd::ToTape {
@@ -338,21 +335,21 @@ pub fn for_drive(
     typed: Option<Device>,
     mon: &mut dyn Monitor,
 ) -> Result<(Vec<u8>, Device)> {
-    let (files, start) = assemble(source, o, "nothing stored", mon)?;
+    let (files, start) = assemble(source, o, msg::asm_nothing_stored(), mon)?;
     let device = start.device().expect("a loadable file has a computer");
     let drive = match typed {
         Some(t) => *start
             .devices
             .iter()
             .find(|&&d| d == t)
-            .ok_or_else(|| anyhow!("{source}: its .machine does not name the {}", computer_name(t)))?,
+            .ok_or_else(|| msg::asm_not_named(source, computer_name(t)))?,
         None => start.drive().unwrap_or(device),
     };
-    crate::location::require_drive(drive).with_context(|| source.to_string())?;
-    let instead = "only a source with one output can be assembled onto a drive";
+    crate::location::require_drive(drive).with_context(|| msg::file_in(source))?;
+    let instead = msg::asm_only_one_for_a_drive();
     let f = ce140f_file(only(source, files, instead)?, Some(drive))?;
     if sharpdx::header::find(&f.bytes).is_some_and(|h| h.device == Device::Pc1500) {
-        bail!("{source}: code for the LH5801 or LH5803 loads from a tape or over the CE-158, not from a disk");
+        bail!(msg::asm_not_from_disk(source));
     }
     Ok((f.bytes, drive))
 }
@@ -362,27 +359,23 @@ pub fn for_drive(
 /// the source says about starting it (`.usage`, `.entry`). A source
 /// with several outputs is refused: `put` sends one file.
 pub fn stand_in(source: &str, o: &AsmOptions, mon: &mut dyn Monitor) -> Result<(Loadable, StartInfo)> {
-    let (files, start) = assemble(source, o, "nothing sent", mon)?;
-    let instead = format!("put sends one file: write them with `sde convert {source}` and put each");
-    let f = only(source, files, &instead)?;
+    let (files, start) = assemble(source, o, msg::asm_nothing_sent(), mon)?;
+    let instead = msg::asm_put_sends_one(source);
+    let f = only(source, files, instead)?;
     if let Some(d) = start.device() {
         wav_cmd::check_run_address_fits(d, o.run_address)?;
     }
-    mon.status(format!(
-        "{source}: assembled by cuasm {} → {} ({} bytes, not written)",
-        cuasm::VERSION,
-        f.path,
-        f.bytes.len()
-    ));
+    mon.status(msg::asm_in_memory(source, cuasm::VERSION, &f.path, f.bytes.len()));
     Ok((f, start))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sharpdx::Code;
     use crate::monitor::Silent;
 
-    fn run_convert(source: &str, dest: &crate::paths::Dest, o: &AsmOptions, mon: &mut dyn Monitor) -> Result<String> {
+    fn run_convert(source: &str, dest: &crate::paths::Dest, o: &AsmOptions, mon: &mut dyn Monitor) -> Result<Vec<Message>> {
         plan_convert(source, dest, o, mon)?.run(true, mon)
     }
 
@@ -415,7 +408,8 @@ mod tests {
         let src = s(&d.join("prog.asm"));
         // Without -I the include is not found: an error, nothing written.
         let e = run_convert(&src, &crate::paths::Dest::Dir(d.clone()), &AsmOptions::default(), &mut Silent).unwrap_err();
-        assert!(e.to_string().ends_with("errors; nothing written"), "{e}");
+        assert_eq!(e.code(), Code::AsmFailed);
+        assert_eq!(e.message().get("outcome"), Some(&msg::asm_nothing_written().into()));
         assert!(!d.join("prog.ce140f.bin").exists());
 
         let o = AsmOptions {
@@ -424,7 +418,7 @@ mod tests {
             ..AsmOptions::default()
         };
         let msg = run_convert(&src, &crate::paths::Dest::Dir(d.clone()), &o, &mut Silent).unwrap();
-        assert!(msg.contains("prog.ce140f.bin"), "{msg}");
+        assert!(msg[0].to_string().contains("prog.ce140f.bin"), "{msg:?}");
         let tap = std::fs::read(d.join("prog.ce140f.bin")).unwrap();
         // cuasm's plain bytes behind the PC-1403's CE-140F header (SAVE M), no .entry.
         assert_eq!(
@@ -451,7 +445,7 @@ mod tests {
         let d = dir("nomachine");
         std::fs::write(d.join("p.asm"), ".cpu sc61860\n.org 0x8030\nrtn\n").unwrap();
         let e = run_convert(&s(&d.join("p.asm")), &crate::paths::Dest::Dir(d.clone()), &AsmOptions::default(), &mut Silent).unwrap_err();
-        assert!(e.to_string().contains("no `.machine`"), "{e}");
+        assert_eq!(e.code(), Code::AsmNoMachine);
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
     }
 
@@ -496,6 +490,6 @@ mod tests {
         )
         .unwrap();
         let e = stand_in(&s(&d.join("bad.asm")), &AsmOptions::default(), &mut Silent).unwrap_err();
-        assert!(e.to_string().ends_with("1 error; nothing sent"), "{e}");
+        assert_eq!(*e.message(), msg::asm_failed(s(&d.join("bad.asm")), 1, msg::asm_nothing_sent()));
     }
 }

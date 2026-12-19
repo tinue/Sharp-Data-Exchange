@@ -43,7 +43,8 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use anyhow::{bail, Result};
+use crate::bail;
+use crate::message::{msg, Context, Result};
 
 use crate::keywords::{Keyword, Kind, PC1360K_SET, PC1360_SET};
 use crate::pc1403::basic::{is_blank, line_number, split_lines, Line, CR, END_MARKER, MAX_LINE_NUMBER};
@@ -180,18 +181,14 @@ pub fn tokenize_as(kanji: bool, listing: &str) -> Result<Vec<u8>> {
         let (number, body_start) = line_number(&chars);
         if !(1..=MAX_LINE_NUMBER).contains(&number) {
             let digits: String = chars[..body_start].iter().filter(|c| c.is_ascii_digit()).collect();
-            bail!("line {src_line}: line number {digits} is outside 1–{MAX_LINE_NUMBER} (the PC-1360 gives ERROR 4)");
+            bail!(msg::basic_line_number(src_line, &digits, MAX_LINE_NUMBER, "PC-1360"));
         }
         let number = number as u16;
         let body = scan_body(kanji, &chars[body_start..]).map_err(|(col, c)| {
-            anyhow::anyhow!(
-                "line {src_line}, column {}: U+{:04X} '{c}' is not in the PC-1360 character set",
-                body_start + col + 1 + (raw.len() - line.len()),
-                c as u32
-            )
+            msg::basic_character(src_line, body_start + col + 1 + (raw.len() - line.len()), c as u32, c, "PC-1360")
         })?;
         if body.len() > MAX_BODY {
-            bail!("line {number} is too long: {} tokenized bytes (the PC-1360 takes {MAX_BODY}, ERROR 3)", body.len());
+            bail!(msg::basic_line_too_long_pc1360(number, body.len(), MAX_BODY));
         }
         if body.is_empty() {
             lines.remove(&number);
@@ -348,7 +345,7 @@ fn lines_as(payload: &[u8], rom: bool) -> Result<Vec<Line>> {
     lines
         .into_iter()
         .map(|(number, body)| {
-            let text = detokenize_body(body, rom).map_err(|e| anyhow::anyhow!("line {number}: {e}"))?;
+            let text = detokenize_body(body, rom).with_context(|| msg::basic_line(number))?;
             Ok(Line { number, text })
         })
         .collect()
@@ -357,7 +354,7 @@ fn lines_as(payload: &[u8], rom: bool) -> Result<Vec<Line>> {
 fn detokenize_body(body: &[u8], rom: bool) -> Result<String> {
     let t = tables(true);
     let no_char =
-        |b: u8, at: usize| anyhow::anyhow!("byte {b:02X} at offset {at} is neither a PC-1360 token nor a character");
+        |b: u8, at: usize| msg::basic_unknown_byte(b, at, "PC-1360");
     let mut s = String::new();
     // A body starting with a digit or `:` would be read as part of the line number or lose
     // its colon; the ROM drops one `:` after the number, so write one more.
@@ -413,7 +410,7 @@ fn detokenize_body(body: &[u8], rom: bool) -> Result<String> {
         match b {
             FE_PREFIX => {
                 let Some(kw) = body.get(i + 1).and_then(|&lo| t.by_code[lo as usize]) else {
-                    bail!("byte FE at offset {i} is not followed by a PC-1360 keyword code");
+                    bail!(msg::basic_fe_token(i));
                 };
                 i += 2;
                 if rom {
@@ -425,7 +422,7 @@ fn detokenize_body(body: &[u8], rom: bool) -> Result<String> {
             }
             LINE_NUMBER_PREFIX => {
                 let Some(&[hi, lo]) = body.get(i + 1..i + 3).map(|x| <&[u8; 2]>::try_from(x).unwrap()) else {
-                    bail!("byte 1F at offset {i} is not followed by a line number");
+                    bail!(msg::basic_line_reference(i));
                 };
                 write!(s, "{}", u16::from_be_bytes([hi, lo])).expect("writing to a String");
                 i += 3;

@@ -12,10 +12,10 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{anyhow, bail, Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use sharpdx::{bail, msg, Message, Result};
 use sharpdx::config::Config;
 use sharpdx::decide;
 use sharpdx::detokenize::LineEnding;
@@ -24,7 +24,9 @@ use sharpdx_io::convert;
 use sharpdx_io::paths::Dest;
 use sharpdx_io::plan::Plan;
 use sharpdx_io::settings::{Output, TapeRequest};
-use sharpdx_io::{Cancelled, Event, Monitor};
+use sharpdx_io::{Event, Monitor};
+
+use crate::message_json::{from_json, to_json};
 
 /// What a conversion will write, made by `sde_io_plan`. It may move to another thread.
 pub struct sde_io_conversion(Plan);
@@ -41,9 +43,10 @@ const _: () = {
 };
 
 /// Called with each event of a running call, on the thread that made the call:
-/// `event_json` is `{"event": "note" | "warning" | "status" | "result" | "diagnostics",
-/// "text": "…"}`, valid during the callback only. More events may be added: ignore those
-/// you don't know. It must not unwind (throw). The pointer itself may be NULL: no events.
+/// `event_json` is `{"event": "note" | "detail" | "warning" | "status" | "result",
+/// "message": {…}}` (a message for `sde_message_text`) or `{"event": "diagnostics",
+/// "text": "…"}` (the assembler's own text), valid during the callback only. More events
+/// may be added: ignore those you don't know. It must not unwind (throw). The pointer itself may be NULL: no events.
 pub type sde_io_event_fn = Option<unsafe extern "C" fn(ctx: *mut c_void, event_json: *const c_char)>;
 
 struct CMonitor<'a> {
@@ -52,21 +55,28 @@ struct CMonitor<'a> {
     cancel: Option<&'a sde_io_canceller>,
 }
 
+impl CMonitor<'_> {
+    fn send(&self, f: unsafe extern "C" fn(*mut c_void, *const c_char), event: Value) {
+        let text = c_string(event);
+        // SAFETY: the caller's contract (sde_io_event_fn).
+        unsafe { f(self.ctx, text.as_ptr()) }
+    }
+}
+
 impl Monitor for CMonitor<'_> {
     fn event(&mut self, e: Event) {
         let Some(f) = self.event else { return };
-        let (name, text) = match e {
-            Event::Note(t) => ("note", t),
-            Event::Warning(t) => ("warning", t),
-            Event::Status(t) => ("status", t),
-            Event::Result(t) => ("result", t),
-            Event::Diagnostics(t) => ("diagnostics", t),
+        let (name, message) = match &e {
+            Event::Note(m) => ("note", m),
+            Event::Detail(m) => ("detail", m),
+            Event::Warning(m) => ("warning", m),
+            Event::Status(m) => ("status", m),
+            Event::Result(m) => ("result", m),
+            Event::Diagnostics(text) => return self.send(f, json!({"event": "diagnostics", "text": text})),
             // Transfers and tapes being played: not part of a conversion.
             _ => return,
         };
-        let text = c_string(json!({"event": name, "text": text}));
-        // SAFETY: the caller's contract (sde_io_event_fn).
-        unsafe { f(self.ctx, text.as_ptr()) }
+        self.send(f, json!({"event": name, "message": to_json(message)}));
     }
 
     fn cancelled(&self) -> bool {
@@ -106,15 +116,15 @@ struct Request {
 }
 
 fn plan(request: &str, mon: &mut dyn Monitor) -> Result<Plan> {
-    let r: Request = serde_json::from_str(request).context("request")?;
+    let r: Request = serde_json::from_str(request).map_err(msg::request_not_json)?;
     let dest = match (r.dir, r.file) {
         (Some(d), None) => Dest::Dir(d),
         (None, Some(f)) => Dest::File(f),
-        _ => bail!("request: give either `dir` or `file`"),
+        _ => bail!(msg::request_dir_or_file()),
     };
     let device = r
         .device
-        .map(|d| decide::computer_from_key(&d).ok_or_else(|| anyhow!("request: unknown device `{d}`")))
+        .map(|d| decide::computer_from_key(&d).ok_or_else(|| msg::request_unknown_device(&d)))
         .transpose()?;
     let format = r
         .format
@@ -124,7 +134,7 @@ fn plan(request: &str, mon: &mut dyn Monitor) -> Result<Plan> {
             "wav" => Ok(Output::Wav),
             "img" => Ok(Output::Img),
             "tap" => Ok(Output::Tap),
-            _ => Err(anyhow!("request: unknown format `{f}`")),
+            _ => Err(msg::request_unknown_format(&f)),
         })
         .transpose()?;
     let eol = r
@@ -133,12 +143,12 @@ fn plan(request: &str, mon: &mut dyn Monitor) -> Result<Plan> {
             "lf" => Ok(LineEnding::Lf),
             "crlf" => Ok(LineEnding::CrLf),
             "cr" => Ok(LineEnding::Cr),
-            _ => Err(anyhow!("request: unknown eol `{e}`")),
+            _ => Err(msg::request_unknown_eol(&e)),
         })
         .transpose()?;
     let leader = r
         .leader
-        .map(|l| sharpdx_io::wav_cmd::parse_leader(&l).map_err(|e| anyhow!("request: leader {e}")))
+        .map(|l| sharpdx_io::wav_cmd::parse_leader(&l).map_err(msg::request_leader))
         .transpose()?;
     let config = match &r.settings {
         Some(text) => Config::from_text(text),
@@ -168,25 +178,25 @@ fn describe(p: &Plan) -> Value {
         .writes
         .iter()
         .map(|w| {
-            json!({"path": w.path.to_string_lossy(), "what": w.what, "device": key(w.device),
+            json!({"path": w.path.to_string_lossy(), "what": to_json(&w.what), "device": key(w.device),
                    "size": w.bytes.len(), "replaces": p.replaces(w)})
         })
         .collect();
     json!({
         "ok": true,
-        "kind": p.decision.as_ref().map(|d| d.kind.describe()),
+        "kind": p.decision.as_ref().map(|d| to_json(&d.kind.term())),
         "device": key(p.decision.as_ref().map(|d| d.device.device)),
-        "device_why": p.decision.as_ref().map(|d| d.device.describe()),
+        "device_why": p.decision.as_ref().map(|d| to_json(&d.device.term())),
         "writes": writes,
         "rename": p.rename.as_ref().map(|(from, to)| {
             json!({"from": from.to_string_lossy(), "to": to.to_string_lossy()})
         }),
-        "incomplete": p.error.as_ref().map(|e| format!("{e:#}")),
+        "incomplete": p.error.as_ref().map(|e| to_json(e.message())),
     })
 }
 
-fn failure(e: &anyhow::Error) -> Value {
-    json!({"ok": false, "error": format!("{e:#}"), "cancelled": e.is::<Cancelled>()})
+fn failure(e: &Message) -> Value {
+    json!({"ok": false, "error": to_json(e)})
 }
 
 fn c_string(v: Value) -> CString {
@@ -197,8 +207,8 @@ fn c_string(v: Value) -> CString {
 fn answer(f: impl FnOnce() -> Result<Value>) -> *mut c_char {
     let v = match catch_unwind(AssertUnwindSafe(f)) {
         Ok(Ok(v)) => v,
-        Ok(Err(e)) => failure(&e),
-        Err(_) => failure(&anyhow!("panic in sharpdx")),
+        Ok(Err(e)) => failure(e.message()),
+        Err(_) => failure(&msg::library_panic()),
     };
     c_string(v).into_raw()
 }
@@ -209,7 +219,8 @@ fn answer(f: impl FnOnce() -> Result<Value>) -> *mut c_char {
 /// whether each replaces one. Only in a library built with the feature `io`.
 ///
 /// On success `*out` is the plan, for `sde_io_run` or `sde_io_plan_free`; otherwise NULL,
-/// and the answer has `"ok": false` and `"error"`. `event` and `cancel` may be NULL.
+/// and the answer has `"ok": false` and `"error"`, a message for `sde_message_text`.
+/// `event` and `cancel` may be NULL.
 ///
 /// Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
 ///
@@ -229,9 +240,9 @@ pub unsafe extern "C" fn sde_io_plan(
     }
     answer(|| {
         if request_json.is_null() || out.is_null() {
-            bail!("request or out: NULL");
+            bail!(msg::request_null());
         }
-        let request = CStr::from_ptr(request_json).to_str().context("request")?;
+        let request = CStr::from_ptr(request_json).to_str().map_err(|_| msg::request_not_utf8())?;
         let mut mon = CMonitor { event, ctx, cancel: cancel.as_ref() };
         let p = plan(request, &mut mon)?;
         let v = describe(&p);
@@ -244,8 +255,9 @@ pub unsafe extern "C" fn sde_io_plan(
 /// nothing is written. The plan is used up, whatever the answer: don't free it. Only in a
 /// library built with the feature `io`.
 ///
-/// Returns JSON as `sde_io_plan` does: `{"ok": true, "text": "…"}` with the line `sde`
-/// prints, or `{"ok": false, "error": "…", "cancelled": …}`.
+/// Returns JSON as `sde_io_plan` does: `{"ok": true, "report": [{…}]}`, the lines
+/// `sde` prints, or `{"ok": false, "error": {…}}`; all of them messages for
+/// `sde_message_text`.
 ///
 /// # Safety
 /// `plan` is NULL or from `sde_io_plan`, used once; the rest as for `sde_io_plan`.
@@ -259,12 +271,12 @@ pub unsafe extern "C" fn sde_io_run(
 ) -> *mut c_char {
     answer(|| {
         if plan.is_null() {
-            bail!("plan: NULL");
+            bail!(msg::request_no_plan());
         }
         let p = Box::from_raw(plan).0;
         let mut mon = CMonitor { event, ctx, cancel: cancel.as_ref() };
-        let text = p.run(replace, &mut mon)?;
-        Ok(json!({"ok": true, "text": text}))
+        let report = p.run(replace, &mut mon)?;
+        Ok(json!({"ok": true, "report": report.iter().map(to_json).collect::<Vec<_>>()}))
     })
 }
 
@@ -280,8 +292,30 @@ pub unsafe extern "C" fn sde_io_plan_free(plan: *mut sde_io_conversion) {
     }
 }
 
-/// Release an answer of `sde_io_plan` or `sde_io_run`. NULL is ignored. Only in a library
-/// built with the feature `io`.
+/// The text of a message: `message_json` is a message (`{"code": …, "values": {…},
+/// "cause": {…}}`) from an answer or an event of `sde_io_*`. A code this library doesn't
+/// know gives its name, anything else that isn't a message an empty string. Only in a
+/// library built with the feature `io`.
+///
+/// Returns a NUL-terminated UTF-8 string, never NULL: release it with `sde_io_free`.
+///
+/// # Safety
+/// `message_json` is NULL or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn sde_message_text(message_json: *const c_char) -> *mut c_char {
+    let text = catch_unwind(AssertUnwindSafe(|| {
+        let json = serde_json::from_str(crate::opt_str(message_json)?).ok()?;
+        Some(match from_json(&json) {
+            Some(m) => crate::message_text(&m),
+            None => json["code"].as_str()?.to_string(),
+        })
+    }));
+    let text = text.ok().flatten().unwrap_or_default().replace('\0', " ");
+    CString::new(text).unwrap_or_default().into_raw()
+}
+
+/// Release an answer of `sde_io_plan` or `sde_io_run`, or a text of `sde_message_text`. NULL is
+/// ignored. Only in a library built with the feature `io`.
 ///
 /// # Safety
 /// `answer` is NULL or such an answer, released once.
@@ -300,8 +334,8 @@ pub extern "C" fn sde_io_canceller_new() -> *mut sde_io_canceller {
 }
 
 /// Stop the calls that were given `cancel`, now and later ones; their answer has
-/// `"cancelled": true`. From any thread. NULL is ignored. Only in a library built with the
-/// feature `io`.
+/// the error code `run.cancelled`. From any thread. NULL is ignored. Only in a library
+/// built with the feature `io`.
 ///
 /// # Safety
 /// `cancel` is NULL or from `sde_io_canceller_new`, not yet released.
@@ -342,6 +376,23 @@ mod tests {
         v
     }
 
+    fn text(message: &Value) -> String {
+        let p = unsafe { sde_message_text(c_string(message.clone()).as_ptr()) };
+        let s = unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_string();
+        unsafe { sde_io_free(p) };
+        s
+    }
+
+    #[test]
+    fn unknown_messages_have_a_text_too() {
+        assert_eq!(text(&json!({"code": "no.such-code", "values": {"a": 1}})), "no.such-code");
+        assert_eq!(text(&json!({"code": "file.read", "values": {"path": "A"}})), "cannot read A: ");
+        assert_eq!(text(&json!([1])), "");
+        let p = unsafe { sde_message_text(std::ptr::null()) };
+        assert_eq!(unsafe { CStr::from_ptr(p) }, c"");
+        unsafe { sde_io_free(p) };
+    }
+
     unsafe extern "C" fn log(ctx: *mut c_void, event: *const c_char) {
         let v = serde_json::from_str(CStr::from_ptr(event).to_str().unwrap()).unwrap();
         (*ctx.cast::<Vec<Value>>()).push(v);
@@ -377,10 +428,10 @@ mod tests {
         let none = std::ptr::null();
         let (a, plan) = plan_c(&request, &mut events, none);
         assert_eq!(a["ok"], true, "{a}");
-        assert_eq!(a["kind"], "BASIC listing");
+        assert_eq!(a["kind"]["code"], "kind.listing");
         assert_eq!(a["device"], "pc1500");
         assert_eq!(a["writes"][0]["path"], json!(out));
-        assert_eq!(a["writes"][0]["what"], "tokenized BASIC");
+        assert_eq!(a["writes"][0]["what"], json!({"code": "form.tokenized"}));
         assert_eq!(a["writes"][0]["replaces"], false);
         assert!(!out.exists());
 
@@ -390,15 +441,18 @@ mod tests {
             .join()
             .unwrap();
         assert_eq!(ran["ok"], true, "{ran}");
-        assert!(ran["text"].as_str().unwrap().contains("p.bbas"), "{ran}");
+        assert_eq!(ran["report"][0]["code"], "convert.done", "{ran}");
+        let line = text(&ran["report"][0]);
+        assert!(line.starts_with("Converted ") && line.contains("p.bbas"), "{line}");
+        assert!(events.iter().any(|e| e["event"] == "note" && e["message"]["code"] == "convert.content"));
         let written = std::fs::read(&out).unwrap();
         assert_eq!(a["writes"][0]["size"], written.len());
 
         let (a, plan) = plan_c(&request, &mut events, none);
         assert_eq!(a["writes"][0]["replaces"], true);
         let ran = run_c(plan, false, none);
-        assert!(ran["error"].as_str().unwrap().ends_with("already exists"), "{ran}");
-        assert_eq!(ran["cancelled"], false);
+        assert_eq!(ran["error"]["code"], "file.exists", "{ran}");
+        assert!(text(&ran["error"]).ends_with("p.bbas already exists"));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -410,10 +464,10 @@ mod tests {
         let (_, plan) = plan_c(&request, &mut Vec::new(), cancel);
         unsafe { sde_io_cancel(cancel) };
         let ran = run_c(plan, true, cancel);
-        assert_eq!((&ran["ok"], &ran["cancelled"]), (&json!(false), &json!(true)), "{ran}");
+        assert_eq!(ran, json!({"ok": false, "error": {"code": "run.cancelled"}}));
         assert!(!d.join("p.bbas").exists());
         let (a, plan) = plan_c(&request, &mut Vec::new(), cancel);
-        assert_eq!(a["cancelled"], true);
+        assert_eq!(a["error"]["code"], "run.cancelled");
         assert!(plan.is_null());
         unsafe { sde_io_canceller_free(cancel) };
         let _ = std::fs::remove_dir_all(&d);
@@ -442,7 +496,7 @@ mod tests {
             (json!({"input": "a", "dir": ".", "nonsense": 1}), "nonsense"),
         ] {
             let (a, plan) = plan_c(&request, &mut Vec::new(), std::ptr::null());
-            assert!(a["error"].as_str().unwrap().contains(error), "{a}");
+            assert!(text(&a["error"]).contains(error), "{a}");
             assert!(plan.is_null());
         }
         let mut plan = std::ptr::null_mut();
