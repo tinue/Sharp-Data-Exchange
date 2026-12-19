@@ -3,6 +3,7 @@
 //! (also its `HOME`).
 #![cfg(feature = "cli")]
 
+use sharpdx_io::cuasm;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

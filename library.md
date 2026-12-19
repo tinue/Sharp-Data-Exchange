@@ -316,8 +316,8 @@ sharpdx = { git = "https://github.com/tinue/Sharp-Data-Exchange" }
 ```
 
 The library has no features and depends only on `anyhow`. The `get`/`put` transports
-(serial, audio) and the other program-only modules live in the `sde` crate
-(`crates/sde`), with its features `cli`, `serial` and `audio`.
+(serial, audio), files, floppy images and host drives live in the crate `sharpdx-io`
+(`crates/sharpdx-io`, features `serial` and `audio`), which `sde` is built on.
 
 The pure core is safe Rust — no need to go through the C ABI:
 

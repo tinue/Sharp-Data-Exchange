@@ -24,12 +24,12 @@ pins:
     repo: tinue/Calc-U-Asm
     by: build
     read:
-      file: crates/sde/Cargo.toml
+      file: crates/sharpdx-io/Cargo.toml
       regex: 'Calc-U-Asm", rev = .* # (\S+)'
       commit: 'Calc-U-Asm\?rev=[^#]+#([0-9a-f]+)'
       commit_file: Cargo.lock
     update: tools/pin-cuasm.sh {tag} {commit} {from}
-    files: [crates/sde/Cargo.toml, crates/sharpdx-ffi/Cargo.toml, Cargo.lock]
+    files: [crates/sharpdx-io/Cargo.toml, crates/sharpdx-ffi/Cargo.toml, Cargo.lock]
     # `release train --local`: build against the Calc-U-Asm checkout (a git-ignored cargo patch)
     local: tools/pin-cuasm.sh --local {path}
 
@@ -52,7 +52,7 @@ checks:
   - cargo build --release --workspace
   - cargo test --workspace
   - cargo test --workspace --all-features   # sharpdx-ffi's feature `asm`
-  - cargo test --workspace --no-default-features   # sde's modules without their transports
+  - cargo test --workspace --no-default-features   # sharpdx-io without its transports
 
 release:
   # The signed + notarized `sde` from CI's macOS tarball goes into

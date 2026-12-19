@@ -3,7 +3,7 @@
 Step 1 of the build order in [Specification.md](Specification.md) (D8): the code the GUI and `sde` share moves out
 of the `sde` crate (D4). `sde` behaves exactly as before: same files, same text, same exit codes.
 
-Status: approved 2026-12-19. Milestones done: none yet.
+Status: approved 2026-12-19. Milestones done: 1, 2.
 
 ## The new crate
 

@@ -975,13 +975,9 @@ name = "sde"
 version = "1.2.0"
 dependencies = [
  "anyhow",
- "chrono",
  "clap",
- "cpal",
- "cuasm",
- "libc",
- "serialport",
  "sharpdx",
+ "sharpdx-io",
 ]
 
 [[package]]
@@ -1076,6 +1072,19 @@ dependencies = [
  "cbindgen",
  "cuasm",
  "serde_json",
+ "sharpdx",
+]
+
+[[package]]
+name = "sharpdx-io"
+version = "1.2.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "cpal",
+ "cuasm",
+ "libc",
+ "serialport",
  "sharpdx",
 ]
 

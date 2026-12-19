@@ -9,7 +9,7 @@ use std::io::{BufRead, Write};
 
 use anyhow::{bail, Result};
 
-use crate::link::{links_for, port_basename, Link, Probe};
+use sharpdx_io::link::{links_for, port_basename, Link, Probe};
 use sharpdx::config::{normalize, spec_default, Config, Source, DEFAULT_PC1600EMUL_DIR};
 use sharpdx::decide::{computer_from_key, computer_key, computer_name};
 use sharpdx::registry::Device;

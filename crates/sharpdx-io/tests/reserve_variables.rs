@@ -5,8 +5,8 @@
 
 #![cfg(feature = "serial")]
 
-use sde::pocket_device::PocketDevice;
-use sde::put_cmd::PutOptions;
+use sharpdx_io::pocket_device::PocketDevice;
+use sharpdx_io::put_cmd::PutOptions;
 use sharpdx::header::{self, BuildHeader, FileType};
 use sharpdx::registry::{Device, Registry};
 use sharpdx::{detect, reserve, variables};
@@ -65,7 +65,7 @@ fn reserve_byte_parity_round_trip() {
     // put: ASCII -> binary, byte-identical to the original
     let content = detect::detect(ascii_text.as_bytes());
     assert_eq!(content, detect::Content::Ce158Reserve);
-    let (rebuilt, _header_len) = sde::put_cmd::build_put_bytes(
+    let (rebuilt, _header_len) = sharpdx_io::put_cmd::build_put_bytes(
         ascii_text.as_bytes(),
         None,
         content,
@@ -113,7 +113,7 @@ fn variables_byte_parity_round_trip() {
 
     let content = detect::detect(ascii_text.as_bytes());
     assert_eq!(content, detect::Content::Ce158Variables);
-    let (rebuilt, _header_len) = sde::put_cmd::build_put_bytes(
+    let (rebuilt, _header_len) = sharpdx_io::put_cmd::build_put_bytes(
         ascii_text.as_bytes(),
         None,
         content,

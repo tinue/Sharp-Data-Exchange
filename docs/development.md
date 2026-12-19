@@ -15,15 +15,16 @@ Debian/Ubuntu, `alsa-lib-devel` and `systemd-devel` on Fedora). The C
 library alone (`cargo build --release -p sharpdx-ffi`) needs neither. On macOS, `install.sh` builds the release
 binary and copies it to `~/.local/bin`.
 
-The repository is a Cargo workspace of three crates:
+The repository is a Cargo workspace of four crates:
 
 | Crate | Path | Builds |
 |---|---|---|
 | `sharpdx` | `crates/sharpdx` | the Rust library: formats, headers, tokenizer (only dependency `anyhow`) |
 | `sharpdx-ffi` | `crates/sharpdx-ffi` | its C ABI: `libsharpdx.a`, `libsharpdx.dylib`/`.so`/`sharpdx.dll`, `include/sharpdx.h` |
-| `sde` | `crates/sde` | the `sde` program (serial, audio, disk-image and setup code) |
+| `sharpdx-io` | `crates/sharpdx-io` | what `sde` and the GUI share: files, floppy images, host drives, serial, audio, assembling |
+| `sde` | `crates/sde` | the `sde` program: arguments, prompts, text, setup |
 
-A plain `cargo build --release` builds all three. The C library's feature `asm`
+A plain `cargo build --release` builds all four. The C library's feature `asm`
 (`cargo build --release -p sharpdx-ffi --features asm`, as in the release archives) adds the disassembler and the
 assembler of [cuasm](https://github.com/tinue/Calc-U-Asm): see [library.md](../library.md#disassembler-feature-asm).
 

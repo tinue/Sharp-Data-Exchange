@@ -48,7 +48,7 @@ have=$(printf '%s\n' "$refs" | awk -v t="refs/tags/$from^{}" '$2 == t { print $1
 [ -n "$have" ] || fail "Calc-U-Asm has no tag $from"
 [ -z "$commit" ] || [ "$have" = "$commit" ] || fail "Calc-U-Asm's $from is $have, not $commit"
 
-for f in crates/sde/Cargo.toml crates/sharpdx-ffi/Cargo.toml; do
+for f in crates/sharpdx-io/Cargo.toml crates/sharpdx-ffi/Cargo.toml; do
     n=$(grep -Ec "\"$repo\", (tag|rev) = \"" "$f" || true)
     [ "$n" = 1 ] || fail "$f: expected one cuasm line on $repo, found $n"
     sed -i.bak -E "s|(\"$repo\", )(tag\|rev) = \"[^\"]+\"([^}]*}).*|\1rev = \"$have\"\3 # $tag|" "$f" && rm "$f.bak"

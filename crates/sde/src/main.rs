@@ -24,13 +24,14 @@ use std::io::{Read, Write};
 use anyhow::{bail, Result};
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
-use sde::disk_cmd::{self, StoreInput};
-use sde::get_cmd::{self, GetOptions};
-use sde::link::{self, Link};
-use sde::pocket_device::PocketDevice;
-use sde::put_cmd::{self, PutOptions};
+use sharpdx_io::disk_cmd::{self, StoreInput};
+use sharpdx_io::get_cmd::{self, GetOptions};
+use sharpdx_io::link::{self, Link};
+use sharpdx_io::pocket_device::PocketDevice;
+use sharpdx_io::put_cmd::{self, PutOptions};
 use sde::verbosity::{self, VerbosityFlag};
-use sde::wav_cmd::{self, Source, TapeOptions, WavGetOptions};
+use sharpdx_io::verbosity::narrate;
+use sharpdx_io::wav_cmd::{self, Source, TapeOptions, WavGetOptions};
 use sharpdx::config::Config;
 use sharpdx::decide;
 use sharpdx::registry::Device;
@@ -681,7 +682,7 @@ fn run() -> Result<()> {
 
         Command::Info { file, verbosity } => {
             let verbose = verbosity.resolve(&config);
-            let data = sde::paths::read_input(std::path::Path::new(&file))?;
+            let data = sharpdx_io::paths::read_input(std::path::Path::new(&file))?;
             let info = sharpdx::info::describe_file(std::path::Path::new(&file), &data, &config);
             println!("{}", info.summary);
             let width = info.details.iter().map(|(k, _)| k.len()).max().unwrap_or(0) + 1;
@@ -692,7 +693,7 @@ fn run() -> Result<()> {
                 println!("  warning: {w}");
             }
             for line in &info.evidence {
-                verbosity::narrate(verbose, line);
+                narrate(verbose, line);
             }
             Ok(())
         }
@@ -819,7 +820,7 @@ fn get_by_audio(d: Device, a: GetArgs, g: GetSettings, config: &Config) -> Resul
     let input = link::audio_device(d, a.port.as_deref(), config, &link::RealProbe::default(), true)?;
     let o = wav_cmd::AudioGetOptions {
         hints: if a.hints.resolve(&Settings::of(config, d)) {
-            sde::hints::get(d, Link::Audio, false)
+            sharpdx_io::hints::get(d, Link::Audio, false)
         } else {
             Vec::new()
         },
@@ -873,7 +874,7 @@ fn get_by_serial(a: GetArgs, g: GetSettings, config: &Config) -> Result<()> {
     let no_flow_control = no_flow_control(a.no_flowcontrol, pocket, &s);
     if a.hints.resolve(&s) {
         let (via, flow) = serial_link(pocket, no_flow_control);
-        sde::hints::show(&sde::hints::get(dev, via, flow));
+        sharpdx_io::hints::show(&sharpdx_io::hints::get(dev, via, flow));
     }
     let opts = GetOptions {
         device: pocket,
@@ -977,7 +978,7 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
         eprintln!("WARNING: {e:#}");
     }
     for l in &d.detail {
-        verbosity::narrate(verbose, format!("  {l}"));
+        narrate(verbose, format!("  {l}"));
     }
 
     let port = match route {
@@ -1009,9 +1010,9 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
     let show_hints = a.hints.resolve(&s);
     if show_hints {
         let (via, flow) = serial_link(pocket, no_flow_control);
-        sde::hints::show(&sde::hints::put(d.device, via, what, flow));
+        sharpdx_io::hints::show(&sharpdx_io::hints::put(d.device, via, what, flow));
         if !dry_run {
-            sde::hints::wait_for_enter();
+            sharpdx_io::hints::wait_for_enter();
         }
     }
     let opts = PutOptions {
@@ -1029,7 +1030,7 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
     };
     println!("{}", put_cmd::run_put(source, &opts)?);
     if show_hints {
-        sde::hints::show(&sde::hints::after_put(
+        sharpdx_io::hints::show(&sharpdx_io::hints::after_put(
             d.device,
             what,
             start.entry,
@@ -1041,9 +1042,9 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
 
 /// The input of `put`, read. An assembly source is sent as its loadable file, assembled in
 /// memory (on an error nothing is sent); `--raw` sends the text.
-fn put_source(a: &mut PutArgs, verbose: bool) -> Result<(Source, sde::asm::StartInfo)> {
+fn put_source(a: &mut PutArgs, verbose: bool) -> Result<(Source, sharpdx_io::asm::StartInfo)> {
     let input = &a.inputs[0];
-    let assemble = sde::asm::is_source(input) && !a.raw;
+    let assemble = sharpdx_io::asm::is_source(input) && !a.raw;
     if !a.include.is_empty() && !assemble {
         bail!("-I only applies to sending one assembly source (.asm)");
     }
@@ -1051,11 +1052,11 @@ fn put_source(a: &mut PutArgs, verbose: bool) -> Result<(Source, sde::asm::Start
         if a.start_address.is_some() {
             bail!("--start-address does not apply to an assembly source (its .org and .entry decide)");
         }
-        let o = sde::asm::AsmOptions {
+        let o = sharpdx_io::asm::AsmOptions {
             include_dirs: std::mem::take(&mut a.include),
             name: a.tape.name.take(),
         };
-        let (file, start) = sde::asm::stand_in(input, &o)?;
+        let (file, start) = sharpdx_io::asm::stand_in(input, &o)?;
         let source = Source {
             path: file.path.clone().into(),
             name: file.path,
@@ -1068,7 +1069,7 @@ fn put_source(a: &mut PutArgs, verbose: bool) -> Result<(Source, sde::asm::Start
     if source.bytes.is_empty() {
         bail!("{} is empty", source.path.display());
     }
-    Ok((source, sde::asm::StartInfo::default()))
+    Ok((source, sharpdx_io::asm::StartInfo::default()))
 }
 
 /// For a dry run, which still answers "what would you do?" when the computer can't be
@@ -1126,14 +1127,14 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
     };
     let mut inputs = Vec::new();
     for a in input_args {
-        match sde::location::parse(a)? {
+        match sharpdx_io::location::parse(a)? {
             Some(addr) => {
                 for f in disk_cmd::read_files(a, &addr, c.typed, config, c.verbose)? {
                     inputs.push(StoreInput::Disk(f));
                 }
             }
             None => {
-                for p in sde::location::expand_pattern(a)? {
+                for p in sharpdx_io::location::expand_pattern(a)? {
                     inputs.push(StoreInput::Host(p));
                 }
             }
@@ -1141,12 +1142,12 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
     }
     let several = inputs.len() > 1;
     if let Some(arg) = last {
-        if let Some(addr) = sde::location::parse(arg)? {
+        if let Some(addr) = sharpdx_io::location::parse(arg)? {
             return convert_onto_drive(inputs, arg, &addr, &c, config);
         }
     }
-    let dest = sde::paths::Dest::of(last)?;
-    if let (true, sde::paths::Dest::File(f)) = (several, &dest) {
+    let dest = sharpdx_io::paths::Dest::of(last)?;
+    if let (true, sharpdx_io::paths::Dest::File(f)) = (several, &dest) {
         bail!(
             "{}: not a folder; with several inputs the last argument must be a folder (an existing one, or a name ending in /), a floppy side or a host drive",
             f.display()
@@ -1187,7 +1188,7 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
 fn convert_onto_drive(
     inputs: Vec<StoreInput>,
     arg: &str,
-    addr: &sde::location::DiskAddr,
+    addr: &sharpdx_io::location::DiskAddr,
     c: &ConvertOptions,
     config: &Config,
 ) -> Result<()> {
@@ -1213,7 +1214,7 @@ fn convert_onto_drive(
 /// `convert` of one file of your computer to `dest`.
 fn convert_file(
     input: &str,
-    dest: &sde::paths::Dest,
+    dest: &sharpdx_io::paths::Dest,
     c: &ConvertOptions,
     config: &Config,
 ) -> Result<String> {
@@ -1222,18 +1223,18 @@ fn convert_file(
         bail!("--raw only applies onto and off a floppy side or a host drive");
     }
     // An assembly source: cuasm assembles it, sharpdx makes its loadable file.
-    if sde::asm::is_source(input) {
+    if sharpdx_io::asm::is_source(input) {
         if typed.is_some() || format.is_some() || start_address.is_some() {
             bail!("{input}: -d, -f and --start-address do not apply to an assembly source (its .machine, .org and .entry decide)");
         }
         if c.args.tape.sample_rate.is_some() || c.args.tape.leader.is_some() {
             bail!("--sample-rate and --leader only apply with -f wav");
         }
-        let o = sde::asm::AsmOptions {
+        let o = sharpdx_io::asm::AsmOptions {
             include_dirs: c.args.include.clone(),
             name: c.args.tape.name.clone(),
         };
-        return sde::asm::run_convert(input, dest, &o);
+        return sharpdx_io::asm::run_convert(input, dest, &o);
     }
     if !c.args.include.is_empty() {
         bail!("-I only applies to an assembly source (.asm)");
@@ -1255,12 +1256,12 @@ fn convert_file(
         if !data.is_empty() {
             let k = decide::kind_of(Some(path), &data, config);
             let d = decide::decide_device(&k, &data, typed, &[], &decide::COMPUTERS, &[], config)?;
-            verbosity::narrate(
+            narrate(
                 verbose,
                 format!("{}: {} → {}", path.display(), k.describe(), d.describe()),
             );
             for line in &d.detail {
-                verbosity::narrate(verbose, format!("  {line}"));
+                narrate(verbose, format!("  {line}"));
             }
             kind = Some(k);
             decided = Some(d.device);
@@ -1307,7 +1308,7 @@ fn convert_file(
         };
         return wav_cmd::run_get_wav(&src, dest, &o);
     }
-    let opts = sde::paths::ConvertOptions {
+    let opts = sharpdx_io::paths::ConvertOptions {
         device,
         eol,
         start_address,
@@ -1317,7 +1318,7 @@ fn convert_file(
         verbose,
         kind,
     };
-    sde::paths::run_convert(input, dest, &opts)
+    sharpdx_io::paths::run_convert(input, dest, &opts)
 }
 
 /// `sde config …`.
@@ -1401,14 +1402,14 @@ fn run_config(action: ConfigAction, mut config: Config) -> Result<()> {
                 ),
                 // The USB serial ports, as `put` and `get` see them (another port: `config set`).
                 (ValueType::Name, "port") => {
-                    let ports = sde::serial::usb_serial_ports()?;
+                    let ports = sharpdx_io::serial::usb_serial_ports()?;
                     (
                         ports.into_iter().map(|p| (p, String::new())).collect(),
                         false,
                     )
                 }
                 (ValueType::Name, k) => {
-                    let names = sde::audio_out::device_names(k == "audio.input")?;
+                    let names = sharpdx_io::audio_out::device_names(k == "audio.input")?;
                     let note = |d: bool| {
                         if d {
                             "(system default)".to_string()
@@ -1493,7 +1494,7 @@ fn run_setup(mut config: Config) -> Result<()> {
 fn disk_command_for(args: &[String], put: bool) -> Option<String> {
     let last_is_folder =
         put && args.len() > 1 && std::path::Path::new(&args[args.len() - 1]).is_dir();
-    if !args.iter().any(|a| sde::location::is_disk_addr(a)) && !last_is_folder {
+    if !args.iter().any(|a| sharpdx_io::location::is_disk_addr(a)) && !last_is_folder {
         return None;
     }
     let quoted: Vec<String> = args
@@ -1529,8 +1530,8 @@ fn put_what(
     format: Option<FormatArg>,
     raw: bool,
     start_address: Option<u32>,
-) -> sde::hints::What {
-    use sde::hints::What;
+) -> sharpdx_io::hints::What {
+    use sharpdx_io::hints::What;
     use sharpdx::detect::Content;
     if raw || recording {
         return What::Other;
