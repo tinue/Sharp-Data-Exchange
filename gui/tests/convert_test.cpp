@@ -468,7 +468,12 @@ private slots:
         shot("from-a-floppy");
         go()->click();
         settle();
-        QCOMPARE(read(out("HELLO.bas")), QByteArray("10 PRINT \"HELLO\"\n20 GOTO 10\n"));
+#ifdef Q_OS_WIN   // a listing has the system's line ends
+        const QByteArray listing = "10 PRINT \"HELLO\"\r\n20 GOTO 10\r\n";
+#else
+        const QByteArray listing = "10 PRINT \"HELLO\"\n20 GOTO 10\n";
+#endif
+        QCOMPARE(read(out("HELLO.bas")), listing);
         choose({"MON.BIN"});
         QCOMPARE(field("&Load address")->text(), QString("E030"));
         pick("copy");
