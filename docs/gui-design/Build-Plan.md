@@ -17,8 +17,8 @@ Step 1 is done. What came after it:
 4. **Steps 2 to 4, Convert between folders, floppy images and host drives, and Put · Get:** built, in `gui/` (below).
    Open for Put · Get: transfers with real hardware, which the tests can't do.
 5. **Settings:** built (below). Open: the test tone and the input level with a real audio device. 
-6. **Packages (D22):** built (below). Open: the first run of the jobs on GitHub, above all for Windows, where the GUI
-   has never been compiled.
+6. **Packages (D22):** built (below), and published with the pre-release `v1.2.0-pre` on 2026-12-19. Open: a real
+   installation on Windows and on a Linux desktop, and the verdict on the icon.
 
 Checked after the change to codes: 495 tests with all features, 357 with none, and 34215 cases of the old and the new
 `sde`, which differ only in three reworded messages. Calc-U-1403's and Calc-U-1600's core tests pass with the new library.
@@ -85,10 +85,12 @@ Faceplates and fonts (Archivo, IBM Plex Mono, Barlow Condensed, all OFL) are com
 
 Packages (`gui/packaging/`, [development.md](../development.md#the-gui)):
 
-- **macOS:** the bundle starts with its own Qt only. Signing it for real and notarizing it happen on GitHub.
-- **Linux:** built and tested on Ubuntu 24.04 (aarch64, in a container), and the AppImage starts. Not yet with a desktop,
-  a serial port or sound, and not on x86_64.
-- **Windows:** written after Calc-U's, never run. The GUI uses `sharpdx.dll` there, as the static library would need
+- **macOS:** the bundle starts with its own Qt only. Signed and notarized on GitHub; the pre-release's
+  app is installed and accepted by macOS.
+- **Linux:** built, tested and started on GitHub for x86_64 and aarch64, and on Ubuntu 24.04 (aarch64, in a container).
+  Not yet with a desktop, a serial port or sound.
+- **Windows:** built, tested and started on GitHub for x86_64 and arm64; nobody has used it on a real Windows yet.
+  The GUI uses `sharpdx.dll` there, as the static library would need
   import libraries that only cargo finds.
 - **The icon** is a proposal: a pocket computer with an arrow each way, on the brown of the Calc-U icons.
 
