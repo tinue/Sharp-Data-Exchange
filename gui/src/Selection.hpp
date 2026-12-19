@@ -9,11 +9,14 @@
 #include <QStringList>
 #include <optional>
 
+#include "Place.hpp"
+
 namespace selection {
 
 struct Device {
     QString key;    // pc1600
     QString name;   // PC-1600
+    bool drive = false;   // it has a disk drive
     bool operator==(const Device&) const = default;
 };
 
@@ -28,6 +31,8 @@ struct File {
     bool isSource() const;   // an assembly source: it names its computer itself
     bool bareBytes() const { return examined["bare_bytes"].toBool(); }
     QString kind() const;    // "BASIC listing"
+    // The computer without a disk drive that the file is for; empty if it can go onto a drive.
+    QString driveless() const;
 };
 
 // Which computer the files are for.
@@ -40,7 +45,8 @@ struct Computers {
     // The file whose computer the others follow; empty if none does.
     QString followed;
 };
-Computers computers(const QList<File>& files, const QString& chosen);
+// With `onDrive`, only computers that have one are a choice.
+Computers computers(const QList<File>& files, const QString& chosen, bool onDrive = false);
 
 // A conversion that fits all files.
 struct Offer {
@@ -75,12 +81,13 @@ struct Choice {
     QString load, run;   // as typed; empty: the source's
 };
 
-// The request of `sde_io_plan` for one file into `dir`.
-QJsonObject request(const File& file, const QString& wanted, const Choice& choice, const Addresses& a, const QString& dir);
+// The request of `sde_io_plan` for one file to `target`.
+QJsonObject request(const File& file, const QString& wanted, const Choice& choice, const Addresses& a, const Place& target);
 
 // The `sde convert` commands that do the same as `requests`, one per set of options; empty
-// if there is none (a copy).
-QString command(const QList<QJsonObject>& requests, const QString& dir);
-QString shellPath(const QString& path);
+// if there is none (a copy between folders). `force`: the requests that replace a file on a
+// drive, which sde does only when told.
+QString command(const QList<QJsonObject>& requests, const Place& target, const QList<bool>& force = {});
+QString shellPath(const QString& path);      // a path, also with a side and a name after it
 
 }  // namespace selection

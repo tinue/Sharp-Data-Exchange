@@ -1,4 +1,4 @@
-// The files of a folder, as the source and the target list them: name, what each holds, size,
+// The files of a folder or a floppy side, as the source and the target list them: name, what each holds, size,
 // and the computers it is for (source) or what will become of it (target).
 #pragma once
 
@@ -9,6 +9,7 @@
 #include <QTreeView>
 
 #include "Jobs.hpp"
+#include "Place.hpp"
 
 struct FileRow {
     enum State { There, New, Replaces, Refused, Written };
@@ -20,9 +21,10 @@ struct FileRow {
     QString holdsCode;   // "kind.listing"
     QString computers;   // "PC-1600", "any of 6"
     bool needsAddress = false;
+    bool unreadable = false;   // on a host drive, a name the pocket computer can't see (D27)
     State state = There;
     QString tip;
-    bool sameFile(const FileRow& o) const { return path == o.path && size == o.size && modified == o.modified; }
+    bool sameFile(const FileRow& o) const { return path == o.path && size == o.size && modified == o.modified && unreadable == o.unreadable; }
 };
 
 // A file a conversion is going to write, or has just written.
@@ -57,9 +59,12 @@ public:
     enum Role { Source, Target };
     explicit FileTree(Role role, QWidget* parent = nullptr);
 
-    QString folder() const { return folder_; }
-    void setFolder(const QString& path);
-    void reload();                        // what changed in the folder
+    const Place& place() const { return place_; }
+    void setPlace(const Place& place);
+    void reload();                        // what changed there
+    int unreadable() const;
+    qint64 freeBytes() const { return free_; }       // of a floppy side, else -1
+    const QString& trouble() const { return trouble_; }   // why there is no list
     QList<FileRow> chosen() const;        // the selected files that exist
     void choose(const QStringList& names);
     void setResults(const QList<Result>& results);
@@ -80,8 +85,10 @@ private:
     void noteChosen();
     Role role_;
     FileModel* model_;
-    QString folder_;
-    QList<FileRow> files_;       // what is in the folder
+    Place place_;
+    qint64 free_ = -1;
+    QString trouble_;
+    QList<FileRow> files_;       // what is there
     QList<Result> results_;
     QList<FileRow> lastChosen_;
     bool settling_ = false;

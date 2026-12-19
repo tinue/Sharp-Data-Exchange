@@ -311,5 +311,8 @@ before that folder is cleaned up.
       characters", because the tag counts as part of the name. The manual (21.3) says such a file is stored unchanged, and
       `sde` writes these names itself. Likely fix: drop the tags `.pure`, `.ce158`, `.pc1600` and `.ce140f` for the name
       on the disk, as `convert` does for its other outputs.
+- [ ] **A listing off a drive is reported as tokenized.** `sde convert P.floppy.yaml:0:A.BAS dir/` writes the listing
+      `A.bas`, and says "tokenized BASIC (PC-1403), 11 bytes"; the GUI's preview says the same. Cause: `plan_off`
+      (`disk_cmd.rs`) names the content it read (`x.content.term()`), not the form it wrote.
 - [ ] **Wish, not specified:** the GUI's source list grays out files that are no Sharp files at all. Today a PDF is
       "Binary data, no header" that "needs address", like machine code without a header.

@@ -30,12 +30,6 @@ namespace {
 
 constexpr int kRecent = 10;
 
-QString shown(const QString& path) {
-    const QString home = QDir::homePath();
-    if (path == home) return "~";
-    return path.startsWith(home + '/') ? "~" + path.mid(home.size()) : QDir::toNativeSeparators(path);
-}
-
 QString plural(qsizetype n, const char* one, const char* many) { return QString("%1 %2").arg(n).arg(QLatin1String(n == 1 ? one : many)); }
 
 }  // namespace
@@ -76,6 +70,7 @@ ConvertPage::ConvertPage(QWidget* parent) : QWidget(parent) {
     connect(source_, &FileTree::chosenChanged, this, &ConvertPage::look);
     connect(source_, &FileTree::filesChanged, this, &ConvertPage::showCounts);
     connect(target_, &FileTree::filesChanged, this, [this] {
+        showRules();
         showCounts();
         // A file that came or went there changes what is new; not the files just written.
         if (ready_) plan();
@@ -91,36 +86,48 @@ QWidget* ConvertPage::location(Side& side, const QString& what) {
     h->setSpacing(6);
     auto* kind = new QHBoxLayout;
     kind->setSpacing(0);
-    QPushButton* folder = button("Folder", "left");
-    QPushButton* floppy = button("Floppy image", "right");
-    folder->setCheckable(true);
-    folder->setChecked(true);
-    folder->setAutoExclusive(true);
-    if (&side == &from_) folder->setProperty("side", "source");
-    floppy->setEnabled(false);
-    floppy->setToolTip("Floppy images are not built yet");
-    for (QPushButton* b : {folder, floppy}) {
+    side.folder = button("Folder", "left");
+    side.floppy = button("Floppy image", "right");
+    side.folder->setChecked(true);
+    for (QPushButton* b : {side.folder, side.floppy}) {
+        b->setCheckable(true);
+        b->setAutoExclusive(true);
+        b->setAccessibleName(what + ": " + b->text());
+        if (&side == &from_) b->setProperty("side", "source");
         QFont f = theme::body(12, QFont::DemiBold);
         b->setFont(f);
         kind->addWidget(b);
     }
     h->addLayout(kind);
-    side.folders = new QComboBox;
-    side.folders->setAccessibleName(what + " folder");
-    side.folders->setFont(theme::mono(12));
-    side.folders->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    side.folders->setMinimumWidth(90);
-    h->addWidget(side.folders, 1);
+    side.recent = new QComboBox;
+    side.recent->setAccessibleName(what + " location");
+    side.recent->setFont(theme::mono(12));
+    side.recent->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    side.recent->setMinimumWidth(90);
+    h->addWidget(side.recent, 1);
     QPushButton* browse = button("…");
-    browse->setAccessibleName("Choose the " + what.toLower() + " folder");
+    browse->setAccessibleName("Choose the " + what.toLower());
     browse->setToolTip(browse->accessibleName());
     browse->setFixedWidth(34);
     h->addWidget(browse);
     const bool isSource = &side == &from_;
     connect(browse, &QPushButton::clicked, this, isSource ? &ConvertPage::chooseSource : &ConvertPage::chooseTarget);
-    connect(side.folders, &QComboBox::activated, this, [this, isSource](int i) {
+    connect(side.recent, &QComboBox::activated, this, [this, isSource](int i) {
         Side& s = isSource ? from_ : to_;
-        setFolder(s, s.folders->itemData(i).toString());
+        const QString path = s.recent->itemData(i).toString();
+        if (s.tree->place().floppy()) setImage(s, path, s.recent->itemData(i, Qt::UserRole + 1).toInt());
+        else setFolder(s, path);
+    });
+    connect(side.folder, &QPushButton::clicked, this, [this, isSource] {
+        Side& s = isSource ? from_ : to_;
+        if (s.onFloppy) setFolder(s, s.folders.value(0));
+    });
+    connect(side.floppy, &QPushButton::clicked, this, [this, isSource, what] {
+        Side& s = isSource ? from_ : to_;
+        if (s.onFloppy) return;
+        if (!s.images.isEmpty()) setImage(s, s.images.first(), s.disk);
+        else choose(s, what, true);
+        showPlace(s);   // nothing chosen: back to the folder
     });
     return w;
 }
@@ -273,15 +280,21 @@ Panel* ConvertPage::targetPanel() {
     v->setContentsMargins(10, 12, 10, 8);
     v->setSpacing(8);
     v->addWidget(location(to_, "Target"));
-    auto* host = new QCheckBox("Host drive rules");
-    host->setEnabled(false);
-    host->setToolTip("Host drives are not built yet");
-    v->addWidget(host);
-    QLabel* form = label("lcd", theme::mono(12));
-    form->setText("Your computer’s form: listings and text in UTF-8 with your line ends, programs with their header.");
-    v->addWidget(form);
+    host_ = new QCheckBox("Host drive rules");
+    connect(host_, &QCheckBox::clicked, this, [this](bool on) {
+        to_.host = on;
+        showPlace(to_);
+    });
+    v->addWidget(host_);
+    rules_ = label("lcd", theme::mono(12));
+    rules_->setMinimumHeight(70);   // three lines, so that the list stays in its place
+    rules_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    v->addWidget(rules_);
     target_ = to_.tree = new FileTree(FileTree::Target);
     v->addWidget(target_, 1);
+    warning_ = label("warning", theme::body(12));
+    warning_->hide();
+    v->addWidget(warning_);
     to_.count = label("small", theme::body(12));
     v->addWidget(to_.count);
     return p;
@@ -317,49 +330,162 @@ Panel* ConvertPage::planPanel() {
     return plan_;
 }
 
-// ── Folders ───────────────────────────────────────────────────────────────
+// ── Locations ─────────────────────────────────────────────────────────────
+
+static void remember(QStringList& recent, const QString& path) {
+    recent.removeAll(path);
+    recent.prepend(path);
+    while (recent.size() > kRecent) recent.removeLast();
+}
 
 void ConvertPage::setFolder(Side& side, const QString& folder) {
     const QString path = QDir::cleanPath(folder);
-    const int at = side.folders->findData(path);
-    if (at >= 0) side.folders->removeItem(at);
-    side.folders->insertItem(0, shown(path), path);
-    side.folders->setItemData(0, path, Qt::ToolTipRole);
-    while (side.folders->count() > kRecent) side.folders->removeItem(side.folders->count() - 1);
-    side.folders->setCurrentIndex(0);
-    side.folders->setToolTip(path);
-    side.tree->setFolder(path);
+    remember(side.folders, path);
+    side.onFloppy = false;
+    if (&side == &to_) {
+        // The folder the settings name as a host drive has its rules (D26).
+        side.host = false;
+        const QJsonArray drives = library::drive({{"host-drives", true}}).value("host_drives").toArray();
+        for (const QJsonValue& d : drives)
+            if (QFileInfo(d["folder"].toString()) == QFileInfo(path)) side.host = true;
+    }
+    showPlace(side);
+}
+
+void ConvertPage::setImage(Side& side, const QString& image, int disk) {
+    remember(side.images, QDir::cleanPath(image));
+    side.onFloppy = true;
+    side.disk = disk;
+    showPlace(side);
+}
+
+Place ConvertPage::wanted(const Side& side) const {
+    if (side.onFloppy && !side.images.isEmpty()) return Place::on(side.images.first(), side.disk);
+    return Place::in(side.folders.value(0), side.host);
+}
+
+void ConvertPage::showPlace(Side& side) {
+    const bool target = &side == &to_;
+    Place p = wanted(side);
+    // Files for a computer without a disk drive go to a folder; the drive comes back with
+    // other files.
+    const bool off = target && !driveless_.isEmpty();
+    if (off && p.drive()) p = Place::in(side.folders.value(0, QDir::homePath()));
+    side.folder->setChecked(!p.floppy());
+    side.floppy->setChecked(p.floppy());
+    side.floppy->setEnabled(!off);
+    side.recent->clear();
+    if (p.floppy()) {
+        for (const QString& image : std::as_const(side.images))
+            for (int d : {0, 1}) {
+                side.recent->addItem(Place::on(image, d).shown(), image);
+                const int i = side.recent->count() - 1;
+                side.recent->setItemData(i, d, Qt::UserRole + 1);
+                side.recent->setItemData(i, image, Qt::ToolTipRole);
+            }
+        side.recent->setCurrentIndex(p.side);
+    } else {
+        for (const QString& f : std::as_const(side.folders)) {
+            side.recent->addItem(shownPath(f), f);
+            side.recent->setItemData(side.recent->count() - 1, f, Qt::ToolTipRole);
+        }
+        side.recent->setCurrentIndex(0);
+    }
+    side.recent->setToolTip(p.floppy() ? p.image : p.folder);
+    const bool another = p != side.tree->place();
+    const bool otherDrive = p.address() != side.tree->place().address();
+    side.tree->setPlace(p);
+    if (target) {
+        showRules();
+        // What can be done depends on the drive; and the files have to be asked again.
+        if (otherDrive) look();
+        else if (another) plan();
+    }
     showCounts();
-    if (&side == &to_) plan();
+}
+
+// What the target does to the files, and what is wrong there.
+void ConvertPage::showRules() {
+    const Place& p = target_->place();
+    const QString none = driveless_.isEmpty() ? QString() : "The " + driveless_ + " has no disk drive";
+    const QSignalBlocker quiet(host_);
+    host_->setChecked(p.drive());
+    host_->setEnabled(none.isEmpty() && !p.floppy());
+    host_->setToolTip(!none.isEmpty() ? none
+                      : p.floppy()    ? "A floppy image always has these rules"
+                                      : "Store files as the pocket computer saves them, for an emulator’s host drive");
+    to_.floppy->setToolTip(none);
+    const QString form = "stored as the pocket computer saves them: names in 8.3, BASIC tokenized, text with CR LF and a final 1A.";
+    rules_->setText(!none.isEmpty() ? none + ": no floppy image and no host drive rules for these files."
+                    : p.floppy()    ? "Floppy image: " + form
+                    : p.host        ? "Host drive rules: " + form
+                                    : "Your computer’s form: listings and text in UTF-8 with your line ends, programs with their header.");
+    const int n = target_->unreadable();
+    QString warn = target_->trouble();
+    if (!warn.isEmpty()) warn += '.';
+    else if (n) warn = plural(n, "file has a name", "files have names") + " the pocket computer can’t read (not 8.3). Rename " + (n == 1 ? "it" : "them") + " to see " + (n == 1 ? "it" : "them") + " with FILES or LOAD.";
+    warning_->setText(warn);
+    warning_->setVisible(!warn.isEmpty());
 }
 
 void ConvertPage::setSource(const QString& folder) { setFolder(from_, folder); }
 void ConvertPage::setTarget(const QString& folder) { setFolder(to_, folder); }
+void ConvertPage::setSourceImage(const QString& image, int side) { setImage(from_, image, side); }
+void ConvertPage::setTargetImage(const QString& image, int side) { setImage(to_, image, side); }
 
-void ConvertPage::chooseSource() {
-    const QString d = QFileDialog::getExistingDirectory(this, "Source folder", source_->folder());
-    if (!d.isEmpty()) setSource(d);
+void ConvertPage::choose(Side& side, const QString& what, bool floppy) {
+    if (floppy) {
+        const QString start = side.images.isEmpty() ? side.folders.value(0) : side.images.first();
+        const QString f = QFileDialog::getOpenFileName(this, what + " floppy image", start, "Floppy images (*.floppy.yaml)");
+        if (!f.isEmpty()) setImage(side, f, 0);
+    } else {
+        const QString d = QFileDialog::getExistingDirectory(this, what + " folder", side.folders.value(0));
+        if (!d.isEmpty()) setFolder(side, d);
+    }
 }
 
-void ConvertPage::chooseTarget() {
-    const QString d = QFileDialog::getExistingDirectory(this, "Target folder", target_->folder());
-    if (!d.isEmpty()) setTarget(d);
+void ConvertPage::chooseSource() { choose(from_, "Source", source_->place().floppy()); }
+void ConvertPage::chooseTarget() { choose(to_, "Target", target_->place().floppy()); }
+
+void ConvertPage::newImage() {
+    const QString suffix = ".floppy.yaml";
+    QString f = QFileDialog::getSaveFileName(this, "New floppy image", QDir(target_->place().folder).filePath("Disk" + suffix),
+                                             "Floppy images (*.floppy.yaml)", nullptr, QFileDialog::DontConfirmOverwrite);
+    if (f.isEmpty()) return;
+    if (!f.endsWith(suffix, Qt::CaseInsensitive)) {
+        if (f.endsWith(".yaml", Qt::CaseInsensitive)) f.chop(5);
+        f += suffix;
+    }
+    const QJsonObject a = library::drive({{"create", f}});
+    if (!a.value("ok").toBool()) {
+        QMessageBox::warning(this, "New floppy image", library::sentence(a.value("error")) + '.');
+        return;
+    }
+    setTargetImage(f, 0);
 }
 
 void ConvertPage::swap() {
     if (running_.busy()) return;
-    const QString a = source_->folder(), b = target_->folder();
-    setSource(b);
-    setTarget(a);
+    const Place a = source_->place(), b = target_->place();
+    const auto put = [this](Side& s, const Place& p) { p.floppy() ? setImage(s, p.image, p.side) : setFolder(s, p.folder); };
+    put(from_, b);
+    put(to_, a);
 }
 
 void ConvertPage::restore(const QSettings& s) {
     for (Side* side : {&from_, &to_}) {
-        QStringList recent = s.value(side == &from_ ? "convert/source" : "convert/target").toStringList();
-        recent.removeIf([](const QString& d) { return !QDir(d).exists(); });
-        if (recent.isEmpty()) recent.append(QDir::homePath());
-        for (qsizetype i = recent.size() - 1; i > 0; --i) side->folders->insertItem(0, shown(recent[i]), recent[i]);
-        setFolder(*side, recent.first());
+        const QString key = side == &from_ ? "convert/source" : "convert/target";
+        side->folders = s.value(key).toStringList();
+        side->folders.removeIf([](const QString& d) { return !QDir(d).exists(); });
+        if (side->folders.isEmpty()) side->folders.append(QDir::homePath());
+        side->images = s.value(key + "Images").toStringList();
+        side->images.removeIf([](const QString& f) { return !QFile::exists(f); });
+        const int disk = s.value(key + "Side", 0).toInt();
+        setFolder(*side, side->folders.first());
+        side->disk = disk;
+        if (side == &to_) side->host = s.value("convert/host", side->host).toBool();
+        side->onFloppy = s.value(key + "OnFloppy").toBool() && !side->images.isEmpty();
+        showPlace(*side);
     }
     columns_->restoreState(s.value("convert/columns").toByteArray());
     rows_->restoreState(s.value("convert/rows").toByteArray());
@@ -367,24 +493,31 @@ void ConvertPage::restore(const QSettings& s) {
 
 void ConvertPage::save(QSettings& s) const {
     for (const Side* side : {&from_, &to_}) {
-        QStringList recent;
-        for (int i = 0; i < side->folders->count(); ++i) recent.append(side->folders->itemData(i).toString());
-        s.setValue(side == &from_ ? "convert/source" : "convert/target", recent);
+        const QString key = side == &from_ ? "convert/source" : "convert/target";
+        s.setValue(key, side->folders);
+        s.setValue(key + "Images", side->images);
+        s.setValue(key + "Side", side->disk);
+        s.setValue(key + "OnFloppy", side->onFloppy);
     }
+    s.setValue("convert/host", to_.host);
     s.setValue("convert/columns", columns_->saveState());
     s.setValue("convert/rows", rows_->saveState());
 }
 
-// A message without the folders, which the lists show.
+// A message without the folders and images, which the lists show.
 QString ConvertPage::brief(QString text) const {
-    for (const FileTree* t : {source_, target_})
-        if (!t->folder().isEmpty()) text.remove(t->folder() + '/');
+    for (const FileTree* t : {source_, target_}) {
+        const Place& p = t->place();
+        if (p.floppy()) text.remove(p.address());
+        if (!p.isNull()) text.remove(p.folder + '/');
+    }
     return text;
 }
 
 // ── From the selection to the preview ─────────────────────────────────────
 
 void ConvertPage::look() {
+    if (settling_) return;
     ready_ = false;
     planning_.cancel();
     typing_.stop();
@@ -395,14 +528,20 @@ void ConvertPage::look() {
         looking_.cancel();
         files_.clear();
         computers_ = {};
+        if (!driveless_.isEmpty()) {
+            driveless_.clear();
+            showPlace(to_);   // may look again
+        }
         showChoices();
         return;
     }
     emit status(QString("Looking at %1…").arg(plural(files.size(), "file", "files")));
     showButton();
-    looking_.start([this, files, chosen = chosenMachine_](const Jobs::Task& task) mutable {
+    // Of the drive that was chosen, even if the files before these could not go there.
+    looking_.start([this, files, chosen = chosenMachine_, drive = wanted(to_).address()](const Jobs::Task& task) mutable {
         const auto examine = [&](File& f, const QString& device) {
             QJsonObject r{{"input", f.path}};
+            if (!drive.isEmpty()) r["drive"] = drive;
             if (!device.isEmpty()) r["device"] = device;
             library::Log log;
             f.examined = library::examine(r, task.canceller(), &log);
@@ -412,15 +551,33 @@ void ConvertPage::look() {
             if (task.cancelled()) return;
             examine(f, {});
         }
+        QString driveless;
+        for (const File& f : files)
+            if (driveless.isEmpty()) driveless = f.driveless();
+        if (!driveless.isEmpty() && !drive.isEmpty()) {
+            drive.clear();
+            for (File& f : files) {
+                if (task.cancelled()) return;
+                examine(f, {});
+            }
+        }
         // Where several computers fit, what can be done depends on the one that is taken.
-        const selection::Computers c = selection::computers(files, chosen);
+        const selection::Computers c = selection::computers(files, chosen, !drive.isEmpty());
         for (qsizetype i = 0; i < files.size(); ++i) {
             if (task.cancelled()) return;
             if (!c.wanted[i].isEmpty() && files[i].examined["device"].toString() != c.wanted[i]) examine(files[i], c.wanted[i]);
         }
-        task.post([this, files, c] {
+        task.post([this, files, c, driveless] {
             files_ = files;
             computers_ = c;
+            if (driveless != driveless_) {
+                driveless_ = driveless;
+                // The files were examined for the place they fall back to, or come back to.
+                const bool was = settling_;
+                settling_ = true;
+                showPlace(to_);
+                settling_ = was;
+            }
             showChoices();
         });
     });
@@ -505,7 +662,7 @@ void ConvertPage::showMachine() {
         const File& first = files_.first();
         why = first.name + ": " + library::text(first.examined["device_why"]) + '.';
         if (!computers_.followed.isEmpty()) why = "The other files follow " + computers_.followed + '.';
-    } else why = "No pocket computer is needed to copy it.";
+    } else why = "No pocket computer was found, and none is needed to copy it.";
     machineWhy_->setText(why);
     machineWhy_->setToolTip(perFile.join('\n'));
 }
@@ -553,6 +710,7 @@ QString ConvertPage::addressError() const {
 }
 
 void ConvertPage::plan() {
+    if (settling_) return;
     ready_ = false;
     typing_.stop();
     planning_.cancel();
@@ -580,14 +738,14 @@ void ConvertPage::plan() {
     addressNote_->setStyleSheet(alarm ? "color: " + theme::colours().legend.name() : QString());
 
     formatTo_->setText(cardGroup_->checkedButton() ? cardGroup_->checkedButton()->property("what").toString() : "—");
-    if (files_.isEmpty() || ch.conversion.isEmpty() || !error.isEmpty() || target_->folder().isEmpty()) {
+    if (files_.isEmpty() || ch.conversion.isEmpty() || !error.isEmpty() || target_->place().isNull()) {
         showPreview({});
         if (!error.isEmpty()) lcd_->setPlainText(error);
         return;
     }
     QList<QJsonObject> requests;
     for (qsizetype i = 0; i < files_.size(); ++i)
-        requests.append(selection::request(files_[i], computers_.wanted[i], ch, a, target_->folder()));
+        requests.append(selection::request(files_[i], computers_.wanted[i], ch, a, target_->place()));
     showButton();
     planning_.start([this, requests](const Jobs::Task& task) {
         QList<Preview> previews;
@@ -609,8 +767,11 @@ void ConvertPage::showPreview(const QList<Preview>& previews) {
     QList<Result> results;
     QStringList lines;
     QList<QJsonObject> accepted;
+    QList<bool> force;
+    qint64 free = target_->freeBytes();
     QHash<QString, QString> claimed;   // a file to write, and which input makes it
-    const QString title = cardGroup_->checkedButton() ? cardGroup_->checkedButton()->text().toLower() : QString();
+    QString title = cardGroup_->checkedButton() ? cardGroup_->checkedButton()->text() : QString();
+    if (!title.isEmpty()) title[0] = title[0].toLower();   // "store as SAVE"
     for (qsizetype i = 0; i < previews_.size(); ++i) {
         Preview& p = previews_[i];
         const File& f = files_[i];
@@ -619,22 +780,38 @@ void ConvertPage::showPreview(const QList<Preview>& previews) {
             p.refused = true;
             lines.append(start + " → " + title + ": refused, " + brief(library::text(p.answer.value("error"))));
             for (const QString& l : std::as_const(p.log)) lines.append("    " + brief(l));
+            Result r;
+            r.name = f.name;
+            r.holds = f.kind();
+            r.holdsCode = f.examined["kind"]["code"].toString();
+            r.state = FileRow::Refused;
+            r.tip = "Not written: " + brief(library::text(p.answer.value("error"))) + '.';
+            // A file there of the same name is not this one.
+            if (target_->place().drive()) results.append(r);
             continue;
         }
         const QJsonArray writes = p.answer.value("writes").toArray();
         QString why;
+        bool exists = false, replaces = false;
         for (const QJsonValue& w : writes) {
-            const QString name = QFileInfo(w["path"].toString()).fileName();
+            const QString name = w["name"].toString();
+            replaces = replaces || w["replaces"].toBool();
             // File names differ by more than case, as macOS and Windows want it.
             if (const QString by = claimed.value(name.toCaseFolded()); !by.isEmpty()) why = by + " already makes " + name;
-            else if (w["replaces"].toBool() && !replace_->isChecked()) why = name + " exists";
+            else if (w["replaces"].toBool() && !replace_->isChecked()) {
+                why = name + " exists";
+                exists = true;
+            }
             if (!why.isEmpty()) break;
         }
+        // Each file alone fits on the side: all of them together may not.
+        const qint64 takes = qint64(p.answer.value("takes").toDouble());
+        if (why.isEmpty() && free >= 0 && takes > free) why = "no space left on the disk";
         p.refused = !why.isEmpty();
         QStringList names;
         for (const QJsonValue& w : writes) {
             Result r;
-            r.name = QFileInfo(w["path"].toString()).fileName();
+            r.name = w["name"].toString();
             r.holds = library::sentence(w["what"]);
             r.holdsCode = w["what"]["code"].toString();
             if (p.request.value("copy").toBool()) {
@@ -643,7 +820,7 @@ void ConvertPage::showPreview(const QList<Preview>& previews) {
             }
             r.size = qint64(w["size"].toDouble());
             r.state = p.refused ? FileRow::Refused : w["replaces"].toBool() ? FileRow::Replaces : FileRow::New;
-            if (p.refused) r.tip = "Not written: " + why + ". Turn on “Replace existing files” to replace a file that is there.";
+            if (p.refused) r.tip = "Not written: " + why + (exists ? ". Turn on “Replace existing files” to replace it." : ".");
             names.append(r.name);
             if (!p.refused) claimed.insert(r.name.toCaseFolded(), f.name);
             // A name claimed by another input is already in the list.
@@ -659,7 +836,10 @@ void ConvertPage::showPreview(const QList<Preview>& previews) {
             lines.append("    " + f.name + " is renamed to " + QFileInfo(rename["to"].toString()).fileName() + " first");
         if (p.answer.value("incomplete").isObject()) lines.append("    then stops: " + brief(library::text(p.answer.value("incomplete"))));
         for (const QString& l : std::as_const(p.log)) lines.append("    " + brief(l));
-        if (!p.refused) accepted.append(p.request);
+        if (p.refused) continue;
+        accepted.append(p.request);
+        force.append(replaces);
+        if (free >= 0) free -= takes;
     }
     // Why the conversion one expects is not offered: an assembly source's mistakes.
     for (const File& f : std::as_const(files_)) {
@@ -669,7 +849,7 @@ void ConvertPage::showPreview(const QList<Preview>& previews) {
     }
     if (files_.isEmpty()) lines.append("Nothing selected: select files in the source.");
     lcd_->setPlainText(lines.join('\n'));
-    const QString command = selection::command(accepted, target_->folder());
+    const QString command = selection::command(accepted, target_->place(), force);
     command_->setText(command);
     command_->setCursorPosition(0);
     command_->setPlaceholderText(accepted.isEmpty() ? "" : "a plain copy needs no sde");
@@ -679,7 +859,7 @@ void ConvertPage::showPreview(const QList<Preview>& previews) {
     showCounts();
     showButton();
     emit status(files_.isEmpty() ? QString("Ready")
-                                 : QString("%1 selected · %2 → %3").arg(files_.size()).arg(title, shown(target_->folder())));
+                                 : QString("%1 selected · %2 → %3").arg(files_.size()).arg(title, target_->place().shown()));
 }
 
 void ConvertPage::showButton() {
@@ -702,6 +882,8 @@ void ConvertPage::showCounts() {
     QString t = plural(target_->fileCount(), "file", "files");
     if (n) t += QString(" · %1 new or replaced").arg(n);
     if (refused) t += QString(" · %1 refused").arg(refused);
+    if (const int u = target_->unreadable()) t += QString(" · %1 unreadable").arg(u);
+    if (target_->freeBytes() >= 0) t += " · " + FileTree::sizeText(target_->freeBytes()) + " free";
     to_.count->setText(t);
 }
 
@@ -732,11 +914,13 @@ void ConvertPage::convert() {
         task.post([this, outcomes] {
             QStringList lines;
             QList<Result> written;
+            QString space;   // each file says how much is left: the last one counts
             int failed = 0;
             for (const Outcome& o : outcomes) {
                 const bool ok = o.answer.value("ok").toBool();
                 if (ok)
-                    for (const QJsonValue& m : o.answer.value("report").toArray()) lines.append(brief(library::text(m)));
+                    for (const QJsonValue& m : o.answer.value("report").toArray())
+                        (m["code"].toString() == "drive.free" ? space : lines.emplace_back()) = brief(library::text(m));
                 else {
                     lines.append("Failed: " + brief(library::text(o.answer.value("error"))));
                     ++failed;
@@ -745,7 +929,7 @@ void ConvertPage::convert() {
                 if (!ok) continue;
                 for (const QJsonValue& w : o.plan.value("writes").toArray()) {
                     Result r;
-                    r.name = QFileInfo(w["path"].toString()).fileName();
+                    r.name = w["name"].toString();
                     r.holds = library::sentence(w["what"]);
                     r.holdsCode = w["what"]["code"].toString();
                     r.size = qint64(w["size"].toDouble());
@@ -753,6 +937,7 @@ void ConvertPage::convert() {
                     written.append(r);
                 }
             }
+            if (!space.isEmpty()) lines.append(space);
             // The report stays until something is selected or chosen: no preview over it.
             ready_ = false;
             previews_.clear();
@@ -762,7 +947,7 @@ void ConvertPage::convert() {
             if (!looking_.busy()) {
                 lcd_->setPlainText(lines.join('\n'));
                 emit status(failed ? plural(failed, "file", "files") + " failed"
-                                   : plural(written.size(), "file", "files") + " written to " + shown(target_->folder()));
+                                   : plural(written.size(), "file", "files") + " written to " + target_->place().shown());
             }
         });
     });
@@ -809,10 +994,21 @@ void ConvertPage::rename() {
     FileTree* tree = active();
     const QList<FileRow> f = tree->chosen();
     if (f.size() != 1) return;
+    const Place place = tree->place();
     bool ok = false;
     const QString name = QInputDialog::getText(this, "Rename", "New name of " + f[0].name, QLineEdit::Normal, f[0].name, &ok).trimmed();
     if (!ok || name.isEmpty() || name == f[0].name) return;
-    const QDir dir(tree->folder());
+    if (place.floppy()) {
+        const QJsonObject a = library::drive({{"rename", f[0].path}, {"to", name}});
+        if (!a.value("ok").toBool()) {
+            QMessageBox::warning(this, "Rename", f[0].name + " was not renamed. " + library::sentence(a.value("error")) + '.');
+            return;
+        }
+        tree->reload();
+        tree->choose({name.toUpper()});
+        return;
+    }
+    const QDir dir(place.folder);
     // Another case of the same name is the same file on macOS and Windows.
     const bool sameButCase = !name.compare(f[0].name, Qt::CaseInsensitive);
     QString why;
@@ -831,6 +1027,23 @@ void ConvertPage::remove() {
     FileTree* tree = active();
     QStringList failed;
     const QList<FileRow> files = tree->chosen();
+    if (files.isEmpty()) return;
+    if (tree->place().floppy()) {
+        // A disk has no trash (D11).
+        const QString what = files.size() == 1 ? files[0].name : plural(files.size(), "file", "files");
+        QMessageBox ask(QMessageBox::Question, "Delete", "Delete " + what + " from " + tree->place().shown() + '?', QMessageBox::Cancel, this);
+        ask.setInformativeText("A floppy image has no trash: this can’t be undone.");
+        QPushButton* yes = ask.addButton("Delete", QMessageBox::DestructiveRole);
+        ask.setDefaultButton(QMessageBox::Cancel);
+        ask.exec();
+        if (ask.clickedButton() != yes) return;
+        for (const FileRow& f : files)
+            if (!library::drive({{"delete", f.path}}).value("ok").toBool()) failed.append(f.name);
+        tree->reload();
+        if (!failed.isEmpty()) QMessageBox::warning(this, "Delete", "Not deleted: " + failed.join(", "));
+        else emit status(plural(files.size(), "file", "files") + " deleted from " + tree->place().shown());
+        return;
+    }
     for (const FileRow& f : files)
         if (!QFile::moveToTrash(f.path)) failed.append(f.name);
     tree->reload();

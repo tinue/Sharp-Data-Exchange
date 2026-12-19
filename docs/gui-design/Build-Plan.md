@@ -14,7 +14,8 @@ Step 1 is done. What came after it:
    Ctrl-C stops it: the PC-1600 only uses the handshake while it receives, so `sde` can't tell. Not a bug.
 2. **Errors and messages are codes** (D31, was O20): done. O19 is open, and only concerns the served drive.
 3. **"After step 1"** below. Its first item, the changes to `sde`, is done.
-4. **Step 2, Convert between folders:** built, in `gui/` (below). Next: step 3, floppy images and host drives.
+4. **Steps 2 and 3, Convert between folders, floppy images and host drives:** built, in `gui/` (below). Next: step 4,
+   Put · Get.
 
 Checked after the change to codes: 495 tests with all features, 357 with none, and 34215 cases of the old and the new
 `sde`, which differ only in three reworded messages. Calc-U-1403's and Calc-U-1600's core tests pass with the new library.
@@ -31,7 +32,13 @@ Qt 6 Widgets, C++20, its own CMake project; [development.md](../development.md#t
 - **A conversion is planned again when it runs,** so an edited file is converted as it is then. A file that has appeared
   in the target since the preview is not replaced unless "Replace existing files" is on.
 - **One command per set of options:** files that need different options give several `sde convert`, joined with `&&`.
-- Disabled, with the reason as tooltip: Put, Get, Floppy image, Host drive rules. Left out until they work: the
+- **A location is an address for the library** (`Place`): a folder, `<image>:<side>:` or `host:<folder>:`, as `sde`
+  writes them. `sde_io_examine` gets the target drive too, since it decides the computer and the conversions.
+- **A floppy image is written once per file.** `sde convert` with several files stores all or none; the GUI stores those
+  that work and reports the others. What doesn't fit on the side any more is refused in the preview.
+- **A computer without a disk drive** (D26): the target falls back to its folder while such files are selected.
+- "New Floppy Image…" makes one with both sides formatted. Rename and Delete work on an image; Delete asks first (D11).
+- Disabled, with the reason as tooltip: Put, Get. Left out until they work: the
   SharpManager method, the state of the links in the status bar, Settings (Norton Commander keys are in the View menu).
 - Faceplates and fonts (Archivo, IBM Plex Mono, Barlow Condensed, all OFL) are compiled in.
 - Checked on macOS only. Not yet built on Windows or Linux, not in CI, no icon and no package (D22).
@@ -129,7 +136,7 @@ One commit each, tests green before the next.
 
 1. Done. Changes to `sde`, each with `docs/manual.md`: `convert --dry-run` (D5), the `.asm` options (D17), `.tap` instead
    of `.ce140f.bin` for the PC-1401 family (D19, D21; also `docs/formats.md`).
-2. The GUI: Convert between folders (done), then floppy images and host drives, then Put · Get (D8).
+2. The GUI: Convert between folders (done), then floppy images and host drives (done), then Put · Get (D8).
 3. Settings and the transfer states are drawn (D20), in light only. Dark follows.
 
 ## Not checked

@@ -62,7 +62,7 @@ void MainWindow::buildActions() {
             a->setToolTip("Not built yet: use sde " + QString(name).toLower());
         } else {
             a->setChecked(true);
-            a->setToolTip("Convert files between folders");
+            a->setToolTip("Convert files between folders, floppy images and host drives");
         }
         if (auto* b = qobject_cast<QToolButton*>(bar->widgetForAction(a))) b->setFont(theme::heading(12));
     }
@@ -76,8 +76,9 @@ void MainWindow::buildActions() {
         return a;
     };
     QMenu* file = menuBar()->addMenu("&File");
-    add(file, "Choose &Source Folder…", &ConvertPage::chooseSource, {QKeySequence::Open});
-    add(file, "Choose &Target Folder…", &ConvertPage::chooseTarget, {QKeySequence("Ctrl+Shift+O")});
+    add(file, "Choose &Source…", &ConvertPage::chooseSource, {QKeySequence::Open});
+    add(file, "Choose &Target…", &ConvertPage::chooseTarget, {QKeySequence("Ctrl+Shift+O")});
+    add(file, "&New Floppy Image…", &ConvertPage::newImage);
     file->addSeparator();
     QAction* info = add(file, "&Info", &ConvertPage::info, {QKeySequence("Ctrl+I")}, QKeySequence("F3"), "F3", "Info");
     QAction* rename = add(file, "&Rename…", &ConvertPage::rename, {QKeySequence("F2")}, QKeySequence("F6"), "F6", "Rename");
@@ -86,10 +87,10 @@ void MainWindow::buildActions() {
 #else
     const QKeySequence trash(QKeySequence::Delete);
 #endif
-    QAction* remove = add(file, "Move to &Trash", &ConvertPage::remove, {trash}, QKeySequence("F8"), "F8", "Delete", "black");
+    QAction* remove = add(file, "&Delete", &ConvertPage::remove, {trash}, QKeySequence("F8"), "F8", "Delete", "black");
     QAction* show = file->addAction("Open &Folder");
     connect(show, &QAction::triggered, this,
-            [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(convert_->active()->folder())); });
+            [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(convert_->active()->place().folder)); });
     for (FileTree* t : {convert_->source(), convert_->target()}) t->addActions({info, rename, remove, show});
     file->addSeparator();
     QAction* quit = file->addAction("&Quit");

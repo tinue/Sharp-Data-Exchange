@@ -56,6 +56,7 @@ endif()
 add_library(sde_gui STATIC
   src/Jobs.cpp            src/Jobs.hpp            # work on a thread of its own
   src/Library.cpp         src/Library.hpp         # the C library in Qt's types
+  src/Place.cpp           src/Place.hpp           # a folder, a host drive or a floppy side
   src/Selection.cpp       src/Selection.hpp       # what fits all selected files (no widgets)
   src/Theme.cpp           src/Theme.hpp           # colours, fonts, style sheet
   src/Widgets.cpp         src/Widgets.hpp         # panel, conversion card, faceplate

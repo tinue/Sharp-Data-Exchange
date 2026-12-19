@@ -56,6 +56,11 @@ class ConvertTest : public QObject {
             if (w->accessibleName() == accessibleName) return w;
         qFatal("no widget %s", qPrintable(accessibleName));
     }
+    QCheckBox* checkBox(const QString& text) const {
+        for (auto* b : page->findChildren<QCheckBox*>())
+            if (b->text() == text) return b;
+        qFatal("no checkbox %s", qPrintable(text));
+    }
     QPushButton* go() const {
         for (auto* b : page->findChildren<QPushButton*>())
             if (b->property("look") == "primary") return b;
@@ -234,6 +239,156 @@ private slots:
         shot("floppy-copy");
     }
 
+    void ontoAHostDrive() {
+        write(out("long-name.bas"), "10 CLS\n");
+        write(out("HELLO.BAS"), "mine");
+        page->target()->reload();
+        choose({"hello.bas"});
+        auto* host = checkBox("Host drive rules");
+        host->click();
+        settle();
+        QCOMPARE(offered(), (QStringList{"save", "save-ascii", "copy"}));
+        QCOMPARE(states(), (QStringList{"HELLO.BAS refused", "long-name.bas unreadable"}));
+        checkBox("Replace existing files")->click();
+        settle();
+        QCOMPARE(states(), (QStringList{"HELLO.BAS replaces", "long-name.bas unreadable"}));
+        QVERIFY2(said().contains("store as SAVE → HELLO.BAS"), qPrintable(said()));
+        QVERIFY2(command().contains(" --force host:") && command().endsWith("/out:"), qPrintable(command()));
+        shot("host-drive");
+        go()->click();
+        settle();
+        QVERIFY2(read(out("HELLO.BAS")).startsWith(QByteArray("\xFF\x10", 2)), qPrintable(said()));
+        // The copy is sde's --raw.
+        choose({"notes.txt"});
+        pick("copy");
+        QVERIFY2(command().contains(" --raw "), qPrintable(command()));
+        // A folder again.
+        host->click();
+        settle();
+        QVERIFY(offered().contains("copy") && command().isEmpty());
+        QCOMPARE(states(), QStringList{"notes.txt new"});
+    }
+
+    void aNameTheDriveCantHave() {
+        write(in("much-too-long.bas"), "10 PRINT 1\n");
+        page->source()->reload();
+        checkBox("Host drive rules")->click();
+        choose({"hello.bas", "much-too-long.bas"});
+        QCOMPARE(offered().first(), QString("save"));
+        QCOMPARE(states(), (QStringList{"HELLO.BAS new", "much-too-long.bas refused"}));
+        QVERIFY2(said().contains("rename it to an 8.3 name"), qPrintable(said()));
+        QVERIFY(!command().contains("much-too-long"));
+        QCOMPARE(go()->text(), QString("Convert 1 file →"));
+    }
+
+    void aComputerWithoutADrive() {
+        // A PC-1500 program: CE-158 header.
+        choose({"hello.bas"});
+        QVERIFY(offered().contains("tokenize"));
+        auto* machine = named<QComboBox>("Pocket computer");
+        const int pc1500 = machine->findData("pc1500");
+        machine->setCurrentIndex(pc1500);
+        emit machine->activated(pc1500);
+        settle();
+        go()->click();
+        settle();
+        QFile::copy(out("hello.bbas"), in("old.bbas"));
+        page->source()->reload();
+        auto* host = checkBox("Host drive rules");
+        host->click();
+        settle();
+        // The listing goes there for another computer, the PC-1500's program not at all.
+        QCOMPARE(machine->findData("pc1500"), -1);
+        QVERIFY(machine->findData("pc1600") >= 0);
+        choose({"old.bbas"});
+        QVERIFY(!host->isEnabled() && !host->isChecked());
+        QCOMPARE(host->toolTip(), QString("The PC-1500 has no disk drive"));
+        QVERIFY(!page->target()->place().drive());
+        QCOMPARE(offered().first(), QString("list"));
+        shot("no-drive");
+        // The drive comes back with a file that can go there.
+        choose({"notes.txt"});
+        QVERIFY(host->isEnabled() && host->isChecked());
+        QCOMPARE(offered().first(), QString("sharp-text"));
+        choose({"old.bbas"});
+        choose({});
+        QVERIFY(host->isEnabled() && host->isChecked());
+    }
+
+    void aFloppyImage() {
+        const QString image = out("P.floppy.yaml");
+        QVERIFY(library::drive({{"create", image}})["ok"].toBool());
+        page->setTargetImage(image, 1);
+        settle();
+        auto* host = checkBox("Host drive rules");
+        QVERIFY(host->isChecked() && !host->isEnabled());
+        choose({"hello.bas", "mon.asm", "notes.txt"});
+        QCOMPARE(offered(), QStringList{"copy"});
+        choose({"hello.bas"});
+        QCOMPARE(states(), QStringList{"HELLO.BAS new"});
+        QVERIFY2(command().endsWith("/out/P.floppy.yaml:1:"), qPrintable(command()));
+        go()->click();
+        settle();
+        choose({"mon.asm"});
+        QCOMPARE(offered(), (QStringList{"assemble", "sharp-text", "copy"}));
+        QVERIFY(!field("&Load address")->isReadOnly() && !field("&Run address")->isReadOnly());
+        QVERIFY2(command().contains(" -f binary"), qPrintable(command()));
+        go()->click();
+        settle();
+        QVERIFY2(said().contains("side 1:") && said().contains("bytes free"), qPrintable(said()));
+        QCOMPARE(page->target()->fileCount(), 2);
+        shot("floppy-image");
+
+        // And back: the image is the source now.
+        page->swap();
+        settle();
+        QVERIFY(page->source()->place().floppy());
+        QCOMPARE(page->source()->place().side, 1);
+        QTRY_COMPARE(page->source()->model()->index(1, FileModel::Holds).data().toString(), QString("PC-1403 machine code, CE-140F header"));
+        QCOMPARE(page->source()->fileCount(), 2);
+        page->setTarget(out(""));
+        choose({"HELLO.BAS"});
+        QCOMPARE(offered(), (QStringList{"list", "keep", "tape", "copy"}));
+        QCOMPARE(states(), QStringList{"HELLO.bas new"});
+        shot("from-a-floppy");
+        go()->click();
+        settle();
+        QCOMPARE(read(out("HELLO.bas")), QByteArray("10 PRINT \"HELLO\"\n20 GOTO 10\n"));
+        choose({"MON.BIN"});
+        QCOMPARE(field("&Load address")->text(), QString("E030"));
+        pick("copy");
+        QVERIFY2(command().contains(" --raw ") || command().endsWith("/out/"), qPrintable(command()));
+        go()->click();
+        settle();
+        QVERIFY(read(out("MON.BIN")).startsWith("\xFF\x20"));
+    }
+
+    void aFullDisk() {
+        const QString image = out("F.floppy.yaml");
+        library::drive({{"create", image}});
+        write(in("a.dat"), QByteArray(30000, 'a'));
+        write(in("b.dat"), QByteArray(30000, 'b'));
+        write(in("c.dat"), QByteArray(30000, 'c'));
+        page->source()->reload();
+        page->setTargetImage(image, 0);
+        choose({"a.dat", "b.dat", "c.dat"});
+        QCOMPARE(states(), (QStringList{"A.DAT new", "B.DAT new", "C.DAT refused"}));
+        QVERIFY(said().contains("no space left on the disk"));
+        go()->click();
+        settle();
+        QCOMPARE(page->target()->fileCount(), 2);
+    }
+
+    void theSettingsHostDriveIsRecognized() {
+        library::useSettings("host.ce140f = " + dir->filePath("out") + '\n');
+        page->setTarget(dir->filePath("in"));
+        QVERIFY(!checkBox("Host drive rules")->isChecked());
+        page->setTarget(dir->filePath("out"));
+        const bool on = checkBox("Host drive rules")->isChecked();
+        library::useSettings("");
+        QVERIFY(on);
+    }
+
     void severalFilesOfferWhatFitsAll() {
         choose({"hello.bas", "notes.txt"});
         QCOMPARE(offered(), QStringList{"copy"});
@@ -286,7 +441,7 @@ private slots:
         QVERIFY(read(out("hello.bbas")).contains("A LONGER PROGRAM"));
         page->swap();
         settle();
-        QVERIFY(page->source()->folder().endsWith("/out"));
+        QVERIFY(page->source()->place().folder.endsWith("/out"));
         QVERIFY(page->source()->chosen().isEmpty());
         choose({"hello.bbas"});
         QCOMPARE(offered().first(), QString("list"));

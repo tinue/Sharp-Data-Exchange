@@ -28,6 +28,8 @@ public:
 
     void setSource(const QString& folder);
     void setTarget(const QString& folder);
+    void setSourceImage(const QString& image, int side);
+    void setTargetImage(const QString& image, int side);
     void restore(const QSettings& s);
     void save(QSettings& s) const;
 
@@ -44,6 +46,7 @@ public slots:
     void copyCommand();
     void chooseSource();
     void chooseTarget();
+    void newImage();
     void info();
     void rename();
     void remove();
@@ -63,8 +66,13 @@ private:
     };
     struct Side {
         FileTree* tree = nullptr;
-        QComboBox* folders = nullptr;
+        QPushButton *folder = nullptr, *floppy = nullptr;
+        QComboBox* recent = nullptr;
         QLabel* count = nullptr;
+        QStringList folders, images;   // recent ones, the last one first
+        bool onFloppy = false;         // what was chosen; a target may have to fall back
+        int disk = 0;                  // the image's side
+        bool host = false;
     };
 
     Panel* sourcePanel();
@@ -73,6 +81,11 @@ private:
     Panel* planPanel();
     QWidget* location(Side& side, const QString& what);
     void setFolder(Side& side, const QString& folder);
+    void setImage(Side& side, const QString& image, int disk);
+    void choose(Side& side, const QString& what, bool floppy);
+    Place wanted(const Side& side) const;
+    void showPlace(Side& side);        // after the choice, or what the files allow, has changed
+    void showRules();                  // of the target
 
     void look();       // examines the selected files
     void showChoices();
@@ -92,6 +105,9 @@ private:
     QSplitter* columns_ = nullptr;
     QSplitter* rows_ = nullptr;
     Panel* plan_ = nullptr;
+    QCheckBox* host_ = nullptr;
+    QLabel *rules_ = nullptr, *warning_ = nullptr;
+    QString driveless_;                  // the files' computer, if it has no disk drive
 
     QLabel *formatFrom_ = nullptr, *formatTo_ = nullptr, *note_ = nullptr;
     QVBoxLayout* cards_ = nullptr;
@@ -115,6 +131,7 @@ private:
     QString chosenMachine_;
     QString addressesOf_;                // the file the address fields were filled for
     QString typedLoad_, typedRun_;   // kept while another conversion shows the file's own
+    bool settling_ = false;              // the target changes with files already examined for it
     bool ready_ = false;                 // the preview is that of the choices shown
 
     QTimer typing_;

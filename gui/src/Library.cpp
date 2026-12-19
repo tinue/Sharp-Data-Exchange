@@ -62,6 +62,8 @@ QJsonObject convert(QJsonObject r, bool replace, const sde_io_canceller* cancel,
     return take(sde_io_run(p, replace, handler(log), log, cancel));
 }
 
+QJsonObject drive(QJsonObject r) { return take(sde_io_drive(request(std::move(r)).constData())); }
+
 QString text(const QJsonValue& message) {
     if (!message.isObject()) return {};
     char* t = sde_message_text(json(message.toObject()).constData());

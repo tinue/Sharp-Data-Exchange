@@ -20,10 +20,11 @@ QJsonObject offerOf(const File& f, const QString& conversion) {
 
 // What a conversion's file is called, without the part it shares with the input.
 QString resultOf(const File& f, const QJsonObject& offer) {
-    if (offer["conversion"].toString() == "copy") return "same name";
     const QJsonArray w = offer["writes"].toArray();
+    if (w.isEmpty()) return "same name";   // a copy
     if (w.size() != 1) return QString("%1 files").arg(w.size());
     const QString name = w[0]["name"].toString();
+    if (name.isEmpty()) return "needs an 8.3 name";
     const QString stem = QFileInfo(f.name).completeBaseName();
     if (name == f.name) return "same name";
     if (name.startsWith(stem) && name.size() > stem.size()) return name.mid(stem.size());
@@ -34,7 +35,7 @@ QString resultOf(const File& f, const QJsonObject& offer) {
 
 QList<Device> File::devices() const {
     QList<Device> d;
-    for (const QJsonValue& v : examined["devices"].toArray()) d.append({v["key"].toString(), v["name"].toString()});
+    for (const QJsonValue& v : examined["devices"].toArray()) d.append({v["key"].toString(), v["name"].toString(), v["drive"].toBool()});
     return d;
 }
 
@@ -45,7 +46,13 @@ QString File::kind() const {
     return k.isEmpty() ? QString("Other file") : k;
 }
 
-Computers computers(const QList<File>& files, const QString& chosen) {
+QString File::driveless() const {
+    const QList<Device> d = devices();
+    const bool none = !d.isEmpty() && std::none_of(d.begin(), d.end(), [](const Device& x) { return x.drive; });
+    return none ? d.first().name : QString();
+}
+
+Computers computers(const QList<File>& files, const QString& chosen, bool onDrive) {
     Computers c;
     const File* fixed = nullptr;
     QList<Device> common;
@@ -58,6 +65,7 @@ Computers computers(const QList<File>& files, const QString& chosen) {
         else common.removeIf([&](const Device& x) { return !d.contains(x); });
         first = false;
     }
+    if (onDrive) common.removeIf([](const Device& d) { return !d.drive; });
     if (!fixed) c.choice = common;
     const bool valid = std::any_of(common.begin(), common.end(), [&](const Device& d) { return d.key == chosen; });
     for (const File& f : files) {
@@ -195,14 +203,17 @@ std::optional<quint32> parseAddress(const QString& text) {
 
 QString formatAddress(quint32 address) { return QString("%1").arg(address, 4, 16, QChar('0')).toUpper(); }
 
-QJsonObject request(const File& file, const QString& wanted, const Choice& choice, const Addresses& a, const QString& dir) {
-    QJsonObject r{{"input", file.path}, {"dir", dir}};
+QJsonObject request(const File& file, const QString& wanted, const Choice& choice, const Addresses& a, const Place& target) {
+    QJsonObject r{{"input", file.path}};
+    if (target.drive()) r["drive"] = target.address();
+    else r["dir"] = target.folder;
     if (choice.conversion == "copy") {
         r["copy"] = true;
         return r;
     }
-    const QJsonValue format = offerOf(file, choice.conversion)["format"];
-    if (format.isString()) r["format"] = format;
+    const QJsonObject offer = offerOf(file, choice.conversion);
+    if (offer["format"].isString()) r["format"] = offer["format"];
+    if (offer["device"].isString()) r["device"] = offer["device"];
     if (!wanted.isEmpty() && !file.isSource()) r["device"] = wanted;
     if (file.name == a.name) {
         const auto given = [](const QString& typed, const QString& own) {
@@ -236,15 +247,21 @@ QString shellPath(const QString& path) {
 #endif
 }
 
-QString command(const QList<QJsonObject>& requests, const QString& dir) {
+QString command(const QList<QJsonObject>& requests, const Place& target, const QList<bool>& force) {
     QStringList options, inputs;   // in step
-    for (const QJsonObject& r : requests) {
-        if (r["copy"].toBool()) continue;
+    for (qsizetype i = 0; i < requests.size(); ++i) {
+        const QJsonObject& r = requests[i];
+        const bool fromFloppy = r["input"].toString().contains(".floppy.yaml:", Qt::CaseInsensitive);
+        const bool copy = r["copy"].toBool();
+        if (copy && !target.drive() && !fromFloppy) continue;   // no sde needed
         QString o;
+        // From drive to drive a file is copied anyway.
+        if (copy && !(target.drive() && fromFloppy)) o += " --raw";
         if (r.contains("format")) o += " -f " + r["format"].toString();
         if (r.contains("device")) o += " -d " + r["device"].toString();
         if (r.contains("start_address")) o += " --start-address " + formatAddress(quint32(r["start_address"].toDouble()));
         if (r.contains("run_address")) o += " --run-address " + formatAddress(quint32(r["run_address"].toDouble()));
+        if (force.value(i) && target.drive()) o += " --force";
         const QString in = ' ' + shellPath(r["input"].toString());
         const qsizetype at = options.indexOf(o);
         if (at < 0) {
@@ -255,7 +272,24 @@ QString command(const QList<QJsonObject>& requests, const QString& dir) {
         }
     }
     QStringList commands;
-    const QString to = ' ' + shellPath(dir.endsWith('/') ? dir : dir + '/');
+    QString to;
+    if (target.floppy()) {
+        to = shellPath(target.address());
+    } else if (target.host) {
+        // sde reads the ~ itself: the shell doesn't, after `host:`.
+        to = "host:" + shownPath(target.folder) + ':';
+        static const QRegularExpression plain("^[\\w\\-.,:/\\\\+@~]*$", QRegularExpression::UseUnicodePropertiesOption);
+        if (!plain.match(to).hasMatch()) {
+#ifdef Q_OS_WIN
+            to = '"' + to + '"';
+#else
+            to = '\'' + to.replace('\'', "'\\''") + '\'';
+#endif
+        }
+    } else {
+        to = shellPath(target.folder.endsWith('/') ? target.folder : target.folder + '/');
+    }
+    to.prepend(' ');
     for (qsizetype i = 0; i < options.size(); ++i) commands.append("sde convert" + inputs[i] + options[i] + to);
     return commands.join(" && ");
 }

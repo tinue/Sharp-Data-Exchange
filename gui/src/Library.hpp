@@ -26,6 +26,10 @@ QJsonObject plan(QJsonObject request, const sde_io_canceller* cancel = nullptr, 
 // failed, or of the run.
 QJsonObject convert(QJsonObject request, bool replace, const sde_io_canceller* cancel = nullptr, Log* log = nullptr);
 
+// `sde_io_drive`: the files on a drive, and deleting, renaming and creating. Quick: it reads no
+// more than one image.
+QJsonObject drive(QJsonObject request);
+
 // The text of a message, and the same with a capital first letter.
 QString text(const QJsonValue& message);
 QString sentence(const QJsonValue& message);

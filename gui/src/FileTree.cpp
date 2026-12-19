@@ -8,6 +8,7 @@
 #include <QKeyEvent>
 #include <QLocale>
 #include <QPainter>
+#include <QSet>
 #include <QStyledItemDelegate>
 #include <algorithm>
 
@@ -36,7 +37,9 @@ public:
             case FileRow::Written: bg = c.newBg; break;
             case FileRow::Replaces: bg = c.replBg; break;
             case FileRow::Refused: bg = c.errBg; break;
-            case FileRow::There: break;
+            case FileRow::There:
+                if (r.unreadable) bg = c.errBg;
+                break;
         }
         if (sel) {
             bg = c.band2;
@@ -53,7 +56,7 @@ public:
                 if (current) p->fillRect(QRect(o.rect.left(), o.rect.top(), 3, o.rect.height()), c.accent);
                 const QPointF m(o.rect.left() + 16, o.rect.center().y() + 0.5);
                 if (target_) {
-                    const QColor dot = r.state == FileRow::There      ? c.hair
+                    const QColor dot = r.state == FileRow::There      ? (r.unreadable ? c.errDot : c.hair)
                                      : r.state == FileRow::Replaces   ? c.replDot
                                      : r.state == FileRow::Refused    ? c.errDot
                                                                       : c.newDot;
@@ -88,7 +91,7 @@ public:
                 const QString s = i.data(Qt::DisplayRole).toString();
                 QColor col = sel ? c.bandInk : c.fg2;
                 if (!sel && target_)
-                    col = r.state == FileRow::Refused ? c.errInk : r.state == FileRow::Replaces ? c.replInk : c.okInk;
+                    col = r.state == FileRow::Refused || (r.state == FileRow::There && r.unreadable) ? c.errInk : r.state == FileRow::Replaces ? c.replInk : c.okInk;
                 else if (!sel && r.needsAddress) col = c.legend;
                 text(p, in, s, theme::body(12, target_ || r.needsAddress ? QFont::DemiBold : QFont::Normal), col);
                 break;
@@ -126,6 +129,8 @@ QVariant FileModel::data(const QModelIndex& i, int role) const {
     if (!i.isValid() || i.row() >= rows.size()) return {};
     const FileRow& r = rows[i.row()];
     if (role == Qt::ToolTipRole) {
+        if (r.unreadable && r.state == FileRow::There)
+            return "The pocket computer can’t see this file: its name is not 8.3 (NAME.EXT). Rename it to use it there.";
         if (!r.tip.isEmpty()) return r.tip;
         return i.column() == Name ? r.name : i.column() == Holds ? r.holds : QString();
     }
@@ -141,7 +146,7 @@ QVariant FileModel::data(const QModelIndex& i, int role) const {
                 case FileRow::Replaces: return "replaces";
                 case FileRow::Refused: return "refused";
                 case FileRow::Written: return "written";
-                case FileRow::There: return {};
+                case FileRow::There: return r.unreadable ? QVariant("unreadable") : QVariant();
             }
             return {};
         default: return {};
@@ -185,7 +190,7 @@ FileTree::FileTree(Role role, QWidget* parent) : QTreeView(parent), role_(role),
     h->setSectionsClickable(false);
     setColumnWidth(FileModel::Mark, 30);
     setColumnWidth(FileModel::Size, 74);
-    setColumnWidth(FileModel::Last, role == Source ? 96 : 68);
+    setColumnWidth(FileModel::Last, role == Source ? 96 : 76);
 
     soon_.setSingleShot(true);
     soon_.setInterval(300);
@@ -224,39 +229,78 @@ QItemSelectionModel::SelectionFlags FileTree::selectionCommand(const QModelIndex
     return QTreeView::selectionCommand(i, e);
 }
 
-void FileTree::setFolder(const QString& path) {
-    if (!watcher_.directories().isEmpty()) watcher_.removePaths(watcher_.directories());
-    folder_ = path;
-    if (QDir(path).exists()) watcher_.addPath(path);
+void FileTree::setPlace(const Place& place) {
+    if (place == place_) return reload();
+    const bool elsewhere = place.path({}) != place_.path({});
+    if (const QStringList w = watcher_.directories() + watcher_.files(); !w.isEmpty()) watcher_.removePaths(w);
+    place_ = place;
+    if (QDir(place.folder).exists()) watcher_.addPath(place.folder);
     results_.clear();
-    clearSelection();
+    if (elsewhere) clearSelection();
     reload();
+}
+
+int FileTree::unreadable() const {
+    return int(std::count_if(files_.begin(), files_.end(), [](const FileRow& r) { return r.unreadable; }));
 }
 
 void FileTree::reload() {
     QList<FileRow> found;
-    if (!folder_.isEmpty()) {
-        for (const QFileInfo& f : QDir(folder_).entryInfoList(QDir::Files)) {
+    const qint64 wasFree = free_;
+    const QString hadTrouble = trouble_;
+    free_ = -1;
+    trouble_.clear();
+    QJsonObject drive;
+    if (place_.drive()) {
+        drive = library::drive({{"list", place_.address()}});
+        if (!drive.value("ok").toBool()) trouble_ = library::sentence(drive.value("error"));
+    }
+    if (place_.floppy()) {
+        // An emulator or sde replaces the file: watch the new one.
+        if (!watcher_.files().contains(place_.image)) watcher_.addPath(place_.image);
+        if (drive.value("free").isDouble()) free_ = qint64(drive.value("free").toDouble());
+        if (trouble_.isEmpty() && !drive.value("formatted").toBool())
+            trouble_ = QString("Side %1 is not formatted. Format it on the pocket computer first").arg(place_.side);
+        for (const QJsonValue& f : drive.value("files").toArray()) {
+            FileRow r;
+            r.name = f["name"].toString();
+            r.path = place_.path(r.name);
+            r.size = qint64(f["size"].toDouble());
+            r.modified = QFileInfo(place_.image).lastModified();
+            found.append(r);
+        }
+    } else if (!place_.isNull()) {
+        // macOS spells an umlaut in two ways.
+        const auto plain = [](const QString& n) { return n.normalized(QString::NormalizationForm_C); };
+        QSet<QString> hidden;
+        for (const QJsonValue& n : drive.value("unreadable").toArray()) hidden.insert(plain(n.toString()));
+        for (const QFileInfo& f : QDir(place_.folder).entryInfoList(QDir::Files)) {
             FileRow r;
             r.name = f.fileName();
             r.path = f.absoluteFilePath();
             r.size = f.size();
             r.modified = f.lastModified();
+            r.unreadable = hidden.contains(plain(r.name));
             found.append(r);
         }
-        QCollator order;
-        order.setNumericMode(true);
-        order.setCaseSensitivity(Qt::CaseInsensitive);
-        std::stable_sort(found.begin(), found.end(), [&](const FileRow& a, const FileRow& b) { return order.compare(a.name, b.name) < 0; });
     }
+    QCollator order;
+    order.setNumericMode(true);
+    order.setCaseSensitivity(Qt::CaseInsensitive);
+    std::stable_sort(found.begin(), found.end(), [&](const FileRow& a, const FileRow& b) { return order.compare(a.name, b.name) < 0; });
     const bool same = found.size() == files_.size()
         && std::equal(found.begin(), found.end(), files_.begin(), [](const FileRow& a, const FileRow& b) { return a.sameFile(b); });
-    if (same) return;
+    if (same) {
+        if (free_ != wasFree || trouble_ != hadTrouble) emit filesChanged();
+        return;
+    }
     // What was found out about an unchanged file stays.
     for (FileRow& r : found)
         for (const FileRow& old : std::as_const(files_))
-            if (r.sameFile(old)) {
+            if (r.path == old.path && r.size == old.size && r.modified == old.modified) {
+                const bool unreadable = r.unreadable;
                 r = old;
+                r.unreadable = unreadable;
                 break;
             }
     files_ = found;

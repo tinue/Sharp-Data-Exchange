@@ -93,10 +93,10 @@ private slots:
 
         // Only what differs from the source is asked for.
         a = addresses({source}, "assemble");
-        QJsonObject r = request(source, {}, {"assemble", "8030", "&8031"}, a, "/out");
+        QJsonObject r = request(source, {}, {"assemble", "8030", "&8031"}, a, Place::in("/out"));
         QVERIFY(!r.contains("start_address"));
         QCOMPARE(r["run_address"].toInt(), 0x8031);
-        r = request(bytes, "pc1403", {"tape", "0xE030", "E031"}, addresses({bytes}, "tape"), "/out");
+        r = request(bytes, "pc1403", {"tape", "0xE030", "E031"}, addresses({bytes}, "tape"), Place::in("/out"));
         QCOMPARE(r["start_address"].toInt(), 0xE030);
         QVERIFY(!r.contains("run_address"));
         QCOMPARE(r["format"].toString(), QString("wav"));
@@ -115,12 +115,19 @@ private slots:
         b["input"] = "/p/it's b.bas";
         QJsonObject c{{"input", "/p/c.bin"}, {"dir", "/o"}, {"start_address", 0x1C000}};
 #ifndef Q_OS_WIN
-        QCOMPARE(command({a, b, c}, "/o"),
+        QCOMPARE(command({a, b, c}, Place::in("/o")),
                  QString("sde convert /p/a.bas '/p/it'\\''s b.bas' -f wav -d pc1500 /o/ && "
                          "sde convert /p/c.bin --start-address 1C000 /o/"));
         QCOMPARE(shellPath(QDir::homePath() + "/my dir/x"), QString("~/'my dir/x'"));
 #endif
-        QCOMPARE(command({QJsonObject{{"input", "/p/a"}, {"copy", true}}}, "/o"), QString());
+        QCOMPARE(command({QJsonObject{{"input", "/p/a"}, {"copy", true}}}, Place::in("/o")), QString());
+
+        // Onto a drive and off a floppy side, and what is told only there.
+        const QJsonObject copied{{"input", "/p/a.dat"}, {"copy", true}}, off{{"input", "/p/P.floppy.yaml:0:A.BAS"}};
+        QCOMPARE(command({copied}, Place::in("/o x", true), {true}), QString("sde convert /p/a.dat --raw --force 'host:/o x:'"));
+        QCOMPARE(command({off}, Place::on("/o/Q.floppy.yaml", 1)), QString("sde convert /p/P.floppy.yaml:0:A.BAS /o/Q.floppy.yaml:1:"));
+        QCOMPARE(command({off}, Place::in("/o"), {true}), QString("sde convert /p/P.floppy.yaml:0:A.BAS /o/"));
+        QCOMPARE(command({off}, Place::in(QDir::homePath() + "/s3", true)), QString("sde convert /p/P.floppy.yaml:0:A.BAS host:~/s3:"));
     }
 };
 
