@@ -2380,6 +2380,7 @@ that the files it writes say what they hold. It can't make the files you bring d
 | `… has no header and is not a BASIC listing (unrecognized content). To add a machine-language header, …` | `convert` got bare bytes: give `--start-address`. |
 | `<n> bytes not sent: the PC-1600 never raised CTS. …` | The handshake never came: check `OUTSTAT "COM1:"`, that the PC-1600 waits in `LOAD "COM1:"`, and the RTS and CTS wires (crossed and inverted), or use `--no-flowcontrol`. |
 | `SAVE "COM1:"` hangs on the PC-1600 while `sde get` waits | CTS never comes on: check the RTS and CTS wires. Without them, press **BREAK**, type `SNDSTAT "COM1:",28,0` and use `sde get --no-flowcontrol`. |
+| `ERROR 112` on the PC-1600 during `LOAD "COM1:"`, with a program that is fine | Bytes were lost on the way. Unplug the USB/UART adapter from your computer, plug it in again, repeat the set-up lines and `LOAD "COM1:"`, and send the file again. |
 | `ERROR 142` on the PC-1600 | A receive error, or the `RCVSTAT` timeout: type `RCVSTAT "COM1:",28,0` (no timeout), and fix the cable or use `--no-flowcontrol` ([Why the PC-1600 transfer waits for RTS/CTS](#36-why-the-pc-1600-transfer-waits-for-rtscts)). |
 | The PC-1600 serial port stops responding | Its setup is gone: type the five setup lines again ([The pocket computer side](#31-the-pocket-computer-side)). |
 | `ERROR 67` on the PC-1500 with `CLOADa` | A line is longer than 80 bytes tokenized: send it tokenized, without `-f ascii`, and type `CLOAD`. |

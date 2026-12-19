@@ -320,8 +320,8 @@ before that folder is cleaned up.
       then fails, although only the PC-1600 takes text.
 - [ ] **A listing with `99999` lines sent as text loads only its first program:** the PC-1600 ends the load at `99999`.
       Tokenized, all programs arrive. `put -f ascii` should say so. Seen with `39-ZEICH.BAS` (three programs).
-- [ ] **ERROR 112 on a real PC-1600** with `39-ZEICH.BAS` from the GUI, at 9600 baud over RTS/CTS. The file was sent
-      tokenized, and the same bytes load in Calc-U-1600 (both ROMs). One byte missing in the middle gives exactly this
-      error there, so bytes were probably lost on the wire. Cause unknown; to be narrowed down on the hardware.
+- [x] **ERROR 112 on a real PC-1600** with `39-ZEICH.BAS` from the GUI, over RTS/CTS. Solved on 2026-12-19 by unplugging
+      the USB/UART adapter and plugging it in again; neither the program nor the GUI was at fault. Why the adapter lost
+      bytes is unknown. In the manual's troubleshooting table.
 - [ ] **Wish, not specified:** the GUI's source list grays out files that are no Sharp files at all. Today a PDF is
       "Binary data, no header" that "needs address", like machine code without a header.
