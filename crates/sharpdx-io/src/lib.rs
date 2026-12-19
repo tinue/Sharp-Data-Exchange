@@ -27,6 +27,8 @@ pub mod paths;
 pub mod plan;
 /// The four `get`/`put` transport targets (superset of [`sharpdx::registry::Device`]).
 pub mod pocket_device;
+/// `convert` from and to files, floppy sides and host drives, one input at a time.
+pub mod anywhere;
 /// What a command reports while it runs, and how it is stopped.
 pub mod monitor;
 /// Options filled in from the settings of a computer.

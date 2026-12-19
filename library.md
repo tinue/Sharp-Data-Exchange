@@ -685,7 +685,9 @@ void sde_io_canceller_free(sde_io_canceller *cancel);
 ```
 
 - **The request:** `{"input": "/abs/prog.bas", "dir": "/abs/out"}` is enough; `file` instead of `dir` names the
-  file to write. Further keys, as the options of `sde convert`: `device` (`"pc1600"`), `format` (`"ascii"`,
+  file to write, and `drive` is a floppy side or a host drive to store it on, by the address `sde` uses
+  (`"/abs/Progs.floppy.yaml:0:"`, `"host:/abs/s3:"`). `input` may name a file on a drive the same way
+  (`"/abs/Progs.floppy.yaml:0:HELLO.BAS"`). Further keys, as the options of `sde convert`: `device` (`"pc1600"`), `format` (`"ascii"`,
   `"binary"`, `"wav"`, `"img"`, `"tap"`), `eol` (`"lf"`, `"crlf"`, `"cr"`), `start_address` and `run_address`
   (numbers), `name`, `sample_rate`, `leader` (`"5"`, `"default"`, `"rom"`), `include_dirs`. For an assembly source the
   addresses replace `.org` and `.entry` in the header, each on its own. `settings` is the text of
@@ -696,22 +698,32 @@ void sde_io_canceller_free(sde_io_canceller *cancel);
   [`messages/messages.txt`](messages/messages.txt).
   `"copy": true` plans the same bytes under the same name; the other options then don't count.
 - **Examining** (`sde_io_examine`) says what can be done with a file. The request is the same without `dir` and `file`;
+  with `drive` the offers are those onto that drive, and `device` is a computer that has one;
   `"brief": true` leaves out `offers`, which are planned one by one and take longer. The answer is `{"ok": true, "kind",
   "devices", "device", "device_why", "load", "run", "bare_bytes", "offers", "problem"}`. `devices` are all the
-  computers the file fits (`{"key": "pc1600", "name": "PC-1600"}`), `device` the one it is converted for (`device` in the request chooses among them). `load` and
+  computers the file fits (`{"key": "pc1600", "name": "PC-1600", "drive": true}`, `drive`: it has a disk drive), `device` the one it is converted for (`device` in the request chooses among them). `load` and
   `run` are the addresses of an assembly source with one output, of machine code with a header or of a tape with one
   file, else `null`; `run` is also `null` without an auto-start. `bare_bytes` are bytes without a header. `kind` is `null` for a file that
   is too large for a pocket computer. `problem` is `null`, or the message why the default conversion doesn't work.
 - **An offer** is a conversion that works on the file, the default one first, `copy` last: `{"conversion", "title",
-  "about", "format", "addresses", "keeps", "needs_load", "writes": [{"name", "what", "device", "size"}]}`. `format` goes into the
-  request of `sde_io_plan` as it is (for `copy`: `"copy": true`). `addresses` says which addresses can be given:
+  "about", "format", "device", "addresses", "keeps", "needs_load", "writes": [{"name", "what", "device", "size"}]}`. `format`, and `device` unless it is `null`, go into the
+  request of `sde_io_plan` as they are (for `copy`: `"copy": true`). `addresses` says which addresses can be given:
   `"none"`, `"load"` or `"load-run"`. `keeps` says the same way which addresses in the file's own header the target
-  still has. With `needs_load` the request must have `start_address`.
-- **The plan's answer:** `{"ok": true, "kind", "device", "device_why", "writes": [{"path", "what", "device", "size",
-  "replaces"}], "rename", "incomplete"}`. `kind`, `device` and `device_why` say what the input is and how its computer
+  still has. A write's `name` is empty if the file's own name is none for the drive (not 8.3): its plan is an
+  error. `writes` is empty for a copy into a folder. With `needs_load` the request must have `start_address`.
+- **The plan's answer:** `{"ok": true, "kind", "device", "device_why", "writes": [{"path", "name", "what", "device",
+  "size", "replaces"}], "rename", "incomplete", "free", "takes"}`. `kind`, `device` and `device_why` say what the input is and how its computer
   was recognized (`kind`, `device_why` and `what` are messages); they are `null` for a recording and an assembly source, whose `writes` name the computer. `rename`
   (`{"from", "to"}` or `null`) is a tokenized input that gives its name to its listing. `incomplete` is `null`, or the message why
   a later file of a tape can't be converted: running the plan writes the files before it, then fails.
+  `free` and `takes` are `null` but for a floppy side: its free bytes, and how many fewer will be free afterwards.
+- **Drives** (`sde_io_drive`): the request has one action. `{"list": "<image>:0:"}` answers `{"ok": true, "files":
+  [{"name", "size", "protected"}], "unreadable", "free", "disk_name", "formatted"}`; `unreadable` are the names in a
+  host drive's folder that the pocket computer can't see. `{"delete": "<image>:0:OLD.BAS"}` deletes without asking, also
+  a write-protected file. `{"rename": "<image>:0:OLD.BAS", "to": "NEW.BAS"}` is for a floppy side. `{"create":
+  "/abs/New.floppy.yaml"}` makes an image with both sides formatted. These three answer with a `report`.
+  `{"host-drives": true}` answers the folders of the settings `host.ce1600f` and `host.ce140f` that are set:
+  `{"ok": true, "host_drives": [{"setting", "folder"}]}`.
 - **Running** uses the plan up, whatever the answer. Without `replace`, a file that is there by then is an error and
   nothing is written. The answer is `{"ok": true, "report"}`, `report` being a list of messages, the lines `sde` prints.
 - **An error** of either call is `{"ok": false, "error"}`, `error` being a message; the answer is never `NULL`.

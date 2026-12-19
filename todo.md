@@ -307,5 +307,9 @@ before that folder is cleaned up.
       tape signal found", which leaves out the SC61860 computers. `convert` and the GUI: "no PC-1500 (CE-150),
       PC-1600 (CE-1600P) or PC-1403 tape signal found in the WAV file", which leaves out the PC-1360. One message for
       both, naming every computer whose tapes are read.
+- [ ] **A `.ce140f.bin` is refused on a drive.** `sde convert prog.ce140f.bin host:~/s3:` fails: "name longer than 8
+      characters", because the tag counts as part of the name. The manual (21.3) says such a file is stored unchanged, and
+      `sde` writes these names itself. Likely fix: drop the tags `.pure`, `.ce158`, `.pc1600` and `.ce140f` for the name
+      on the disk, as `convert` does for its other outputs.
 - [ ] **Wish, not specified:** the GUI's source list grays out files that are no Sharp files at all. Today a PDF is
       "Binary data, no header" that "needs address", like machine code without a header.

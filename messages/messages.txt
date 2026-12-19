@@ -430,6 +430,42 @@ text   = Re-encode
 [conversion.re-encode-about]
 text   = A clean copy of the recording
 
+[conversion.keep]
+text   = Keep as stored
+
+[conversion.keep-about]
+text   = The bytes on the disk, under a name for your computer
+
+[conversion.save]
+text   = Store as SAVE
+
+[conversion.save-about]
+text   = Tokenized, as the pocket computer saves a program
+
+[conversion.save-ascii]
+text   = Store as SAVE …,A
+
+[conversion.save-ascii-about]
+text   = The listing as text, which LOAD reads too
+
+[conversion.save-machine]
+text   = Store as machine code
+
+[conversion.save-machine-about]
+text   = As SAVE M or BSAVE writes it, with its addresses
+
+[conversion.sharp-text]
+text   = Store as Sharp text
+
+[conversion.sharp-text-about]
+text   = CR LF line ends and a final 1A
+
+[conversion.store]
+text   = Store on the drive
+
+[conversion.store-about]
+text   = In the form the pocket computer loads
+
 [conversion.strip-header]
 text   = Strip header
 
@@ -477,6 +513,12 @@ text   = a PRINT# file has no header to skip; its blocks are the file
 [convert.raw-only-drives]
 text   = storing a file unchanged only applies to a floppy side or a host drive
 sde    = --raw only applies onto and off a floppy side or a host drive
+
+[convert.not-off-a-drive]
+text   = a tape image or bare lines cannot be made from a file on a floppy side or a host drive
+
+[convert.not-onto-a-drive]
+text   = tapes, tape images and bare lines are files of your computer, not of a floppy side or a host drive
 
 [convert.source-names-computer]
 values = input:text
@@ -841,6 +883,22 @@ text   = {name} -> {path} ({what}, {bytes} bytes)
 [drive.name-for-one-only]
 values = address:text
 text   = {address}: a file name on the drive can only be given for a single input file
+
+[drive.one-file]
+values = address:text
+text   = {address}: names several files, one is needed
+
+[drive.renamed]
+values = from:text, to:text
+text   = Renamed {from} to {to}
+
+[drive.created]
+values = image:path
+text   = Created {image}, both sides formatted
+
+[drive.not-an-image-name]
+values = image:path
+text   = {image}: the name of a floppy image ends in .floppy.yaml
 
 [drive.no-pattern]
 values = address:text
@@ -1917,7 +1975,10 @@ values = reason:text
 text   = request: {reason}
 
 [request.dir-or-file]
-text   = request: give either `dir` or `file`
+text   = request: give one of `dir`, `file` and `drive`
+
+[request.one-action]
+text   = request: give one of `list`, `delete`, `rename`, `create` and `host-drives`
 
 [request.unknown-device]
 values = device:text

@@ -20,17 +20,17 @@ use sharpdx::config::Config;
 use sharpdx::decide;
 use sharpdx::detokenize::LineEnding;
 use sharpdx::registry::Device;
-use sharpdx_io::convert;
+use sharpdx_io::anywhere::{self, AnyPlan, Target};
 use sharpdx_io::examine::{self, Examined};
 use sharpdx_io::paths::Dest;
-use sharpdx_io::plan::Plan;
+use sharpdx_io::{convert, disk_cmd, location};
 use sharpdx_io::settings::{Output, TapeRequest};
 use sharpdx_io::{Event, Monitor};
 
 use crate::message_json::{from_json, to_json};
 
 /// What a conversion will write, made by `sde_io_plan`. It may move to another thread.
-pub struct sde_io_conversion(Plan);
+pub struct sde_io_conversion(AnyPlan);
 
 /// Stops a call: `sde_io_cancel` may be called from any thread while the call runs.
 pub struct sde_io_canceller(AtomicBool);
@@ -94,6 +94,9 @@ struct Request {
     dir: Option<PathBuf>,
     #[serde(default)]
     file: Option<PathBuf>,
+    /// A floppy side or a host drive, by its address.
+    #[serde(default)]
+    drive: Option<String>,
     #[serde(default)]
     device: Option<String>,
     #[serde(default)]
@@ -126,18 +129,17 @@ fn parse(request: &str) -> Result<Request> {
     Ok(serde_json::from_str(request).map_err(msg::request_not_json)?)
 }
 
-fn plan(request: &str, mon: &mut dyn Monitor) -> Result<Plan> {
+fn plan(request: &str, mon: &mut dyn Monitor) -> Result<AnyPlan> {
     let mut r = parse(request)?;
-    let dest = match (r.dir.take(), r.file.take()) {
-        (Some(d), None) => Dest::Dir(d),
-        (None, Some(f)) => Dest::File(f),
+    let target = match (r.dir.take(), r.file.take(), r.drive.take()) {
+        (Some(d), None, None) => Target::Files(Dest::Dir(d)),
+        (None, Some(f), None) => Target::Files(Dest::File(f)),
+        (None, None, Some(d)) => Target::Drive(d),
         _ => bail!(msg::request_dir_or_file()),
     };
-    if r.copy {
-        return convert::plan_copy(&r.input, &dest, mon);
-    }
+    let copy = r.copy;
     let (input, request, config) = resolve(r)?;
-    convert::plan(&input, &dest, &request, &config, mon)
+    anywhere::plan(&input, &target, &request, copy, &config, mon)
 }
 
 /// The request in the terms of `sharpdx_io`: input, options, settings.
@@ -170,10 +172,7 @@ fn resolve(r: Request) -> Result<(String, convert::Request, Config)> {
         .leader
         .map(|l| sharpdx_io::wav_cmd::parse_leader(&l).map_err(msg::request_leader))
         .transpose()?;
-    let config = match &r.settings {
-        Some(text) => Config::from_text(text),
-        None => Config::load_with(&[])?,
-    };
+    let config = config_of(r.settings.as_deref())?;
     let request = convert::Request {
         device,
         format,
@@ -218,6 +217,7 @@ fn describe_examined(x: &Examined) -> Value {
                 .collect();
             json!({"conversion": o.conversion.key(), "title": to_json(&o.conversion.term()),
                    "about": to_json(&o.conversion.about()), "format": o.format.map(format_key),
+                   "device": o.device.map(decide::computer_key),
                    "addresses": o.addresses.key(), "keeps": o.keeps.key(), "needs_load": o.needs_load, "writes": writes})
         })
         .collect();
@@ -225,7 +225,8 @@ fn describe_examined(x: &Examined) -> Value {
         "ok": true,
         "kind": x.kind.as_ref().map(to_json),
         "devices": x.computers.iter().map(|&d| {
-            json!({"key": decide::computer_key(d), "name": decide::computer_name(d)})
+            json!({"key": decide::computer_key(d), "name": decide::computer_name(d),
+                   "drive": d.has_disk_drive()})
         }).collect::<Vec<_>>(),
         "device": x.device.map(decide::computer_key),
         "device_why": x.device_why.as_ref().map(to_json),
@@ -238,27 +239,109 @@ fn describe_examined(x: &Examined) -> Value {
 }
 
 /// The answer that describes `p`.
-fn describe(p: &Plan) -> Value {
+fn describe(plan: &AnyPlan) -> Result<Value> {
     let key = |d: Option<Device>| d.map(decide::computer_key);
-    let writes: Vec<Value> = p
-        .writes
+    let (files, space) = match plan {
+        AnyPlan::Files(p) => (Some(&**p), None),
+        AnyPlan::Store(p) => (None, p.space()?),
+    };
+    let on_a_side = space.is_some();
+    let writes: Vec<Value> = plan
+        .writes()?
         .iter()
-        .map(|w| {
-            json!({"path": w.path.to_string_lossy(), "what": to_json(&w.what), "device": key(w.device),
-                   "size": w.bytes.len(), "replaces": p.replaces(w)})
+        .map(|(w, replaces)| {
+            let path = w.path.to_string_lossy();
+            // A side's address is no path: the name is what follows its last `:`.
+            let name = match path.rsplit_once(':') {
+                Some((_, n)) if on_a_side => n.to_string(),
+                _ => w.path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            };
+            json!({"path": path, "name": name, "what": to_json(&w.what), "device": key(w.device),
+                   "size": w.bytes.len(), "replaces": replaces})
         })
         .collect();
-    json!({
+    let decision = files.and_then(|p| p.decision.as_ref());
+    Ok(json!({
         "ok": true,
-        "kind": p.decision.as_ref().map(|d| to_json(&d.kind.term())),
-        "device": key(p.decision.as_ref().map(|d| d.device.device)),
-        "device_why": p.decision.as_ref().map(|d| to_json(&d.device.term())),
+        "kind": decision.map(|d| to_json(&d.kind.term())),
+        "device": key(decision.map(|d| d.device.device)),
+        "device_why": decision.map(|d| to_json(&d.device.term())),
         "writes": writes,
-        "rename": p.rename.as_ref().map(|(from, to)| {
+        "rename": files.and_then(|p| p.rename.as_ref()).map(|(from, to)| {
             json!({"from": from.to_string_lossy(), "to": to.to_string_lossy()})
         }),
-        "incomplete": p.error.as_ref().map(|e| to_json(e.message())),
-    })
+        "incomplete": files.and_then(|p| p.error.as_ref()).map(|e| to_json(e.message())),
+        "free": space.map(|s| s.0),
+        "takes": space.map(|s| s.1),
+    }))
+}
+
+/// The request of `sde_io_drive`: one of the actions.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct DriveRequest {
+    /// The files on a drive.
+    #[serde(default)]
+    list: Option<String>,
+    /// A file on a drive, or a pattern.
+    #[serde(default)]
+    delete: Option<String>,
+    /// A file on a floppy side, and its new name.
+    #[serde(default)]
+    rename: Option<String>,
+    #[serde(default)]
+    to: Option<String>,
+    /// A floppy image to make.
+    #[serde(default)]
+    create: Option<PathBuf>,
+    /// The host drives of the settings.
+    #[serde(default)]
+    host_drives: bool,
+    #[serde(default)]
+    settings: Option<String>,
+}
+
+fn config_of(settings: Option<&str>) -> Result<Config> {
+    match settings {
+        Some(text) => Ok(Config::from_text(text)),
+        None => Config::load_with(&[]),
+    }
+}
+
+fn drive(request: &str) -> Result<Value> {
+    let r: DriveRequest = serde_json::from_str(request).map_err(msg::request_not_json)?;
+    let config = config_of(r.settings.as_deref())?;
+    let report = match (r.list, r.delete, r.rename, r.create, r.host_drives) {
+        (Some(drive), None, None, None, false) => {
+            let l = disk_cmd::list(&drive, &config)?;
+            let files: Vec<Value> = l
+                .files
+                .iter()
+                .map(|f| json!({"name": f.name, "size": f.size, "protected": f.protected}))
+                .collect();
+            return Ok(json!({"ok": true, "files": files, "unreadable": l.unreadable, "free": l.free_bytes,
+                             "disk_name": l.disk_name, "formatted": l.formatted}));
+        }
+        (None, None, None, None, true) => {
+            let folders: Vec<Value> = [Device::Pc1600, Device::Pc1403]
+                .into_iter()
+                .filter_map(location::host_key)
+                .filter(|key| config.get(key).is_some())
+                // A folder that is gone is none to recognize.
+                .filter_map(|key| Some(json!({"setting": key, "folder": location::host_folder(key, &config).ok()?})))
+                .collect();
+            return Ok(json!({"ok": true, "host_drives": folders}));
+        }
+        (None, Some(file), None, None, false) => {
+            disk_cmd::run_del(&[file], true, false, &mut sharpdx_io::monitor::Silent, None, &config)?
+        }
+        (None, None, Some(file), None, false) => {
+            vec![disk_cmd::rename(&file, &r.to.unwrap_or_default())?]
+        }
+        (None, None, None, Some(image), false) => vec![disk_cmd::create(&image)?],
+        _ => bail!(msg::request_one_action()),
+    };
+    Ok(json!({"ok": true, "report": report.iter().map(to_json).collect::<Vec<_>>()}))
 }
 
 fn failure(e: &Message) -> Value {
@@ -280,7 +363,7 @@ fn answer(f: impl FnOnce() -> Result<Value>) -> *mut c_char {
 }
 
 /// Plan the conversion of one file, as `sde convert` does it. Nothing is written.
-/// `request_json` needs `"input"` and either `"dir"` or `"file"`; library.md, "Converting
+/// `request_json` needs `"input"` and one of `"dir"`, `"file"` and `"drive"`; library.md, "Converting
 /// files", has the other fields and the answer: the files that would be written and
 /// whether each replaces one. Only in a library built with the feature `io`.
 ///
@@ -311,14 +394,15 @@ pub unsafe extern "C" fn sde_io_plan(
         let request = CStr::from_ptr(request_json).to_str().map_err(|_| msg::request_not_utf8())?;
         let mut mon = CMonitor { event, ctx, cancel: cancel.as_ref() };
         let p = plan(request, &mut mon)?;
-        let v = describe(&p);
+        let v = describe(&p)?;
         *out = Box::into_raw(Box::new(sde_io_conversion(p)));
         Ok(v)
     })
 }
 
 /// What a file is, which pocket computers it fits and which conversions work on it; nothing
-/// is written. `request_json` is that of `sde_io_plan` without `"dir"` and `"file"`; with
+/// is written. `request_json` is that of `sde_io_plan` without `"dir"` and `"file"`;
+/// `"drive"` asks for the conversions onto that drive instead of into a folder; with
 /// `"brief": true` the conversions are left out. library.md, "Converting files", has the
 /// answer. `event` and `cancel` may be NULL. Only in a library built with the feature `io`.
 ///
@@ -339,10 +423,30 @@ pub unsafe extern "C" fn sde_io_examine(
         }
         let request = CStr::from_ptr(request_json).to_str().map_err(|_| msg::request_not_utf8())?;
         let mut mon = CMonitor { event, ctx, cancel: cancel.as_ref() };
-        let r = parse(request)?;
+        let mut r = parse(request)?;
         let brief = r.brief;
+        let drive = r.drive.take();
         let (input, request, config) = resolve(r)?;
-        Ok(describe_examined(&examine::examine(&input, &request, &config, brief, &mut mon)?))
+        Ok(describe_examined(&examine::examine(&input, drive.as_deref(), &request, &config, brief, &mut mon)?))
+    })
+}
+
+/// The files on a floppy side or a host drive, and what a file manager does with them.
+/// `request_json` has one action: `"list"`, `"delete"`, `"rename"` with `"to"`, `"create"` or
+/// `"host-drives"`; library.md, "Converting files", has them and their answers. Nothing is
+/// asked: a deleted file is gone. Only in a library built with the feature `io`.
+///
+/// Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+///
+/// # Safety
+/// `request_json` is NULL or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn sde_io_drive(request_json: *const c_char) -> *mut c_char {
+    answer(|| {
+        if request_json.is_null() {
+            bail!(msg::request_null());
+        }
+        drive(CStr::from_ptr(request_json).to_str().map_err(|_| msg::request_not_utf8())?)
     })
 }
 
@@ -551,6 +655,50 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    #[test]
+    fn drives() {
+        let d = scratch("drives");
+        let drive = |v: Value| take(unsafe { sde_io_drive(c_string(v).as_ptr()) });
+        let image = d.join("P.floppy.yaml");
+        let side = format!("{}:0:", image.display());
+        assert_eq!(drive(json!({"create": image}))["ok"], true);
+        assert_eq!(drive(json!({"create": image}))["error"]["code"], "file.exists");
+        std::fs::write(d.join("hi.bas"), "10 PRINT 1\n").unwrap();
+
+        let store = json!({"input": d.join("hi.bas"), "drive": side, "settings": ""});
+        let x = examine_c(&store);
+        assert_eq!(x["offers"][0]["conversion"], "save");
+        assert_eq!(x["devices"][0], json!({"key": "pc1500", "name": "PC-1500", "drive": false}));
+        let run = |request: &Value| {
+            let (a, p) = plan_c(request, &mut Vec::new(), std::ptr::null());
+            (a, take(unsafe { sde_io_run(p, false, None, std::ptr::null_mut(), std::ptr::null()) }))
+        };
+        let (a, r) = run(&store);
+        assert_eq!((&a["writes"][0]["name"], &a["writes"][0]["replaces"]), (&json!("HI.BAS"), &json!(false)));
+        assert!(a["free"].as_i64() > a["takes"].as_i64() && a["takes"].as_i64() > Some(0), "{a}");
+        assert_eq!(r["report"][0]["code"], "drive.stored");
+        let (a, r) = run(&store);
+        assert_eq!(a["writes"][0]["replaces"], true);
+        assert_eq!(r["error"]["code"], "disk.exists", "{r}");
+
+        let renamed = json!({"rename": format!("{side}HI.BAS"), "to": "ho.bas"});
+        assert_eq!(drive(renamed)["report"][0]["code"], "drive.renamed");
+        let l = drive(json!({"list": side}));
+        assert_eq!((&l["files"][0]["name"], &l["formatted"]), (&json!("HO.BAS"), &json!(true)));
+        // And off it again.
+        let (a, r) = run(&json!({"input": format!("{side}HO.BAS"), "dir": d, "settings": ""}));
+        assert_eq!(a["writes"][0]["name"], "HO.bas");
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(drive(json!({"delete": format!("{side}HO.BAS")}))["ok"], true);
+        assert_eq!(drive(json!({"list": side}))["files"], json!([]));
+
+        let settings = format!("host.ce140f = {}\n", d.display());
+        let h = drive(json!({"host-drives": true, "settings": settings}));
+        assert_eq!(h["host_drives"], json!([{"setting": "host.ce140f", "folder": d}]));
+        assert_eq!(drive(json!({"list": side, "delete": "x"}))["error"]["code"], "request.one-action");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     fn examine_c(request: &Value) -> Value {
         let request = c_string(request.clone());
         take(unsafe { sde_io_examine(request.as_ptr(), None, std::ptr::null_mut(), std::ptr::null()) })
@@ -564,7 +712,7 @@ mod tests {
         let base = json!({"input": d.join("p.bas"), "device": "pc1500", "settings": ""});
         let x = examine_c(&base);
         assert_eq!(x["devices"].as_array().unwrap().len(), 6, "{x}");
-        assert_eq!(x["devices"][0], json!({"key": "pc1500", "name": "PC-1500"}));
+        assert_eq!(x["devices"][0], json!({"key": "pc1500", "name": "PC-1500", "drive": false}));
         assert_eq!(x["kind"]["code"], "kind.listing");
         assert_eq!(text(&x["offers"][0]["title"]), "Tokenize");
         for o in x["offers"].as_array().unwrap() {
@@ -622,7 +770,7 @@ mod tests {
     #[test]
     fn bad_requests_are_answers() {
         for (request, error) in [
-            (json!({"input": "a"}), "either `dir` or `file`"),
+            (json!({"input": "a"}), "one of `dir`, `file` and `drive`"),
             (json!({"input": "a", "dir": ".", "device": "pc9"}), "unknown device `pc9`"),
             (json!({"input": "a", "dir": ".", "format": "x"}), "unknown format `x`"),
             (json!({"input": "a", "dir": ".", "nonsense": 1}), "nonsense"),

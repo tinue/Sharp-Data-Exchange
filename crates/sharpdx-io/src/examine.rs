@@ -1,16 +1,18 @@
 //! What a file is, the computers it fits, and what `convert` can make of it: for a user
 //! interface that offers choices. Every conversion offered has been planned on the file, so
-//! this module holds no table of what goes: [`crate::convert::plan`] decides.
+//! this module holds no table of what goes: [`crate::anywhere::plan`] decides.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use sharpdx::{msg, Message, Result};
+use sharpdx::{msg, Code, Message, Result};
 
+use crate::anywhere::{self, AnyPlan, Target};
 use crate::asm::{self, AsmOptions, StartInfo};
-use crate::convert::{self, Request};
+use crate::convert::Request;
+use crate::disk_cmd::{self, StoreFile};
 use crate::monitor::{Event, Monitor};
 use crate::paths::{self, Dest};
-use crate::plan::{Plan, Write};
+use crate::plan::Write;
 use crate::settings::{Output, TapeRequest};
 use crate::wav_cmd;
 use sharpdx::config::Config;
@@ -36,6 +38,15 @@ pub enum Conversion {
     TapeImage,
     BareLines,
     HostText,
+    /// Off a drive, the bytes as they are under a name for your computer.
+    Keep,
+    /// Onto a drive: a listing as `SAVE` and as `SAVE …,A` writes it, bytes as `SAVE M` or
+    /// `BSAVE`, text, and any other file in the form the pocket computer loads.
+    Save,
+    SaveAscii,
+    SaveMachine,
+    SharpText,
+    Store,
     Copy,
 }
 
@@ -55,6 +66,12 @@ impl Conversion {
             Conversion::TapeImage => "tape-image",
             Conversion::BareLines => "bare-lines",
             Conversion::HostText => "host-text",
+            Conversion::Keep => "keep",
+            Conversion::Save => "save",
+            Conversion::SaveAscii => "save-ascii",
+            Conversion::SaveMachine => "save-machine",
+            Conversion::SharpText => "sharp-text",
+            Conversion::Store => "store",
             Conversion::Copy => "copy",
         }
     }
@@ -74,6 +91,12 @@ impl Conversion {
             Conversion::TapeImage => msg::conversion_tape_image(),
             Conversion::BareLines => msg::conversion_bare_lines(),
             Conversion::HostText => msg::conversion_host_text(),
+            Conversion::Keep => msg::conversion_keep(),
+            Conversion::Save => msg::conversion_save(),
+            Conversion::SaveAscii => msg::conversion_save_ascii(),
+            Conversion::SaveMachine => msg::conversion_save_machine(),
+            Conversion::SharpText => msg::conversion_sharp_text(),
+            Conversion::Store => msg::conversion_store(),
             Conversion::Copy => msg::conversion_copy(),
         }
     }
@@ -93,6 +116,12 @@ impl Conversion {
             Conversion::TapeImage => msg::conversion_tape_image_about(),
             Conversion::BareLines => msg::conversion_bare_lines_about(),
             Conversion::HostText => msg::conversion_host_text_about(),
+            Conversion::Keep => msg::conversion_keep_about(),
+            Conversion::Save => msg::conversion_save_about(),
+            Conversion::SaveAscii => msg::conversion_save_ascii_about(),
+            Conversion::SaveMachine => msg::conversion_save_machine_about(),
+            Conversion::SharpText => msg::conversion_sharp_text_about(),
+            Conversion::Store => msg::conversion_store_about(),
             Conversion::Copy => msg::conversion_copy_about(),
         }
     }
@@ -124,13 +153,16 @@ pub struct Offer {
     pub conversion: Conversion,
     /// `-f`; `None` for the default.
     pub format: Option<Output>,
+    /// `-d`, where the file does not name its computer to the conversion.
+    pub device: Option<Device>,
     pub addresses: Addresses,
     /// Which of the input's own addresses ([`Examined::addresses`], not those of a source)
     /// the target still has.
     pub keeps: Addresses,
     /// The load address has to be given.
     pub needs_load: bool,
-    /// What it writes, by file name.
+    /// What it writes, by file name; the name is empty if the file's own is no name for the
+    /// drive. Nothing for a copy into a folder.
     pub writes: Vec<Write>,
 }
 
@@ -166,10 +198,12 @@ impl Monitor for Quiet<'_> {
     }
 }
 
-/// Examine `input`. Of `r` the computer, the include folders and the tape options count.
-/// With `brief`, only what it is and its computers, without the offers.
+/// Examine `input`, a file of your computer or on a drive, for converting it into a folder,
+/// or with `drive` (an address) onto that drive. Of `r` the computer, the include folders and
+/// the tape options count. With `brief`, only what it is and its computers, without the offers.
 pub fn examine(
     input: &str,
+    drive: Option<&str>,
     r: &Request,
     config: &Config,
     brief: bool,
@@ -177,17 +211,56 @@ pub fn examine(
 ) -> Result<Examined> {
     mon.check_cancelled()?;
     let path = Path::new(input);
-    let (mut x, tries) = if asm::is_source(input) {
-        source(input, r, mon)?
+    let onto = drive.is_some();
+    let disk = anywhere::read_from_drive(input, r, config, mon)?;
+    let (mut x, tries) = if let Some(f) = &disk {
+        let name = f.name.to_string();
+        let (x, _, kind) = file(Path::new(&name), &f.bytes, onto, r, config)?;
+        let tries = if onto { Vec::new() } else { off_drive(&kind) };
+        (x, tries)
+    } else if asm::is_source(input) {
+        source(input, onto, r, mon)?
     } else if is_too_large(path)? {
         (Examined::default(), Vec::new())
     } else {
-        file(input, r, config, mon)?
+        let data = paths::read_input(path)?;
+        let kind = decide::kind_of(Some(path), &data, config);
+        if kind.recording {
+            recording(input, &data, &kind, onto, r, mon)?
+        } else {
+            let (x, tries, _) = file(path, &data, onto, r, config)?;
+            (x, tries)
+        }
     };
     if !brief {
-        offers(input, r, config, &mut x, tries, mon)?;
+        let to = Places { drive, from_disk: disk.is_some() };
+        offers(input, &to, r, config, &mut x, tries, mon)?;
     }
     Ok(x)
+}
+
+/// What [`offers`] has to know of source and target.
+struct Places<'a> {
+    drive: Option<&'a str>,
+    from_disk: bool,
+}
+
+/// A file off a drive into a folder.
+fn off_drive(kind: &Kind) -> Vec<Try> {
+    let none = Addresses::None;
+    let first = match kind.content {
+        Content::AsciiBasic | Content::Text => Conversion::HostText,
+        c if c.is_basic() => Conversion::List,
+        _ => Conversion::Keep,
+    };
+    let mut tries = vec![(first, None, none)];
+    if first == Conversion::List {
+        tries.push((Conversion::Keep, Some(Output::Binary), none));
+    }
+    if kind.content != Content::Text && kind.content != Content::Unknown {
+        tries.push((Conversion::Tape, Some(Output::Wav), none));
+    }
+    tries
 }
 
 /// A conversion to try, and the addresses it takes when it works.
@@ -199,7 +272,7 @@ fn is_too_large(path: &Path) -> Result<bool> {
     Ok(size > wav_cmd::MAX_IMAGE && !wav_cmd::is_wav_file(path))
 }
 
-fn source(input: &str, r: &Request, mon: &mut dyn Monitor) -> Result<(Examined, Vec<Try>)> {
+fn source(input: &str, onto: bool, r: &Request, mon: &mut dyn Monitor) -> Result<(Examined, Vec<Try>)> {
     let mut x = Examined { kind: Some(msg::kind_assembly()), ..Examined::default() };
     let o = AsmOptions { include_dirs: r.include_dirs.clone(), ..AsmOptions::default() };
     let start: StartInfo = match asm::assemble(input, &o, msg::asm_nothing_written(), mon) {
@@ -207,7 +280,9 @@ fn source(input: &str, r: &Request, mon: &mut dyn Monitor) -> Result<(Examined, 
         Err(e) => {
             mon.check_cancelled()?;
             x.problem = Some(e.message().clone());
-            return Ok((x, Vec::new()));
+            // On a drive a source is text, whatever is in it.
+            let text = (Conversion::SharpText, None, Addresses::None);
+            return Ok((x, if onto { vec![text] } else { Vec::new() }));
         }
     };
     x.addresses = start.addresses;
@@ -221,6 +296,13 @@ fn source(input: &str, r: &Request, mon: &mut dyn Monitor) -> Result<(Examined, 
     let takes = |held| if start.addresses.is_some() { held } else { Addresses::None };
     let file = takes(device.map_or(Addresses::None, held_by_file));
     let tape = takes(start.device().map_or(Addresses::None, held_by_tape));
+    if onto {
+        let tries = vec![
+            (Conversion::Assemble, Some(Output::Binary), file),
+            (Conversion::SharpText, None, Addresses::None),
+        ];
+        return Ok((x, tries));
+    }
     let tries = vec![
         (Conversion::Assemble, None, file),
         (Conversion::Tape, Some(Output::Wav), tape),
@@ -246,19 +328,16 @@ fn held_by_tape(d: Device) -> Addresses {
     }
 }
 
-fn file(input: &str, r: &Request, config: &Config, mon: &mut dyn Monitor) -> Result<(Examined, Vec<Try>)> {
-    let path = Path::new(input);
-    let data = paths::read_input(path)?;
-    let kind = decide::kind_of(Some(path), &data, config);
-    if kind.recording {
-        return recording(input, &data, &kind, r, mon);
-    }
-    let mut x = Examined { kind: Some(term(&kind, &data)), ..Examined::default() };
-    match decide::computers_that_fit(&kind, &data, config) {
+fn file(path: &Path, data: &[u8], onto: bool, r: &Request, config: &Config) -> Result<(Examined, Vec<Try>, Kind)> {
+    let kind = decide::kind_of(Some(path), data, config);
+    let mut x = Examined { kind: Some(term(&kind, data)), ..Examined::default() };
+    match decide::computers_that_fit(&kind, data, config) {
         Ok(c) => x.computers = c,
         Err(e) => x.problem = Some(e.message().clone()),
     }
-    match decide::decide_device(&kind, &data, r.device, &[], &decide::COMPUTERS, &[], config) {
+    // A drive rules out the computers without one.
+    let allowed: &[Device] = if onto { &disk_cmd::DISK_COMPUTERS } else { &decide::COMPUTERS };
+    match decide::decide_device(&kind, data, r.device, &[], allowed, &[], config) {
         Ok(d) => {
             x.device = Some(d.device);
             x.device_why = Some(d.term());
@@ -267,26 +346,38 @@ fn file(input: &str, r: &Request, config: &Config, mon: &mut dyn Monitor) -> Res
         Err(e) => x.problem = Some(e.message().clone()),
     }
     if kind.content.is_machine() {
-        x.addresses = own_addresses(&data);
+        x.addresses = own_addresses(data);
     }
     let mut tries = Vec::new();
     if let Some(d) = x.device {
         x.bare_bytes = kind.content == Content::Unknown && !kind.bare_basic;
+        if onto {
+            match kind.content {
+                _ if x.bare_bytes => tries.push((Conversion::SaveMachine, None, Addresses::LoadAndRun)),
+                Content::AsciiBasic => {
+                    tries.push((Conversion::Save, None, Addresses::None));
+                    tries.push((Conversion::SaveAscii, Some(Output::Ascii), Addresses::None));
+                }
+                Content::Text => tries.push((Conversion::SharpText, None, Addresses::None)),
+                _ => tries.push((Conversion::Store, None, Addresses::None)),
+            }
+            return Ok((x, tries, kind));
+        }
         let (held, tape) = if x.bare_bytes {
             (held_by_file(d), held_by_tape(d))
         } else {
             (Addresses::None, Addresses::None)
         };
         // Text that could also be bytes is text here: the bytes have the copy.
-        let either = kind.content == Content::Text && text_form(&data) == TextForm::Either;
-        tries.push((default_conversion(&kind, &data), either.then_some(Output::Ascii), held));
+        let either = kind.content == Content::Text && text_form(data) == TextForm::Either;
+        tries.push((default_conversion(&kind, data), either.then_some(Output::Ascii), held));
         tries.push((Conversion::Tape, Some(Output::Wav), tape));
         tries.push((Conversion::TapeImage, Some(Output::Tap), tape));
         if kind.content == Content::AsciiBasic {
             tries.push((Conversion::BareLines, Some(Output::Img), Addresses::None));
         }
     }
-    Ok((x, tries))
+    Ok((x, tries, kind))
 }
 
 /// The load and run address in the header of a machine code file (not a WAV).
@@ -356,6 +447,7 @@ fn recording(
     input: &str,
     data: &[u8],
     kind: &Kind,
+    onto: bool,
     r: &Request,
     mon: &mut dyn Monitor,
 ) -> Result<(Examined, Vec<Try>)> {
@@ -395,6 +487,9 @@ fn recording(
             x.addresses = Some((f.load, (f.autorun() && !d.is_sc61860()).then_some(f.entry)));
         }
     }
+    if onto {
+        return Ok((x, vec![(Conversion::Decode, None, Addresses::None)]));
+    }
     let (wav, tap) = if kind.wav {
         (Conversion::ReEncode, Conversion::TapeImage)
     } else {
@@ -411,31 +506,52 @@ fn recording(
 /// Plan each of `tries` and keep what works and gives something new, then the copy.
 fn offers(
     input: &str,
+    to: &Places,
     r: &Request,
     config: &Config,
     x: &mut Examined,
     tries: Vec<Try>,
     mon: &mut dyn Monitor,
 ) -> Result<()> {
-    // A folder that can't exist: no file there is in the way.
-    let nowhere = Dest::Dir(Path::new(input).join("examine"));
-    let is_source = asm::is_source(input);
-    let copy = if tries.is_empty() { None } else { Some(std::fs::read(input).unwrap_or_default()) };
+    let target = match to.drive {
+        Some(d) => Target::Drive(d.into()),
+        // A folder that can't exist: no file there is in the way.
+        None => Target::Files(Dest::Dir(Path::new(input).join("examine"))),
+    };
+    let is_source = asm::is_source(input) && !to.from_disk;
+    // Between two folders a copy is told by its bytes alone, and needs no plan.
+    let by_name = to.drive.is_some() || to.from_disk;
+    let copy = if by_name {
+        let r = Request { include_dirs: Vec::new(), ..Request::default() };
+        // A recording has no place on a drive.
+        let wav = to.drive.is_some() && !to.from_disk && wav_cmd::is_wav_file(Path::new(input));
+        if wav { None } else { planned(input, &target, &r, true, config, mon).ok() }
+    } else if tries.is_empty() {
+        Some(Vec::new())
+    } else {
+        let bytes = std::fs::read(input).unwrap_or_default();
+        Some(vec![Write::new(PathBuf::new(), bytes, msg::form_unchanged(), None)])
+    };
     for (i, (conversion, format, addresses)) in tries.into_iter().enumerate() {
         mon.check_cancelled()?;
         // Only a recording has a rate and a leader.
         let tape = if format == Some(Output::Wav) { r.tape.clone() } else { TapeRequest::default() };
+        // A source names its computer, but as text on a drive nothing reads it.
+        let device = match conversion {
+            Conversion::SharpText if is_source => x.device.filter(|d| d.has_disk_drive()),
+            _ => r.device.filter(|_| !is_source),
+        };
         let r = Request {
             format,
             tape,
-            device: r.device.filter(|_| !is_source),
+            device,
             // Any address will do to see whether it works.
             start_address: x.bare_bytes.then_some(0),
             run_address: None,
             ..r.clone()
         };
-        let writes = match convert::plan(input, &nowhere, &r, config, &mut Quiet(mon)) {
-            Ok(p) => names_only(p),
+        let writes = match planned(input, &target, &r, false, config, mon) {
+            Ok(w) => w,
             Err(e) => {
                 if i == 0 && x.problem.is_none() {
                     x.problem = Some(e.message().clone());
@@ -446,7 +562,10 @@ fn offers(
         let same = |w: &[Write], v: &[Write]| {
             w.len() == v.len() && w.iter().zip(v).all(|(a, b)| a.path == b.path && a.bytes == b.bytes)
         };
-        let is_copy = matches!(writes.as_slice(), [w] if Some(&w.bytes) == copy.as_ref());
+        let is_copy = match (writes.as_slice(), copy.as_deref()) {
+            ([w], Some([c])) => w.bytes == c.bytes && (!by_name || w.path == c.path),
+            _ => false,
+        };
         if is_copy || x.offers.iter().any(|o| same(&o.writes, &writes)) {
             continue;
         }
@@ -454,6 +573,7 @@ fn offers(
         x.offers.push(Offer {
             conversion,
             format,
+            device: device.filter(|_| is_source),
             addresses,
             keeps,
             needs_load: x.bare_bytes,
@@ -461,32 +581,57 @@ fn offers(
         });
     }
     mon.check_cancelled()?;
+    let Some(writes) = copy else { return Ok(()) };
     let keeps = if is_source { Addresses::None } else { kept(x, Conversion::Copy, None, &[]) };
     x.offers.push(Offer {
         conversion: Conversion::Copy,
         format: None,
+        device: None,
         addresses: Addresses::None,
         keeps,
         needs_load: false,
-        writes: Vec::new(),
+        writes: if by_name { writes } else { Vec::new() },
     });
     Ok(())
 }
 
-/// The writes under their file names, without the folder that doesn't exist.
-fn names_only(plan: Plan) -> Vec<Write> {
-    let mut writes = plan.writes;
-    for w in &mut writes {
-        w.path = w.path.file_name().map(Into::into).unwrap_or_default();
-    }
-    writes
+/// What a conversion writes, under the file names alone.
+fn planned(
+    input: &str,
+    target: &Target,
+    r: &Request,
+    copy: bool,
+    config: &Config,
+    mon: &mut dyn Monitor,
+) -> Result<Vec<Write>> {
+    let quiet = &mut Quiet(mon);
+    let (plan, named) = match (anywhere::plan(input, target, r, copy, config, quiet), target) {
+        // What it would be is worth knowing: the name can be changed.
+        (Err(e), Target::Drive(d)) if e.code() == Code::DriveNameUnusable => {
+            (anywhere::plan(input, &Target::Drive(format!("{d}X")), r, copy, config, quiet)?, false)
+        }
+        (p, _) => (p?, true),
+    };
+    Ok(match plan {
+        AnyPlan::Files(p) => {
+            let mut writes = p.writes;
+            for w in &mut writes {
+                w.path = w.path.file_name().map(Into::into).unwrap_or_default();
+            }
+            writes
+        }
+        AnyPlan::Store(p) => {
+            let name = |f: &StoreFile| if named { PathBuf::from(f.name.to_string()) } else { PathBuf::new() };
+            p.files.into_iter().map(|f| Write::new(name(&f), f.bytes, f.what, f.device)).collect()
+        }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::convert;
     use crate::monitor::Silent;
-    use std::path::PathBuf;
 
     struct Scratch(PathBuf);
 
@@ -512,8 +657,12 @@ mod tests {
     }
 
     fn look(input: &str, device: Option<Device>) -> Examined {
+        look_to(input, None, device)
+    }
+
+    fn look_to(input: &str, drive: Option<&str>, device: Option<Device>) -> Examined {
         let r = Request { device, ..Request::default() };
-        examine(input, &r, &Config::from_text(""), false, &mut Silent).unwrap()
+        examine(input, drive, &r, &Config::from_text(""), false, &mut Silent).unwrap()
     }
 
     /// The offers: name, addresses and the files written.
@@ -607,7 +756,7 @@ mod tests {
             tape: TapeRequest { sample_rate: Some(44_100), ..Default::default() },
             ..Request::default()
         };
-        let x = examine(&path("p.wav"), &r, &Config::from_text(""), false, &mut Silent).unwrap();
+        let x = examine(&path("p.wav"), None, &r, &Config::from_text(""), false, &mut Silent).unwrap();
         assert_eq!(offered(&x)[1], "re-encode none p-clean.wav");
         let x = look(&path("p.tap"), None);
         assert_eq!(x.kind, Some(msg::kind_tape_image()));
@@ -682,6 +831,63 @@ mod tests {
     }
 
     #[test]
+    fn onto_and_off_a_drive() {
+        let d = Scratch::new("drive");
+        let image = d.0.join("P.floppy.yaml");
+        disk_cmd::create(&image).unwrap();
+        let side = format!("{}:0:", image.display());
+        let host = format!("host:{}:", d.0.display());
+        let onto = |f: &str, device| offered(&look_to(f, Some(&side), device));
+
+        // A listing fits the PC-1500 first, but that has no drive.
+        let bas = d.file("p.bas", "10 PRINT \"HI\"\n");
+        assert_eq!(look_to(&bas, Some(&side), None).device, Some(Device::Pc1600));
+        assert_eq!(onto(&bas, None), ["save none P.BAS", "save-ascii none P.BAS", "copy none P.BAS"]);
+        assert_eq!(offered(&look_to(&bas, Some(&host), None)), onto(&bas, None));
+        // The name is refused when it is planned; what it would be is known.
+        let long = d.file("much-too-long.bas", "10 PRINT 1\n");
+        assert_eq!(onto(&long, None), ["save none ", "save-ascii none ", "copy none "]);
+        assert_eq!(onto(&d.file("n.txt", "Hello\n"), None), ["sharp-text none N.TXT", "copy none N.TXT"]);
+        let bytes = d.file("m.bin", [0x02, 0x01, 0x03, 0x00, 0x37]);
+        assert_eq!(onto(&bytes, Some(Device::Pc1403)), ["save-machine load-run M.BIN", "copy none M.BIN"]);
+
+        let asm = d.file("a.asm", ".cpu sc61860\n.machine pc1403\n.org 0x8030\n.entry go\ngo: rtn\n");
+        let x = look_to(&asm, Some(&side), None);
+        assert_eq!(offered(&x), ["assemble load-run A.BIN", "sharp-text none A.ASM", "copy none A.ASM"]);
+        assert_eq!((x.offers[0].device, x.offers[1].device), (None, Some(Device::Pc1403)));
+        assert_eq!(onto(&d.file("b.asm", "nonsense Y\n"), None), ["sharp-text none B.ASM", "copy none B.ASM"]);
+        // A program of the PC-1500 can't go there as one.
+        let r = Request { device: Some(Device::Pc1500), ..Request::default() };
+        let p = convert::plan(&bas, &Dest::Dir(d.0.clone()), &r, &Config::from_text(""), &mut Silent).unwrap();
+        let x = look_to(&d.file("o.bbas", &p.writes[0].bytes), Some(&side), None);
+        assert_eq!(x.computers, [Device::Pc1500]);
+        assert!(x.problem.is_some() && x.offers.iter().all(|o| o.conversion == Conversion::Copy));
+
+        // Onto the side, and what can be done with the files there.
+        let store = |f: &str, r: &Request, copy| {
+            anywhere::plan(f, &Target::Drive(side.clone()), r, copy, &Config::from_text(""), &mut Silent)
+                .unwrap()
+                .run(false, &mut Silent)
+                .unwrap()
+        };
+        store(&bas, &Request::default(), false);
+        store(&asm, &Request { format: Some(Output::Binary), ..Request::default() }, false);
+        store(&d.file("n.txt", "Hello\n"), &Request::default(), false);
+        let on = |n: &str| format!("{side}{n}");
+        let x = look(&on("P.BAS"), None);
+        assert_eq!(x.computers, [Device::Pc1600]);
+        assert_eq!(offered(&x), ["list none P.bas", "keep none P.bbas", "tape none P.wav", "copy none P.BAS"]);
+        let x = look(&on("A.BIN"), None);
+        assert_eq!(x.addresses, Some((0x8030, Some(0x8030))));
+        assert_eq!(offered(&x), ["tape none A.wav", "copy none A.BIN"]);
+        assert_eq!(x.offers[0].keeps, Addresses::Load);
+        assert_eq!(offered(&look(&on("N.TXT"), None)), ["host-text none N.TXT", "copy none N.TXT"]);
+        // Between drives a file is copied as stored.
+        assert_eq!(offered(&look_to(&on("P.BAS"), Some(&host), None)), ["copy none P.BAS"]);
+        assert!(examine(&on("NONE.BAS"), None, &Request::default(), &Config::from_text(""), true, &mut Silent).is_err());
+    }
+
+    #[test]
     fn text_and_what_is_no_file_of_a_pocket_computer() {
         let d = Scratch::new("text");
         let x = look(&d.file("n.txt", "Hello\n"), None);
@@ -692,6 +898,6 @@ mod tests {
         let x = look(&d.file("big.iso", vec![0u8; (wav_cmd::MAX_IMAGE + 1) as usize]), None);
         assert!(x.kind.is_none() && x.computers.is_empty());
         assert_eq!(offered(&x), ["copy none "]);
-        assert!(examine(&d.file("e", ""), &Request::default(), &Config::from_text(""), false, &mut Silent).is_err());
+        assert!(examine(&d.file("e", ""), None, &Request::default(), &Config::from_text(""), false, &mut Silent).is_err());
     }
 }

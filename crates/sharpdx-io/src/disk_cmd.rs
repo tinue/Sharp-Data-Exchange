@@ -514,6 +514,29 @@ pub fn plan_store(
 }
 
 impl StorePlan {
+    /// The files as they will be named: an existing file of a host drive keeps its spelling.
+    pub fn writes(&self) -> Result<Vec<Write>> {
+        let path = |i: usize, f: &StoreFile| match &self.target {
+            Target::Floppy { image, side } => Ok(PathBuf::from(format!("{}:{side}:{}", image.display(), f.name))),
+            Target::Host(dirs) => host_disk_path(&dirs[i], &f.name, true),
+        };
+        let write = |(i, f): (usize, &StoreFile)| Ok(Write::new(path(i, f)?, f.bytes.clone(), f.what.clone(), f.device));
+        self.files.iter().enumerate().map(write).collect()
+    }
+
+    /// Of a floppy side: the bytes free now, and how many fewer will be once every file is
+    /// stored (negative if it replaces larger ones). An error if they don't fit.
+    pub fn space(&self) -> Result<Option<(u64, i64)>> {
+        let Target::Floppy { image, side } = &self.target else { return Ok(None) };
+        let mut bytes = load(image)?.side(*side).to_vec();
+        let mut vol = Volume::open_floppy_side(&mut bytes[..])?;
+        let free = vol.free_bytes();
+        for f in &self.files {
+            vol.write(&f.name, &f.bytes, DosTimestamp::default(), true)?;
+        }
+        Ok(Some((free as u64, free as i64 - vol.free_bytes() as i64)))
+    }
+
     /// Which of the files are on the drive already, in the order of `files`.
     pub fn replaces(&self) -> Result<Vec<bool>> {
         match &self.target {
@@ -619,7 +642,7 @@ fn host_disk_path(dir: &Path, name: &FileName, force: bool) -> Result<PathBuf> {
 }
 
 /// The computers with a disk drive.
-const DISK_COMPUTERS: [Device; 3] = [Device::Pc1600, Device::Pc1403, Device::Pc1360];
+pub const DISK_COMPUTERS: [Device; 3] = [Device::Pc1600, Device::Pc1403, Device::Pc1360];
 
 /// One input file, converted for a drive.
 pub struct StoreFile {
@@ -834,6 +857,113 @@ fn default_disk_name(input: &str, kind: PutKind, bytes: &[u8], hint: &Message) -
     FileName::parse(&name).map_err(|e| msg::drive_name_unusable(input, e, hint.clone()).into())
 }
 
+// ── for a file manager ──────────────────────────────────────────────────
+
+/// What a list of a drive's files shows before any of them is read.
+#[derive(Debug, Default)]
+pub struct Listing {
+    pub files: Vec<ListedFile>,
+    /// Of a host drive: the files whose name is not 8.3, which the pocket computer can't see.
+    pub unreadable: Vec<String>,
+    /// Of a floppy side: its free bytes and the name of the disk.
+    pub free_bytes: Option<u64>,
+    pub disk_name: Option<String>,
+    /// `false`: a floppy side the pocket computer has to format first.
+    pub formatted: bool,
+}
+
+#[derive(Debug)]
+pub struct ListedFile {
+    pub name: String,
+    pub size: u64,
+    pub protected: bool,
+}
+
+/// The files on a floppy side (`<image>:<side>:`) or a host drive.
+pub fn list(target: &str, config: &Config) -> Result<Listing> {
+    let addr = location::parse(target)?.ok_or_else(|| msg::drive_not_a_drive(target))?;
+    let mut l = Listing { formatted: true, ..Listing::default() };
+    match &addr.drive {
+        Drive::Floppy { image, .. } => {
+            let side = addr.require_side(target)?;
+            let img = load(image)?;
+            l.disk_name = Some(img.disk_name.clone());
+            match Volume::open_floppy_side(img.side(side)) {
+                Ok(vol) => {
+                    l.free_bytes = Some(vol.free_bytes() as u64);
+                    l.files = vol
+                        .list()
+                        .iter()
+                        .map(|e| ListedFile {
+                            name: e.name.to_string(),
+                            size: e.size.into(),
+                            protected: e.is_protected(),
+                        })
+                        .collect();
+                }
+                Err(e) if e.code() == Code::DiskNotFormatted => l.formatted = false,
+                Err(e) => return Err(e),
+            }
+        }
+        Drive::Host(folder) => {
+            let dir = location::host_to_read(folder, None, config)?;
+            l.unreadable = unreadable_names(&dir)?;
+            for e in host_entries(&dir, None)? {
+                l.files.push(ListedFile {
+                    name: e.path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                    size: e.meta.len(),
+                    protected: e.meta.permissions().readonly(),
+                });
+            }
+        }
+    }
+    Ok(l)
+}
+
+/// Rename a file on a floppy side (`<image>:<side>:NAME`).
+pub fn rename(target: &str, to: &str) -> Result<Message> {
+    let addr = location::parse(target)?.ok_or_else(|| msg::drive_not_a_file(target))?;
+    let Drive::Floppy { image, .. } = &addr.drive else {
+        bail!(msg::drive_not_a_file(target));
+    };
+    let side = addr.require_side(target)?;
+    let from = FileName::parse(addr.require_name(target, msg::drive_name_or_pattern())?)?;
+    let to = FileName::parse(to)?;
+    let mut img = load(image)?;
+    let mut bytes = img.side(side).to_vec();
+    let mut vol = Volume::open_floppy_side(&mut bytes[..])?;
+    let entry = vol.find(&from).ok_or_else(|| msg::disk_not_found(from))?;
+    vol.rename(&entry, &to)?;
+    *img.side_mut(side) = bytes;
+    save(image, &img)?;
+    Ok(msg::drive_renamed(from, to))
+}
+
+/// A new floppy image with both sides formatted; never over a file that is there.
+pub fn create(image: &Path) -> Result<Message> {
+    let file = image.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let stem = file.len().saturating_sub(floppy_image::FILE_SUFFIX.len());
+    let name = match file.get(stem..) {
+        Some(end) if stem > 0 && end.eq_ignore_ascii_case(floppy_image::FILE_SUFFIX) => &file[..stem],
+        _ => bail!(msg::drive_not_an_image_name(image)),
+    };
+    if image.exists() {
+        bail!(msg::file_exists(image));
+    }
+    let mut side = vec![0; floppy_image::SIDE_SIZE];
+    sharpdx::diskfs::format_floppy_side(&mut side)?;
+    let img = FloppyImage {
+        disk_name: name.to_string(),
+        description: String::new(),
+        insert_notice: String::new(),
+        is_template: false,
+        saved: None,
+        sides: [side.clone(), side],
+    };
+    save(image, &img)?;
+    Ok(msg::drive_created(image))
+}
+
 // ── del ─────────────────────────────────────────────────────────────────
 
 /// `sde del <image>:<side>:<name|pattern>...` and `sde del host:[<folder>:]<name|pattern>...`
@@ -914,6 +1044,51 @@ pub fn run_del(
 mod tests {
     use super::*;
     use crate::monitor::Silent;
+
+    #[test]
+    fn a_new_image_is_listed_filled_and_renamed() {
+        let d = std::env::temp_dir().join(format!("sde_filer_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let image = d.join("New.floppy.yaml");
+        let none = Config::from_text("");
+        create(&image).unwrap();
+        assert_eq!(create(&image).unwrap_err().code(), Code::FileExists);
+        assert_eq!(create(&d.join("x.yaml")).unwrap_err().code(), Code::DriveNotAnImageName);
+        let side = format!("{}:1:", image.display());
+        let l = list(&side, &none).unwrap();
+        assert!(l.formatted && l.files.is_empty());
+        assert_eq!(l.disk_name.as_deref(), Some("New"));
+        let before = l.free_bytes.unwrap();
+
+        std::fs::write(d.join("hi.bas"), "10 PRINT 1\n").unwrap();
+        let addr = location::parse(&side).unwrap().unwrap();
+        let o = DiskPutOptions {
+            device: None, format: None, start_address: None, run_address: None, include_dirs: vec![], raw: false,
+        };
+        let input = || vec![StoreInput::Host(d.join("hi.bas").to_string_lossy().into_owned())];
+        let p = plan_store(input(), &side, &addr, &o, &none, &mut Silent).unwrap();
+        let (free, takes) = p.space().unwrap().unwrap();
+        assert_eq!(free, before);
+        p.run(false, false).unwrap();
+        assert_eq!(list(&side, &none).unwrap().free_bytes, Some((before as i64 - takes) as u64));
+        // Replaced by itself it takes nothing more.
+        let p = plan_store(input(), &side, &addr, &o, &none, &mut Silent).unwrap();
+        assert_eq!(p.space().unwrap().unwrap().1, 0);
+
+        rename(&format!("{side}HI.BAS"), "ho.bas").unwrap();
+        let names: Vec<_> = list(&side, &none).unwrap().files.into_iter().map(|f| f.name).collect();
+        assert_eq!(names, ["HO.BAS"]);
+        assert_eq!(rename(&format!("{side}HI.BAS"), "X").unwrap_err().code(), Code::DiskNotFound);
+        assert!(rename(&format!("{side}HO.BAS"), "much-too-long.bas").is_err());
+
+        // A host drive: what the pocket computer can't see.
+        std::fs::write(d.join("long-name.bas"), "10 CLS\n").unwrap();
+        let l = list(&format!("host:{}:", d.display()), &none).unwrap();
+        assert_eq!(l.unreadable, ["New.floppy.yaml", "long-name.bas"]);
+        assert_eq!(l.files.len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     fn run_store(
         inputs: Vec<StoreInput>,

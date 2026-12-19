@@ -991,7 +991,7 @@ void cuasm_free(char *answer);
 
 /*
  Plan the conversion of one file, as `sde convert` does it. Nothing is written.
- `request_json` needs `"input"` and either `"dir"` or `"file"`; library.md, "Converting
+ `request_json` needs `"input"` and one of `"dir"`, `"file"` and `"drive"`; library.md, "Converting
  files", has the other fields and the answer: the files that would be written and
  whether each replaces one. Only in a library built with the feature `io`.
 
@@ -1013,7 +1013,8 @@ char *sde_io_plan(const char *request_json,
 
 /*
  What a file is, which pocket computers it fits and which conversions work on it; nothing
- is written. `request_json` is that of `sde_io_plan` without `"dir"` and `"file"`; with
+ is written. `request_json` is that of `sde_io_plan` without `"dir"` and `"file"`;
+ `"drive"` asks for the conversions onto that drive instead of into a folder; with
  `"brief": true` the conversions are left out. library.md, "Converting files", has the
  answer. `event` and `cancel` may be NULL. Only in a library built with the feature `io`.
 
@@ -1026,6 +1027,19 @@ char *sde_io_examine(const char *request_json,
                      sde_io_event_fn event,
                      void *ctx,
                      const sde_io_canceller *cancel);
+
+/*
+ The files on a floppy side or a host drive, and what a file manager does with them.
+ `request_json` has one action: `"list"`, `"delete"`, `"rename"` with `"to"`, `"create"` or
+ `"host-drives"`; library.md, "Converting files", has them and their answers. Nothing is
+ asked: a deleted file is gone. Only in a library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ `request_json` is NULL or a NUL-terminated string.
+ */
+char *sde_io_drive(const char *request_json);
 
 /*
  Write what `plan` holds. Without `replace`, a file that is there by now is an error and
