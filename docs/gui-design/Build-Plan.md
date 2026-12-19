@@ -3,7 +3,24 @@
 Step 1 of the build order in [Specification.md](Specification.md) (D8): the code the GUI and `sde` share moves out
 of the `sde` crate (D4). `sde` behaves exactly as before: same files, same text, same exit codes.
 
-Status: approved 2026-12-19. All milestones done; the checks on real hardware (below) are open.
+Status: approved 2026-12-19. All milestones done and committed on `dev-1.2.0`, not pushed.
+
+## Where it stands (2026-12-19)
+
+Paused by the user after step 1. To pick it up, in this order:
+
+1. **Hardware checks, by the user.** `~/Downloads/sde-hardware-test/Instructions.md` has the steps and a table for the
+   results; the folder holds the test programs and the `sde` built from commit 8985b47. Not run yet.
+2. **Open item O20** (errors that name `sde`'s options). Recommended to the user: such an error gets a code, the GUI has
+   its own text for it, `sde`'s text stays. Not answered yet; needed before step 2. O19 is open as well.
+3. **"After step 1"** below, starting with `convert --dry-run`.
+
+What the last session checked: 482 tests with all features, 351 with none, and 5962 cases in which the old and the new
+`sde` gave the same files, text and exit codes. That comparison script was temporary and may be gone; before step 2
+changes `sde` on purpose, the tests are what counts.
+
+`sde` itself has no cancel besides Ctrl-C. Cancelling through the `Monitor` is tested in memory and on a
+pseudo-terminal that nobody reads, not on a real cable; that comes with the GUI's Put.
 
 ## The new crate
 
