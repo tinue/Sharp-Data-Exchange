@@ -294,3 +294,22 @@ alone, for the same reasons as §7.
 - [ ] Shared helpers for the ROM tests (`tests/pc1401.rs`, `pc1403.rs`, `pc1421.rs`) and for running `sde` in
       `crates/sde/tests`; one `make_fixtures.py` for the PC-1401 and PC-1421 (needs the Calc-U harness to check).
 - [ ] `release.yml` runs `cargo test --release` without `--target`, so every job compiles the dependencies twice.
+
+## 11. Found with the GUI (2026-12-19): recorded, not fixed yet
+
+Both reproduced with `sde` 1.2.0 as of commit 170f2db. The files are in `~/Downloads`; keep copies as fixtures
+before that folder is cleaned up.
+
+- [ ] **A PC-1360 cassette WAV is not recognized.** `CHANGER1360-play.wav` (48 kHz, 16-bit, mono, 39.6 s, -16.3 dBFS)
+      should be seen as a PC-1360 file; `convert` and `info` both decode 0 files. Cause not looked into.
+      `CHANGER1360.tap` beside it, `CSAVE M` of `CHANGER` (ID 76, load 8030, 2957 bytes), is read correctly.
+- [ ] **`info` and `convert` word the same failure differently,** in the current build too. `info`: "no PC-1500 / PC-1600
+      tape signal found", which leaves out the SC61860 computers. `convert` and the GUI: "no PC-1500 (CE-150),
+      PC-1600 (CE-1600P) or PC-1403 tape signal found in the WAV file", which leaves out the PC-1360. One message for
+      both, naming every computer whose tapes are read.
+- [ ] **PC-1360 machine code: no way to a `.bin` with the floppy header is offered.** For `CHANGER.BIN` the GUI offers
+      Strip header (the default), Make tape, Tape image and Copy unchanged. The file already has that header (16 bytes,
+      load 8030, run 8631: `sde info` says "PC-1360 disk file (SAVE M)"), so only Copy unchanged keeps it, and nothing
+      says so: the kind is shown as "PC-1360 machine code", while CE-158 and PC-1600 files name their header. Wanted: a
+      `.bin` with the floppy header as a visible choice, and the default once "Host drive rules" works (`sde convert`
+      onto a host drive already stores the file as it is). To decide: the default for a plain folder.
