@@ -4,6 +4,7 @@
 
 use anyhow::{bail, Result};
 
+use crate::monitor::Monitor;
 use crate::pocket_device::PocketDevice;
 use crate::sender;
 use crate::serial;
@@ -22,7 +23,6 @@ pub struct PutOptions {
     pub run_address: Option<u32>,
     pub raw: bool,
     pub dry_run: bool,
-    pub verbose: bool,
     /// `--no-flowcontrol`: no RTS/CTS handshaking on a real PC-1600; pace instead.
     pub no_flow_control: bool,
     pub input_file: String,
@@ -88,9 +88,13 @@ pub fn build_put_bytes(
     Ok((out.bytes, out.header_len))
 }
 
-pub fn run_put(source: crate::wav_cmd::Source, opts: &PutOptions) -> Result<String> {
+pub fn run_put(
+    source: crate::wav_cmd::Source,
+    opts: &PutOptions,
+    mon: &mut dyn Monitor,
+) -> Result<String> {
     // A cassette WAV becomes the serial image of the file on it.
-    let (raw, _) = source.into_image(opts.verbose)?;
+    let (raw, _) = source.into_image(mon)?;
 
     let header = header::find(&raw);
     let content = opts
@@ -98,17 +102,13 @@ pub fn run_put(source: crate::wav_cmd::Source, opts: &PutOptions) -> Result<Stri
         .unwrap_or_else(|| detect::detect_from_header(header.as_ref(), &raw));
 
     if let Some(h) = &header {
-        crate::verbosity::narrate(
-            opts.verbose,
-            format!(
+        mon.note(format!(
                 "Header already present ({:?}, offset {})",
                 h.file_type, h.offset
             ),
         );
     } else {
-        crate::verbosity::narrate(
-            opts.verbose,
-            format!(
+        mon.note(format!(
                 "No header present; detected content: {}",
                 content.describe()
             ),
@@ -117,12 +117,11 @@ pub fn run_put(source: crate::wav_cmd::Source, opts: &PutOptions) -> Result<Stri
 
     let device = resolve_effective_device(opts.device, header.as_ref())?;
     if let Some(explicit) = opts.device.filter(|d| *d != device) {
-        eprintln!(
-            "WARNING: file has a PC-1600 header; using --device {device} instead of {explicit}"
-        );
+        mon.warn(format!("file has a PC-1600 header; using --device {device} instead of {explicit}"
+        ));
     }
     device.check_no_flow_control(opts.no_flow_control)?;
-    crate::verbosity::narrate(opts.verbose, format!("Using device {device}"));
+    mon.note(format!("Using device {device}"));
 
     // An explicit `--format ascii` on headerless ASCII BASIC input
     // sends it line-by-line, untokenized, instead of the normal tokenized-binary path.
@@ -130,7 +129,7 @@ pub fn run_put(source: crate::wav_cmd::Source, opts: &PutOptions) -> Result<Stri
     // (the device has no matching load command for either), so they always go through
     // tokenizing path below regardless of `--format`.
     if header.is_none() && content == Content::AsciiBasic && opts.format == Some(Format::Ascii) {
-        return run_put_ascii_lines(&raw, opts, device);
+        return run_put_ascii_lines(&raw, opts, device, mon);
     }
 
     let PutBytes {
@@ -144,9 +143,7 @@ pub fn run_put(source: crate::wav_cmd::Source, opts: &PutOptions) -> Result<Stri
         PutKind::MachineWrapped => {
             if let Some(h) = header::find(&bytes) {
                 let w = device.addr_hex_width();
-                crate::verbosity::narrate(
-                    opts.verbose,
-                    format!(
+                mon.note(format!(
                         "Adding MACHINE header: load=0x{:0w$X} run=0x{:0w$X}",
                         h.start_addr,
                         h.run_addr,
@@ -156,21 +153,17 @@ pub fn run_put(source: crate::wav_cmd::Source, opts: &PutOptions) -> Result<Stri
             }
         }
         PutKind::Reserve => {
-            crate::verbosity::narrate(opts.verbose, "Tokenized Reserve Area input before sending")
+            mon.note("Tokenized Reserve Area input before sending")
         }
         PutKind::Variables => {
-            crate::verbosity::narrate(opts.verbose, "Tokenized Variables input before sending")
+            mon.note("Tokenized Variables input before sending")
         }
         PutKind::TokenizedBasic => {
-            crate::verbosity::narrate(opts.verbose, "Tokenized ASCII BASIC input before sending")
+            mon.note("Tokenized ASCII BASIC input before sending")
         }
-        PutKind::Text | PutKind::AsciiListing => crate::verbosity::narrate(
-            opts.verbose,
-            "Converted text to CP437 with CRLF line endings",
+        PutKind::Text | PutKind::AsciiListing => mon.note("Converted text to CP437 with CRLF line endings",
         ),
-        PutKind::Raw => crate::verbosity::narrate(
-            opts.verbose,
-            "Sending raw bytes unmodified (no header, --raw)",
+        PutKind::Raw => mon.note("Sending raw bytes unmodified (no header, --raw)",
         ),
     }
 
@@ -184,7 +177,7 @@ pub fn run_put(source: crate::wav_cmd::Source, opts: &PutOptions) -> Result<Stri
     }
 
     let port_name = opts.port.clone();
-    crate::verbosity::narrate(opts.verbose, format!("Using port {port_name}"));
+    mon.note(format!("Using port {port_name}"));
     let mut transport = serial::open_transport(&port_name, device, opts.no_flow_control)?;
     sender::send_data(
         &mut transport,
@@ -192,6 +185,7 @@ pub fn run_put(source: crate::wav_cmd::Source, opts: &PutOptions) -> Result<Stri
         header_len,
         &bytes,
         opts.no_flow_control,
+        mon,
     )?;
 
     Ok(format!(
@@ -212,7 +206,12 @@ pub fn loaded_at(bytes: &[u8]) -> String {
 
 /// Line-by-line ASCII send for headerless ASCII BASIC input, when `--format ascii` is
 /// explicitly given — no tokenization, no header.
-fn run_put_ascii_lines(raw: &[u8], opts: &PutOptions, device: PocketDevice) -> Result<String> {
+fn run_put_ascii_lines(
+    raw: &[u8],
+    opts: &PutOptions,
+    device: PocketDevice,
+    mon: &mut dyn Monitor,
+) -> Result<String> {
     let text = sharpdx::text::decode_bas_listing(raw);
     sharpdx::text::require_ascii_for_pc1500(&text, device.to_registry_device())?;
     let lines: Vec<String> = text
@@ -220,9 +219,7 @@ fn run_put_ascii_lines(raw: &[u8], opts: &PutOptions, device: PocketDevice) -> R
         .filter(|l| !l.trim().is_empty())
         .map(str::to_string)
         .collect();
-    crate::verbosity::narrate(
-        opts.verbose,
-        format!("Sending {} lines as ASCII (no tokenization)", lines.len()),
+    mon.note(format!("Sending {} lines as ASCII (no tokenization)", lines.len()),
     );
 
     if opts.dry_run {
@@ -234,9 +231,9 @@ fn run_put_ascii_lines(raw: &[u8], opts: &PutOptions, device: PocketDevice) -> R
     }
 
     let port_name = opts.port.clone();
-    crate::verbosity::narrate(opts.verbose, format!("Using port {port_name}"));
+    mon.note(format!("Using port {port_name}"));
     let mut transport = serial::open_transport(&port_name, device, opts.no_flow_control)?;
-    sender::send_ascii_lines(&mut transport, device, &lines, opts.no_flow_control)?;
+    sender::send_ascii_lines(&mut transport, device, &lines, opts.no_flow_control, mon)?;
 
     Ok(format!(
         "Sent {} ASCII lines to {port_name} ({device})",
@@ -247,6 +244,7 @@ fn run_put_ascii_lines(raw: &[u8], opts: &PutOptions, device: PocketDevice) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monitor::Silent;
     use sharpdx::header::FileType;
     use sharpdx::registry::Device as RegDevice;
 
@@ -260,7 +258,6 @@ mod tests {
             raw: false,
             dry_run: false,
             no_flow_control: false,
-            verbose: false,
             input_file: input_file.to_string(),
             content: None,
         }
@@ -485,7 +482,7 @@ mod tests {
         o.format = Some(Format::Ascii);
         o.dry_run = true;
         let msg =
-            run_put_ascii_lines(b"10 PRINT \"HI\"\n20 END\n", &o, PocketDevice::Pc1500).unwrap();
+            run_put_ascii_lines(b"10 PRINT \"HI\"\n20 END\n", &o, PocketDevice::Pc1500, &mut Silent).unwrap();
         assert!(msg.contains("2 ASCII lines"));
     }
 
@@ -496,8 +493,8 @@ mod tests {
         let mut o = opts(dir.to_str().unwrap());
         o.format = Some(Format::Ascii);
         o.dry_run = true;
-        let source = crate::wav_cmd::Source::read(&o.input_file, false).unwrap();
-        let msg = run_put(source, &o).unwrap();
+        let source = crate::wav_cmd::Source::read(&o.input_file, &mut Silent).unwrap();
+        let msg = run_put(source, &o, &mut Silent).unwrap();
         std::fs::remove_file(&dir).ok();
         assert!(
             msg.contains("ASCII lines"),

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
+use crate::monitor::{Event, Monitor};
 use crate::serial::Transport;
 use sharpdx::header;
 
@@ -50,20 +51,27 @@ impl Receiver {
 /// buffer reaches the header-derived expected length, or the idle-timeout watchdog
 /// fires. The watchdog only starts once the first byte has arrived — `get` blocks
 /// indefinitely waiting for the Pocket Computer to start sending, matching the
-/// "start `get` first, then trigger the device-side save" workflow.
+/// "start `get` first, then trigger the device-side save" workflow. `mon` can cancel it.
 pub fn receive_until_done<T: Transport>(
     transport: &mut T,
     idle_timeout: Duration,
     raw_mode: bool,
+    mon: &mut dyn Monitor,
 ) -> Result<Vec<u8>> {
     const POLL: Duration = Duration::from_millis(50);
     let mut receiver = Receiver::new(raw_mode);
     let mut deadline: Option<Instant> = None;
 
     loop {
+        mon.check_cancelled()?;
         let bytes = transport.read(POLL)?;
         if !bytes.is_empty() {
-            if receiver.feed(&bytes) {
+            let complete = receiver.feed(&bytes);
+            mon.event(Event::Received {
+                done: receiver.buf.len(),
+                total: receiver.expected_total,
+            });
+            if complete {
                 return Ok(receiver.into_bytes());
             }
             deadline = Some(Instant::now() + idle_timeout);
@@ -78,6 +86,7 @@ pub fn receive_until_done<T: Transport>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monitor::{Cancelled, Silent};
     use crate::serial::FakeSerial;
 
     #[test]
@@ -104,7 +113,7 @@ mod tests {
         let header = header::build(sharpdx::registry::Device::Pc1500, Some("x"), 2);
         t.push_incoming(&header);
         t.push_incoming(&[0xAA, 0xBB]);
-        let bytes = receive_until_done(&mut t, Duration::from_millis(10), false).unwrap();
+        let bytes = receive_until_done(&mut t, Duration::from_millis(10), false, &mut Silent).unwrap();
         assert_eq!(bytes.len(), header.len() + 2);
     }
 
@@ -112,7 +121,7 @@ mod tests {
     fn receive_until_done_falls_back_to_watchdog_without_header() {
         let mut t = FakeSerial::new();
         t.push_incoming(&[1, 2, 3]);
-        let bytes = receive_until_done(&mut t, Duration::from_millis(20), false).unwrap();
+        let bytes = receive_until_done(&mut t, Duration::from_millis(20), false, &mut Silent).unwrap();
         assert_eq!(bytes, vec![1, 2, 3]);
     }
 
@@ -121,7 +130,23 @@ mod tests {
         let mut t = FakeSerial::new();
         let header = header::build(sharpdx::registry::Device::Pc1500, Some("x"), 4);
         t.push_incoming(&header);
-        let bytes = receive_until_done(&mut t, Duration::from_millis(20), true).unwrap();
+        let bytes = receive_until_done(&mut t, Duration::from_millis(20), true, &mut Silent).unwrap();
         assert_eq!(bytes, header);
+    }
+
+    /// Nothing ever arrives: only a cancel ends the wait.
+    #[test]
+    fn waiting_can_be_cancelled() {
+        struct Stop(std::cell::Cell<usize>);
+        impl Monitor for Stop {
+            fn event(&mut self, _: Event) {}
+            fn cancelled(&self) -> bool {
+                self.0.set(self.0.get() + 1);
+                self.0.get() > 5
+            }
+        }
+        let mut t = FakeSerial::new();
+        let e = receive_until_done(&mut t, Duration::from_millis(10), false, &mut Stop(0.into())).unwrap_err();
+        assert!(e.downcast_ref::<Cancelled>().is_some(), "{e}");
     }
 }

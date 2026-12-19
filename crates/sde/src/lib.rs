@@ -4,6 +4,14 @@
 /// `-v`/`-q`/config-file verbosity precedence, shared by the commands.
 pub mod verbosity;
 
+/// Numbers with the platform's thousands separator (the audio receive status line).
+#[cfg(feature = "cli")]
+pub mod numfmt;
+
+/// What a command reports, as text.
+#[cfg(feature = "cli")]
+pub mod terminal;
+
 /// `sde config`: the setup questions.
 #[cfg(feature = "cli")]
 pub mod setup;

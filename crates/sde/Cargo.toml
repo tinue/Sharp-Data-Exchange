@@ -17,9 +17,11 @@ required-features = ["cli"]
 sharpdx.workspace = true
 sharpdx-io = { workspace = true, optional = true }
 anyhow.workspace = true
+# numfmt: the locale's thousands separator on Linux.
+libc = { version = "0.2", optional = true }
 clap = { version = "4", features = ["derive"], optional = true }
 
 [features]
 default = ["cli"]
 # The `sde` binary: the argument parser, and `get`/`put` over serial and audio.
-cli = ["dep:sharpdx-io", "sharpdx-io/serial", "sharpdx-io/audio", "dep:clap"]
+cli = ["dep:sharpdx-io", "sharpdx-io/serial", "sharpdx-io/audio", "dep:clap", "dep:libc"]

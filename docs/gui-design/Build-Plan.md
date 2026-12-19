@@ -3,7 +3,7 @@
 Step 1 of the build order in [Specification.md](Specification.md) (D8): the code the GUI and `sde` share moves out
 of the `sde` crate (D4). `sde` behaves exactly as before: same files, same text, same exit codes.
 
-Status: approved 2026-12-19. Milestones done: 1, 2.
+Status: approved 2026-12-19. Milestones done: 1 to 3.
 
 ## The new crate
 
@@ -41,8 +41,8 @@ The last row is new against the handover: `main.rs` holds rules as well, and the
 
 ```rust
 pub trait Monitor {
-    fn event(&mut self, e: Event);          // Note, Warning, Diagnostics, Decision, Progress, TapeLock
-    fn ready(&mut self, hints: &[String]);  // before sending: `sde` waits for Enter, the GUI returns at once
+    fn event(&mut self, e: Event);          // notes, warnings, status, hints, progress, the tape's level
+    fn ready(&mut self) {}                  // before sending: `sde` waits for Enter, the GUI returns at once
     fn cancelled(&self) -> bool { false }
 }
 ```
@@ -54,7 +54,7 @@ the user changed their mind. There is no orderly end in the middle of a file. Ea
 
 | Place | Today | Change |
 |---|---|---|
-| Serial send with RTS/CTS | retries every 50 ms while the PC-1600 holds CTS off, gives up after 5 s | checked per retry; the unsent rest is dropped, so that closing the port does not wait for it |
+| Serial send with RTS/CTS | one write of the whole file; a large one can hang in the system while CTS is off | at most 256 bytes per write, checked each time; the unsent rest is dropped, so that closing the port does not wait for it |
 | Serial send, paced | byte by byte | checked per byte |
 | Serial receive | polls every 50 ms | checked per poll |
 | Playing a tape | a loop every 50 ms | checked there, stream stopped |

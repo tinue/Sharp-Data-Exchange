@@ -4,15 +4,15 @@
 //! channel, as mono `f32`: the loudest channel (the cassette interface's plug may feed
 //! only one side of a stereo input). No gain: the tape decoder doesn't need any.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 
+use crate::monitor::Monitor;
 use crate::audio_out::{device_name, find_device};
 
 /// An audio input: its device and native configuration.
@@ -45,32 +45,42 @@ impl Input {
         self.config.sample_rate()
     }
 
-    /// Record until `on_chunk` returns `false`. It gets mono samples at
+    /// Record until `on_chunk` returns `false` or `mon` cancels. It gets mono samples at
     /// [`Self::sample_rate`] as they arrive, and an empty slice about ten times a second
     /// when none do (so a status line can still be redrawn).
-    pub fn record(&self, on_chunk: impl FnMut(&[f32]) -> bool) -> Result<()> {
+    pub fn record(
+        &self,
+        mon: &mut dyn Monitor,
+        on_chunk: impl FnMut(&[f32], &mut dyn Monitor) -> bool,
+    ) -> Result<()> {
         let config: StreamConfig = self.config.into();
         match self.config.sample_format() {
-            SampleFormat::I8 => self.run::<i8>(config, on_chunk),
-            SampleFormat::I16 => self.run::<i16>(config, on_chunk),
-            SampleFormat::I32 => self.run::<i32>(config, on_chunk),
-            SampleFormat::U8 => self.run::<u8>(config, on_chunk),
-            SampleFormat::U16 => self.run::<u16>(config, on_chunk),
-            SampleFormat::U32 => self.run::<u32>(config, on_chunk),
-            SampleFormat::F32 => self.run::<f32>(config, on_chunk),
-            SampleFormat::F64 => self.run::<f64>(config, on_chunk),
+            SampleFormat::I8 => self.run::<i8>(config, mon, on_chunk),
+            SampleFormat::I16 => self.run::<i16>(config, mon, on_chunk),
+            SampleFormat::I32 => self.run::<i32>(config, mon, on_chunk),
+            SampleFormat::U8 => self.run::<u8>(config, mon, on_chunk),
+            SampleFormat::U16 => self.run::<u16>(config, mon, on_chunk),
+            SampleFormat::U32 => self.run::<u32>(config, mon, on_chunk),
+            SampleFormat::F32 => self.run::<f32>(config, mon, on_chunk),
+            SampleFormat::F64 => self.run::<f64>(config, mon, on_chunk),
             f => bail!("unsupported audio input sample format {f}"),
         }
     }
 
-    fn run<T>(&self, config: StreamConfig, mut on_chunk: impl FnMut(&[f32]) -> bool) -> Result<()>
+    fn run<T>(
+        &self,
+        config: StreamConfig,
+        mon: &mut dyn Monitor,
+        mut on_chunk: impl FnMut(&[f32], &mut dyn Monitor) -> bool,
+    ) -> Result<()>
     where
         T: SizedSample,
         f32: FromSample<T>,
     {
         let channels = (config.channels as usize).max(1);
         let (tx, rx) = mpsc::channel::<Vec<f32>>();
-        let failed = Arc::new(AtomicBool::new(false));
+        // The messages of the device's thread.
+        let failed = Arc::new(Mutex::new(Vec::<String>::new()));
         let f = failed.clone();
         let stream = self.device.build_input_stream(
             config,
@@ -79,20 +89,22 @@ impl Input {
                 let _ = tx.send(data.iter().map(|&s| s.to_sample::<f32>()).collect());
             },
             move |e| {
-                eprintln!("audio input error: {e}");
-                f.store(true, Ordering::Relaxed);
+                f.lock().unwrap().push(format!("audio input error: {e}"));
             },
             None,
         )?;
         stream.play()?;
         let mut mix = Downmix::new(channels);
         loop {
-            if failed.load(Ordering::Relaxed) {
+            mon.check_cancelled()?;
+            let errors = std::mem::take(&mut *failed.lock().unwrap());
+            if !errors.is_empty() {
+                errors.into_iter().for_each(|e| mon.status(e));
                 bail!("the audio input failed while recording");
             }
             let more = match rx.recv_timeout(Duration::from_millis(100)) {
-                Ok(frames) => on_chunk(&mix.mono(frames)),
-                Err(mpsc::RecvTimeoutError::Timeout) => on_chunk(&[]),
+                Ok(frames) => on_chunk(&mix.mono(frames), mon),
+                Err(mpsc::RecvTimeoutError::Timeout) => on_chunk(&[], mon),
                 Err(mpsc::RecvTimeoutError::Disconnected) => bail!("the audio input stopped"),
             };
             if !more {

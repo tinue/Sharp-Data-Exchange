@@ -29,8 +29,9 @@ use sharpdx_io::get_cmd::{self, GetOptions};
 use sharpdx_io::link::{self, Link};
 use sharpdx_io::pocket_device::PocketDevice;
 use sharpdx_io::put_cmd::{self, PutOptions};
+use sde::terminal::Terminal;
 use sde::verbosity::{self, VerbosityFlag};
-use sharpdx_io::verbosity::narrate;
+use sharpdx_io::{Event, Monitor};
 use sharpdx_io::wav_cmd::{self, Source, TapeOptions, WavGetOptions};
 use sharpdx::config::Config;
 use sharpdx::decide;
@@ -681,7 +682,7 @@ fn run() -> Result<()> {
         Command::Convert(a) => run_convert_command(a, &config),
 
         Command::Info { file, verbosity } => {
-            let verbose = verbosity.resolve(&config);
+            let mut term = Terminal::new(verbosity.resolve(&config));
             let data = sharpdx_io::paths::read_input(std::path::Path::new(&file))?;
             let info = sharpdx::info::describe_file(std::path::Path::new(&file), &data, &config);
             println!("{}", info.summary);
@@ -693,7 +694,7 @@ fn run() -> Result<()> {
                 println!("  warning: {w}");
             }
             for line in &info.evidence {
-                narrate(verbose, line);
+                term.event(Event::Note(line.clone()));
             }
             Ok(())
         }
@@ -716,14 +717,14 @@ fn run() -> Result<()> {
             dry_run,
             verbosity,
         } => {
-            let verbosity = verbosity.resolve(&config);
+            let mut term = Terminal::new(verbosity.resolve(&config));
             println!(
                 "{}",
                 disk_cmd::run_del(
                     &targets,
                     force,
                     dry_run,
-                    verbosity,
+                    &mut term,
                     device.map(Device::from),
                     &config
                 )?
@@ -738,11 +739,10 @@ fn run() -> Result<()> {
     }
 }
 
-/// The options of `sde convert`, its computer and verbosity resolved.
+/// The options of `sde convert`, its computer resolved.
 struct ConvertOptions {
     args: ConvertArgs,
     typed: Option<Device>,
-    verbose: bool,
 }
 
 /// The options of `get` whose settings depend on the computer.
@@ -805,15 +805,22 @@ fn run_get_command(a: GetArgs, config: &Config) -> Result<()> {
     if let Some(d) = typed {
         link::check_links(d, config)?;
     }
+    let term = &mut Terminal::new(a.verbosity.resolve(config));
     let audio = typed.filter(|d| link::links_for(*d, config).first() == Some(&Link::Audio));
     match audio {
-        Some(d) => get_by_audio(d, a, g, config),
-        None => get_by_serial(a, g, config),
+        Some(d) => get_by_audio(d, a, g, config, term),
+        None => get_by_serial(a, g, config, term),
     }
 }
 
 /// `get` from the audio input.
-fn get_by_audio(d: Device, a: GetArgs, g: GetSettings, config: &Config) -> Result<()> {
+fn get_by_audio(
+    d: Device,
+    a: GetArgs,
+    g: GetSettings,
+    config: &Config,
+    term: &mut Terminal,
+) -> Result<()> {
     if a.raw || a.no_flowcontrol {
         bail!("--raw and --no-flowcontrol do not apply to the audio input");
     }
@@ -834,37 +841,36 @@ fn get_by_audio(d: Device, a: GetArgs, g: GetSettings, config: &Config) -> Resul
             skip_header: g.skip_header,
             eol: g.eol,
             dry_run: g.dry_run,
-            verbose: a.verbosity.resolve(config),
         },
         tape: g.tape,
     };
-    println!("{}", wav_cmd::run_get_audio(&o)?);
+    println!("{}", wav_cmd::run_get_audio(&o, term)?);
     Ok(())
 }
 
 /// `get` over serial or from the emulator: the port first, then the computer.
-fn get_by_serial(a: GetArgs, g: GetSettings, config: &Config) -> Result<()> {
+fn get_by_serial(a: GetArgs, g: GetSettings, config: &Config, term: &mut Terminal) -> Result<()> {
     let typed: Option<Device> = a.device.map(Into::into);
     let (pocket, port) = if let Some(dev) = typed.filter(|_| a.device.is_some_and(DeviceArg::is_emulator)) {
         let socket = match a.port.clone() {
             Some(p) => p,
             None => link::emulator_socket(dev, config).expect("PC-1500 and PC-1600 have a socket"),
         };
-        eprintln!(
+        term.event(Event::Status(format!(
             "Waiting on {socket} ({} in Calc-U-1600) …",
             decide::computer_name(dev)
-        );
+        )));
         (pocket_device(dev, Link::Emulator), socket)
     } else {
         let (port, dev, how) =
             link::get_route(a.port.as_deref(), typed, config, &link::RealProbe::default())?;
         let pocket = pocket_device(dev, Link::Serial);
-        eprintln!(
+        term.event(Event::Status(format!(
             "Waiting on {} ({} ({how}), {} baud) …",
             link::port_basename(&port),
             decide::computer_name(dev),
             pocket.baud_rate()
-        );
+        )));
         (pocket, port)
     };
     let dev = pocket.to_registry_device();
@@ -874,7 +880,7 @@ fn get_by_serial(a: GetArgs, g: GetSettings, config: &Config) -> Result<()> {
     let no_flow_control = no_flow_control(a.no_flowcontrol, pocket, &s);
     if a.hints.resolve(&s) {
         let (via, flow) = serial_link(pocket, no_flow_control);
-        sharpdx_io::hints::show(&sharpdx_io::hints::get(dev, via, flow));
+        term.event(Event::Hints(sharpdx_io::hints::get(dev, via, flow)));
     }
     let opts = GetOptions {
         device: pocket,
@@ -885,11 +891,10 @@ fn get_by_serial(a: GetArgs, g: GetSettings, config: &Config) -> Result<()> {
         eol: s.eol(a.eol),
         raw: a.raw,
         dry_run: g.dry_run,
-        verbose: a.verbosity.resolve(config),
         no_flow_control,
         output_file: a.args.into_iter().next(),
     };
-    println!("{}", get_cmd::run_get(&opts)?);
+    println!("{}", get_cmd::run_get(&opts, term)?);
     Ok(())
 }
 
@@ -914,14 +919,14 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
     if a.yes {
         bail!("-y/--yes is gone: --no-hints sends at once, without hints or waiting for Enter (for good: sde config set hints false)");
     }
-    let verbose = a.verbosity.resolve(config);
+    let term = &mut Terminal::new(a.verbosity.resolve(config));
     if let Some(cmd) = disk_command_for(&a.inputs, true) {
         bail!("floppy images and host drives are written with convert: {cmd}");
     }
     if a.inputs.len() > 1 {
         bail!("put takes one file; {} were given", a.inputs.len());
     }
-    let (source, start) = put_source(&mut a, verbose)?;
+    let (source, start) = put_source(&mut a, term)?;
 
     // ① and ②: the file, and its computer.
     let kind = decide::kind_of(Some(&source.path), &source.bytes, config);
@@ -973,12 +978,12 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
     if pocket.uses_hardware_flow_control(no_flow_control) && route.link() == Link::Serial {
         line.push_str(" (RTS/CTS)");
     }
-    eprintln!("{line}");
+    term.event(Event::Status(line));
     if let Some(e) = &unreachable {
-        eprintln!("WARNING: {e:#}");
+        term.event(Event::Warning(format!("{e:#}")));
     }
     for l in &d.detail {
-        narrate(verbose, format!("  {l}"));
+        term.event(Event::Note(format!("  {l}")));
     }
 
     let port = match route {
@@ -999,9 +1004,8 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
                 entry: tape_entry(d.device, &source.bytes, start.entry),
                 usage: start.usage,
                 dry_run,
-                verbose,
             };
-            println!("{}", wav_cmd::run_play(source, &o)?);
+            println!("{}", wav_cmd::run_play(source, &o, term)?);
             return Ok(());
         }
     };
@@ -1010,9 +1014,9 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
     let show_hints = a.hints.resolve(&s);
     if show_hints {
         let (via, flow) = serial_link(pocket, no_flow_control);
-        sharpdx_io::hints::show(&sharpdx_io::hints::put(d.device, via, what, flow));
+        term.event(Event::Hints(sharpdx_io::hints::put(d.device, via, what, flow)));
         if !dry_run {
-            sharpdx_io::hints::wait_for_enter();
+            term.ready();
         }
     }
     let opts = PutOptions {
@@ -1023,26 +1027,25 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
         run_address: a.run_address,
         raw: a.raw,
         dry_run,
-        verbose,
         no_flow_control,
         input_file: source.name.clone(),
         content: (!kind.recording).then_some(kind.content),
     };
-    println!("{}", put_cmd::run_put(source, &opts)?);
+    println!("{}", put_cmd::run_put(source, &opts, term)?);
     if show_hints {
-        sharpdx_io::hints::show(&sharpdx_io::hints::after_put(
+        term.event(Event::Hints(sharpdx_io::hints::after_put(
             d.device,
             what,
             start.entry,
             &start.usage,
-        ));
+        )));
     }
     Ok(())
 }
 
 /// The input of `put`, read. An assembly source is sent as its loadable file, assembled in
 /// memory (on an error nothing is sent); `--raw` sends the text.
-fn put_source(a: &mut PutArgs, verbose: bool) -> Result<(Source, sharpdx_io::asm::StartInfo)> {
+fn put_source(a: &mut PutArgs, mon: &mut dyn Monitor) -> Result<(Source, sharpdx_io::asm::StartInfo)> {
     let input = &a.inputs[0];
     let assemble = sharpdx_io::asm::is_source(input) && !a.raw;
     if !a.include.is_empty() && !assemble {
@@ -1056,7 +1059,7 @@ fn put_source(a: &mut PutArgs, verbose: bool) -> Result<(Source, sharpdx_io::asm
             include_dirs: std::mem::take(&mut a.include),
             name: a.tape.name.take(),
         };
-        let (file, start) = sharpdx_io::asm::stand_in(input, &o)?;
+        let (file, start) = sharpdx_io::asm::stand_in(input, &o, mon)?;
         let source = Source {
             path: file.path.clone().into(),
             name: file.path,
@@ -1065,7 +1068,7 @@ fn put_source(a: &mut PutArgs, verbose: bool) -> Result<(Source, sharpdx_io::asm
         };
         return Ok((source, start));
     }
-    let source = Source::read(input, verbose)?;
+    let source = Source::read(input, mon)?;
     if source.bytes.is_empty() {
         bail!("{} is empty", source.path.display());
     }
@@ -1106,9 +1109,9 @@ fn tape_entry(d: Device, data: &[u8], entry: Option<u32>) -> Option<u32> {
 /// `sde convert <input>... [<file or location>]`: every input to the location.
 fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
     let args = std::mem::take(&mut c.args);
+    let term = &mut Terminal::new(c.verbosity.resolve(config));
     let c = ConvertOptions {
         typed: c.device.map(Into::into),
-        verbose: c.verbosity.resolve(config),
         args: c,
     };
     if args.is_empty() {
@@ -1129,7 +1132,7 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
     for a in input_args {
         match sharpdx_io::location::parse(a)? {
             Some(addr) => {
-                for f in disk_cmd::read_files(a, &addr, c.typed, config, c.verbose)? {
+                for f in disk_cmd::read_files(a, &addr, c.typed, config, term)? {
                     inputs.push(StoreInput::Disk(f));
                 }
             }
@@ -1143,7 +1146,7 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
     let several = inputs.len() > 1;
     if let Some(arg) = last {
         if let Some(addr) = sharpdx_io::location::parse(arg)? {
-            return convert_onto_drive(inputs, arg, &addr, &c, config);
+            return convert_onto_drive(inputs, arg, &addr, &c, config, term);
         }
     }
     let dest = sharpdx_io::paths::Dest::of(last)?;
@@ -1173,11 +1176,10 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
                     tape,
                     raw: c.args.raw,
                     eol: s.eol(c.args.eol),
-                    verbose: c.verbose,
                 };
-                disk_cmd::write_off(f, &dest, &o)?
+                disk_cmd::write_off(f, &dest, &o, term)?
             }
-            StoreInput::Host(path) => convert_file(path, &dest, &c, config)?,
+            StoreInput::Host(path) => convert_file(path, &dest, &c, config, term)?,
         };
         println!("{msg}");
     }
@@ -1191,6 +1193,7 @@ fn convert_onto_drive(
     addr: &sharpdx_io::location::DiskAddr,
     c: &ConvertOptions,
     config: &Config,
+    mon: &mut dyn Monitor,
 ) -> Result<()> {
     if matches!(c.args.format, Some(FormatArg::Wav | FormatArg::Img | FormatArg::Tap)) {
         bail!("-f wav, -f img and -f tap write files of your computer, not a floppy side or a host drive");
@@ -1205,9 +1208,8 @@ fn convert_onto_drive(
         run_address: c.args.run_address,
         raw: c.args.raw,
         force: c.args.force,
-        verbose: c.verbose,
     };
-    println!("{}", disk_cmd::run_store(inputs, arg, addr, &opts, config)?);
+    println!("{}", disk_cmd::run_store(inputs, arg, addr, &opts, config, mon)?);
     Ok(())
 }
 
@@ -1217,8 +1219,9 @@ fn convert_file(
     dest: &sharpdx_io::paths::Dest,
     c: &ConvertOptions,
     config: &Config,
+    mon: &mut dyn Monitor,
 ) -> Result<String> {
-    let (verbose, typed, format, start_address) = (c.verbose, c.typed, c.args.format, c.args.start_address);
+    let (typed, format, start_address) = (c.typed, c.args.format, c.args.start_address);
     if c.args.raw {
         bail!("--raw only applies onto and off a floppy side or a host drive");
     }
@@ -1234,7 +1237,7 @@ fn convert_file(
             include_dirs: c.args.include.clone(),
             name: c.args.tape.name.clone(),
         };
-        return sharpdx_io::asm::run_convert(input, dest, &o);
+        return sharpdx_io::asm::run_convert(input, dest, &o, mon);
     }
     if !c.args.include.is_empty() {
         bail!("-I only applies to an assembly source (.asm)");
@@ -1256,12 +1259,14 @@ fn convert_file(
         if !data.is_empty() {
             let k = decide::kind_of(Some(path), &data, config);
             let d = decide::decide_device(&k, &data, typed, &[], &decide::COMPUTERS, &[], config)?;
-            narrate(
-                verbose,
-                format!("{}: {} → {}", path.display(), k.describe(), d.describe()),
-            );
+            mon.event(Event::Note(format!(
+                "{}: {} → {}",
+                path.display(),
+                k.describe(),
+                d.describe()
+            )));
             for line in &d.detail {
-                narrate(verbose, format!("  {line}"));
+                mon.event(Event::Note(format!("  {line}")));
             }
             kind = Some(k);
             decided = Some(d.device);
@@ -1289,8 +1294,7 @@ fn convert_file(
             start_address,
             run_address: c.args.run_address,
             tape: &t,
-            verbose,
-        });
+        }, mon);
     }
     // A cassette WAV converts to the files on it (`tape.wav:NAME`: that one).
     if let Some(src) = wav_cmd::tape_source(input) {
@@ -1304,9 +1308,8 @@ fn convert_file(
             skip_header: false,
             eol,
             dry_run: false,
-            verbose,
         };
-        return wav_cmd::run_get_wav(&src, dest, &o);
+        return wav_cmd::run_get_wav(&src, dest, &o, mon);
     }
     let opts = sharpdx_io::paths::ConvertOptions {
         device,
@@ -1315,10 +1318,9 @@ fn convert_file(
         run_address: c.args.run_address,
         bare,
         text_or_bytes: host_format(format),
-        verbose,
         kind,
     };
-    sharpdx_io::paths::run_convert(input, dest, &opts)
+    sharpdx_io::paths::run_convert(input, dest, &opts, mon)
 }
 
 /// `sde config …`.

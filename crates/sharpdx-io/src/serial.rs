@@ -14,20 +14,34 @@ use anyhow::{bail, Context, Result};
 
 use crate::pocket_device::PocketDevice;
 
-/// A byte-oriented transport to/from the Pocket Computer.
+/// A byte-oriented transport to/from the Pocket Computer. No call waits for long, so that
+/// the loops on top of it ([`crate::sender`], [`crate::receiver`]) can be cancelled.
 pub trait Transport {
-    /// Write all of `bytes` at full transport speed (no per-byte pacing here — that's
-    /// the caller's job via repeated small writes + `sleep`).
-    fn write_all(&mut self, bytes: &[u8]) -> Result<()>;
+    /// Hand over as many of `bytes` as the transport takes now, and return their number;
+    /// 0 after about 50 ms in which it took none (CTS off, the emulator busy).
+    fn write(&mut self, bytes: &[u8]) -> Result<usize>;
 
     /// Read whatever is available within `poll_timeout`. Returns an empty `Vec` (not an
     /// error) when nothing arrived within the timeout, so callers can check their own
     /// watchdog deadline between polls.
     fn read(&mut self, poll_timeout: Duration) -> Result<Vec<u8>>;
 
-    /// Block until the outgoing buffer is empty, giving up once it has made no progress
-    /// for `timeout`. Returns the number of bytes still queued (0 = all sent).
-    fn drain(&mut self, timeout: Duration) -> usize;
+    /// The number of bytes written and not sent yet.
+    fn queued(&mut self) -> usize;
+
+    /// Wait until the outgoing buffer is empty, giving up once it has made no progress
+    /// for `timeout`, or when `cancelled`. Returns the number of bytes still queued (0 =
+    /// all sent).
+    fn drain(&mut self, timeout: Duration, cancelled: &dyn Fn() -> bool) -> usize;
+
+    /// Drop what is written and not sent yet: after a cancel, so that closing the port
+    /// doesn't wait for it.
+    fn discard(&mut self) {}
+
+    /// How long a write may make no progress before it fails; `None`: for ever.
+    fn stall_timeout(&self) -> Option<Duration> {
+        Some(STALL_TIMEOUT)
+    }
 
     /// Pause. Real transports actually sleep; test doubles just record the request.
     fn sleep(&mut self, d: Duration) {
@@ -36,16 +50,28 @@ pub trait Transport {
 }
 
 impl<T: Transport + ?Sized> Transport for Box<T> {
-    fn write_all(&mut self, bytes: &[u8]) -> Result<()> {
-        (**self).write_all(bytes)
+    fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+        (**self).write(bytes)
     }
 
     fn read(&mut self, poll_timeout: Duration) -> Result<Vec<u8>> {
         (**self).read(poll_timeout)
     }
 
-    fn drain(&mut self, timeout: Duration) -> usize {
-        (**self).drain(timeout)
+    fn queued(&mut self) -> usize {
+        (**self).queued()
+    }
+
+    fn drain(&mut self, timeout: Duration, cancelled: &dyn Fn() -> bool) -> usize {
+        (**self).drain(timeout, cancelled)
+    }
+
+    fn discard(&mut self) {
+        (**self).discard()
+    }
+
+    fn stall_timeout(&self) -> Option<Duration> {
+        (**self).stall_timeout()
     }
 
     fn sleep(&mut self, d: Duration) {
@@ -66,6 +92,9 @@ pub fn cts_stall_error(unsent: usize) -> anyhow::Error {
          inverted), or retry with --no-flowcontrol"
     )
 }
+
+/// The most bytes handed to a serial port at once.
+const MAX_WRITE: usize = 256;
 
 /// Real serial port, backed by the `serialport` crate.
 pub struct RealSerial {
@@ -110,28 +139,17 @@ impl RealSerial {
 }
 
 impl Transport for RealSerial {
-    /// Under RTS/CTS a write times out whenever the OS buffer is full while CTS is off;
-    /// keep retrying until [`STALL_TIMEOUT`] passes without a single byte accepted.
-    fn write_all(&mut self, mut bytes: &[u8]) -> Result<()> {
+    /// The port is a blocking one: a write larger than the system's free buffer would hang
+    /// in the system for as long as CTS is off, where neither the stall timeout nor a
+    /// cancel reaches it. `serialport` waits until there is room, and [`MAX_WRITE`] fits.
+    fn write(&mut self, bytes: &[u8]) -> Result<usize> {
         use std::io::{ErrorKind, Write};
-        let mut last_progress = std::time::Instant::now();
-        while !bytes.is_empty() {
-            match self.port.write(bytes) {
-                Ok(0) => bail!("serial write failed: port accepted no data"),
-                Ok(n) => {
-                    bytes = &bytes[n..];
-                    last_progress = std::time::Instant::now();
-                }
-                Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::Interrupted) => {
-                    if last_progress.elapsed() >= STALL_TIMEOUT {
-                        let queued = self.port.bytes_to_write().unwrap_or(0) as usize;
-                        return Err(cts_stall_error(bytes.len() + queued));
-                    }
-                }
-                Err(e) => return Err(e).context("serial write failed"),
-            }
+        match self.port.write(&bytes[..bytes.len().min(MAX_WRITE)]) {
+            Ok(0) => bail!("serial write failed: port accepted no data"),
+            Ok(n) => Ok(n),
+            Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::Interrupted) => Ok(0),
+            Err(e) => Err(e).context("serial write failed"),
         }
-        Ok(())
     }
 
     fn read(&mut self, poll_timeout: Duration) -> Result<Vec<u8>> {
@@ -145,14 +163,15 @@ impl Transport for RealSerial {
         }
     }
 
-    fn drain(&mut self, timeout: Duration) -> usize {
+    fn queued(&mut self) -> usize {
+        self.port.bytes_to_write().unwrap_or(0) as usize
+    }
+
+    fn drain(&mut self, timeout: Duration, cancelled: &dyn Fn() -> bool) -> usize {
         let mut last = usize::MAX;
         let mut deadline = std::time::Instant::now() + timeout;
         loop {
-            let queued = match self.port.bytes_to_write() {
-                Ok(n) => n as usize,
-                Err(_) => return 0,
-            };
+            let queued = self.queued();
             if queued == 0 {
                 return 0;
             }
@@ -162,8 +181,15 @@ impl Transport for RealSerial {
             } else if std::time::Instant::now() >= deadline {
                 return queued;
             }
+            if cancelled() {
+                return queued;
+            }
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    fn discard(&mut self) {
+        let _ = self.port.clear(serialport::ClearBuffer::Output);
     }
 }
 
@@ -182,8 +208,9 @@ impl Transport for RealSerial {
 /// meaningless for a local pty anyway — the emulator paces bytes on its own side
 /// (Calc-U-1600's `TC8576F::tick()`), and our own `pc1600emul` send path already paces
 /// every byte itself (`sender::send_data`'s paced branch). A plain blocking
-/// read/write on the pty fd is exactly what's needed; a blocked write under the
-/// emulator's RX back-pressure is the intended stand-in for a real RTS drop.
+/// read/write on the pty fd is exactly what's needed; a write that has to wait under the
+/// emulator's RX back-pressure is the intended stand-in for a real RTS drop. The fd is
+/// non-blocking, so that such a wait can be cancelled.
 #[cfg(unix)]
 pub struct PtySerial {
     file: std::fs::File,
@@ -228,15 +255,36 @@ impl PtySerial {
             );
         }
 
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+            bail!(
+                "fcntl failed on pty {path}: {}",
+                std::io::Error::last_os_error()
+            );
+        }
+
         Ok(PtySerial { file })
     }
 }
 
 #[cfg(unix)]
 impl Transport for PtySerial {
-    fn write_all(&mut self, bytes: &[u8]) -> Result<()> {
-        use std::io::Write;
-        self.file.write_all(bytes).context("pty write failed")
+    fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+        use std::io::{ErrorKind, Write};
+        use std::os::unix::io::AsRawFd;
+        let mut pfd = libc::pollfd {
+            fd: self.file.as_raw_fd(),
+            events: libc::POLLOUT,
+            revents: 0,
+        };
+        if unsafe { libc::poll(&mut pfd, 1, 50) } <= 0 {
+            return Ok(0);
+        }
+        match self.file.write(bytes) {
+            Ok(n) => Ok(n),
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => Ok(0),
+            Err(e) => Err(e).context("pty write failed"),
+        }
     }
 
     fn read(&mut self, poll_timeout: Duration) -> Result<Vec<u8>> {
@@ -253,16 +301,28 @@ impl Transport for PtySerial {
         }
         use std::io::Read;
         let mut buf = [0u8; 4096];
-        let n = self.file.read(&mut buf).context("pty read failed")?;
-        Ok(buf[..n].to_vec())
+        match self.file.read(&mut buf) {
+            Ok(n) => Ok(buf[..n].to_vec()),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(Vec::new()),
+            Err(e) => Err(e).context("pty read failed"),
+        }
     }
 
-    fn drain(&mut self, _timeout: Duration) -> usize {
+    fn queued(&mut self) -> usize {
+        0
+    }
+
+    fn drain(&mut self, _timeout: Duration, _cancelled: &dyn Fn() -> bool) -> usize {
         // No introspectable output queue for a plain fd (unlike `serialport`'s
         // `bytes_to_write`); a short pause is enough since local pty writes are
         // delivered to the line discipline essentially immediately.
         std::thread::sleep(Duration::from_millis(20));
         0
+    }
+
+    /// The emulator takes bytes when it is ready for them: that is no failure.
+    fn stall_timeout(&self) -> Option<Duration> {
+        None
     }
 }
 
@@ -366,11 +426,14 @@ fn is_usb_serial(name: &str, usb: bool, os: &str) -> bool {
 #[derive(Default)]
 pub struct FakeSerial {
     pub written: Vec<u8>,
-    /// Byte length of each individual `write_all` call, in order (lets tests assert the
+    /// Byte length of each individual `write` call, in order (lets tests assert the
     /// header/payload split without re-deriving it from `written` alone).
     pub write_calls: Vec<usize>,
     pub sleeps: Vec<Duration>,
     pub drains: usize,
+    pub discards: usize,
+    /// Takes no bytes, as with CTS off.
+    pub blocked: bool,
     /// What every `drain()` reports as still queued (simulates a stalled RTS/CTS send).
     pub pending_after_drain: usize,
     pub to_read: std::collections::VecDeque<Vec<u8>>,
@@ -390,17 +453,28 @@ impl FakeSerial {
 
 #[cfg(test)]
 impl Transport for FakeSerial {
-    fn write_all(&mut self, bytes: &[u8]) -> Result<()> {
+    fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+        if self.blocked {
+            return Ok(0);
+        }
         self.written.extend_from_slice(bytes);
         self.write_calls.push(bytes.len());
-        Ok(())
+        Ok(bytes.len())
     }
 
     fn read(&mut self, _poll_timeout: Duration) -> Result<Vec<u8>> {
         Ok(self.to_read.pop_front().unwrap_or_default())
     }
 
-    fn drain(&mut self, _timeout: Duration) -> usize {
+    fn queued(&mut self) -> usize {
+        self.pending_after_drain
+    }
+
+    fn discard(&mut self) {
+        self.discards += 1;
+    }
+
+    fn drain(&mut self, _timeout: Duration, _cancelled: &dyn Fn() -> bool) -> usize {
         self.drains += 1;
         self.pending_after_drain
     }
@@ -417,10 +491,10 @@ mod tests {
     #[test]
     fn fake_serial_records_writes_and_sleeps() {
         let mut t = FakeSerial::new();
-        t.write_all(&[1, 2, 3]).unwrap();
+        t.write(&[1, 2, 3]).unwrap();
         t.sleep(Duration::from_millis(300));
-        t.write_all(&[4]).unwrap();
-        t.drain(Duration::from_millis(2000));
+        t.write(&[4]).unwrap();
+        t.drain(Duration::from_millis(2000), &|| false);
         assert_eq!(t.written, vec![1, 2, 3, 4]);
         assert_eq!(t.write_calls, vec![3, 1]);
         assert_eq!(t.sleeps, vec![Duration::from_millis(300)]);
@@ -518,5 +592,36 @@ mod tests {
             std::path::Path::new(&port).ends_with("Calc-U-1600/calcu1600-rs232c.serial"),
             "{port}"
         );
+    }
+
+    /// The emulator's end open, but nobody reading: a write that finds no room comes back,
+    /// and cancelling ends the send.
+    #[cfg(unix)]
+    #[test]
+    fn a_pty_nobody_reads_can_be_cancelled() {
+        use crate::monitor::{Cancelled, Event, Monitor};
+        struct Stop(std::time::Instant);
+        impl Monitor for Stop {
+            fn event(&mut self, _: Event) {}
+            fn cancelled(&self) -> bool {
+                self.0.elapsed() > Duration::from_millis(300)
+            }
+        }
+        let (mut master, mut slave) = (0, 0);
+        let mut name = [0 as libc::c_char; 128];
+        assert_eq!(unsafe { libc::openpty(&mut master, &mut slave, name.as_mut_ptr(), std::ptr::null_mut(), std::ptr::null_mut()) }, 0);
+        let path = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) }.to_str().unwrap();
+        let mut t = PtySerial::open(path).unwrap();
+        // The header goes out at full speed: far more than the terminal holds.
+        let data = vec![0u8; 1 << 20];
+        let mut stop = Stop(std::time::Instant::now());
+        let e = crate::sender::send_data(&mut t, PocketDevice::Pc1600Emul, data.len(), &data, false, &mut stop)
+            .unwrap_err();
+        assert!(e.downcast_ref::<Cancelled>().is_some(), "{e}");
+        assert!(stop.0.elapsed() < Duration::from_secs(2));
+        unsafe {
+            libc::close(master);
+            libc::close(slave);
+        }
     }
 }

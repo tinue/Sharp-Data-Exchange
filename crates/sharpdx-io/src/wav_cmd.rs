@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
-use crate::verbosity::narrate;
+#[cfg(feature = "audio")]
+use crate::monitor::Event;
+use crate::monitor::Monitor;
 use sharpdx::detokenize::LineEnding;
 use sharpdx::filename;
 use sharpdx::header;
@@ -116,17 +118,15 @@ pub fn describe(f: &TapeFile) -> String {
 
 /// Decode a recording: every safely decoded file, or the one `:NAME` picks. Files of a
 /// WAV that failed their checks are reported on stderr; a tape image must pass whole.
-pub fn decode_source(src: &TapeSource, verbose: bool) -> Result<Vec<TapeFile>> {
-    decode_files(src, &crate::paths::read_input(&src.path)?, verbose)
+pub fn decode_source(src: &TapeSource, mon: &mut dyn Monitor) -> Result<Vec<TapeFile>> {
+    decode_files(src, &crate::paths::read_input(&src.path)?, mon)
 }
 
 /// [`decode_source`] of `data`, the bytes of the file `src` names.
-fn decode_files(src: &TapeSource, data: &[u8], verbose: bool) -> Result<Vec<TapeFile>> {
+fn decode_files(src: &TapeSource, data: &[u8], mon: &mut dyn Monitor) -> Result<Vec<TapeFile>> {
     if !wav::is_wav(data) {
         let files = wav::decode_tap(data, None).with_context(|| src.path.display().to_string())?;
-        narrate(
-            verbose,
-            format!(
+        mon.note(format!(
                 "{}: {} tape image, {} file(s)",
                 src.path.display(),
                 files[0].describe_tape(),
@@ -135,14 +135,12 @@ fn decode_files(src: &TapeSource, data: &[u8], verbose: bool) -> Result<Vec<Tape
         );
         let files = pick(src, files)?;
         for f in &files {
-            narrate(verbose, format!("  {}", describe(f)));
+            mon.note(format!("  {}", describe(f)));
         }
         return Ok(files);
     }
     let r = wav::decode(data).with_context(|| src.path.display().to_string())?;
-    narrate(
-        verbose,
-        format!(
+    mon.note(format!(
             "{}: {} Hz {}-bit, {:.1} s, {} file(s) decoded",
             src.path.display(),
             r.sample_rate,
@@ -152,7 +150,7 @@ fn decode_files(src: &TapeSource, data: &[u8], verbose: bool) -> Result<Vec<Tape
         ),
     );
     for i in &r.issues {
-        eprintln!("WARNING: {}: {}", src.path.display(), wav::issue_text(i));
+        mon.warn(format!("{}: {}", src.path.display(), wav::issue_text(i)));
     }
     if r.files.is_empty() {
         bail!(
@@ -167,9 +165,7 @@ fn decode_files(src: &TapeSource, data: &[u8], verbose: bool) -> Result<Vec<Tape
     }
     let files = pick(src, r.files)?;
     for f in &files {
-        narrate(
-            verbose,
-            format!(
+        mon.note(format!(
                 "  {} at {:.1} s, {}, speed {:+.1} %",
                 describe(f),
                 f.start_time,
@@ -209,12 +205,12 @@ pub struct Source {
 }
 
 impl Source {
-    pub fn read(arg: &str, verbose: bool) -> Result<Source> {
+    pub fn read(arg: &str, mon: &mut dyn Monitor) -> Result<Source> {
         let src = tape_source(arg);
         let path = src.as_ref().map_or_else(|| PathBuf::from(arg), |s| s.path.clone());
         let bytes =
             std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
-        let files = src.map(|s| decode_files(&s, &bytes, verbose)).transpose()?;
+        let files = src.map(|s| decode_files(&s, &bytes, mon)).transpose()?;
         Ok(Source {
             name: arg.to_string(),
             path,
@@ -225,7 +221,7 @@ impl Source {
 
     /// The bytes to send or store: a recording becomes the serial image of its one file, plus
     /// the tape name to use as the source name; anything else is kept unchanged.
-    pub fn into_image(self, verbose: bool) -> Result<(Vec<u8>, Option<String>)> {
+    pub fn into_image(self, mon: &mut dyn Monitor) -> Result<(Vec<u8>, Option<String>)> {
         let Some(files) = self.files else {
             return Ok((self.bytes, None));
         };
@@ -240,9 +236,7 @@ impl Source {
             );
         };
         let image = wav::to_image(f).with_context(|| format!("{arg}: {}", describe(f)))?;
-        narrate(
-            verbose,
-            format!(
+        mon.note(format!(
                 "{arg}: using {} as a {} image",
                 describe(f),
                 f.device().header_name()
@@ -381,7 +375,7 @@ pub fn write_tape(
     out: &Path,
     opts: &TapeOptions,
     dry_run: bool,
-    verbose: bool,
+    mon: &mut dyn Monitor,
 ) -> Result<String> {
     let bytes = wav::encode(
         files,
@@ -395,7 +389,7 @@ pub fn write_tape(
     let what = files.iter().map(describe).collect::<Vec<_>>().join(", ");
     let fmt = files.first().map(|f| f.describe_tape()).unwrap_or_default();
     for f in files {
-        narrate(verbose, format!("Encoding {} as a {fmt} tape", describe(f)));
+        mon.note(format!("Encoding {} as a {fmt} tape", describe(f)));
     }
     if dry_run {
         return Ok(format!(
@@ -423,14 +417,18 @@ pub struct WavGetOptions {
     pub skip_header: bool,
     pub eol: LineEnding,
     pub dry_run: bool,
-    pub verbose: bool,
 }
 
 /// `sde convert <tape.wav>[:NAME] [output]`: each file on the tape, written as `get`
 /// writes a received file.
-pub fn run_get_wav(src: &TapeSource, dest: &crate::paths::Dest, o: &WavGetOptions) -> Result<String> {
-    let files = decode_source(src, o.verbose)?;
-    write_tape_files(&files, &src.path.display().to_string(), dest, o)
+pub fn run_get_wav(
+    src: &TapeSource,
+    dest: &crate::paths::Dest,
+    o: &WavGetOptions,
+    mon: &mut dyn Monitor,
+) -> Result<String> {
+    let files = decode_source(src, mon)?;
+    write_tape_files(&files, &src.path.display().to_string(), dest, o, mon)
 }
 
 /// Tape files written as `get` writes received files: into a folder named after each
@@ -440,6 +438,7 @@ pub fn write_tape_files(
     source: &str,
     dest: &crate::paths::Dest,
     o: &WavGetOptions,
+    mon: &mut dyn Monitor,
 ) -> Result<String> {
     dest.require_folder_for(files.len(), "the tape")?;
     let mut msgs = Vec::new();
@@ -447,7 +446,7 @@ pub fn write_tape_files(
         let image = match wav::to_image(f) {
             Ok(i) => i,
             Err(e) => {
-                eprintln!("WARNING: skipping {}: {e}", describe(f));
+                mon.warn(format!("skipping {}: {e}", describe(f)));
                 continue;
             }
         };
@@ -477,7 +476,7 @@ pub fn write_tape_files(
         }
         let x = transfer::extract_for(&image, &spec, Some(device)).with_context(|| describe(f))?;
         for note in &x.notes {
-            eprintln!("WARNING: {}: {note}", describe(f));
+            mon.warn(format!("{}: {note}", describe(f)));
         }
         let path = dest.path(&host_name(f, &x), x.ext);
         msgs.push(crate::paths::write_got_file(
@@ -523,17 +522,16 @@ pub struct ToTape<'a> {
     pub start_address: Option<u32>,
     pub run_address: Option<u32>,
     pub tape: &'a TapeOptions,
-    pub verbose: bool,
 }
 
 /// `sde convert <input> [output] -f wav`.
-pub fn run_convert_to_wav(c: &ToTape) -> Result<String> {
+pub fn run_convert_to_wav(c: &ToTape, mon: &mut dyn Monitor) -> Result<String> {
     let (raw, files) = c.input()?;
     let in_path = Path::new(c.infile);
     let clean = if wav::is_wav(&raw) { "-clean" } else { "" };
     let out = c.dest.path(&format!("{}{clean}.wav", input_stem(in_path)), "wav");
     crate::paths::refuse_overwrite(in_path, &out)?;
-    write_tape(&files, &out, c.tape, false, c.verbose)
+    write_tape(&files, &out, c.tape, false, mon)
 }
 
 fn input_stem(p: &Path) -> &str {
@@ -552,7 +550,7 @@ impl ToTape<'_> {
 /// `sde convert <input> [output] -f tap`: the tape image of each file that `-f wav` would
 /// record. One file is named after the input; several go into a folder, named after their
 /// tape names.
-pub fn run_convert_to_tap(c: &ToTape) -> Result<String> {
+pub fn run_convert_to_tap(c: &ToTape, mon: &mut dyn Monitor) -> Result<String> {
     let (_, files) = c.input()?;
     let in_path = Path::new(c.infile);
     c.dest.require_folder_for(files.len(), c.infile)?;
@@ -569,9 +567,7 @@ pub fn run_convert_to_tap(c: &ToTape) -> Result<String> {
             out = c.dest.path(&format!("{stem}-clean.{}", filename::TAP_EXT), filename::TAP_EXT);
         }
         crate::paths::refuse_overwrite(in_path, &out)?;
-        narrate(
-            c.verbose,
-            format!(
+        mon.note(format!(
                 "Writing {} as a {} tape image",
                 describe(f),
                 f.describe_tape()
@@ -610,23 +606,20 @@ pub struct PlayOptions {
     pub start_address: Option<u32>,
     pub run_address: Option<u32>,
     pub tape: TapeOptions,
-    /// Say what to do on the pocket computer and wait for Enter before playing
-    /// (`hints`).
+    /// Say what to do on the pocket computer and wait until it is ready
+    /// ([`Monitor::ready`]) before playing.
     pub hints: bool,
     /// Where machine code starts, when known: the hint after playing (PC-1403).
     pub entry: Option<u32>,
     /// The source's `.usage` lines: how to start it, shown after playing.
     pub usage: Vec<String>,
     pub dry_run: bool,
-    pub verbose: bool,
 }
 
 /// `sde put <input> -f wav`: play the input as a cassette tape through the default
 /// audio output, for a CE-150 / CE-152 / CE-1600P / CE-126P to `CLOAD`.
 #[cfg(feature = "audio")]
-pub fn run_play(source: Source, o: &PlayOptions) -> Result<String> {
-    use std::io::Write;
-
+pub fn run_play(source: Source, o: &PlayOptions, mon: &mut dyn Monitor) -> Result<String> {
     // A recording is played as a freshly encoded tape, never as recorded: a WAV that doesn't
     // decode is an error that names the damaged place.
     let Source { name, bytes, files, .. } = source;
@@ -668,8 +661,8 @@ pub fn run_play(source: Source, o: &PlayOptions) -> Result<String> {
             .map_or("the default audio output".to_string(), |n| {
                 format!("\"{n}\"")
             });
-        crate::hints::show(&hints);
-        crate::hints::show(&after);
+        mon.event(Event::Hints(hints));
+        mon.event(Event::Hints(after));
         return Ok(format!("Dry run: would play {names} ({fmt} tape, {secs:.1} s) through {through}; nothing played"));
     }
 
@@ -677,23 +670,17 @@ pub fn run_play(source: Source, o: &PlayOptions) -> Result<String> {
     let rate = out.sample_rate();
     let samples = wav::encode_samples(&files, &opts(rate))?;
     let secs = wav::duration(&samples, rate);
-    eprintln!(
+    mon.status(format!(
         "Playing {names}: {fmt} tape, {secs:.1} s, on {}.",
         out.name()
-    );
+    ));
     if o.hints {
-        crate::hints::show(&hints);
-        crate::hints::wait_for_enter();
+        mon.event(Event::Hints(hints));
+        mon.ready();
     }
-    let latency = out.play(samples, |p| {
-        eprint!("\r  {:3.0} %  {:5.1} / {secs:.1} s", p * 100.0, p * secs);
-        std::io::stderr().flush().ok();
-    })?;
-    eprintln!();
-    if o.verbose {
-        eprintln!("Output latency: {:.0} ms", latency.as_secs_f64() * 1000.0);
-    }
-    crate::hints::show(&after);
+    let latency = out.play(samples, mon)?;
+    mon.event(Event::Played { latency });
+    mon.event(Event::Hints(after));
     Ok(format!("Played {names}"))
 }
 
@@ -717,61 +704,46 @@ pub struct AudioGetOptions {
 /// Record from the audio input and decode the tape as it plays; write the file as soon
 /// as it is complete, stop at the first checksum error.
 #[cfg(feature = "audio")]
-pub fn run_get_audio(o: &AudioGetOptions) -> Result<String> {
-    use std::io::IsTerminal;
-    use std::time::{Duration, Instant};
+pub fn run_get_audio(o: &AudioGetOptions, mon: &mut dyn Monitor) -> Result<String> {
     use wav::live::{LiveDecoder, Outcome};
 
     let input = crate::audio_in::Input::open(o.input.as_deref())?;
     let rate = input.sample_rate();
     let computer = sharpdx::decide::computer_name(o.device);
     let format = wav::TapeFormat::for_device(o.device);
-    eprintln!(
+    mon.status(format!(
         "Waiting for the tape on \"{}\" ({computer}) …",
         input.name()
-    );
-    crate::hints::show(&o.hints);
-    narrate(
-        o.get.verbose,
-        format!(
+    ));
+    mon.event(Event::Hints(o.hints.clone()));
+    mon.note(format!(
             "Recording at {rate} Hz, listening for a {} tape",
             format.describe()
         ),
     );
-    let tty = std::io::stderr().is_terminal();
     let mut dec = LiveDecoder::new(format, rate);
     let mut outcome = None;
     let mut reported = false;
-    let mut drawn = Instant::now() - Duration::from_secs(1);
-    input.record(|chunk| {
+    let recorded = input.record(mon, |chunk, mon| {
         outcome = dec.push(chunk);
         let p = dec.progress();
         if let (false, Some(lock)) = (reported, &p.lock) {
             reported = true;
-            if tty {
-                eprint!("\r\x1b[K");
-            }
-            for line in lock_report(lock, o.get.verbose) {
-                eprintln!("{line}");
-            }
+            report_lock(lock, mon);
         }
-        if tty && outcome.is_none() && drawn.elapsed() >= Duration::from_millis(200) {
-            drawn = Instant::now();
-            eprint!("\r{}\x1b[K", status_line(&p));
+        if outcome.is_none() {
+            mon.event(Event::Tape(p));
         }
         outcome.is_none()
-    })?;
-    if tty {
-        eprint!("\r\x1b[K");
-    }
+    });
+    mon.event(Event::TapeEnd);
+    recorded?;
     let f = match outcome {
         Some(Outcome::Done(f)) => f,
         Some(Outcome::Failed(m)) => bail!("{m}"),
         None => bail!("recording stopped before a file was received"),
     };
-    narrate(
-        o.get.verbose,
-        format!(
+    mon.note(format!(
             "Received {} ({:.1} s of tape)",
             describe(&f),
             f.end_time - f.start_time
@@ -786,7 +758,7 @@ pub fn run_get_audio(o: &AudioGetOptions) -> Result<String> {
                 &out,
                 t,
                 o.get.dry_run,
-                o.get.verbose,
+                mon,
             )
         }
         None => write_tape_files(
@@ -794,71 +766,39 @@ pub fn run_get_audio(o: &AudioGetOptions) -> Result<String> {
             "the tape",
             &crate::paths::Dest::of(o.output.as_deref())?,
             &o.get,
+            mon,
         ),
     }
 }
 
-/// What the leader says about the connection: warnings always, the levels with `-v`.
+/// What the leader says about the connection: the levels as a note, problems as warnings.
 #[cfg(feature = "audio")]
-fn lock_report(l: &wav::live::Lock, verbose: bool) -> Vec<String> {
-    let mut out = Vec::new();
-    if verbose {
-        let snr = l
-            .snr_db
-            .map(|s| format!(", {s:.0} dB above the noise"))
-            .unwrap_or_default();
-        out.push(format!(
-            "Tape found at {:.1} s: level {:.0} dBFS{snr}, speed {:+.1} %",
-            l.time,
-            l.level_dbfs,
-            (l.speed - 1.0) * 100.0
-        ));
-    }
+fn report_lock(l: &wav::live::Lock, mon: &mut dyn Monitor) {
+    let snr = l
+        .snr_db
+        .map(|s| format!(", {s:.0} dB above the noise"))
+        .unwrap_or_default();
+    mon.note(format!(
+        "Tape found at {:.1} s: level {:.0} dBFS{snr}, speed {:+.1} %",
+        l.time,
+        l.level_dbfs,
+        (l.speed - 1.0) * 100.0
+    ));
     if l.clipping {
-        out.push(
-            "WARNING: the tape signal clips (reaches full scale): turn the input volume down"
-                .into(),
-        );
+        mon.warn("the tape signal clips (reaches full scale): turn the input volume down");
     }
     if l.level_dbfs < -60.0 {
-        out.push(format!(
-            "WARNING: the tape signal is very quiet ({:.0} dBFS): set the input volume to maximum \
+        mon.warn(format!(
+            "the tape signal is very quiet ({:.0} dBFS): set the input volume to maximum \
              (Audio MIDI Setup on macOS), and check that the MIC plug is in the input",
             l.level_dbfs
         ));
     } else if let Some(s) = l.snr_db.filter(|&s| s < 25.0) {
-        out.push(format!(
-            "WARNING: the tape signal is only {s:.0} dB above the noise: check the cable, \
+        mon.warn(format!(
+            "the tape signal is only {s:.0} dB above the noise: check the cable, \
              and set the input volume higher"
         ));
     }
-    out
-}
-
-#[cfg(feature = "audio")]
-fn status_line(p: &wav::live::Progress) -> String {
-    let level = if p.level_dbfs.is_finite() {
-        format!("{:.0} dBFS", p.level_dbfs)
-    } else {
-        "silence".into()
-    };
-    if p.lock.is_none() && p.seconds == 0.0 {
-        return format!("Listening … (input level {level})");
-    }
-    let what = match (&p.name, p.kind) {
-        (Some(n), Some(k)) => format!("{} \"{n}\"", k.describe()),
-        (Some(n), None) => format!("\"{n}\""),
-        (None, Some(k)) => k.describe().to_string(),
-        (None, None) => "tape".into(),
-    };
-    let bytes = p
-        .bytes
-        .map(|n| format!("{} bytes, ", crate::numfmt::thousands(n as u64)))
-        .unwrap_or_default();
-    format!(
-        "Receiving {what} … {bytes}{:.1} s (level {level})",
-        p.seconds
-    )
 }
 
 /// A tape name as a file name: characters a file system can't take become `_`.

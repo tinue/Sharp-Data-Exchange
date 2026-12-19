@@ -1,9 +1,10 @@
 //! `put`'s paced/unpaced transmit logic.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
+use crate::monitor::{Event, Monitor};
 use crate::pocket_device::PocketDevice;
 use crate::serial::{cts_stall_error, Transport, STALL_TIMEOUT};
 
@@ -24,39 +25,101 @@ pub fn send_data<T: Transport>(
     header_len: usize,
     data: &[u8],
     no_flow_control: bool,
+    mon: &mut dyn Monitor,
 ) -> Result<()> {
     if device.is_paced_send(no_flow_control) {
         let header = &data[..header_len.min(data.len())];
         let payload = &data[header_len.min(data.len())..];
 
-        transport.write_all(header)?;
-        transport.sleep(HEADER_PAUSE);
+        let mut out = Writer::new(transport, data.len(), mon);
 
-        write_byte_by_byte(transport, payload)?;
+        out.write_all(header)?;
+        out.transport.sleep(HEADER_PAUSE);
+        for &b in payload {
+            out.write_all(&[b])?;
+            out.transport.sleep(BYTE_DELAY);
+        }
 
-        transport.drain(DRAIN_TIMEOUT);
+        out.drain(DRAIN_TIMEOUT)?;
         transport.sleep(TAIL_PAUSE);
     } else {
-        transport.write_all(data)?;
-        drain_or_stall(transport)?;
+        let mut out = Writer::new(transport, data.len(), mon);
+        out.write_all(data)?;
+        out.drain_or_stall()?;
     }
     Ok(())
 }
 
-/// RTS/CTS send: wait for the queue to empty, and fail if CTS held it up for good.
-fn drain_or_stall<T: Transport>(transport: &mut T) -> Result<()> {
-    match transport.drain(STALL_TIMEOUT) {
-        0 => Ok(()),
-        unsent => Err(cts_stall_error(unsent)),
-    }
+/// Writes to a transport, reporting how far it is and ending when cancelled.
+struct Writer<'a, T: Transport> {
+    transport: &'a mut T,
+    mon: &'a mut dyn Monitor,
+    done: usize,
+    total: usize,
+    reported: Option<Instant>,
 }
 
-fn write_byte_by_byte<T: Transport>(transport: &mut T, bytes: &[u8]) -> Result<()> {
-    for &b in bytes {
-        transport.write_all(&[b])?;
-        transport.sleep(BYTE_DELAY);
+impl<'a, T: Transport> Writer<'a, T> {
+    fn new(transport: &'a mut T, total: usize, mon: &'a mut dyn Monitor) -> Self {
+        Writer {
+            transport,
+            mon,
+            done: 0,
+            total,
+            reported: None,
+        }
     }
-    Ok(())
+
+    /// All of `bytes`, at the transport's speed. Under RTS/CTS it takes none while its
+    /// buffer is full and CTS is off; fail once that lasts for the stall timeout.
+    fn write_all(&mut self, mut bytes: &[u8]) -> Result<()> {
+        let mut last_progress = Instant::now();
+        while !bytes.is_empty() {
+            self.check_cancelled()?;
+            let n = self.transport.write(bytes)?;
+            if n > 0 {
+                bytes = &bytes[n..];
+                last_progress = Instant::now();
+                self.advance(n);
+            } else if self.transport.stall_timeout().is_some_and(|t| last_progress.elapsed() >= t) {
+                return Err(cts_stall_error(bytes.len() + self.transport.queued()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Report the progress, at most ten times a second and at the end.
+    fn advance(&mut self, n: usize) {
+        self.done += n;
+        let due = self.reported.is_none_or(|t| t.elapsed() >= Duration::from_millis(100));
+        if due || self.done >= self.total {
+            self.reported = Some(Instant::now());
+            self.mon.event(Event::Sent {
+                done: self.done,
+                total: self.total,
+            });
+        }
+    }
+
+    /// Wait for the queue to empty; returns what is left in it.
+    fn drain(&mut self, timeout: Duration) -> Result<usize> {
+        let mon = &*self.mon;
+        let left = self.transport.drain(timeout, &|| mon.cancelled());
+        self.check_cancelled()?;
+        Ok(left)
+    }
+
+    /// RTS/CTS send: wait for the queue to empty, and fail if CTS held it up for good.
+    fn drain_or_stall(&mut self) -> Result<()> {
+        match self.drain(STALL_TIMEOUT)? {
+            0 => Ok(()),
+            unsent => Err(cts_stall_error(unsent)),
+        }
+    }
+
+    fn check_cancelled(&mut self) -> Result<()> {
+        self.mon.check_cancelled().inspect_err(|_| self.transport.discard())
+    }
 }
 
 /// Send an ASCII BASIC listing as discrete lines (only reached when `--format ascii`
@@ -69,17 +132,26 @@ pub fn send_ascii_lines<T: Transport>(
     device: PocketDevice,
     lines: &[String],
     no_flow_control: bool,
+    mon: &mut dyn Monitor,
 ) -> Result<()> {
     let paced = device.is_paced_send(no_flow_control);
-    for line in lines {
-        let mut bytes = sharpdx::cp437::encode_lossy(line);
-        bytes.push(0x0D);
-        if device.is_pc1600_family() {
-            bytes.push(0x0A);
-        }
-        transport.write_all(&bytes)?;
+    let lines: Vec<Vec<u8>> = lines
+        .iter()
+        .map(|line| {
+            let mut bytes = sharpdx::cp437::encode_lossy(line);
+            bytes.push(0x0D);
+            if device.is_pc1600_family() {
+                bytes.push(0x0A);
+            }
+            bytes
+        })
+        .collect();
+    let total = lines.iter().map(Vec::len).sum::<usize>() + 1;
+    let mut out = Writer::new(transport, total, mon);
+    for line in &lines {
+        out.write_all(line)?;
         if paced {
-            transport.sleep(TAIL_PAUSE);
+            out.transport.sleep(TAIL_PAUSE);
         }
     }
     let eof: u8 = if device.is_pc1500_family() {
@@ -87,11 +159,11 @@ pub fn send_ascii_lines<T: Transport>(
     } else {
         0x1A
     };
-    transport.write_all(&[eof])?;
+    out.write_all(&[eof])?;
     if paced {
-        transport.drain(DRAIN_TIMEOUT);
+        out.drain(DRAIN_TIMEOUT)?;
     } else {
-        drain_or_stall(transport)?;
+        out.drain_or_stall()?;
     }
     transport.sleep(TAIL_PAUSE);
     Ok(())
@@ -100,13 +172,14 @@ pub fn send_ascii_lines<T: Transport>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monitor::{Cancelled, Silent};
     use crate::serial::FakeSerial;
 
     #[test]
     fn plain_pc1500_send_paces_header_then_payload() {
         let mut t = FakeSerial::new();
         let data = [0xAAu8, 0xBB, 0x01, 0x02, 0x03];
-        send_data(&mut t, PocketDevice::Pc1500, 2, &data, false).unwrap();
+        send_data(&mut t, PocketDevice::Pc1500, 2, &data, false, &mut Silent).unwrap();
         assert_eq!(t.written, data);
         // header write, then 1 sleep per payload byte + header pause + tail pause.
         assert_eq!(t.sleeps[0], HEADER_PAUSE);
@@ -119,7 +192,7 @@ mod tests {
     fn real_pc1600_no_flowcontrol_send_is_paced() {
         let mut t = FakeSerial::new();
         let data = [1u8, 2];
-        send_data(&mut t, PocketDevice::Pc1600, 0, &data, true).unwrap();
+        send_data(&mut t, PocketDevice::Pc1600, 0, &data, true, &mut Silent).unwrap();
         assert_eq!(t.written, data);
         assert_eq!(
             t.sleeps,
@@ -131,7 +204,7 @@ mod tests {
     fn real_pc1600_default_send_is_unpaced_no_sleeps() {
         let mut t = FakeSerial::new();
         let data = [1u8, 2, 3, 4];
-        send_data(&mut t, PocketDevice::Pc1600, 0, &data, false).unwrap();
+        send_data(&mut t, PocketDevice::Pc1600, 0, &data, false, &mut Silent).unwrap();
         assert_eq!(t.written, data);
         assert!(t.sleeps.is_empty());
         assert_eq!(t.drains, 1);
@@ -141,19 +214,19 @@ mod tests {
     fn real_pc1600_send_fails_when_cts_never_comes_on() {
         let mut t = FakeSerial::new();
         t.pending_after_drain = 3;
-        let err = send_data(&mut t, PocketDevice::Pc1600, 0, &[1u8, 2, 3], false).unwrap_err();
+        let err = send_data(&mut t, PocketDevice::Pc1600, 0, &[1u8, 2, 3], false, &mut Silent).unwrap_err();
         assert!(err.to_string().starts_with("3 bytes not sent"), "{err}");
         assert!(err.to_string().contains("--no-flowcontrol"), "{err}");
 
         let mut t = FakeSerial::new();
         t.pending_after_drain = 2;
         let lines = vec!["10 END".to_string()];
-        assert!(send_ascii_lines(&mut t, PocketDevice::Pc1600, &lines, false).is_err());
+        assert!(send_ascii_lines(&mut t, PocketDevice::Pc1600, &lines, false, &mut Silent).is_err());
 
         // A paced send never checks: nothing throttles it, so leftovers just drain late.
         let mut t = FakeSerial::new();
         t.pending_after_drain = 2;
-        send_data(&mut t, PocketDevice::Pc1600, 0, &[1u8, 2], true).unwrap();
+        send_data(&mut t, PocketDevice::Pc1600, 0, &[1u8, 2], true, &mut Silent).unwrap();
     }
 
     #[test]
@@ -161,7 +234,7 @@ mod tests {
         let mut t = FakeSerial::new();
         // header_len=0 for simplicity; the payload holds the bytes of a segment marker (FF 00 00).
         let payload = [0x01u8, 0x02, 0xFF, 0x00, 0x00, 0x03];
-        send_data(&mut t, PocketDevice::Pc1600Emul, 0, &payload, false).unwrap();
+        send_data(&mut t, PocketDevice::Pc1600Emul, 0, &payload, false, &mut Silent).unwrap();
         assert_eq!(t.written, payload);
         // header pause, then one BYTE_DELAY sleep per payload byte, no extra pauses.
         assert_eq!(
@@ -183,15 +256,64 @@ mod tests {
     fn ascii_lines_pace_and_terminate_per_family() {
         let mut t = FakeSerial::new();
         let lines = vec!["10 PRINT".to_string(), "20 END".to_string()];
-        send_ascii_lines(&mut t, PocketDevice::Pc1500, &lines, false).unwrap();
+        send_ascii_lines(&mut t, PocketDevice::Pc1500, &lines, false, &mut Silent).unwrap();
         assert_eq!(t.written, b"10 PRINT\r20 END\r\r");
         assert_eq!(t.sleeps, vec![TAIL_PAUSE, TAIL_PAUSE, TAIL_PAUSE]);
 
         let mut t = FakeSerial::new();
-        send_ascii_lines(&mut t, PocketDevice::Pc1600, &lines, false).unwrap();
+        send_ascii_lines(&mut t, PocketDevice::Pc1600, &lines, false, &mut Silent).unwrap();
         assert_eq!(t.written, b"10 PRINT\r\n20 END\r\n\x1A");
         // real PC-1600 is not paced: no per-line sleeps, but the trailing tail pause
         // after the EOF marker still applies (drain/tail-pause happen unconditionally).
         assert_eq!(t.sleeps, vec![TAIL_PAUSE]);
+    }
+
+    /// Cancelled from the `after`th question on; keeps the progress reported.
+    struct CancelAfter {
+        after: usize,
+        asked: std::cell::Cell<usize>,
+        sent: Vec<(usize, usize)>,
+    }
+
+    impl Monitor for CancelAfter {
+        fn event(&mut self, e: Event) {
+            if let Event::Sent { done, total } = e {
+                self.sent.push((done, total));
+            }
+        }
+        fn cancelled(&self) -> bool {
+            self.asked.set(self.asked.get() + 1);
+            self.asked.get() > self.after
+        }
+    }
+
+    /// A send that hangs (CTS never on, the emulator not reading) ends when cancelled, and
+    /// what the port still holds is dropped.
+    #[test]
+    fn a_hanging_send_can_be_cancelled() {
+        for device in [PocketDevice::Pc1600, PocketDevice::Pc1600Emul] {
+            let mut t = FakeSerial::new();
+            t.blocked = true;
+            let mut mon = CancelAfter { after: 3, asked: Default::default(), sent: vec![] };
+            let e = send_data(&mut t, device, 0, &[1, 2, 3], false, &mut mon).unwrap_err();
+            assert!(e.downcast_ref::<Cancelled>().is_some(), "{e}");
+            assert_eq!((t.written.len(), t.discards), (0, 1));
+        }
+        // Everything written, but still queued in the port.
+        let mut t = FakeSerial::new();
+        t.pending_after_drain = 3;
+        let mut mon = CancelAfter { after: 1, asked: Default::default(), sent: vec![] };
+        let e = send_data(&mut t, PocketDevice::Pc1600, 0, &[1, 2, 3], false, &mut mon).unwrap_err();
+        assert!(e.downcast_ref::<Cancelled>().is_some(), "{e}");
+        assert_eq!(t.discards, 1);
+    }
+
+    #[test]
+    fn a_send_reports_its_progress() {
+        let mut t = FakeSerial::new();
+        let mut mon = CancelAfter { after: usize::MAX, asked: Default::default(), sent: vec![] };
+        send_data(&mut t, PocketDevice::Pc1500, 2, &[0; 6], false, &mut mon).unwrap();
+        assert_eq!(mon.sent.first(), Some(&(2, 6)));
+        assert_eq!(mon.sent.last(), Some(&(6, 6)));
     }
 }

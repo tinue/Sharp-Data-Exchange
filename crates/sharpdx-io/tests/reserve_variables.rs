@@ -21,7 +21,6 @@ fn put_opts(input_file: &str) -> PutOptions {
         raw: false,
         dry_run: false,
         no_flow_control: false,
-        verbose: false,
         input_file: input_file.to_string(),
         content: None,
     }

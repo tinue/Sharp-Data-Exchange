@@ -1,12 +1,14 @@
 //! CLI-only: play samples through the default audio output (`put -f wav`).
 
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
+
+use crate::monitor::{Event, Monitor};
 
 /// The names of the audio outputs (`inputs`: inputs) connected now, the system default
 /// marked `true`.
@@ -89,20 +91,20 @@ impl Output {
         self.config.sample_rate()
     }
 
-    /// Play mono `samples` (at [`Self::sample_rate`]) to the end, calling `progress`
-    /// with the fraction played about ten times a second. Returns the output latency
+    /// Play mono `samples` (at [`Self::sample_rate`]) to the end or until cancelled,
+    /// reporting [`Event::Playing`] about twenty times a second. Returns the output latency
     /// (how long a sample sits in the device's buffers before it is heard).
-    pub fn play(&self, samples: Vec<f32>, progress: impl FnMut(f64)) -> Result<Duration> {
+    pub fn play(&self, samples: Vec<f32>, mon: &mut dyn Monitor) -> Result<Duration> {
         let config: StreamConfig = self.config.into();
         match self.config.sample_format() {
-            SampleFormat::I8 => self.run::<i8>(config, samples, progress),
-            SampleFormat::I16 => self.run::<i16>(config, samples, progress),
-            SampleFormat::I32 => self.run::<i32>(config, samples, progress),
-            SampleFormat::U8 => self.run::<u8>(config, samples, progress),
-            SampleFormat::U16 => self.run::<u16>(config, samples, progress),
-            SampleFormat::U32 => self.run::<u32>(config, samples, progress),
-            SampleFormat::F32 => self.run::<f32>(config, samples, progress),
-            SampleFormat::F64 => self.run::<f64>(config, samples, progress),
+            SampleFormat::I8 => self.run::<i8>(config, samples, mon),
+            SampleFormat::I16 => self.run::<i16>(config, samples, mon),
+            SampleFormat::I32 => self.run::<i32>(config, samples, mon),
+            SampleFormat::U8 => self.run::<u8>(config, samples, mon),
+            SampleFormat::U16 => self.run::<u16>(config, samples, mon),
+            SampleFormat::U32 => self.run::<u32>(config, samples, mon),
+            SampleFormat::F32 => self.run::<f32>(config, samples, mon),
+            SampleFormat::F64 => self.run::<f64>(config, samples, mon),
             f => bail!("unsupported audio output sample format {f}"),
         }
     }
@@ -111,7 +113,7 @@ impl Output {
         &self,
         config: StreamConfig,
         samples: Vec<f32>,
-        mut progress: impl FnMut(f64),
+        mon: &mut dyn Monitor,
     ) -> Result<Duration>
     where
         T: SizedSample + FromSample<f32>,
@@ -123,7 +125,10 @@ impl Output {
         // The largest output latency seen, µs: a sample handed over in a callback is
         // heard this much later. With a server such as PulseAudio this can be seconds.
         let latency = Arc::new(AtomicU64::new(0));
-        let failed = Arc::new(AtomicBool::new(false));
+        let seconds = total as f64 / rate;
+        let progress = |mon: &mut dyn Monitor, done| mon.event(Event::Playing { done, seconds });
+        // The messages of the device's thread.
+        let failed = Arc::new(Mutex::new(Vec::<String>::new()));
         let (p, l, f) = (pos.clone(), latency.clone(), failed.clone());
         let stream = self.device.build_output_stream(
             config,
@@ -140,8 +145,7 @@ impl Output {
                 p.store(i, Ordering::Relaxed);
             },
             move |e| {
-                eprintln!("audio output error: {e}");
-                f.store(true, Ordering::Relaxed);
+                f.lock().unwrap().push(format!("audio output error: {e}"));
             },
             None,
         )?;
@@ -154,17 +158,20 @@ impl Output {
         let mut handed_over: Option<std::time::Instant> = None;
         loop {
             std::thread::sleep(Duration::from_millis(50));
-            if failed.load(Ordering::Relaxed) {
+            mon.check_cancelled()?;
+            let errors = std::mem::take(&mut *failed.lock().unwrap());
+            if !errors.is_empty() {
+                errors.into_iter().for_each(|e| mon.status(e));
                 bail!("audio output failed during playback");
             }
             let i = pos.load(Ordering::Relaxed);
             let lat = Duration::from_micros(latency.load(Ordering::Relaxed));
             let heard = (i as f64 - lat.as_secs_f64() * rate).max(0.0);
-            progress((heard / total.max(1) as f64).min(1.0));
+            progress(mon, (heard / total.max(1) as f64).min(1.0));
             if i >= total {
                 let t = *handed_over.get_or_insert_with(std::time::Instant::now);
                 if t.elapsed() >= lat + margin {
-                    progress(1.0);
+                    progress(mon, 1.0);
                     return Ok(lat);
                 }
             }

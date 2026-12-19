@@ -13,7 +13,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::location::{self, DiskAddr, Drive};
 use crate::paths::Dest;
-use crate::verbosity::narrate;
+use crate::monitor::Monitor;
 use sharpdx::config::Config;
 use sharpdx::detokenize::LineEnding;
 use sharpdx::diskfs::{DirEntry, DiskError, DosTimestamp, FileName, Pattern, Volume};
@@ -231,7 +231,7 @@ pub fn read_files(
     addr: &DiskAddr,
     typed: Option<Device>,
     config: &Config,
-    verbose: bool,
+    mon: &mut dyn Monitor,
 ) -> Result<Vec<DiskFile>> {
     let name = addr.require_name(arg, "file name or a pattern")?;
     match &addr.drive {
@@ -241,7 +241,7 @@ pub fn read_files(
             let vol = Volume::open_floppy_side(img.side(side))?;
             let mut files = Vec::new();
             for e in vol.matching(name)? {
-                narrate(verbose, format!("{}: {} bytes on disk", e.name, e.size));
+                mon.note(format!("{}: {} bytes on disk", e.name, e.size));
                 files.push(DiskFile {
                     bytes: vol.read(&e)?,
                     name: e.name,
@@ -255,9 +255,7 @@ pub fn read_files(
             for e in host_matching(&dir, name)? {
                 let bytes = std::fs::read(&e.path)
                     .with_context(|| format!("cannot read {}", e.path.display()))?;
-                narrate(
-                    verbose,
-                    format!("{}: {} bytes on the host drive", e.name, bytes.len()),
+                mon.note(format!("{}: {} bytes on the host drive", e.name, bytes.len()),
                 );
                 files.push(DiskFile {
                     name: e.name,
@@ -278,7 +276,6 @@ pub struct DiskGetOptions {
     pub tape: Option<crate::wav_cmd::TapeOptions>,
     pub raw: bool,
     pub eol: LineEnding,
-    pub verbose: bool,
 }
 
 /// The computer a disk file is for, when its bytes say so.
@@ -290,7 +287,12 @@ fn disk_file_device(stored: &[u8]) -> Option<Device> {
 
 /// One file taken off a drive, written to `dest` as a listing, text or machine code of
 /// your computer (or unchanged).
-pub fn write_off(file: &DiskFile, dest: &Dest, o: &DiskGetOptions) -> Result<String> {
+pub fn write_off(
+    file: &DiskFile,
+    dest: &Dest,
+    o: &DiskGetOptions,
+    mon: &mut dyn Monitor,
+) -> Result<String> {
     let name = &file.name;
     let stored = &file.bytes[..];
     let stored_device = disk_file_device(stored);
@@ -300,7 +302,7 @@ pub fn write_off(file: &DiskFile, dest: &Dest, o: &DiskGetOptions) -> Result<Str
         let files = crate::wav_cmd::tape_files_from(stored, &name.stem(), device, None, None, tape)
             .with_context(|| name.to_string())?;
         let path = dest.path(&format!("{}.wav", name.stem()), "wav");
-        return crate::wav_cmd::write_tape(&files, &path, tape, false, o.verbose);
+        return crate::wav_cmd::write_tape(&files, &path, tape, false, mon);
     }
     let (bytes, host_name, what) = if o.raw {
         (stored.to_vec(), name.to_string(), "unchanged".to_string())
@@ -314,7 +316,7 @@ pub fn write_off(file: &DiskFile, dest: &Dest, o: &DiskGetOptions) -> Result<Str
         };
         let x = transfer::extract(stored, &spec).with_context(|| name.to_string())?;
         for note in &x.notes {
-            eprintln!("WARNING: {name}: {note}");
+            mon.warn(format!("{name}: {note}"));
         }
         let host = host_name_for(name, &x);
         (x.bytes, host, x.content.describe().to_string())
@@ -391,7 +393,6 @@ pub struct DiskPutOptions {
     pub run_address: Option<u32>,
     pub raw: bool,
     pub force: bool,
-    pub verbose: bool,
 }
 
 /// `sde convert <input>... <image>:<side>:[NAME]` or `… host:[<folder>:][NAME]`.
@@ -401,6 +402,7 @@ pub fn run_store(
     addr: &DiskAddr,
     o: &DiskPutOptions,
     config: &Config,
+    mon: &mut dyn Monitor,
 ) -> Result<String> {
     if addr.name.is_some() && inputs.len() > 1 {
         bail!("{arg}: a file name on the drive can only be given for a single input file");
@@ -413,11 +415,11 @@ pub fn run_store(
     match &addr.drive {
         Drive::Floppy { image, .. } => {
             let side = addr.require_side(arg)?;
-            let puts = prepare_disk_puts(inputs, arg, addr, o, config)?;
+            let puts = prepare_disk_puts(inputs, arg, addr, o, config, mon)?;
             store_floppy(&puts, image, side, o.force)
         }
         Drive::Host(folder) => {
-            let puts = prepare_disk_puts(inputs, arg, addr, o, config)?;
+            let puts = prepare_disk_puts(inputs, arg, addr, o, config, mon)?;
             // Every folder first, so that a missing one writes nothing.
             let dirs = puts
                 .iter()
@@ -524,6 +526,7 @@ fn prepare_disk_puts(
     addr: &DiskAddr,
     o: &DiskPutOptions,
     config: &Config,
+    mon: &mut dyn Monitor,
 ) -> Result<Vec<DiskPut>> {
     if let Some(d) = o.device {
         location::require_drive(d)?;
@@ -555,7 +558,7 @@ fn prepare_disk_puts(
                     },
                 }
             }
-            StoreInput::Host(input) => convert_for_disk(&input, name, name_hint, o, config, &target)?,
+            StoreInput::Host(input) => convert_for_disk(&input, name, name_hint, o, config, &target, mon)?,
         };
         if puts.iter().any(|p| p.name == put.name) {
             bail!("{}: {} is the target of more than one input file", put.input, put.name);
@@ -572,8 +575,9 @@ fn convert_for_disk(
     o: &DiskPutOptions,
     config: &Config,
     target: &str,
+    mon: &mut dyn Monitor,
 ) -> Result<DiskPut> {
-    let (raw, tape_name) = crate::wav_cmd::Source::read(input, o.verbose)?.into_image(o.verbose)?;
+    let (raw, tape_name) = crate::wav_cmd::Source::read(input, mon)?.into_image(mon)?;
     let from_tape = tape_name.is_some();
     let input = tape_name.unwrap_or_else(|| input.to_string());
     let h = header::find(&raw);
@@ -589,9 +593,9 @@ fn convert_for_disk(
                     e.context(input.clone())
                 }
             })?;
-        eprintln!("{input}: {} → {} → {target}", kind.describe(), d.describe());
+        mon.status(format!("{input}: {} → {} → {target}", kind.describe(), d.describe()));
         for line in &d.detail {
-            narrate(o.verbose, format!("  {line}"));
+            mon.note(format!("  {line}"));
         }
         Some(d.device)
     };
@@ -619,9 +623,7 @@ fn convert_for_disk(
         _ => false,
     };
     if tokenized_basic {
-        narrate(
-            o.verbose,
-            format!("{name} holds tokenized BASIC; BASIC is .BAS in both forms"),
+        mon.note(format!("{name} holds tokenized BASIC; BASIC is .BAS in both forms"),
         );
     }
     Ok(DiskPut {
@@ -666,7 +668,7 @@ pub fn run_del(
     targets: &[String],
     force: bool,
     dry_run: bool,
-    verbose: bool,
+    mon: &mut dyn Monitor,
     typed: Option<Device>,
     config: &Config,
 ) -> Result<String> {
@@ -699,7 +701,7 @@ pub fn run_del(
                         std::fs::remove_file(&e.path)
                             .with_context(|| format!("cannot delete {}", e.path.display()))?;
                     }
-                    narrate(verbose, format!("{}: freed {} bytes", e.name, e.meta.len()));
+                    mon.note(format!("{}: freed {} bytes", e.name, e.meta.len()));
                     msgs.push(format!("{verb} {} from {}", e.name, dir.display()));
                 }
             }
@@ -717,7 +719,7 @@ pub fn run_del(
             };
             for e in &entries {
                 vol.delete(e, force)?;
-                narrate(verbose, format!("{}: freed {} bytes", e.name, e.size));
+                mon.note(format!("{}: freed {} bytes", e.name, e.size));
                 msgs.push(format!(
                     "{verb} {} from {} side {side}",
                     e.name,
@@ -739,6 +741,7 @@ pub fn run_del(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monitor::Silent;
 
     #[test]
     fn host_names() {
@@ -800,12 +803,11 @@ mod tests {
             run_address: None,
             raw: false,
             force,
-            verbose: false,
         };
         let config = Config::from_text("");
 
         // A new file is tokenized, upper-case.
-        run_store(input(), &arg, &addr, &o(None, false), &config).unwrap();
+        run_store(input(), &arg, &addr, &o(None, false), &config, &mut Silent).unwrap();
         let stored = std::fs::read(s3.join("PROG.BAS")).unwrap();
         assert!(matches!(
             transfer::classify_disk_file(&stored),
@@ -814,12 +816,12 @@ mod tests {
 
         // An existing file (any case) needs --force and keeps its host spelling.
         std::fs::rename(s3.join("PROG.BAS"), s3.join("prog.bas")).unwrap();
-        let e = run_store(input(), &arg, &addr, &o(None, false), &config).unwrap_err();
+        let e = run_store(input(), &arg, &addr, &o(None, false), &config, &mut Silent).unwrap_err();
         assert!(
             matches!(e.downcast_ref::<DiskError>(), Some(DiskError::Exists(_))),
             "{e:#}"
         );
-        run_store(input(), &arg, &addr, &o(Some(Format::Ascii), true), &config).unwrap();
+        run_store(input(), &arg, &addr, &o(Some(Format::Ascii), true), &config, &mut Silent).unwrap();
         let names: Vec<_> = std::fs::read_dir(&s3)
             .unwrap()
             .map(|e| e.unwrap().file_name())
@@ -834,7 +836,7 @@ mod tests {
         // dir and del see it under its 8.3 name.
         let listing = run_dir(&arg, None, &config).unwrap();
         assert!(listing.contains("PROG.BAS") && listing.contains("1 file"), "{listing}");
-        run_del(&[format!("{arg}*.BAS")], false, false, false, None, &config).unwrap();
+        run_del(&[format!("{arg}*.BAS")], false, false, &mut Silent, None, &config).unwrap();
         assert_eq!(std::fs::read_dir(&s3).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(&d);
     }

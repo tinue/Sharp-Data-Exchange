@@ -5,12 +5,13 @@
 //! assembler, and `--name` the header; listings, debug info and every other option stay with
 //! the `cuasm` program.
 //!
-//! The diagnostics are printed to stderr as cuasm prints them. On an error nothing is
+//! The diagnostics are reported as cuasm prints them ([`Event::Diagnostics`]). On an error nothing is
 //! written or sent.
 
 use std::path::Path;
 
 use anyhow::{anyhow, bail, Context, Result};
+use crate::monitor::{Event, Monitor};
 use cuasm::{Diagnostic, FileOptions, FilesError, Options, Resolver, SourceText};
 use sharpdx::filename;
 
@@ -90,15 +91,23 @@ pub struct StartInfo {
 }
 
 /// Assemble `source` into its loadable files, one per output, and what it says about
-/// starting the program. Diagnostics go to stderr in cuasm's form, those about a header
+/// starting the program. Diagnostics are reported in cuasm's form, those about a header
 /// pointing at the output's `.org`. `nothing` ends the error message (`nothing written`,
 /// `nothing sent`).
-pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Loadable>, StartInfo)> {
+pub fn assemble(
+    source: &str,
+    o: &AsmOptions,
+    nothing: &str,
+    mon: &mut dyn Monitor,
+) -> Result<(Vec<Loadable>, StartInfo)> {
     let mut resolver = FsResolver {
         include_dirs: o.include_dirs.clone(),
     };
     let asm = cuasm::assemble(source, &mut resolver, &Options::default());
-    eprint!("{}", asm.render_diagnostics());
+    let diagnostics = asm.render_diagnostics();
+    if !diagnostics.is_empty() {
+        mon.event(Event::Diagnostics(diagnostics));
+    }
     if !asm.ok() {
         bail!("{source}: {}; {nothing}", errors(asm.error_count()));
     }
@@ -134,15 +143,14 @@ pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Load
         let l = match program.loadable(i, &name) {
             Ok(l) => l,
             Err(e) => {
-                eprint!("{}", Diagnostic::error(out.origin, e).render(&asm.sources));
+                let d = Diagnostic::error(out.origin, e).render(&asm.sources);
+                mon.event(Event::Diagnostics(d));
                 bail!("{source}: {}; {nothing}", errors(1));
             }
         };
         if let Some(w) = &l.name_warning {
-            eprint!(
-                "{}",
-                Diagnostic::warning(out.origin, w.clone()).render(&asm.sources)
-            );
+            let d = Diagnostic::warning(out.origin, w.clone()).render(&asm.sources);
+            mon.event(Event::Diagnostics(d));
         }
         files.push(Loadable {
             path: sharpdx::loadable::with_extension(&file.path, l.extension),
@@ -163,9 +171,14 @@ pub fn assemble(source: &str, o: &AsmOptions, nothing: &str) -> Result<(Vec<Load
 
 /// `sde convert X.asm [OUT]`: write the loadable files into a folder (the current one by
 /// default), or the only one to a file. Returns the line to report.
-pub fn run_convert(source: &str, dest: &crate::paths::Dest, o: &AsmOptions) -> Result<String> {
+pub fn run_convert(
+    source: &str,
+    dest: &crate::paths::Dest,
+    o: &AsmOptions,
+    mon: &mut dyn Monitor,
+) -> Result<String> {
     use crate::paths::Dest;
-    let (files, start) = assemble(source, o, "nothing written")?;
+    let (files, start) = assemble(source, o, "nothing written", mon)?;
     let files: Vec<Loadable> = files
         .into_iter()
         .map(|f| ce140f_file(f, start.entry, start.series))
@@ -229,8 +242,8 @@ fn ce140f_file(
 /// from memory, under its path beside the source; nothing is written. Returns it and what
 /// the source says about starting it (`.usage`, `.entry`). A source
 /// with several outputs is refused: `put` sends one file.
-pub fn stand_in(source: &str, o: &AsmOptions) -> Result<(Loadable, StartInfo)> {
-    let (mut files, start) = assemble(source, o, "nothing sent")?;
+pub fn stand_in(source: &str, o: &AsmOptions, mon: &mut dyn Monitor) -> Result<(Loadable, StartInfo)> {
+    let (mut files, start) = assemble(source, o, "nothing sent", mon)?;
     if files.len() != 1 {
         let names: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
         bail!(
@@ -240,18 +253,19 @@ pub fn stand_in(source: &str, o: &AsmOptions) -> Result<(Loadable, StartInfo)> {
         );
     }
     let f = files.remove(0);
-    eprintln!(
+    mon.status(format!(
         "{source}: assembled by cuasm {} → {} ({} bytes, not written)",
         cuasm::VERSION,
         f.path,
         f.bytes.len()
-    );
+    ));
     Ok((f, start))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monitor::Silent;
 
     fn dir(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("sde-asm-{name}-{}", std::process::id()));
@@ -281,7 +295,7 @@ mod tests {
         std::fs::write(d.join("prog.asm"), PC1403).unwrap();
         let src = s(&d.join("prog.asm"));
         // Without -I the include is not found: an error, nothing written.
-        let e = run_convert(&src, &crate::paths::Dest::Dir(d.clone()), &AsmOptions::default()).unwrap_err();
+        let e = run_convert(&src, &crate::paths::Dest::Dir(d.clone()), &AsmOptions::default(), &mut Silent).unwrap_err();
         assert!(e.to_string().ends_with("errors; nothing written"), "{e}");
         assert!(!d.join("prog.ce140f.bin").exists());
 
@@ -289,7 +303,7 @@ mod tests {
             include_dirs: vec![s(&d.join("inc"))],
             name: Some("demo".into()),
         };
-        let msg = run_convert(&src, &crate::paths::Dest::Dir(d.clone()), &o).unwrap();
+        let msg = run_convert(&src, &crate::paths::Dest::Dir(d.clone()), &o, &mut Silent).unwrap();
         assert!(msg.contains("prog.ce140f.bin"), "{msg}");
         let tap = std::fs::read(d.join("prog.ce140f.bin")).unwrap();
         // cuasm's plain bytes behind the PC-1403's CE-140F header (SAVE M), no .entry.
@@ -306,9 +320,9 @@ mod tests {
 
         // An output file of its own; the input is never overwritten.
         let out = s(&d.join("other.bin"));
-        run_convert(&src, &crate::paths::Dest::File(out.clone().into()), &o).unwrap();
+        run_convert(&src, &crate::paths::Dest::File(out.clone().into()), &o, &mut Silent).unwrap();
         assert_eq!(std::fs::read(&out).unwrap(), tap);
-        assert!(run_convert(&src, &crate::paths::Dest::File(src.clone().into()), &o).is_err());
+        assert!(run_convert(&src, &crate::paths::Dest::File(src.clone().into()), &o, &mut Silent).is_err());
         assert_eq!(std::fs::read_to_string(&src).unwrap(), PC1403);
     }
 
@@ -316,7 +330,7 @@ mod tests {
     fn a_source_without_machine_is_refused() {
         let d = dir("nomachine");
         std::fs::write(d.join("p.asm"), ".cpu sc61860\n.org 0x8030\nrtn\n").unwrap();
-        let e = run_convert(&s(&d.join("p.asm")), &crate::paths::Dest::Dir(d.clone()), &AsmOptions::default()).unwrap_err();
+        let e = run_convert(&s(&d.join("p.asm")), &crate::paths::Dest::Dir(d.clone()), &AsmOptions::default(), &mut Silent).unwrap_err();
         assert!(e.to_string().contains("no `.machine`"), "{e}");
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
     }
@@ -326,7 +340,7 @@ mod tests {
         let d = dir("put");
         std::fs::write(d.join("x.inc"), "X = 0x41\n").unwrap();
         std::fs::write(d.join("p.asm"), PC1403).unwrap();
-        let (file, start) = stand_in(&s(&d.join("p.asm")), &AsmOptions::default()).unwrap();
+        let (file, start) = stand_in(&s(&d.join("p.asm")), &AsmOptions::default(), &mut Silent).unwrap();
         assert!(file.path.ends_with("/p.tap"), "{}", file.path);
         assert_eq!(
             start,
@@ -344,7 +358,7 @@ mod tests {
         // `.entry` and `.usage` come back with the path (here a CE-158 file's run address).
         let src = ".cpu lh5801\n.machine pc1500\n.entry GO\n.usage \"CALL &{GO}\"\n.org 0x40C5\nrtn\nGO: rtn\n";
         std::fs::write(d.join("e.asm"), src).unwrap();
-        let start = stand_in(&s(&d.join("e.asm")), &AsmOptions::default())
+        let start = stand_in(&s(&d.join("e.asm")), &AsmOptions::default(), &mut Silent)
             .unwrap()
             .1;
         assert_eq!(
@@ -361,7 +375,7 @@ mod tests {
             ".cpu sc61860\n.machine pc1403\n.org 0x8030\nlia Y\n",
         )
         .unwrap();
-        let e = stand_in(&s(&d.join("bad.asm")), &AsmOptions::default()).unwrap_err();
+        let e = stand_in(&s(&d.join("bad.asm")), &AsmOptions::default(), &mut Silent).unwrap_err();
         assert!(e.to_string().ends_with("1 error; nothing sent"), "{e}");
     }
 }

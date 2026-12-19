@@ -1,7 +1,7 @@
 //! What to do on the pocket computer for a `put` or `get`: what to
 //! set up, what to plug in, what to type, and for machine code how to start it (the
 //! source's `.usage`, or a PC-1403 `CALL` to its start). Shown unless the setting `hints` is off (`--no-hints`); a `put` then
-//! waits for Enter, because the computer has to be ready before sde sends.
+//! waits until the user says so, because the computer has to be ready before sde sends.
 //!
 //! Only what sde needs is asked for: a `put` (sde sends) never sets the computer's send
 //! side up, a `get` never its receive side.
@@ -86,22 +86,6 @@ pub fn after_put(device: Device, what: What, entry: Option<u32>, usage: &[String
         Some(e) if device.is_sc61860() => vec![format!("To start it, type CALL {}", address(e))],
         _ => Vec::new(),
     }
-}
-
-/// Show `lines` on stderr.
-pub fn show(lines: &[String]) {
-    for l in lines {
-        eprintln!("{l}");
-    }
-}
-
-/// Wait for Enter (stdin at its end counts as Enter).
-pub fn wait_for_enter() {
-    use std::io::Write;
-    eprint!("Press Enter here when it is waiting (--no-hints skips this)… ");
-    std::io::stderr().flush().ok();
-    let mut line = String::new();
-    std::io::stdin().read_line(&mut line).ok();
 }
 
 fn cassette_interface(device: Device) -> &'static str {

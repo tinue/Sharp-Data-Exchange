@@ -5,6 +5,8 @@
 /// The assembler, as pinned here (one pin for this crate and its users).
 pub use cuasm;
 
+pub use monitor::{Cancelled, Event, Monitor};
+
 /// `.asm` sources for `convert` and `put`, assembled by the cuasm library.
 pub mod asm;
 /// `dir`/`del`, and `convert` onto and off floppy images and host drives.
@@ -19,7 +21,8 @@ pub mod location;
 pub mod paths;
 /// The four `get`/`put` transport targets (superset of [`sharpdx::registry::Device`]).
 pub mod pocket_device;
-pub mod verbosity;
+/// What a command reports while it runs, and how it is stopped.
+pub mod monitor;
 /// The cassette-WAV forms of `get`/`put`/`convert`.
 pub mod wav_cmd;
 
@@ -29,10 +32,6 @@ pub mod audio_in;
 /// The audio output.
 #[cfg(feature = "audio")]
 pub mod audio_out;
-/// Numbers with the platform's thousands separator (the audio receive status line).
-#[cfg(feature = "audio")]
-pub mod numfmt;
-
 /// `get` orchestration.
 #[cfg(feature = "serial")]
 pub mod get_cmd;

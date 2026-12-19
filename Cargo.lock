@@ -976,6 +976,7 @@ version = "1.2.0"
 dependencies = [
  "anyhow",
  "clap",
+ "libc",
  "sharpdx",
  "sharpdx-io",
 ]

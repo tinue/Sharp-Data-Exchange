@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 
+use crate::monitor::{Event, Monitor};
 use crate::pocket_device::PocketDevice;
 use crate::receiver;
 use crate::serial;
@@ -29,7 +30,6 @@ pub struct GetOptions {
     pub eol: LineEnding,
     pub raw: bool,
     pub dry_run: bool,
-    pub verbose: bool,
     /// `--no-flowcontrol`: no RTS/CTS handshaking on a real PC-1600; pace instead.
     pub no_flow_control: bool,
     pub output_file: Option<String>,
@@ -45,7 +45,7 @@ pub struct Outcome {
     pub summary: String,
 }
 
-pub fn run_get(opts: &GetOptions) -> Result<String> {
+pub fn run_get(opts: &GetOptions, mon: &mut dyn Monitor) -> Result<String> {
     let dest = crate::paths::Dest::of(opts.output_file.as_deref())?;
     if opts.raw && dest.is_dir() {
         bail!("--raw requires an explicit output file");
@@ -53,20 +53,20 @@ pub fn run_get(opts: &GetOptions) -> Result<String> {
 
     opts.device.check_no_flow_control(opts.no_flow_control)?;
     let port_name = opts.port.clone();
-    crate::verbosity::narrate(opts.verbose, format!("Using port {port_name}"));
+    mon.note(format!("Using port {port_name}"));
     let mut transport = serial::open_transport(&port_name, opts.device, opts.no_flow_control)?;
     let idle_timeout = Duration::from_millis(opts.device.idle_timeout_ms());
-    let raw = receiver::receive_until_done(&mut transport, idle_timeout, opts.raw)?;
-    crate::verbosity::narrate(opts.verbose, format!("Received {} bytes", raw.len()));
+    let raw = receiver::receive_until_done(&mut transport, idle_timeout, opts.raw, mon)?;
+    mon.note(format!("Received {} bytes", raw.len()));
 
     if let Some(tape) = &opts.tape {
-        return write_received_tape(&raw, opts, tape);
+        return write_received_tape(&raw, opts, tape, mon);
     }
 
     let outcome = if opts.raw {
-        process_raw(&raw, opts)?
+        process_raw(&raw, opts, mon)?
     } else {
-        process_normal(&raw, opts)?
+        process_normal(&raw, opts, mon)?
     };
 
     if opts.dry_run {
@@ -88,37 +88,36 @@ fn write_received_tape(
     raw: &[u8],
     opts: &GetOptions,
     tape: &crate::wav_cmd::TapeOptions,
+    mon: &mut dyn Monitor,
 ) -> Result<String> {
     let device = opts.device.to_registry_device();
     let files = crate::wav_cmd::tape_files_from(raw, "unnamed", device, None, None, tape)?;
     let header = header::find(raw);
     let dest = crate::paths::Dest::of(opts.output_file.as_deref())?;
-    let path = resolve_output_path(&dest, header.as_ref(), "wav");
+    let path = resolve_output_path(&dest, header.as_ref(), "wav", mon);
     crate::wav_cmd::write_tape(
         &files,
         std::path::Path::new(&path),
         tape,
         opts.dry_run,
-        opts.verbose,
+        mon,
     )
 }
 
 /// `--raw` mode: strip a same-family header if found, leave a wrong-family one in
 /// place, then report byte count + 16-bit checksum. Requires an explicit output file
 /// (checked by the caller before the port is even opened).
-fn process_raw(raw: &[u8], opts: &GetOptions) -> Result<Outcome> {
+fn process_raw(raw: &[u8], opts: &GetOptions, mon: &mut dyn Monitor) -> Result<Outcome> {
     let path = opts.output_file.clone().expect("checked by caller");
     let mut bytes = raw.to_vec();
 
     if let Some(h) = header::find(raw) {
         let same_family = h.device == opts.device.to_registry_device();
         if same_family {
-            crate::verbosity::narrate(opts.verbose, "Stripping detected header");
+            mon.note("Stripping detected header");
             bytes = [&raw[..h.offset], &raw[h.payload_start()..]].concat();
         } else {
-            crate::verbosity::narrate(
-                opts.verbose,
-                format!(
+            mon.note(format!(
                     "Not stripping {} header, as device is {}",
                     h.device.header_name(),
                     opts.device
@@ -133,8 +132,8 @@ fn process_raw(raw: &[u8], opts: &GetOptions) -> Result<Outcome> {
     // Wording avoids claiming anything was saved -- under --dry-run nothing is written
     // to disk; the caller's final message ("Saving to ..." / "Dry run: would write ...")
     // is what actually reports the save/no-save outcome.
-    println!("Received {} bytes (target: {path})", bytes.len());
-    println!("Checksum (16-bit sum): 0x{checksum:04X}");
+    mon.event(Event::Result(format!("Received {} bytes (target: {path})", bytes.len())));
+    mon.event(Event::Result(format!("Checksum (16-bit sum): 0x{checksum:04X}")));
 
     Ok(Outcome {
         path,
@@ -144,15 +143,13 @@ fn process_raw(raw: &[u8], opts: &GetOptions) -> Result<Outcome> {
 }
 
 /// Normal mode: detect content, convert per `--format`, derive the output filename.
-fn process_normal(raw: &[u8], opts: &GetOptions) -> Result<Outcome> {
+fn process_normal(raw: &[u8], opts: &GetOptions, mon: &mut dyn Monitor) -> Result<Outcome> {
     let header = header::find(raw);
 
     match &header {
-        Some(h) => crate::verbosity::narrate(
-            opts.verbose,
-            format!("Header found: {:?} ({:?})", h.file_type, h.device),
+        Some(h) => mon.note(format!("Header found: {:?} ({:?})", h.file_type, h.device),
         ),
-        None => crate::verbosity::narrate(opts.verbose, "No header in received data"),
+        None => mon.note("No header in received data"),
     }
     // The file is written for the computer that sent it; the port only ran at the
     // expected computer's speed.
@@ -160,14 +157,14 @@ fn process_normal(raw: &[u8], opts: &GetOptions) -> Result<Outcome> {
         .as_ref()
         .filter(|h| h.device != opts.device.to_registry_device())
     {
-        eprintln!(
-            "WARNING: the file came from a {} ({} header), but the port was opened for the {} ({} baud); \
+        mon.warn(format!(
+            "the file came from a {} ({} header), but the port was opened for the {} ({} baud); \
              if it is garbled, give -d",
             sharpdx::decide::computer_name(h.device),
             h.device.header_name(),
             sharpdx::decide::computer_name(opts.device.to_registry_device()),
             opts.device.baud_rate()
-        );
+        ));
     }
 
     let extracted = transfer::extract(
@@ -179,19 +176,17 @@ fn process_normal(raw: &[u8], opts: &GetOptions) -> Result<Outcome> {
         },
     )?;
     if header.is_none() && extracted.content == sharpdx::detect::Content::Unknown {
-        eprintln!("WARNING: No recognizable header in received data");
+        mon.warn("No recognizable header in received data");
     }
-    crate::verbosity::narrate(
-        opts.verbose,
-        format!("Content: {}", extracted.content.describe()),
+    mon.note(format!("Content: {}", extracted.content.describe()),
     );
     for note in &extracted.notes {
-        eprintln!("WARNING: {note}");
+        mon.warn(note.as_str());
     }
     let content = extracted.content;
     let bytes = extracted.bytes;
     let dest = crate::paths::Dest::of(opts.output_file.as_deref())?;
-    let path = resolve_output_path(&dest, header.as_ref(), extracted.ext);
+    let path = resolve_output_path(&dest, header.as_ref(), extracted.ext, mon);
 
     Ok(Outcome {
         path,
@@ -202,7 +197,12 @@ fn process_normal(raw: &[u8], opts: &GetOptions) -> Result<Outcome> {
 
 /// The output file name: the given file, else in the folder the header's name, else
 /// `unnamed`; `ext` is appended when the name has none.
-fn resolve_output_path(dest: &crate::paths::Dest, header: Option<&ParsedHeader>, ext: &str) -> String {
+fn resolve_output_path(
+    dest: &crate::paths::Dest,
+    header: Option<&ParsedHeader>,
+    ext: &str,
+    mon: &mut dyn Monitor,
+) -> String {
     if let crate::paths::Dest::File(_) = dest {
         return dest.path("", ext).to_string_lossy().into_owned();
     }
@@ -212,7 +212,7 @@ fn resolve_output_path(dest: &crate::paths::Dest, header: Option<&ParsedHeader>,
     let name = match derived {
         Some(name) => filename::append_ext_if_missing(&name, ext),
         None => {
-            eprintln!("WARNING: No filename provided on command line or in header, saving to unnamed.{ext}");
+            mon.warn(format!("No filename provided on command line or in header, saving to unnamed.{ext}"));
             format!("unnamed.{ext}")
         }
     };
@@ -222,6 +222,7 @@ fn resolve_output_path(dest: &crate::paths::Dest, header: Option<&ParsedHeader>,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monitor::Silent;
     use sharpdx::header::FileType;
     use sharpdx::registry::Device as RegDevice;
 
@@ -235,7 +236,6 @@ mod tests {
             raw: false,
             dry_run: false,
             no_flow_control: false,
-            verbose: false,
             output_file: None,
             tape: None,
         }
@@ -253,7 +253,7 @@ mod tests {
         });
         let mut data = raw;
         data.extend_from_slice(&[1, 2, 3, 4]);
-        let err = process_normal(&data, &opts()).unwrap_err();
+        let err = process_normal(&data, &opts(), &mut Silent).unwrap_err();
         assert!(err.to_string().contains("--format binary"));
     }
 
@@ -271,7 +271,7 @@ mod tests {
         data.extend_from_slice(&[1, 2, 3, 4]);
         let mut o = opts();
         o.format = Some(Format::Binary);
-        let outcome = process_normal(&data, &o).unwrap();
+        let outcome = process_normal(&data, &o, &mut Silent).unwrap();
         assert_eq!(outcome.bytes, data);
         assert!(outcome.path.ends_with(".bin"));
     }
@@ -284,21 +284,21 @@ mod tests {
         let mut o = opts();
         o.format = Some(Format::Binary);
         o.skip_header = true;
-        let outcome = process_normal(&data, &o).unwrap();
+        let outcome = process_normal(&data, &o, &mut Silent).unwrap();
         assert_eq!(outcome.bytes, vec![1, 2, 3, 4]);
     }
 
     #[test]
     fn ascii_basic_no_header_is_cleaned_up() {
         let data = b"10 PRINT \"HI\"\r\n20 END\r\n";
-        let outcome = process_normal(data, &opts()).unwrap();
+        let outcome = process_normal(data, &opts(), &mut Silent).unwrap();
         assert_eq!(outcome.bytes, b"10 PRINT \"HI\"\n20 END\n");
         assert!(outcome.path.ends_with(".bas"));
     }
 
     #[test]
     fn output_filename_falls_back_to_unnamed_without_header_filename() {
-        let path = resolve_output_path(&crate::paths::Dest::Dir(".".into()), None, "bin");
+        let path = resolve_output_path(&crate::paths::Dest::Dir(".".into()), None, "bin", &mut Silent);
         assert_eq!(path, "unnamed.bin");
     }
 
@@ -314,13 +314,13 @@ mod tests {
             run_addr: 0,
             filename: Some("MYPROG".to_string()),
         };
-        let path = resolve_output_path(&crate::paths::Dest::Dir(".".into()), Some(&h), "bas");
+        let path = resolve_output_path(&crate::paths::Dest::Dir(".".into()), Some(&h), "bas", &mut Silent);
         assert_eq!(path, "MYPROG.bas");
     }
 
     #[test]
     fn output_filename_cli_arg_wins_and_keeps_existing_extension() {
-        let path = resolve_output_path(&crate::paths::Dest::File("out.txt".into()), None, "bas");
+        let path = resolve_output_path(&crate::paths::Dest::File("out.txt".into()), None, "bas", &mut Silent);
         assert_eq!(path, "out.txt");
     }
 
@@ -332,7 +332,7 @@ mod tests {
         let mut o = opts();
         o.raw = true;
         o.output_file = Some("out.bin".to_string());
-        let outcome = process_raw(&data, &o).unwrap();
+        let outcome = process_raw(&data, &o, &mut Silent).unwrap();
         assert_eq!(outcome.bytes, vec![0xAA, 0xBB]);
     }
 
@@ -353,7 +353,7 @@ mod tests {
         });
         let mut data = header_bytes;
         data.extend_from_slice(&payload);
-        let outcome = process_normal(&data, &opts()).unwrap();
+        let outcome = process_normal(&data, &opts(), &mut Silent).unwrap();
         let text = String::from_utf8(outcome.bytes).unwrap();
         assert!(text.starts_with(sharpdx::reserve::MARKER));
         assert!(text.contains("; Filename: RES"));
@@ -379,7 +379,7 @@ mod tests {
         });
         let mut data = header_bytes;
         data.extend_from_slice(&payload);
-        let outcome = process_normal(&data, &opts()).unwrap();
+        let outcome = process_normal(&data, &opts(), &mut Silent).unwrap();
         let text = String::from_utf8(outcome.bytes).unwrap();
         assert!(text.starts_with(sharpdx::variables::MARKER));
         assert!(text.contains("; Count: 1"));
@@ -405,7 +405,7 @@ mod tests {
         let mut o = opts();
         o.format = Some(Format::Binary);
         o.skip_header = true;
-        let outcome = process_normal(&data, &o).unwrap();
+        let outcome = process_normal(&data, &o, &mut Silent).unwrap();
         assert_eq!(outcome.bytes, payload.to_vec());
     }
 
@@ -417,7 +417,7 @@ mod tests {
         let mut o = opts(); // device: Pc1500
         o.raw = true;
         o.output_file = Some("out.bin".to_string());
-        let outcome = process_raw(&data, &o).unwrap();
+        let outcome = process_raw(&data, &o, &mut Silent).unwrap();
         assert_eq!(outcome.bytes, data);
     }
 }
