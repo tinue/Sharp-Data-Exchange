@@ -18,8 +18,9 @@ name = "sharpdx"
 crate-type = ["staticlib", "cdylib"]
 doc = false
 
-# The C ABI never touches serial or audio: no serialport, cpal or their platform
-# library baggage.
+# Without the feature `io` the C ABI touches no files, serial ports or audio: the
+# emulators get no serialport, cpal, chrono or their platform library baggage (checked in
+# release.yaml).
 [dependencies]
 sharpdx.workspace = true
 anyhow.workspace = true
@@ -30,12 +31,19 @@ anyhow.workspace = true
 cuasm = { git = "https://github.com/tinue/Calc-U-Asm", rev = "38ac205b3e1f5a8ba447628570fd528888f70a7a", default-features = false, features = ["request"], optional = true } # v1.1.0
 # Reads and edits cuasm's answer for the loadable files (only with `asm`).
 serde_json = { version = "1", optional = true }
+# Conversions of files for the GUI (`sde_io_*`, src/io.rs), only with `io`. No transports
+# yet: a conversion needs none.
+sharpdx-io = { workspace = true, optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
 
 [features]
 # `cuasm_decode`, `cuasm_assemble`, `cuasm_free` and `cuasm_version` in libsharpdx (off
 # by default; the header always declares them, see library.md "Disassembler" and
 # "Assembler").
 asm = ["dep:cuasm", "dep:serde_json"]
+# `sde_io_*`: conversions of files as plan and run (off by default; the header always
+# declares them, see library.md "Converting files").
+io = ["dep:sharpdx-io", "dep:serde", "dep:serde_json"]
 
 [dev-dependencies]
 # Reads cuasm_assemble's answers in the tests.

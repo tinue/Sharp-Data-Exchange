@@ -39,6 +39,7 @@ pub fn plan(
     config: &Config,
     mon: &mut dyn Monitor,
 ) -> Result<Plan> {
+    mon.check_cancelled()?;
     if r.raw {
         bail!("--raw only applies onto and off a floppy side or a host drive");
     }

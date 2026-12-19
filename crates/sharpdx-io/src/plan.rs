@@ -77,6 +77,7 @@ impl Plan {
     /// Write everything. With `replace`, over files that are there already; without, such
     /// a file is an error and nothing is written. Returns the text to report.
     pub fn run(self, replace: bool, mon: &mut dyn Monitor) -> Result<String> {
+        mon.check_cancelled()?;
         if !replace {
             if let Some(w) = self.writes.iter().find(|w| w.replaces()) {
                 bail!("{} already exists", w.path.display());

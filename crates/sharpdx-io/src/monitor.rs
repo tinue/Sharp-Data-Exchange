@@ -64,7 +64,6 @@ impl dyn Monitor + '_ {
     }
 
     /// An error once the command has been cancelled.
-    #[cfg(any(feature = "serial", feature = "audio"))]
     pub(crate) fn check_cancelled(&self) -> anyhow::Result<()> {
         if self.cancelled() {
             return Err(Cancelled.into());

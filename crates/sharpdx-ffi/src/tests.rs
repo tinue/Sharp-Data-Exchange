@@ -1031,6 +1031,15 @@ fn header_is_current() {
         "cuasm_assemble",
         "cuasm_free",
         "cuasm_read_fn",
+        // declared with or without the feature `io`
+        "sde_io_plan",
+        "sde_io_run",
+        "sde_io_plan_free",
+        "sde_io_free",
+        "sde_io_canceller_new",
+        "sde_io_cancel",
+        "sde_io_canceller_free",
+        "sde_io_event_fn",
         "CUASM_FLOW_VECTOR",
     ] {
         assert!(h.contains(sym), "generated header missing {sym}");

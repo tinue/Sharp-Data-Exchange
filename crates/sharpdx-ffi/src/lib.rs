@@ -32,6 +32,10 @@ pub use wav::*;
 mod asm;
 #[cfg(feature = "asm")]
 pub use asm::*;
+#[cfg(feature = "io")]
+mod io;
+#[cfg(feature = "io")]
+pub use io::*;
 
 #[cfg(test)]
 mod tests;

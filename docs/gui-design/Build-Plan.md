@@ -3,7 +3,7 @@
 Step 1 of the build order in [Specification.md](Specification.md) (D8): the code the GUI and `sde` share moves out
 of the `sde` crate (D4). `sde` behaves exactly as before: same files, same text, same exit codes.
 
-Status: approved 2026-12-19. Milestones done: 1 to 6.
+Status: approved 2026-12-19. All milestones done; the checks on real hardware (below) are open.
 
 ## The new crate
 
@@ -82,9 +82,11 @@ One commit each, tests green before the next.
 - Off by default, as `asm`. The header declares the functions always, also as with `asm`.
 - JSON in and out, like `cuasm_assemble`; events through a callback, cancel through a flag that any thread may set.
   Calls block, so the GUI makes them on a worker thread.
+- It covers conversions between folders. It builds `sharpdx-io` without `serial` and `audio`; Put and Get and the
+  drives are bound when the GUI needs them, and only then does `io` turn these features on.
 - **Tested** by `cargo test --workspace --all-features`, already in `release.yaml` and in CI.
 - **Emulators stay clean:** a new check in `release.yaml` fails if `cargo tree -p sharpdx-ffi --features asm` names
-  `serialport`, `cpal` or `chrono`.
+  `serialport`, `cpal`, `chrono` or `sharpdx-io`.
 - **Built** for the GUI with `-p sharpdx-ffi --features asm,io`. The release archives keep `--features asm`.
 
 ## Checks at the end of step 1

@@ -641,6 +641,46 @@ void  cuasm_free(char *answer);
 cuasm's `crates/cuasm/src/request.rs` documents cuasm's fields;
 `crates/sharpdx-ffi/src/asm/loadable.rs` the library's.
 
+## Converting files (feature `io`)
+
+Everything above works on bytes in memory. A library built with `--features io` also converts files as `sde convert`
+does, in two steps: the plan says what would be written, running it writes. It is off by default and not in the release
+archives; the header always declares the functions. It covers files and folders, not floppy images, host drives or
+transfers.
+
+```c
+typedef void (*sde_io_event_fn)(void *ctx, const char *event_json);
+
+char *sde_io_plan(const char *request_json, sde_io_event_fn event, void *ctx,
+                  const sde_io_canceller *cancel, sde_io_conversion **out);
+char *sde_io_run(sde_io_conversion *plan, bool replace, sde_io_event_fn event, void *ctx,
+                 const sde_io_canceller *cancel);
+void  sde_io_plan_free(sde_io_conversion *plan);   /* a plan that was not run */
+void  sde_io_free(char *answer);
+
+sde_io_canceller *sde_io_canceller_new(void);
+void sde_io_cancel(const sde_io_canceller *cancel);
+void sde_io_canceller_free(sde_io_canceller *cancel);
+```
+
+- **The request:** `{"input": "/abs/prog.bas", "dir": "/abs/out"}` is enough; `file` instead of `dir` names the
+  file to write. Further keys, as the options of `sde convert`: `device` (`"pc1600"`), `format` (`"ascii"`,
+  `"binary"`, `"wav"`, `"img"`, `"tap"`), `eol` (`"lf"`, `"crlf"`, `"cr"`), `start_address` and `run_address`
+  (numbers), `name`, `sample_rate`, `leader` (`"5"`, `"default"`, `"rom"`), `include_dirs`. `settings` is the text of
+  a settings file; without it `~/.sderc` is read. An unknown key is an error.
+- **The plan's answer:** `{"ok": true, "kind", "device", "device_why", "writes": [{"path", "what", "device", "size",
+  "replaces"}], "rename", "incomplete"}`. `kind`, `device` and `device_why` say what the input is and how its computer
+  was recognized; they are `null` for a recording and an assembly source, whose `writes` name the computer. `rename`
+  (`{"from", "to"}` or `null`) is a tokenized input that gives its name to its listing. `incomplete` is `null`, or why
+  a later file of a tape can't be converted: running the plan writes the files before it, then fails.
+- **Running** uses the plan up, whatever the answer. Without `replace`, a file that is there by then is an error and
+  nothing is written. The answer is `{"ok": true, "text"}`, `text` being the line `sde` prints.
+- **An error** of either call is `{"ok": false, "error", "cancelled"}`; the answer is never `NULL`.
+- **Events** (`event` may be `NULL`) are `{"event", "text"}` with `"note"`, `"warning"`, `"status"`, `"result"` or
+  `"diagnostics"` (the assembler's messages). Ignore names you don't know. They come on the thread that made the call.
+- **Cancel** (`cancel` may be `NULL`) from any thread. A canceller stays set: use a new one for the next call. A
+  conversion checks it before it starts to plan and before it starts to write.
+
 ## Threading
 
 The core holds no global mutable state; independent conversions on separate

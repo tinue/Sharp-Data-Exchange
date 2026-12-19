@@ -51,8 +51,10 @@ checks:
   - cargo clippy --workspace --all-targets --all-features -- -D warnings
   - cargo build --release --workspace
   - cargo test --workspace
-  - cargo test --workspace --all-features   # sharpdx-ffi's feature `asm`
+  - cargo test --workspace --all-features   # sharpdx-ffi's features `asm` and `io`
   - cargo test --workspace --no-default-features   # sharpdx-io without its transports
+  # The library the emulators embed has no serial, audio or clock code
+  - 't=$(cargo tree -p sharpdx-ffi --features asm --target all) && ! echo "$t" | grep -E "serialport|cpal|chrono|sharpdx-io"'
 
 release:
   # The signed + notarized `sde` from CI's macOS tarball goes into

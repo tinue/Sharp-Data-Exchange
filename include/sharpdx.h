@@ -411,6 +411,16 @@ typedef enum {
 } cuasm_flow;
 
 /*
+ Stops a call: `sde_io_cancel` may be called from any thread while the call runs.
+ */
+typedef struct sde_io_canceller sde_io_canceller;
+
+/*
+ What a conversion will write, made by `sde_io_plan`. It may move to another thread.
+ */
+typedef struct sde_io_conversion sde_io_conversion;
+
+/*
  One directory entry.
  */
 typedef struct {
@@ -606,6 +616,14 @@ typedef struct {
  NULL: no file is found.
  */
 typedef const uint8_t *(*cuasm_read_fn)(void *ctx, const char *path, size_t *len);
+
+/*
+ Called with each event of a running call, on the thread that made the call:
+ `event_json` is `{"event": "note" | "warning" | "status" | "result" | "diagnostics",
+ "text": "…"}`, valid during the callback only. More events may be added: ignore those
+ you don't know. It must not unwind (throw). The pointer itself may be NULL: no events.
+ */
+typedef void (*sde_io_event_fn)(void *ctx, const char *event_json);
 
 
 
@@ -962,6 +980,87 @@ char *cuasm_assemble(const char *request_json, cuasm_read_fn read, void *ctx);
  `answer` is NULL or what `cuasm_assemble` returned, released once.
  */
 void cuasm_free(char *answer);
+
+/*
+ Plan the conversion of one file, as `sde convert` does it. Nothing is written.
+ `request_json` needs `"input"` and either `"dir"` or `"file"`; library.md, "Converting
+ files", has the other fields and the answer: the files that would be written and
+ whether each replaces one. Only in a library built with the feature `io`.
+
+ On success `*out` is the plan, for `sde_io_run` or `sde_io_plan_free`; otherwise NULL,
+ and the answer has `"ok": false` and `"error"`. `event` and `cancel` may be NULL.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ `request_json` is NULL or a NUL-terminated string; `event` follows `sde_io_event_fn`;
+ `cancel` is NULL or alive during the call; `out` is NULL or writable.
+ */
+char *sde_io_plan(const char *request_json,
+                  sde_io_event_fn event,
+                  void *ctx,
+                  const sde_io_canceller *cancel,
+                  sde_io_conversion **out);
+
+/*
+ Write what `plan` holds. Without `replace`, a file that is there by now is an error and
+ nothing is written. The plan is used up, whatever the answer: don't free it. Only in a
+ library built with the feature `io`.
+
+ Returns JSON as `sde_io_plan` does: `{"ok": true, "text": "…"}` with the line `sde`
+ prints, or `{"ok": false, "error": "…", "cancelled": …}`.
+
+ # Safety
+ `plan` is NULL or from `sde_io_plan`, used once; the rest as for `sde_io_plan`.
+ */
+char *sde_io_run(sde_io_conversion *plan,
+                 bool replace,
+                 sde_io_event_fn event,
+                 void *ctx,
+                 const sde_io_canceller *cancel);
+
+/*
+ Release a plan that was not run. NULL is ignored. Only in a library built with the
+ feature `io`.
+
+ # Safety
+ `plan` is NULL or from `sde_io_plan`, not run and released once.
+ */
+void sde_io_plan_free(sde_io_conversion *plan);
+
+/*
+ Release an answer of `sde_io_plan` or `sde_io_run`. NULL is ignored. Only in a library
+ built with the feature `io`.
+
+ # Safety
+ `answer` is NULL or such an answer, released once.
+ */
+void sde_io_free(char *answer);
+
+/*
+ A new canceller, for one call or several: release it with `sde_io_canceller_free`.
+ Only in a library built with the feature `io`.
+ */
+sde_io_canceller *sde_io_canceller_new(void);
+
+/*
+ Stop the calls that were given `cancel`, now and later ones; their answer has
+ `"cancelled": true`. From any thread. NULL is ignored. Only in a library built with the
+ feature `io`.
+
+ # Safety
+ `cancel` is NULL or from `sde_io_canceller_new`, not yet released.
+ */
+void sde_io_cancel(const sde_io_canceller *cancel);
+
+/*
+ Release a canceller once no call uses it. NULL is ignored. Only in a library built with
+ the feature `io`.
+
+ # Safety
+ `cancel` is NULL or from `sde_io_canceller_new`, released once.
+ */
+void sde_io_canceller_free(sde_io_canceller *cancel);
 
 #ifdef __cplusplus
 }  // extern "C"
