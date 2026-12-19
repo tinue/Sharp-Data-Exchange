@@ -485,15 +485,24 @@ pub enum Dest {
 }
 
 impl Dest {
-    /// The destination an argument names; none is the current folder.
+    /// The destination an argument names; none is the current folder. A folder that isn't
+    /// there yet is made.
     pub fn of(arg: Option<&str>) -> Result<Dest> {
+        let dest = Self::named(arg)?;
+        if let Dest::Dir(p) = &dest {
+            std::fs::create_dir_all(p)
+                .with_context(|| format!("{}: cannot create the folder", p.display()))?;
+        }
+        Ok(dest)
+    }
+
+    /// The same, making no folder (a dry run).
+    pub fn named(arg: Option<&str>) -> Result<Dest> {
         let Some(arg) = arg else {
             return Ok(Dest::Dir(PathBuf::from(".")));
         };
         let p = PathBuf::from(arg);
         if arg.ends_with('/') || arg.ends_with(std::path::MAIN_SEPARATOR) {
-            // A name ending in `/` is a folder, made when it isn't there yet.
-            std::fs::create_dir_all(&p).with_context(|| format!("{arg}: cannot create the folder"))?;
             return Ok(Dest::Dir(p));
         }
         if p.is_dir() {

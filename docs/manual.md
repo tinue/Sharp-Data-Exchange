@@ -883,6 +883,7 @@ To change one setting without the setup, use `sde config set` or `sde config pic
 
 - **Before a transfer:** add `--dry-run`. `put` decides everything, prints the decision line and the hints, and
   sends, plays or writes nothing. If the machine can't be reached now, a warning says what is missing.
+- **Before a conversion:** `sde convert --dry-run` names every file it would write and says which it would replace.
 - **About a file:** `sde info <file>` says what the file holds and, for a listing, which machines it fits and why.
 - **About the settings:** `sde config list` shows every setting, its value and where the value comes from.
 - **About each decision:** add `-v`. Sharp-Data-Exchange explains on stderr which clue ruled out which machine and
@@ -1263,8 +1264,8 @@ The PC-1500 tokenizer expands the dotted abbreviations the PC-1500 accepts (`P.`
 **Options:** [`-d`](#251---device), [`-f`](#255---format) (`ascii`, `binary`, `wav`, `img`, `tap`),
 [`--eol`](#253---eol), [`--start-address`](#2517---start-address), [`--run-address`](#2513---run-address),
 [`-I`](#257--i), [`--force`](#254---force), [`--raw`](#2512---raw), [`--name`](#259---name),
-[`--leader`](#258---leader), [`--sample-rate`](#2514---sample-rate), [`-v`, `-q`](#2518---verbose---quiet).
-`convert` has no `--dry-run`.
+[`--leader`](#258---leader), [`--sample-rate`](#2514---sample-rate), [`--dry-run`](#252---dry-run),
+[`-v`, `-q`](#2518---verbose---quiet).
 
 ### 22 `sde info`
 
@@ -1413,12 +1414,15 @@ of preference among the machines the file leaves possible.
 
 #### 25.2 `--dry-run`
 
-`put`, `get` and `del`. Decides everything and reports what would happen, without changing anything:
+`put`, `get`, `convert` and `del`. Decides everything and reports what would happen, without changing anything:
 
 - `put` never opens the serial port or the audio output. If the machine can't be reached now, a warning says what
   is missing.
 - `get` over serial still receives for real: it opens the port, waits for the data and detects it, but writes no
   file.
+- `convert` names every file it would write, its size and whether it replaces one. Onto a floppy side or a host
+  drive it checks as the real run does: a name that is taken without `--force`, or too little space, is an error. It
+  needs an input file, not stdin.
 - `del` lists what it would delete.
 
 Default: off. Setting: `dry-run` (for `put` and `get`).
@@ -2198,7 +2202,7 @@ line on every machine.
 - **Abbreviations.** Dotted keyword abbreviations (`P.`) are expanded for the PC-1500, the PC-1403 and the PC-1360,
   not for the PC-1600.
 - **PC-1600 tokens.** Unknown two-byte tokens from `E0` up pass through `convert` unchanged.
-- **Not planned:** a `terminal` mode, `--add-utils`, `convert --dry-run`.
+- **Not planned:** a `terminal` mode, `--add-utils`.
 
 ---
 
@@ -2296,6 +2300,9 @@ The cost is that a broken handshake doesn't produce an error. With no timeout (`
 that never sees the data waits in `LOAD` forever, and Sharp-Data-Exchange, seeing CTS never come on, gives up after
 5 s without progress and says so. The timeout is left out so that `LOAD` waits as long as you need before you press
 Enter. With the ROM's default of about 30 s, a slow start ends in `ERROR 142`.
+
+The handshake only says that the PC-1600's buffer has room, not that a program is reading it. If the PC-1600 isn't in
+`LOAD`, `put` can send the whole file and report `Sent …`, although nothing was loaded.
 
 A cable without RTS and CTS wires, or the emulator's socket, which has no handshake lines, gets the first way:
 `--no-flowcontrol` paces the bytes so that the PC-1600 keeps up without help. That is slower. The PC-1500 is

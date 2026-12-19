@@ -9,8 +9,9 @@ Status: approved 2026-12-19. All milestones done and committed on `dev-1.2.0`, n
 
 Paused by the user after step 1. To pick it up, in this order:
 
-1. **Hardware checks, by the user.** `~/Downloads/sde-hardware-test/Instructions.md` has the steps and a table for the
-   results; the folder holds the test programs and the `sde` built from commit 8985b47. Not run yet.
+1. **Hardware checks: passed** (the user, 2026-12-19, `sde` of commit 8985b47). PC-1600 over RTS/CTS and PC-1403 over
+   audio, `put` and `get` each. With a PC-1600 that isn't in `LOAD`, `put` sends everything and reports success, and
+   Ctrl-C stops it: the PC-1600 only uses the handshake while it receives, so `sde` can't tell. Not a bug.
 2. **Open item O20** (errors that name `sde`'s options). Recommended to the user: such an error gets a code, the GUI has
    its own text for it, `sde`'s text stays. Not answered yet; needed before step 2. O19 is open as well.
 3. **"After step 1"** below, starting with `convert --dry-run`.
@@ -113,7 +114,7 @@ One commit each, tests green before the next.
 
 ## After step 1
 
-1. Changes to `sde`, each with `docs/manual.md`: `convert --dry-run` (D5), the `.asm` options (D17), `.tap` instead
+1. Changes to `sde`, each with `docs/manual.md`: `convert --dry-run` (D5, done), the `.asm` options (D17), `.tap` instead
    of `.ce140f.bin` for the PC-1401 family (D19, D21; also `docs/formats.md`).
 2. The GUI: Convert between folders, then floppy images and host drives, then Put · Get (D8).
 3. Settings and the transfer states are drawn (D20), in light only. Dark follows.

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 
 use crate::monitor::Monitor;
-use crate::paths::refuse_overwrite;
+use crate::paths::{refuse_overwrite, same_file};
 use sharpdx::decide::{DeviceDecision, Kind};
 use sharpdx::registry::Device;
 
@@ -40,8 +40,8 @@ impl Write {
         }
     }
 
-    /// Whether a file is already there, which running the plan replaces.
-    pub fn replaces(&self) -> bool {
+    /// Whether a file is already there. [`Plan::replaces`] says whether it is lost.
+    fn is_there(&self) -> bool {
         self.path.exists()
     }
 }
@@ -74,12 +74,19 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Whether running the plan replaces a file that is there. The input that is renamed
+    /// first is not replaced: it moves out of the way.
+    pub fn replaces(&self, w: &Write) -> bool {
+        let moved = self.rename.as_ref().is_some_and(|(from, _)| same_file(from, &w.path));
+        w.is_there() && !moved
+    }
+
     /// Write everything. With `replace`, over files that are there already; without, such
     /// a file is an error and nothing is written. Returns the text to report.
     pub fn run(self, replace: bool, mon: &mut dyn Monitor) -> Result<String> {
         mon.check_cancelled()?;
         if !replace {
-            if let Some(w) = self.writes.iter().find(|w| w.replaces()) {
+            if let Some(w) = self.writes.iter().find(|w| self.replaces(w)) {
                 bail!("{} already exists", w.path.display());
             }
         }
@@ -125,9 +132,17 @@ impl Plan {
         if !dry_run {
             return self.run(true, mon);
         }
+        let mut lines = Vec::new();
+        if let Some((from, to)) = &self.rename {
+            lines.push(format!("Dry run: would rename {} to {}", from.display(), to.display()));
+        }
+        for w in &self.writes {
+            let replaces = if self.replaces(w) { ", replacing the file there" } else { "" };
+            lines.push(format!("{}{replaces}", w.dry));
+        }
         match self.error {
             Some(e) => Err(e),
-            None => Ok(self.writes.iter().map(|w| w.dry.as_str()).collect::<Vec<_>>().join("\n")),
+            None => Ok(lines.join("\n")),
         }
     }
 }

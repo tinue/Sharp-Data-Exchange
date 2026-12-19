@@ -172,7 +172,7 @@ fn describe(p: &Plan) -> Value {
         .iter()
         .map(|w| {
             json!({"path": w.path.to_string_lossy(), "what": w.what, "device": key(w.device),
-                   "size": w.bytes.len(), "replaces": w.replaces()})
+                   "size": w.bytes.len(), "replaces": p.replaces(w)})
         })
         .collect();
     json!({

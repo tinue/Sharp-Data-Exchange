@@ -205,10 +205,10 @@ mod tests {
         assert_eq!(p.writes[0].what, "tokenized BASIC");
         assert_eq!(p.writes[0].device, Some(Device::Pc1500));
         assert_eq!(p.decision.as_ref().unwrap().device.device, Device::Pc1500);
-        assert!(!p.writes[0].replaces());
+        assert!(!p.replaces(&p.writes[0]));
 
         std::fs::write(d.join("p.bbas"), "mine").unwrap();
-        assert!(p.writes[0].replaces());
+        assert!(p.replaces(&p.writes[0]));
         let e = p.run(false, &mut Silent).unwrap_err();
         assert!(e.to_string().ends_with("p.bbas already exists"), "{e}");
         assert_eq!(std::fs::read(d.join("p.bbas")).unwrap(), b"mine");
@@ -228,7 +228,9 @@ mod tests {
         let p = plan_in(&d, "prog.bas", &Request::default());
         assert_eq!(p.rename, Some((d.join("prog.bas"), d.join("prog.bbas"))));
         assert_eq!(names(&d), ["prog.bas"]);
-        p.run(true, &mut Silent).unwrap();
+        // The input moves aside, so nothing is replaced.
+        assert!(!p.replaces(&p.writes[0]));
+        p.run(false, &mut Silent).unwrap();
         assert_eq!(names(&d), ["prog.bas", "prog.bbas"]);
         assert_eq!(std::fs::read(d.join("prog.bbas")).unwrap(), tokenized.bytes);
         let _ = std::fs::remove_dir_all(&d);

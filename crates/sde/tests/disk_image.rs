@@ -660,6 +660,43 @@ fn convert_locations_on_your_computer() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A dry run names what would be written and replaced, fails where the real run fails, and
+/// changes nothing: no file, no folder, no image.
+#[test]
+fn convert_dry_run_writes_nothing() {
+    let dir = scratch("dryrun");
+    std::fs::write(dir.join("a.bas"), "10 PRINT 1\n").unwrap();
+    let before = std::fs::read_dir(&dir).unwrap().count();
+    let image = std::fs::read(dir.join("formatted.floppy.yaml")).unwrap();
+
+    let out = ok(&dir, &["convert", "--dry-run", "-d", "pc1600", "a.bas"]);
+    assert!(out.starts_with("Dry run: would write ") && out.contains(" bytes to a.bbas (tokenized BASIC)\n"), "{out}");
+    ok(&dir, &["convert", "--dry-run", "a.bas", "new/"]);
+    let onto = ["convert", "--dry-run", "-d", "pc1600", "a.bas", "formatted.floppy.yaml:0:"];
+    let out = ok(&dir, &onto);
+    assert!(out.contains("would store a.bas -> A.BAS") && out.contains("bytes would be free"), "{out}");
+    let out = ok(&dir, &["convert", "--dry-run", "-d", "pc1600", "a.bas", "host:.:B.BAS"]);
+    assert!(out.contains("-> B.BAS") && !out.contains("replacing"), "{out}");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), before);
+    assert_eq!(std::fs::read(dir.join("formatted.floppy.yaml")).unwrap(), image);
+
+    // With the files there.
+    ok(&dir, &["convert", "-d", "pc1600", "a.bas"]);
+    ok(&dir, &["convert", "-d", "pc1600", "a.bas", "formatted.floppy.yaml:0:"]);
+    let out = ok(&dir, &["convert", "--dry-run", "-d", "pc1600", "a.bas"]);
+    assert!(out.contains("(tokenized BASIC), replacing the file there"), "{out}");
+    fails(&dir, &onto);
+    let out = ok(&dir, &[&onto[..], &["--force"]].concat());
+    assert!(out.contains("replacing the file there"), "{out}");
+
+    // Tokenized PROG.bas: the input moves aside, so its listing replaces nothing.
+    std::fs::rename(dir.join("a.bbas"), dir.join("prog.bas")).unwrap();
+    let out = ok(&dir, &["convert", "--dry-run", "prog.bas"]);
+    assert!(out.starts_with("Dry run: would rename prog.bas to prog.bbas\n"), "{out}");
+    assert!(!out.contains("replacing"), "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A text file has two forms: on your computer and on a disk. convert turns the disk form
 /// into yours, refuses yours alone, and asks when it can't tell text from bytes.
 #[test]

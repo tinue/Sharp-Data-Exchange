@@ -175,6 +175,9 @@ struct ConvertArgs {
     /// a file that has no disk form (a PC-1500 file) as its bytes.
     #[arg(long)]
     raw: bool,
+    /// Report what would be written and which files it would replace; write nothing.
+    #[arg(long)]
+    dry_run: bool,
     #[command(flatten)]
     verbosity: VerbosityArgs,
 }
@@ -770,6 +773,9 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
         if c.args.format.is_some() {
             bail!("-f needs an input file");
         }
+        if c.args.dry_run {
+            bail!("--dry-run needs an input file");
+        }
         let scope = c.typed.unwrap_or_else(|| first_computer(config));
         return run_stdio(c.typed, Settings::of(config, scope).eol(c.args.eol.map(LineEnding::from)), config);
     }
@@ -798,7 +804,12 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
             return convert_onto_drive(inputs, arg, &addr, &c, config, term);
         }
     }
-    let dest = sharpdx_io::paths::Dest::of(last)?;
+    let dry_run = c.args.dry_run;
+    let dest = if dry_run {
+        sharpdx_io::paths::Dest::named(last)?
+    } else {
+        sharpdx_io::paths::Dest::of(last)?
+    };
     if let (true, sharpdx_io::paths::Dest::File(f)) = (several, &dest) {
         bail!(
             "{}: not a folder; with several inputs the last argument must be a folder (an existing one, or a name ending in /), a floppy side or a host drive",
@@ -833,9 +844,9 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
                     raw: c.args.raw,
                     eol: s.eol(request.eol),
                 };
-                disk_cmd::plan_off(f, &dest, &o, term)?.run(true, term)?
+                disk_cmd::plan_off(f, &dest, &o, term)?.run_or_say(dry_run, term)?
             }
-            StoreInput::Host(path) => convert::plan(path, &dest, &request, config, term)?.run(true, term)?,
+            StoreInput::Host(path) => convert::plan(path, &dest, &request, config, term)?.run_or_say(dry_run, term)?,
         };
         println!("{msg}");
     }
@@ -864,7 +875,8 @@ fn convert_onto_drive(
         run_address: c.args.run_address,
         raw: c.args.raw,
     };
-    println!("{}", disk_cmd::plan_store(inputs, arg, addr, &opts, config, mon)?.run(c.args.force)?);
+    let plan = disk_cmd::plan_store(inputs, arg, addr, &opts, config, mon)?;
+    println!("{}", plan.run(c.args.force, c.args.dry_run)?);
     Ok(())
 }
 

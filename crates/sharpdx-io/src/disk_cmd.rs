@@ -537,15 +537,22 @@ impl StorePlan {
 
     /// Store every file; `force` replaces files that are there already, protected ones too.
     /// On a floppy image all are stored or none. Returns the text to report.
-    pub fn run(&self, force: bool) -> Result<String> {
+    /// A dry run checks the same (the names there, the space) and stores nothing.
+    pub fn run(&self, force: bool, dry_run: bool) -> Result<String> {
         match &self.target {
-            Target::Floppy { image, side } => store_floppy(&self.files, image, *side, force),
-            Target::Host(dirs) => store_host(&self.files, dirs, force),
+            Target::Floppy { image, side } => store_floppy(&self.files, image, *side, force, dry_run),
+            Target::Host(dirs) => store_host(&self.files, dirs, force, dry_run),
         }
     }
 }
 
-fn store_floppy(puts: &[StoreFile], image: &Path, side: Side, force: bool) -> Result<String> {
+fn store_floppy(
+    puts: &[StoreFile],
+    image: &Path,
+    side: Side,
+    force: bool,
+    dry_run: bool,
+) -> Result<String> {
     let mut img = load(image)?;
     let mut side_bytes = img.side(side).to_vec();
     let mut vol = Volume::open_floppy_side(&mut side_bytes[..])?;
@@ -554,10 +561,15 @@ fn store_floppy(puts: &[StoreFile], image: &Path, side: Side, force: bool) -> Re
     for p in puts {
         // The CE-140F has no clock: the PC-1403's and PC-1360's files carry no time stamp.
         let ts = if p.device.is_some_and(Device::has_ce140f) { DosTimestamp::default() } else { now };
+        let there = vol.list().iter().any(|e| e.name == p.name);
         vol.write(&p.name, &p.bytes, ts, force)?;
-        msgs.push(p.report());
+        msgs.push(if dry_run { p.dry_report(there) } else { p.report() });
     }
     let free = vol.free_bytes();
+    if dry_run {
+        msgs.push(format!("{} side {side}: {free} bytes would be free", image.display()));
+        return Ok(msgs.join("\n"));
+    }
     *img.side_mut(side) = side_bytes;
     save(image, &img)?;
     msgs.push(format!("{} side {side}: {free} bytes free", image.display()));
@@ -566,10 +578,14 @@ fn store_floppy(puts: &[StoreFile], image: &Path, side: Side, force: bool) -> Re
 
 /// Files into host drive folders, such as Calc-U-1600's `S3:`: new names are created
 /// upper-case, an existing file keeps its host spelling.
-fn store_host(puts: &[StoreFile], dirs: &[PathBuf], force: bool) -> Result<String> {
+fn store_host(puts: &[StoreFile], dirs: &[PathBuf], force: bool, dry_run: bool) -> Result<String> {
     let mut msgs = Vec::new();
     for (p, dir) in puts.iter().zip(dirs) {
         let path = host_disk_path(dir, &p.name, force)?;
+        if dry_run {
+            msgs.push(p.dry_report(path.exists()));
+            continue;
+        }
         if path.exists() {
             // --force replaces a write-protected file too, as on a floppy.
             std::fs::remove_file(&path)
@@ -621,6 +637,11 @@ pub struct StoreFile {
 }
 
 impl StoreFile {
+    fn dry_report(&self, replaces: bool) -> String {
+        let replaces = if replaces { ", replacing the file there" } else { "" };
+        format!("Dry run: would store {}{replaces}", self.report())
+    }
+
     fn report(&self) -> String {
         format!(
             "{} -> {} ({}, {} bytes)",
@@ -866,7 +887,7 @@ mod tests {
         force: bool,
         config: &Config,
     ) -> Result<String> {
-        plan_store(inputs, arg, addr, o, config, &mut Silent)?.run(force)
+        plan_store(inputs, arg, addr, o, config, &mut Silent)?.run(force, false)
     }
 
     #[test]
