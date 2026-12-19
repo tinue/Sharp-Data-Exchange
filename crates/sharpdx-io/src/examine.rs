@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sharpdx::{msg, Code, Message, Result};
+use sharpdx::{msg, Message, Result};
 
 use crate::anywhere::{self, AnyPlan, Target};
 use crate::asm::{self, AsmOptions, StartInfo};
@@ -161,8 +161,9 @@ pub struct Offer {
     pub keeps: Addresses,
     /// The load address has to be given.
     pub needs_load: bool,
-    /// What it writes, by file name; the name is empty if the file's own is no name for the
-    /// drive. Nothing for a copy into a folder.
+    /// The name written is a proposal: the file's own is none for the drive (not 8.3).
+    pub proposed: bool,
+    /// What it writes, by file name. Nothing for a copy into a folder.
     pub writes: Vec<Write>,
 }
 
@@ -527,10 +528,10 @@ fn offers(
         let wav = to.drive.is_some() && !to.from_disk && wav_cmd::is_wav_file(Path::new(input));
         if wav { None } else { planned(input, &target, &r, true, config, mon).ok() }
     } else if tries.is_empty() {
-        Some(Vec::new())
+        Some((Vec::new(), false))
     } else {
         let bytes = std::fs::read(input).unwrap_or_default();
-        Some(vec![Write::new(PathBuf::new(), bytes, msg::form_unchanged(), None)])
+        Some((vec![Write::new(PathBuf::new(), bytes, msg::form_unchanged(), None)], false))
     };
     for (i, (conversion, format, addresses)) in tries.into_iter().enumerate() {
         mon.check_cancelled()?;
@@ -550,7 +551,7 @@ fn offers(
             run_address: None,
             ..r.clone()
         };
-        let writes = match planned(input, &target, &r, false, config, mon) {
+        let (writes, proposed) = match planned(input, &target, &r, false, config, mon) {
             Ok(w) => w,
             Err(e) => {
                 if i == 0 && x.problem.is_none() {
@@ -562,7 +563,7 @@ fn offers(
         let same = |w: &[Write], v: &[Write]| {
             w.len() == v.len() && w.iter().zip(v).all(|(a, b)| a.path == b.path && a.bytes == b.bytes)
         };
-        let is_copy = match (writes.as_slice(), copy.as_deref()) {
+        let is_copy = match (writes.as_slice(), copy.as_ref().map(|c| c.0.as_slice())) {
             ([w], Some([c])) => w.bytes == c.bytes && (!by_name || w.path == c.path),
             _ => false,
         };
@@ -577,11 +578,12 @@ fn offers(
             addresses,
             keeps,
             needs_load: x.bare_bytes,
+            proposed,
             writes,
         });
     }
     mon.check_cancelled()?;
-    let Some(writes) = copy else { return Ok(()) };
+    let Some((writes, proposed)) = copy else { return Ok(()) };
     let keeps = if is_source { Addresses::None } else { kept(x, Conversion::Copy, None, &[]) };
     x.offers.push(Offer {
         conversion: Conversion::Copy,
@@ -590,12 +592,13 @@ fn offers(
         addresses: Addresses::None,
         keeps,
         needs_load: false,
+        proposed,
         writes: if by_name { writes } else { Vec::new() },
     });
     Ok(())
 }
 
-/// What a conversion writes, under the file names alone.
+/// What a conversion writes, under the file names alone, and whether the name is a proposal.
 fn planned(
     input: &str,
     target: &Target,
@@ -603,26 +606,20 @@ fn planned(
     copy: bool,
     config: &Config,
     mon: &mut dyn Monitor,
-) -> Result<Vec<Write>> {
-    let quiet = &mut Quiet(mon);
-    let (plan, named) = match (anywhere::plan(input, target, r, copy, config, quiet), target) {
-        // What it would be is worth knowing: the name can be changed.
-        (Err(e), Target::Drive(d)) if e.code() == Code::DriveNameUnusable => {
-            (anywhere::plan(input, &Target::Drive(format!("{d}X")), r, copy, config, quiet)?, false)
-        }
-        (p, _) => (p?, true),
-    };
-    Ok(match plan {
+) -> Result<(Vec<Write>, bool)> {
+    let r = Request { propose_name: true, ..r.clone() };
+    Ok(match anywhere::plan(input, target, &r, copy, config, &mut Quiet(mon))? {
         AnyPlan::Files(p) => {
             let mut writes = p.writes;
             for w in &mut writes {
                 w.path = w.path.file_name().map(Into::into).unwrap_or_default();
             }
-            writes
+            (writes, false)
         }
         AnyPlan::Store(p) => {
-            let name = |f: &StoreFile| if named { PathBuf::from(f.name.to_string()) } else { PathBuf::new() };
-            p.files.into_iter().map(|f| Write::new(name(&f), f.bytes, f.what, f.device)).collect()
+            let proposed = p.files.iter().any(|f| f.proposed);
+            let write = |f: StoreFile| Write::new(f.name.to_string().into(), f.bytes, f.what, f.device);
+            (p.files.into_iter().map(write).collect(), proposed)
         }
     })
 }
@@ -844,9 +841,11 @@ mod tests {
         assert_eq!(look_to(&bas, Some(&side), None).device, Some(Device::Pc1600));
         assert_eq!(onto(&bas, None), ["save none P.BAS", "save-ascii none P.BAS", "copy none P.BAS"]);
         assert_eq!(offered(&look_to(&bas, Some(&host), None)), onto(&bas, None));
-        // The name is refused when it is planned; what it would be is known.
+        // Without a name for it the plan is an error: one is proposed.
         let long = d.file("much-too-long.bas", "10 PRINT 1\n");
-        assert_eq!(onto(&long, None), ["save none ", "save-ascii none ", "copy none "]);
+        assert_eq!(onto(&long, None), ["save none MUCH-TOO.BAS", "save-ascii none MUCH-TOO.BAS", "copy none MUCH-TOO.BAS"]);
+        assert!(look_to(&long, Some(&side), None).offers.iter().all(|o| o.proposed));
+        assert!(look_to(&bas, Some(&side), None).offers.iter().all(|o| !o.proposed));
         assert_eq!(onto(&d.file("n.txt", "Hello\n"), None), ["sharp-text none N.TXT", "copy none N.TXT"]);
         let bytes = d.file("m.bin", [0x02, 0x01, 0x03, 0x00, 0x37]);
         assert_eq!(onto(&bytes, Some(Device::Pc1403)), ["save-machine load-run M.BIN", "copy none M.BIN"]);

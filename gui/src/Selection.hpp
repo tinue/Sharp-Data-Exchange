@@ -81,10 +81,15 @@ struct Choice {
     QString load, run;   // as typed; empty: the source's
 };
 
-// The request of `sde_io_plan` for one file to `target`.
-QJsonObject request(const File& file, const QString& wanted, const Choice& choice, const Addresses& a, const Place& target);
+// The names the files get in the target where they aren't the usual ones, else empty: those
+// `typed`, and on a drive those proposed for names that aren't 8.3, each another.
+QStringList names(const QList<File>& files, const QString& conversion, const QStringList& typed, const Place& target);
 
-// The `sde convert` commands that do the same as `requests`, one per set of options; empty
+// The request of `sde_io_plan` for one file to `target`, under its usual name or `name`.
+QJsonObject request(const File& file, const QString& wanted, const Choice& choice, const Addresses& a, const Place& target,
+                    const QString& name = {});
+
+// The `sde convert` commands that do the same as `requests`, one per set of options and name; empty
 // if there is none (a copy between folders). `force`: the requests that replace a file on a
 // drive, which sde does only when told.
 QString command(const QList<QJsonObject>& requests, const Place& target, const QList<bool>& force = {});

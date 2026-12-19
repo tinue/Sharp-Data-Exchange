@@ -186,6 +186,7 @@ fn resolve(r: Request) -> Result<(String, convert::Request, Config)> {
         },
         include_dirs: r.include_dirs,
         raw: false,
+        propose_name: false,
     };
     Ok((r.input, request, config))
 }
@@ -218,7 +219,8 @@ fn describe_examined(x: &Examined) -> Value {
             json!({"conversion": o.conversion.key(), "title": to_json(&o.conversion.term()),
                    "about": to_json(&o.conversion.about()), "format": o.format.map(format_key),
                    "device": o.device.map(decide::computer_key),
-                   "addresses": o.addresses.key(), "keeps": o.keeps.key(), "needs_load": o.needs_load, "writes": writes})
+                   "addresses": o.addresses.key(), "keeps": o.keeps.key(), "needs_load": o.needs_load,
+                   "proposed": o.proposed, "writes": writes})
         })
         .collect();
     json!({
@@ -319,7 +321,12 @@ fn drive(request: &str) -> Result<Value> {
                 .iter()
                 .map(|f| json!({"name": f.name, "size": f.size, "protected": f.protected}))
                 .collect();
-            return Ok(json!({"ok": true, "files": files, "unreadable": l.unreadable, "free": l.free_bytes,
+            let unreadable: Vec<Value> = l
+                .unreadable
+                .iter()
+                .map(|n| json!({"name": n, "to": sharpdx::diskfs::FileName::propose(n).to_string()}))
+                .collect();
+            return Ok(json!({"ok": true, "files": files, "unreadable": unreadable, "free": l.free_bytes,
                              "disk_name": l.disk_name, "formatted": l.formatted}));
         }
         (None, None, None, None, true) => {

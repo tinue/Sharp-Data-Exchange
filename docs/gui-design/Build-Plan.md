@@ -37,6 +37,7 @@ Qt 6 Widgets, C++20, its own CMake project; [development.md](../development.md#t
 - **A floppy image is written once per file.** `sde convert` with several files stores all or none; the GUI stores those
   that work and reports the others. What doesn't fit on the side any more is refused in the preview.
 - **A computer without a disk drive** (D26): the target falls back to its folder while such files are selected.
+- **Names in the target** are edited in the list (D32); the request then has the name in `drive` or `file`.
 - "New Floppy Image…" makes one with both sides formatted. Rename and Delete work on an image; Delete asks first (D11).
 - Disabled, with the reason as tooltip: Put, Get. Left out until they work: the
   SharpManager method, the state of the links in the status bar, Settings (Norton Commander keys are in the View menu).

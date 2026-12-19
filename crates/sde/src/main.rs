@@ -839,6 +839,7 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
         tape: TapeRequest::from(&c.args.tape),
         include_dirs: c.args.include.clone(),
         raw: c.args.raw,
+        propose_name: false,
     };
     for input in &inputs {
         let report = match input {
@@ -888,6 +889,7 @@ fn convert_onto_drive(
         run_address: c.args.run_address,
         include_dirs: c.args.include.clone(),
         raw: c.args.raw,
+        propose_name: false,
     };
     let plan = disk_cmd::plan_store(inputs, arg, addr, &opts, config, mon)?;
     println!("{}", text::lines(&plan.run(c.args.force, c.args.dry_run)?));

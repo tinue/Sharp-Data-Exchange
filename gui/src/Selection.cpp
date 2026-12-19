@@ -4,6 +4,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QRegularExpression>
+#include <QSet>
 #include <algorithm>
 
 #include "Library.hpp"
@@ -24,7 +25,6 @@ QString resultOf(const File& f, const QJsonObject& offer) {
     if (w.isEmpty()) return "same name";   // a copy
     if (w.size() != 1) return QString("%1 files").arg(w.size());
     const QString name = w[0]["name"].toString();
-    if (name.isEmpty()) return "needs an 8.3 name";
     const QString stem = QFileInfo(f.name).completeBaseName();
     if (name == f.name) return "same name";
     if (name.startsWith(stem) && name.size() > stem.size()) return name.mid(stem.size());
@@ -203,9 +203,30 @@ std::optional<quint32> parseAddress(const QString& text) {
 
 QString formatAddress(quint32 address) { return QString("%1").arg(address, 4, 16, QChar('0')).toUpper(); }
 
-QJsonObject request(const File& file, const QString& wanted, const Choice& choice, const Addresses& a, const Place& target) {
+QStringList names(const QList<File>& files, const QString& conversion, const QStringList& typed, const Place& target) {
+    QStringList result = typed;
+    QSet<QString> used;
+    const auto usual = [&](const File& f) { return offerOf(f, conversion)["writes"][0]["name"].toString(); };
+    const auto proposed = [&](const File& f) { return target.drive() && offerOf(f, conversion)["proposed"].toBool(); };
+    for (qsizetype i = 0; i < files.size(); ++i)
+        if (!typed[i].isEmpty() || !proposed(files[i])) used.insert((typed[i].isEmpty() ? usual(files[i]) : typed[i]).toUpper());
+    for (qsizetype i = 0; i < files.size(); ++i) {
+        if (!typed[i].isEmpty() || !proposed(files[i])) continue;
+        const QString name = usual(files[i]);
+        const qsizetype dot = name.lastIndexOf('.');
+        const QString stem = dot < 0 ? name : name.left(dot), ext = dot < 0 ? QString() : name.mid(dot);
+        // CHANGER1.BIN, CHANGER2.BIN, …
+        result[i] = name;
+        for (int n = 2; used.contains(result[i].toUpper()); ++n) result[i] = stem.left(8 - QString::number(n).size()) + QString::number(n) + ext;
+        used.insert(result[i].toUpper());
+    }
+    return result;
+}
+
+QJsonObject request(const File& file, const QString& wanted, const Choice& choice, const Addresses& a, const Place& target, const QString& name) {
     QJsonObject r{{"input", file.path}};
-    if (target.drive()) r["drive"] = target.address();
+    if (target.drive()) r["drive"] = target.address() + name;
+    else if (!name.isEmpty()) r["file"] = target.path(name);
     else r["dir"] = target.folder;
     if (choice.conversion == "copy") {
         r["copy"] = true;
@@ -247,6 +268,21 @@ QString shellPath(const QString& path) {
 #endif
 }
 
+// The target as an argument of sde, with the file's name if it isn't the usual one.
+static QString destination(const Place& target, const QString& name) {
+    if (target.floppy()) return shellPath(target.address() + name);
+    if (!target.host) return shellPath((target.folder.endsWith('/') ? target.folder : target.folder + '/') + name);
+    // sde reads the ~ itself: the shell doesn't, after `host:`.
+    QString to = "host:" + shownPath(target.folder) + ':' + name;
+    static const QRegularExpression plain("^[\\w\\-.,:/\\\\+@~]*$", QRegularExpression::UseUnicodePropertiesOption);
+    if (plain.match(to).hasMatch()) return to;
+#ifdef Q_OS_WIN
+    return '"' + to + '"';
+#else
+    return '\'' + to.replace('\'', "'\\''") + '\'';
+#endif
+}
+
 QString command(const QList<QJsonObject>& requests, const Place& target, const QList<bool>& force) {
     QStringList options, inputs;   // in step
     for (qsizetype i = 0; i < requests.size(); ++i) {
@@ -262,6 +298,8 @@ QString command(const QList<QJsonObject>& requests, const Place& target, const Q
         if (r.contains("start_address")) o += " --start-address " + formatAddress(quint32(r["start_address"].toDouble()));
         if (r.contains("run_address")) o += " --run-address " + formatAddress(quint32(r["run_address"].toDouble()));
         if (force.value(i) && target.drive()) o += " --force";
+        const QString name = target.drive() ? r["drive"].toString().mid(target.address().size()) : QFileInfo(r["file"].toString()).fileName();
+        o += ' ' + destination(target, name);
         const QString in = ' ' + shellPath(r["input"].toString());
         const qsizetype at = options.indexOf(o);
         if (at < 0) {
@@ -272,25 +310,7 @@ QString command(const QList<QJsonObject>& requests, const Place& target, const Q
         }
     }
     QStringList commands;
-    QString to;
-    if (target.floppy()) {
-        to = shellPath(target.address());
-    } else if (target.host) {
-        // sde reads the ~ itself: the shell doesn't, after `host:`.
-        to = "host:" + shownPath(target.folder) + ':';
-        static const QRegularExpression plain("^[\\w\\-.,:/\\\\+@~]*$", QRegularExpression::UseUnicodePropertiesOption);
-        if (!plain.match(to).hasMatch()) {
-#ifdef Q_OS_WIN
-            to = '"' + to + '"';
-#else
-            to = '\'' + to.replace('\'', "'\\''") + '\'';
-#endif
-        }
-    } else {
-        to = shellPath(target.folder.endsWith('/') ? target.folder : target.folder + '/');
-    }
-    to.prepend(' ');
-    for (qsizetype i = 0; i < options.size(); ++i) commands.append("sde convert" + inputs[i] + options[i] + to);
+    for (qsizetype i = 0; i < options.size(); ++i) commands.append("sde convert" + inputs[i] + options[i]);
     return commands.join(" && ");
 }
 

@@ -77,6 +77,19 @@ class ConvertTest : public QObject {
                 s.append(m->index(i, FileModel::Name).data().toString() + ' ' + st);
         return s;
     }
+    void editName(const QString& from, const QString& to) {
+        auto* m = page->target()->model();
+        for (int i = 0; i < m->rowCount(); ++i) {
+            const QModelIndex n = m->index(i, FileModel::Name);
+            if (n.data().toString() != from) continue;
+            if (!(n.flags() & Qt::ItemIsEditable)) qFatal("%s can't be edited", qPrintable(from));
+            m->setData(n, to, Qt::EditRole);
+            QCoreApplication::processEvents();   // it is delivered later
+            settle();
+            return;
+        }
+        qFatal("no row %s", qPrintable(from));
+    }
     QLineEdit* field(const QString& label) const {
         for (auto* l : page->findChildren<QLabel*>())
             if (l->text() == label) return qobject_cast<QLineEdit*>(l->buddy());
@@ -275,10 +288,96 @@ private slots:
         checkBox("Host drive rules")->click();
         choose({"hello.bas", "much-too-long.bas"});
         QCOMPARE(offered().first(), QString("save"));
-        QCOMPARE(states(), (QStringList{"HELLO.BAS new", "much-too-long.bas refused"}));
-        QVERIFY2(said().contains("rename it to an 8.3 name"), qPrintable(said()));
-        QVERIFY(!command().contains("much-too-long"));
-        QCOMPARE(go()->text(), QString("Convert 1 file →"));
+        QCOMPARE(states(), (QStringList{"HELLO.BAS new", "MUCH-TOO.BAS new"}));
+        QVERIFY2(said().contains("MUCH-TOO.BAS (proposed"), qPrintable(said()));
+        QVERIFY2(command().contains("much-too-long.bas host:") && command().endsWith(":MUCH-TOO.BAS"), qPrintable(command()));
+        shot("proposed");
+        editName("MUCH-TOO.BAS", "long.bas");
+        QCOMPARE(states(), (QStringList{"HELLO.BAS new", "LONG.BAS new"}));
+        QVERIFY(!said().contains("proposed"));
+        // One that can't be is refused, and can be edited again.
+        editName("LONG.BAS", "still-too-long.bas");
+        QCOMPARE(states(), (QStringList{"HELLO.BAS new", "still-too-long.bas refused"}));
+        editName("still-too-long.bas", "hello.bas");
+        QCOMPARE(states(), (QStringList{"HELLO.BAS new", "HELLO.BAS refused"}));
+        // Nothing: the proposal again.
+        auto* m = page->target()->model();
+        m->setData(m->index(1, FileModel::Name), "", Qt::EditRole);
+        QCoreApplication::processEvents();
+        settle();
+        QCOMPARE(states(), (QStringList{"HELLO.BAS new", "MUCH-TOO.BAS new"}));
+        editName("MUCH-TOO.BAS", "long.bas");
+        go()->click();
+        settle();
+        QVERIFY(QFile::exists(out("HELLO.BAS")) && QFile::exists(out("LONG.BAS")));
+    }
+
+    void proposalsDontCollide() {
+        write(in("CHANGER1360.bas"), "10 PRINT 1\n");
+        write(in("CHANGER1403.bas"), "10 PRINT 2\n");
+        write(in("CHANGER2.bas"), "10 PRINT 3\n");
+        page->source()->reload();
+        checkBox("Host drive rules")->click();
+        choose({"CHANGER1360.bas", "CHANGER1403.bas", "CHANGER2.bas"});
+        QCOMPARE(states(), (QStringList{"CHANGER2.BAS new", "CHANGER1.BAS new", "CHANGER3.BAS new"}));
+    }
+
+    void anyTargetNameCanBeChanged() {
+        choose({"hello.bas"});
+        const QString usual = states().first();
+        editName(usual.section(' ', 0, 0), "mine.bbas");
+        QCOMPARE(states(), QStringList{"mine.bbas new"});
+        QVERIFY2(command().endsWith("/out/mine.bbas"), qPrintable(command()));
+        // Another conversion has its own name, and this one is kept.
+        pick("copy");
+        QCOMPARE(states(), QStringList{"hello.bas new"});
+        editName("hello.bas", "copy.bas");
+        go()->click();
+        settle();
+        QCOMPARE(read(out("copy.bas")), read(in("hello.bas")));
+        pick("tokenize");
+        QCOMPARE(states(), QStringList{"mine.bbas new"});
+
+        // While the name is edited the list stays; Convert takes the name first.
+        auto* t = page->target();
+        for (int i = 0; i < t->model()->rowCount(); ++i)
+            if (t->model()->index(i, FileModel::Name).data() == "mine.bbas") t->setCurrentIndex(t->model()->index(i, 0));
+        t->editName();
+        auto* e = named<QLineEdit>("Name in the target");
+        QCOMPARE(e->text(), QString("mine.bbas"));
+        write(out("other.txt"), "x");
+        t->reload();
+        settle();
+        e->setText("yours.bbas");
+        shot("editing");
+        go()->click();
+        QCoreApplication::processEvents();
+        settle();
+        QVERIFY(!QFile::exists(out("yours.bbas")));
+        QCOMPARE(states(), QStringList{"yours.bbas new"});
+        QCOMPARE(t->fileCount(), 2);
+        go()->click();
+        settle();
+        QVERIFY(QFile::exists(out("yours.bbas")));
+        QCOMPARE(states(), QStringList{"yours.bbas written"});
+
+        // What is there is renamed the same way.
+        editName("yours.bbas", "theirs.bbas");
+        QVERIFY(QFile::exists(out("theirs.bbas")) && !QFile::exists(out("yours.bbas")));
+        QCOMPARE(t->model()->rowCount(), 3);
+    }
+
+    void anUnreadableFileGetsAProposal() {
+        write(out("39chars.pc1600.bin"), "x");
+        page->target()->reload();
+        checkBox("Host drive rules")->click();
+        settle();
+        auto* m = page->target()->model();
+        QCOMPARE(m->index(0, FileModel::Name).data().toString(), QString("39chars.pc1600.bin"));
+        QCOMPARE(m->index(0, FileModel::Name).data(Qt::EditRole).toString(), QString("39CHARS.BIN"));
+        editName("39chars.pc1600.bin", "39CHARS.BIN");
+        QVERIFY(QFile::exists(out("39CHARS.BIN")));
+        QCOMPARE(states(), QStringList{});
     }
 
     void aComputerWithoutADrive() {
@@ -405,7 +504,7 @@ private slots:
         page->source()->reload();
         choose({"mon.asm", "mon.bas"});
         pick("tape");
-        QCOMPARE(states(), QStringList{"mon.wav new"});
+        QCOMPARE(states(), (QStringList{"mon.wav new", "mon.wav refused"}));
         QVERIFY2(said().contains("mon.asm already makes mon.wav"), qPrintable(said()));
     }
 

@@ -111,6 +111,7 @@ fn onto(input: StoreInput, arg: &str, r: &Request, raw: bool, config: &Config, m
         run_address: r.run_address,
         include_dirs: r.include_dirs.clone(),
         raw,
+        propose_name: r.propose_name,
     };
     disk_cmd::plan_store(vec![input], arg, &addr, &o, config, mon).map(AnyPlan::Store)
 }

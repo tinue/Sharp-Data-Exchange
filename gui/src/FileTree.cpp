@@ -6,9 +6,10 @@
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QLocale>
 #include <QPainter>
-#include <QSet>
+#include <QHash>
 #include <QStyledItemDelegate>
 #include <algorithm>
 
@@ -20,6 +21,9 @@ namespace {
 constexpr int kRow = 26;
 
 // Paints the whole row: the design's colours are the same on every platform.
+// The names one is most likely to change show that they can be.
+bool hasPencil(const FileRow& r) { return !r.input.isEmpty() || (r.unreadable && r.state == FileRow::There); }
+
 class RowDelegate : public QStyledItemDelegate {
 public:
     RowDelegate(const FileModel* m, bool target, QAbstractItemView* view)
@@ -74,7 +78,13 @@ public:
                 }
                 break;
             }
-            case FileModel::Name: text(p, in, r.name, theme::mono(13, strong ? QFont::DemiBold : QFont::Normal), ink, Qt::ElideMiddle); break;
+            case FileModel::Name:
+                if (hasPencil(r)) {
+                    drawPencil(p, FileTree::pencil(o.rect), sel ? c.bandInk : c.fg2);
+                    in.setRight(FileTree::pencil(o.rect).left() - 1);
+                }
+                text(p, in, r.name, theme::mono(13, strong ? QFont::DemiBold : QFont::Normal), ink, Qt::ElideMiddle);
+                break;
             case FileModel::Holds: {
                 if (r.holds.isEmpty()) break;
                 const theme::Marker m = theme::marker(r.holdsCode);
@@ -101,7 +111,29 @@ public:
         p->restore();
     }
 
+    QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem&, const QModelIndex&) const override {
+        const auto& c = theme::colours();
+        auto* e = new QLineEdit(parent);
+        e->setAccessibleName("Name in the target");
+        e->setFont(theme::mono(13));
+        e->setStyleSheet(QString("QLineEdit { background: %1; color: %2; border: 2px solid %3; padding: 0; }")
+                             .arg(c.field.name(), c.fg.name(), c.accent.name()));
+        return e;
+    }
+
+    void updateEditorGeometry(QWidget* e, const QStyleOptionViewItem& o, const QModelIndex&) const override { e->setGeometry(o.rect); }
+
 private:
+    static void drawPencil(QPainter* p, const QRect& r, const QColor& c) {
+        p->save();
+        p->translate(QRectF(r).center());
+        p->rotate(45);
+        p->setPen(QPen(c, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p->setBrush(Qt::NoBrush);
+        p->drawPolygon(QPolygonF({{-1.8, -6}, {1.8, -6}, {1.8, 3}, {0, 6.5}, {-1.8, 3}}));
+        p->drawLine(QPointF(-1.8, -3.5), QPointF(1.8, -3.5));
+        p->restore();
+    }
     static void text(QPainter* p, const QRect& r, const QString& s, const QFont& f, const QColor& c,
                      Qt::TextElideMode elide = Qt::ElideRight, Qt::Alignment a = Qt::AlignLeft) {
         p->setFont(f);
@@ -130,10 +162,12 @@ QVariant FileModel::data(const QModelIndex& i, int role) const {
     const FileRow& r = rows[i.row()];
     if (role == Qt::ToolTipRole) {
         if (r.unreadable && r.state == FileRow::There)
-            return "The pocket computer can’t see this file: its name is not 8.3 (NAME.EXT). Rename it to use it there.";
+            return "The pocket computer can’t see this file: its name is not 8.3 (NAME.EXT). Double-click the name to change it.";
+        if (!r.input.isEmpty()) return QString(r.tip + " Double-click the name to change it.").trimmed();
         if (!r.tip.isEmpty()) return r.tip;
         return i.column() == Name ? r.name : i.column() == Holds ? r.holds : QString();
     }
+    if (role == Qt::EditRole && i.column() == Name) return r.input.isEmpty() && r.unreadable ? r.proposal : r.name;
     if (role != Qt::DisplayRole && role != Qt::AccessibleTextRole) return {};
     switch (i.column()) {
         case Name: return r.name;
@@ -151,6 +185,22 @@ QVariant FileModel::data(const QModelIndex& i, int role) const {
             return {};
         default: return {};
     }
+}
+
+Qt::ItemFlags FileModel::flags(const QModelIndex& i) const {
+    Qt::ItemFlags f = QAbstractTableModel::flags(i);
+    if (target_ && i.isValid() && i.column() == Name) {
+        const FileRow& r = rows[i.row()];
+        // Of several files off a tape only those there already can be renamed.
+        const bool there = r.state == FileRow::There || r.state == FileRow::Written;
+        if (!r.input.isEmpty() || (there && !r.path.isEmpty())) f |= Qt::ItemIsEditable;
+    }
+    return f;
+}
+
+bool FileModel::setData(const QModelIndex& i, const QVariant& v, int role) {
+    if (role == Qt::EditRole && i.isValid()) emit nameEdited(rows[i.row()], v.toString().trimmed());
+    return false;
 }
 
 QVariant FileModel::headerData(int section, Qt::Orientation o, int role) const {
@@ -180,6 +230,9 @@ FileTree::FileTree(Role role, QWidget* parent) : QTreeView(parent), role_(role),
     setSelectionMode(role == Source ? ExtendedSelection : SingleSelection);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setContextMenuPolicy(Qt::ActionsContextMenu);
+    setEditTriggers(DoubleClicked | EditKeyPressed);
+    // Later: the rows can't change under the open editor.
+    connect(model_, &FileModel::nameEdited, this, &FileTree::nameEdited, Qt::QueuedConnection);
     setMinimumHeight(140);
     QHeaderView* h = header();
     h->setFont(theme::heading(11));
@@ -189,7 +242,7 @@ FileTree::FileTree(Role role, QWidget* parent) : QTreeView(parent), role_(role),
     h->setSectionResizeMode(FileModel::Name, QHeaderView::Stretch);
     h->setSectionsClickable(false);
     setColumnWidth(FileModel::Mark, 30);
-    setColumnWidth(FileModel::Size, 74);
+    setColumnWidth(FileModel::Size, role == Source ? 74 : 66);
     setColumnWidth(FileModel::Last, role == Source ? 96 : 76);
 
     soon_.setSingleShot(true);
@@ -209,8 +262,39 @@ QString FileTree::sizeText(qint64 bytes) {
     return QLocale().toString(double(bytes) / (mb ? 1024 * 1024 : 1024), 'f', 1) + (mb ? " MB" : " KB");
 }
 
+QRect FileTree::pencil(const QRect& cell) { return QRect(cell.right() - 16, cell.top(), 14, cell.height()); }
+
+void FileTree::mouseReleaseEvent(QMouseEvent* e) {
+    QTreeView::mouseReleaseEvent(e);
+    const QModelIndex i = indexAt(e->position().toPoint());
+    if (e->button() == Qt::LeftButton && i.column() == FileModel::Name && hasPencil(model_->rows[i.row()])
+        && state() != EditingState && pencil(visualRect(i)).contains(e->position().toPoint()))
+        edit(i);
+}
+
+void FileTree::editName() {
+    const QModelIndex i = model_->index(currentIndex().row(), FileModel::Name);
+    if (model_->flags(i) & Qt::ItemIsEditable) edit(i);
+}
+
+bool FileTree::finishEditing() {
+    if (state() != EditingState) return false;
+    // The editor's own focus-out does the rest.
+    if (auto* e = viewport()->findChild<QLineEdit*>()) {
+        commitData(e);
+        closeEditor(e, QAbstractItemDelegate::NoHint);
+    }
+    return true;
+}
+
+void FileTree::closeEditor(QWidget* editor, QAbstractItemDelegate::EndEditHint) {
+    // Not on to the next row's name, as Tab would.
+    QTreeView::closeEditor(editor, QAbstractItemDelegate::NoHint);
+    if (late_) showRows();
+}
+
 void FileTree::resizeEvent(QResizeEvent* e) {
-    setColumnWidth(FileModel::Holds, qBound(90, viewport()->width() * (role_ == Source ? 30 : 26) / 100, 250));
+    setColumnWidth(FileModel::Holds, qBound(90, viewport()->width() * (role_ == Source ? 30 : 23) / 100, 250));
     QTreeView::resizeEvent(e);
 }
 
@@ -272,15 +356,16 @@ void FileTree::reload() {
     } else if (!place_.isNull()) {
         // macOS spells an umlaut in two ways.
         const auto plain = [](const QString& n) { return n.normalized(QString::NormalizationForm_C); };
-        QSet<QString> hidden;
-        for (const QJsonValue& n : drive.value("unreadable").toArray()) hidden.insert(plain(n.toString()));
+        QHash<QString, QString> hidden;   // and a name each could have
+        for (const QJsonValue& n : drive.value("unreadable").toArray()) hidden.insert(plain(n["name"].toString()), n["to"].toString());
         for (const QFileInfo& f : QDir(place_.folder).entryInfoList(QDir::Files)) {
             FileRow r;
             r.name = f.fileName();
             r.path = f.absoluteFilePath();
             r.size = f.size();
             r.modified = f.lastModified();
-            r.unreadable = hidden.contains(plain(r.name));
+            r.proposal = hidden.value(plain(r.name));
+            r.unreadable = !r.proposal.isEmpty();
             found.append(r);
         }
     }
@@ -298,9 +383,10 @@ void FileTree::reload() {
     for (FileRow& r : found)
         for (const FileRow& old : std::as_const(files_))
             if (r.path == old.path && r.size == old.size && r.modified == old.modified) {
-                const bool unreadable = r.unreadable;
+                const FileRow now = r;
                 r = old;
-                r.unreadable = unreadable;
+                r.unreadable = now.unreadable;
+                r.proposal = now.proposal;
                 break;
             }
     files_ = found;
@@ -356,13 +442,17 @@ void FileTree::setResults(const QList<Result>& results) {
 
 // The folder's files with the results: a replaced file in its place, new ones at the end.
 void FileTree::showRows() {
+    late_ = state() == EditingState;
+    if (late_) return;
     QStringList names;
     for (const FileRow& r : chosen()) names.append(r.name);
     const QString current = currentIndex().isValid() ? model_->rows.value(currentIndex().row()).name : QString();
     QList<FileRow> rows = files_;
     int firstResult = -1;
     for (const Result& x : std::as_const(results_)) {
-        const auto there = std::find_if(rows.begin(), rows.end(), [&](const FileRow& r) { return r.name == x.name; });
+        const auto there = std::find_if(rows.begin(), rows.end(), [&](const FileRow& r) { return r.name == x.name && r.state == FileRow::There; });
+        // Written, and since renamed or deleted.
+        if (there == rows.end() && x.state == FileRow::Written) continue;
         FileRow r;
         if (there != rows.end()) r = *there;
         r.name = x.name;
@@ -371,6 +461,7 @@ void FileTree::showRows() {
         r.holdsCode = x.holdsCode;
         r.size = x.size;
         r.tip = x.tip;
+        r.input = x.input;
         const int at = int(there - rows.begin());
         if (there != rows.end()) *there = r;
         else rows.append(r);

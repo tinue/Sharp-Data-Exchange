@@ -29,6 +29,8 @@ pub struct Request {
     pub include_dirs: Vec<String>,
     /// `--raw`, which only applies to drives.
     pub raw: bool,
+    /// Onto a drive: a name that isn't 8.3 gets a proposed one instead of an error.
+    pub propose_name: bool,
 }
 
 /// What converting `input` (a file, or `tape.wav:NAME`) to `dest` writes.

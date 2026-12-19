@@ -291,6 +291,7 @@ Panel* ConvertPage::targetPanel() {
     rules_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     v->addWidget(rules_);
     target_ = to_.tree = new FileTree(FileTree::Target);
+    connect(target_, &FileTree::nameEdited, this, &ConvertPage::nameEdited);
     v->addWidget(target_, 1);
     warning_ = label("warning", theme::body(12));
     warning_->hide();
@@ -423,7 +424,7 @@ void ConvertPage::showRules() {
     const int n = target_->unreadable();
     QString warn = target_->trouble();
     if (!warn.isEmpty()) warn += '.';
-    else if (n) warn = plural(n, "file has a name", "files have names") + " the pocket computer can’t read (not 8.3). Rename " + (n == 1 ? "it" : "them") + " to see " + (n == 1 ? "it" : "them") + " with FILES or LOAD.";
+    else if (n) warn = plural(n, "file has a name", "files have names") + " the pocket computer can’t read (not 8.3). Double-click " + (n == 1 ? "the" : "a") + " name to change it.";
     warning_->setText(warn);
     warning_->setVisible(!warn.isEmpty());
 }
@@ -743,18 +744,19 @@ void ConvertPage::plan() {
         if (!error.isEmpty()) lcd_->setPlainText(error);
         return;
     }
-    QList<QJsonObject> requests;
+    QStringList typed;
+    for (const File& f : std::as_const(files_)) typed.append(names_.value(nameKey(f.path)));
+    const QStringList names = selection::names(files_, ch.conversion, typed, target_->place());
+    QList<Preview> asked;
     for (qsizetype i = 0; i < files_.size(); ++i)
-        requests.append(selection::request(files_[i], computers_.wanted[i], ch, a, target_->place()));
+        asked.append({selection::request(files_[i], computers_.wanted[i], ch, a, target_->place(), names[i]), {}, {}, names[i], !typed[i].isEmpty()});
     showButton();
-    planning_.start([this, requests](const Jobs::Task& task) {
+    planning_.start([this, asked](const Jobs::Task& task) {
         QList<Preview> previews;
-        for (const QJsonObject& r : requests) {
+        for (Preview p : asked) {
             if (task.cancelled()) return;
             library::Log log;
-            Preview p;
-            p.request = r;
-            p.answer = library::plan(r, task.canceller(), &log);
+            p.answer = library::plan(p.request, task.canceller(), &log);
             p.log = log.lines;
             previews.append(p);
         }
@@ -781,13 +783,14 @@ void ConvertPage::showPreview(const QList<Preview>& previews) {
             lines.append(start + " → " + title + ": refused, " + brief(library::text(p.answer.value("error"))));
             for (const QString& l : std::as_const(p.log)) lines.append("    " + brief(l));
             Result r;
-            r.name = f.name;
+            r.name = p.name.isEmpty() ? f.name : p.name;
+            r.input = f.path;
             r.holds = f.kind();
             r.holdsCode = f.examined["kind"]["code"].toString();
             r.state = FileRow::Refused;
             r.tip = "Not written: " + brief(library::text(p.answer.value("error"))) + '.';
             // A file there of the same name is not this one.
-            if (target_->place().drive()) results.append(r);
+            if (target_->place().drive() || p.typed) results.append(r);
             continue;
         }
         const QJsonArray writes = p.answer.value("writes").toArray();
@@ -820,16 +823,17 @@ void ConvertPage::showPreview(const QList<Preview>& previews) {
             }
             r.size = qint64(w["size"].toDouble());
             r.state = p.refused ? FileRow::Refused : w["replaces"].toBool() ? FileRow::Replaces : FileRow::New;
-            if (p.refused) r.tip = "Not written: " + why + (exists ? ". Turn on “Replace existing files” to replace it." : ".");
+            if (p.refused) r.tip = "Not written: " + why + (exists ? ". Turn on “Replace existing files” to replace it, or give another name." : ".");
+            if (writes.size() == 1) r.input = f.path;
             names.append(r.name);
             if (!p.refused) claimed.insert(r.name.toCaseFolded(), f.name);
-            // A name claimed by another input is already in the list.
-            if (std::none_of(results.begin(), results.end(), [&](const Result& o) { return o.name == r.name; })) results.append(r);
+            results.append(r);
         }
         QString line = start;
         if (p.answer.value("device_why").isObject()) line += " → " + library::text(p.answer.value("device_why"));
         else if (f.examined["device_why"].isObject() && !p.request.value("copy").toBool()) line += " → " + library::text(f.examined["device_why"]);
         line += " → " + title + " → " + names.join(", ");
+        if (!p.name.isEmpty() && !p.typed) line += " (proposed; click the pencil to change)";
         if (p.refused) line += ": refused, " + why;
         lines.append(line);
         if (const QJsonObject rename = p.answer.value("rename").toObject(); !rename.isEmpty())
@@ -890,7 +894,8 @@ void ConvertPage::showCounts() {
 // ── Converting ────────────────────────────────────────────────────────────
 
 void ConvertPage::convert() {
-    if (!ready_ || running_.busy()) return;
+    // The name being edited counts: the preview shows it first.
+    if (target_->finishEditing() || !ready_ || running_.busy()) return;
     QList<QJsonObject> requests;
     for (const Preview& p : std::as_const(previews_))
         if (!p.refused) requests.append(p.request);
@@ -990,18 +995,46 @@ void ConvertPage::info() {
     box.exec();
 }
 
+// A name fits one conversion: a listing's is none for a recording.
+QString ConvertPage::nameKey(const QString& input) const {
+    return input + '\n' + choice().conversion + (target_->place().drive() ? "\ndrive" : "");
+}
+
+void ConvertPage::nameEdited(const FileRow& row, const QString& name) {
+    if (row.input.isEmpty()) {
+        if (!name.isEmpty() && name != row.name) renameFile(target_, row, name);
+        return;
+    }
+    // Empty: the usual or proposed name again.
+    const QString key = nameKey(row.input);
+    if (name.isEmpty()) names_.remove(key);
+    else if (name == row.name) return;
+    else if (name.contains('/') || name.contains('\\') || name.contains(':')) {
+        QMessageBox::warning(this, "Name", "A file name has no slashes and no colon.");
+        return;
+    } else names_.insert(key, name);
+    plan();
+}
+
 void ConvertPage::rename() {
     FileTree* tree = active();
+    if (tree == target_) {
+        target_->editName();
+        return;
+    }
     const QList<FileRow> f = tree->chosen();
     if (f.size() != 1) return;
-    const Place place = tree->place();
     bool ok = false;
     const QString name = QInputDialog::getText(this, "Rename", "New name of " + f[0].name, QLineEdit::Normal, f[0].name, &ok).trimmed();
-    if (!ok || name.isEmpty() || name == f[0].name) return;
+    if (ok && !name.isEmpty() && name != f[0].name) renameFile(tree, f[0], name);
+}
+
+void ConvertPage::renameFile(FileTree* tree, const FileRow& file, const QString& name) {
+    const Place place = tree->place();
     if (place.floppy()) {
-        const QJsonObject a = library::drive({{"rename", f[0].path}, {"to", name}});
+        const QJsonObject a = library::drive({{"rename", file.path}, {"to", name}});
         if (!a.value("ok").toBool()) {
-            QMessageBox::warning(this, "Rename", f[0].name + " was not renamed. " + library::sentence(a.value("error")) + '.');
+            QMessageBox::warning(this, "Rename", file.name + " was not renamed. " + library::sentence(a.value("error")) + '.');
             return;
         }
         tree->reload();
@@ -1010,13 +1043,13 @@ void ConvertPage::rename() {
     }
     const QDir dir(place.folder);
     // Another case of the same name is the same file on macOS and Windows.
-    const bool sameButCase = !name.compare(f[0].name, Qt::CaseInsensitive);
+    const bool sameButCase = !name.compare(file.name, Qt::CaseInsensitive);
     QString why;
     if (name.contains('/') || name.contains('\\')) why = "A file name has no slashes.";
     else if (dir.exists(name) && !sameButCase) why = name + " already exists.";
-    else if (!QFile::rename(f[0].path, dir.filePath(name))) why = "The system refused the name " + name + '.';
+    else if (!QFile::rename(file.path, dir.filePath(name))) why = "The system refused the name " + name + '.';
     if (!why.isEmpty()) {
-        QMessageBox::warning(this, "Rename", f[0].name + " was not renamed. " + why);
+        QMessageBox::warning(this, "Rename", file.name + " was not renamed. " + why);
         return;
     }
     tree->reload();

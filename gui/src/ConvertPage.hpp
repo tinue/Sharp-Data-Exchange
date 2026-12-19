@@ -62,6 +62,8 @@ private:
     struct Preview {
         QJsonObject request, answer;
         QStringList log;
+        QString name;             // in the target, if not the usual one
+        bool typed = false;       // by the user, else proposed
         bool refused = false;
     };
     struct Side {
@@ -96,6 +98,9 @@ private:
     void showButton();
     void showCounts();
     selection::Choice choice() const;
+    QString nameKey(const QString& input) const;
+    void nameEdited(const FileRow& row, const QString& name);
+    void renameFile(FileTree* tree, const FileRow& file, const QString& name);
     QString addressError() const;
     QString brief(QString text) const;
 
@@ -127,6 +132,7 @@ private:
     selection::Computers computers_;
     selection::Addresses addresses_;
     QList<Preview> previews_;
+    QHash<QString, QString> names_;      // typed for the target, by nameKey
     QString conversion_;                 // the user's last choice, kept while it is offered
     QString chosenMachine_;
     QString addressesOf_;                // the file the address fields were filled for

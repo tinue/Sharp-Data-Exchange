@@ -706,11 +706,11 @@ void sde_io_canceller_free(sde_io_canceller *cancel);
   file, else `null`; `run` is also `null` without an auto-start. `bare_bytes` are bytes without a header. `kind` is `null` for a file that
   is too large for a pocket computer. `problem` is `null`, or the message why the default conversion doesn't work.
 - **An offer** is a conversion that works on the file, the default one first, `copy` last: `{"conversion", "title",
-  "about", "format", "device", "addresses", "keeps", "needs_load", "writes": [{"name", "what", "device", "size"}]}`. `format`, and `device` unless it is `null`, go into the
+  "about", "format", "device", "addresses", "keeps", "needs_load", "proposed", "writes": [{"name", "what", "device", "size"}]}`. `format`, and `device` unless it is `null`, go into the
   request of `sde_io_plan` as they are (for `copy`: `"copy": true`). `addresses` says which addresses can be given:
   `"none"`, `"load"` or `"load-run"`. `keeps` says the same way which addresses in the file's own header the target
-  still has. A write's `name` is empty if the file's own name is none for the drive (not 8.3): its plan is an
-  error. `writes` is empty for a copy into a folder. With `needs_load` the request must have `start_address`.
+  still has. With `proposed` the file's own name is none for the drive (not 8.3), and the write's `name` is a proposal:
+  the plan is an error unless `drive` ends with a name, `"<image>:0:NAME.EXT"`. `writes` is empty for a copy into a folder. With `needs_load` the request must have `start_address`.
 - **The plan's answer:** `{"ok": true, "kind", "device", "device_why", "writes": [{"path", "name", "what", "device",
   "size", "replaces"}], "rename", "incomplete", "free", "takes"}`. `kind`, `device` and `device_why` say what the input is and how its computer
   was recognized (`kind`, `device_why` and `what` are messages); they are `null` for a recording and an assembly source, whose `writes` name the computer. `rename`
@@ -718,8 +718,8 @@ void sde_io_canceller_free(sde_io_canceller *cancel);
   a later file of a tape can't be converted: running the plan writes the files before it, then fails.
   `free` and `takes` are `null` but for a floppy side: its free bytes, and how many fewer will be free afterwards.
 - **Drives** (`sde_io_drive`): the request has one action. `{"list": "<image>:0:"}` answers `{"ok": true, "files":
-  [{"name", "size", "protected"}], "unreadable", "free", "disk_name", "formatted"}`; `unreadable` are the names in a
-  host drive's folder that the pocket computer can't see. `{"delete": "<image>:0:OLD.BAS"}` deletes without asking, also
+  [{"name", "size", "protected"}], "unreadable", "free", "disk_name", "formatted"}`; `unreadable` (`[{"name", "to"}]`) are the files in a
+  host drive's folder that the pocket computer can't see, each with a name it could. `{"delete": "<image>:0:OLD.BAS"}` deletes without asking, also
   a write-protected file. `{"rename": "<image>:0:OLD.BAS", "to": "NEW.BAS"}` is for a floppy side. `{"create":
   "/abs/New.floppy.yaml"}` makes an image with both sides formatted. These three answer with a `report`.
   `{"host-drives": true}` answers the folders of the settings `host.ce1600f` and `host.ce140f` that are set:

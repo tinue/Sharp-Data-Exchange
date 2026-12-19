@@ -455,6 +455,8 @@ pub struct DiskPutOptions {
     /// `-I`, for an assembly source with `-f binary`.
     pub include_dirs: Vec<String>,
     pub raw: bool,
+    /// A host name that isn't 8.3 gets a proposed one instead of an error.
+    pub propose_name: bool,
 }
 
 /// What [`plan_store`] found to store, and where.
@@ -648,6 +650,8 @@ pub const DISK_COMPUTERS: [Device; 3] = [Device::Pc1600, Device::Pc1403, Device:
 pub struct StoreFile {
     pub input: String,
     pub name: FileName,
+    /// The name is a proposal ([`DiskPutOptions::propose_name`]).
+    pub proposed: bool,
     pub bytes: Vec<u8>,
     /// How it is stored: `form.tokenized`, `form.text`, `form.as-is`.
     pub what: Message,
@@ -706,6 +710,7 @@ fn prepare_store(
                 StoreFile {
                     input: label,
                     name,
+                    proposed: false,
                     device: disk_file_device(&f.bytes),
                     what: describe_put(PutKind::AsIs),
                     bytes: f.bytes,
@@ -772,9 +777,9 @@ fn convert_for_disk(
     };
     let out = transfer::build_put(&raw, h.as_ref(), kind.content, &spec)
         .with_context(|| msg::file_in(&input))?;
-    let name = match name {
-        Some(n) => FileName::parse(n)?,
-        None => default_disk_name(&input, out.kind, &out.bytes, name_hint)?,
+    let (name, proposed) = match name {
+        Some(n) => (FileName::parse(n)?, false),
+        None => default_disk_name(&input, out.kind, &out.bytes, name_hint, o.propose_name)?,
     };
     let tokenized_basic = match out.kind {
         PutKind::TokenizedBasic => true,
@@ -790,6 +795,7 @@ fn convert_for_disk(
     Ok(StoreFile {
         input,
         name,
+        proposed,
         what: describe_put(out.kind),
         bytes: out.bytes,
         device: decision,
@@ -815,16 +821,17 @@ fn assemble_for_disk(
     let computer = sharpdx::decide::computer_name(device);
     let device_why = msg::device_from_source(computer);
     mon.status(msg::decision_route(input, msg::kind_assembly(), device_why, target.clone()));
-    let name = match name {
-        Some(n) => FileName::parse(n)?,
+    let (name, proposed) = match name {
+        Some(n) => (FileName::parse(n)?, false),
         None => {
             let program = Path::new(input).with_extension(sharpdx::filename::MACHINE_EXT);
-            default_disk_name(&program.to_string_lossy(), PutKind::AsIs, &bytes, name_hint)?
+            default_disk_name(&program.to_string_lossy(), PutKind::AsIs, &bytes, name_hint, o.propose_name)?
         }
     };
     Ok(StoreFile {
         input: input.to_string(),
         name,
+        proposed,
         bytes,
         what: msg::form_assembled(),
         device: Some(device),
@@ -844,7 +851,8 @@ fn describe_put(kind: PutKind) -> Message {
 }
 
 /// Host stem upper-cased, plus [`transfer::disk_ext_for`].
-fn default_disk_name(input: &str, kind: PutKind, bytes: &[u8], hint: &Message) -> Result<FileName> {
+/// Whether it is a proposal, because that isn't 8.3, comes with it.
+fn default_disk_name(input: &str, kind: PutKind, bytes: &[u8], hint: &Message, propose: bool) -> Result<(FileName, bool)> {
     let p = Path::new(input);
     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let host_ext = p.extension().and_then(|s| s.to_str());
@@ -854,7 +862,11 @@ fn default_disk_name(input: &str, kind: PutKind, bytes: &[u8], hint: &Message) -
     } else {
         format!("{stem}.{ext}")
     };
-    FileName::parse(&name).map_err(|e| msg::drive_name_unusable(input, e, hint.clone()).into())
+    match FileName::parse(&name) {
+        Ok(n) => Ok((n, false)),
+        Err(_) if propose => Ok((FileName::propose(&name), true)),
+        Err(e) => Err(msg::drive_name_unusable(input, e, hint.clone()).into()),
+    }
 }
 
 // ── for a file manager ──────────────────────────────────────────────────
@@ -1065,6 +1077,7 @@ mod tests {
         let addr = location::parse(&side).unwrap().unwrap();
         let o = DiskPutOptions {
             device: None, format: None, start_address: None, run_address: None, include_dirs: vec![], raw: false,
+            propose_name: false,
         };
         let input = || vec![StoreInput::Host(d.join("hi.bas").to_string_lossy().into_owned())];
         let p = plan_store(input(), &side, &addr, &o, &none, &mut Silent).unwrap();
@@ -1161,6 +1174,7 @@ mod tests {
             run_address: None,
             include_dirs: Vec::new(),
             raw: false,
+            propose_name: false,
         };
         let config = Config::from_text("");
 

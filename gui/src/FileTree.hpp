@@ -22,8 +22,10 @@ struct FileRow {
     QString computers;   // "PC-1600", "any of 6"
     bool needsAddress = false;
     bool unreadable = false;   // on a host drive, a name the pocket computer can't see (D27)
+    QString proposal;          // then: a name it could see
     State state = There;
     QString tip;
+    QString input;             // the source file a planned row is made from, if its name can be chosen
     bool sameFile(const FileRow& o) const { return path == o.path && size == o.size && modified == o.modified && unreadable == o.unreadable; }
 };
 
@@ -34,6 +36,7 @@ struct Result {
     qint64 size = -1;
     FileRow::State state = FileRow::New;
     QString tip;
+    QString input;       // as in FileRow
 };
 
 class FileModel : public QAbstractTableModel {
@@ -44,10 +47,16 @@ public:
     int rowCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : int(rows.size()); }
     int columnCount(const QModelIndex& = {}) const override { return Columns; }
     QVariant data(const QModelIndex& i, int role) const override;
+    Qt::ItemFlags flags(const QModelIndex& i) const override;
+    // Says what was typed; the row changes when the plan or the folder has.
+    bool setData(const QModelIndex& i, const QVariant& v, int role) override;
     QVariant headerData(int section, Qt::Orientation o, int role) const override;
     void reset(QList<FileRow> r);
     void rowChanged(int row) { emit dataChanged(index(row, 0), index(row, Columns - 1)); }
     QList<FileRow> rows;
+
+signals:
+    void nameEdited(const FileRow& row, const QString& name);
 
 private:
     bool target_;
@@ -68,14 +77,21 @@ public:
     QList<FileRow> chosen() const;        // the selected files that exist
     void choose(const QStringList& names);
     void setResults(const QList<Result>& results);
+    // The name of the current target row is edited in place, planned or existing.
+    void editName();
+    bool finishEditing();                 // true if a name was being edited
+    static QRect pencil(const QRect& nameCell);
     int fileCount() const { return int(files_.size()); }
     static QString sizeText(qint64 bytes);
 
 signals:
     void chosenChanged();    // other files are selected, or a selected one has changed
     void filesChanged();
+    void nameEdited(const FileRow& row, const QString& name);
 
 protected:
+    void mouseReleaseEvent(QMouseEvent* e) override;
+    void closeEditor(QWidget* editor, QAbstractItemDelegate::EndEditHint hint) override;
     QItemSelectionModel::SelectionFlags selectionCommand(const QModelIndex& i, const QEvent* e) const override;
     void resizeEvent(QResizeEvent* e) override;
 
@@ -92,6 +108,7 @@ private:
     QList<Result> results_;
     QList<FileRow> lastChosen_;
     bool settling_ = false;
+    bool late_ = false;          // the rows have changed while a name was edited
     QFileSystemWatcher watcher_;
     QTimer soon_;
     Jobs jobs_;

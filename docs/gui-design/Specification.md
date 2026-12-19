@@ -180,6 +180,13 @@ CR LF and `1A`), and the command uses `host:<folder>:`. Picking the folder named
 ticked and disabled there. For a machine without a drive (PC-1500, PC-1401, PC-1402, PC-1421), Floppy image
 and the checkbox are disabled with the reason. The source has no such checkbox: its files are read by content.
 
+### D32. Every name in the target can be changed, and an 8.3 name is proposed
+
+The name of a planned file is edited in the target list: by its pencil, a double-click or Rename. It belongs to the source
+file and the conversion; empty brings the usual name back. Files that are there are renamed the same way. Where a drive
+needs an 8.3 name, the library proposes one (`CHANGER1360.tap` becomes `CHANGER1.BIN`, a second one `CHANGER2.BIN`);
+`sde` still refuses and asks for a name. The command shown has the name at the end of its target.
+
 ### D27. Names a pocket computer cannot read are marked
 
 With host drive rules on, a file already in the target folder whose name is not 8.3 is marked

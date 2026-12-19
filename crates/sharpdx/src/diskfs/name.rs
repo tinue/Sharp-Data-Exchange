@@ -48,6 +48,20 @@ impl FileName {
         Ok(name)
     }
 
+    /// The nearest valid name for the host file `name`, as a proposal: without a header tag
+    /// such as `.pc1600` and characters that can't be stored, cut to 8 + 3.
+    pub fn propose(name: &str) -> FileName {
+        let path = std::path::Path::new(name);
+        let part = |s: &str, max: usize| -> String {
+            let ok = |c: &char| c.is_ascii_alphanumeric() || u8::try_from(*c).is_ok_and(|b| EXTRA_CHARS.contains(&b));
+            s.chars().filter(ok).take(max).collect()
+        };
+        let stem = part(crate::filename::base_stem(path), 8);
+        let ext = part(path.extension().and_then(|e| e.to_str()).unwrap_or(""), 3);
+        let stem = if stem.is_empty() { "FILE".to_string() } else { stem };
+        FileName::parse(&format!("{stem}.{ext}")).expect("only valid characters, cut to length")
+    }
+
     /// From the 11 raw bytes of a directory entry (not validated: whatever the ROM wrote).
     pub fn from_raw(raw: &[u8]) -> FileName {
         let mut name = FileName {
@@ -161,6 +175,20 @@ impl Pattern {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proposes_the_nearest_name() {
+        for (host, name) in [
+            ("CHANGER1360.bin", "CHANGER1.BIN"),
+            ("39chars.pc1600.bin", "39CHARS.BIN"),
+            ("v1.2 späte.html", "V12SPTE.HTM"),
+            ("Makefile-old", "MAKEFILE"),
+            ("äö.x", "FILE.X"),
+            ("ok.bas", "OK.BAS"),
+        ] {
+            assert_eq!(FileName::propose(host).to_string(), name, "{host}");
+        }
+    }
 
     #[test]
     fn parse_names() {
