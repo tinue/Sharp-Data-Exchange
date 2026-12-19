@@ -140,7 +140,8 @@ Drawn on 2026-12-19, light only (dark follows once the design is settled): `scre
 For the PC-1401, PC-1402 and PC-1421, `sde convert` writes a `.tap` from an `.asm` source and from bytes with
 `--start-address`; `--run-address` is an error that gives the reason. A source that also names a machine with a
 drive (`.machine pc1401, pc1403`) keeps the `.ce140f.bin`. Machine code decoded from a tape stays
-`.ce140f.bin`, as the tape does not say which machine it is for, unless `-d` names one of the three.
+`.ce140f.bin`, as the tape does not say which machine it is for, unless `-d` names one of the three: then a WAV
+gives the `.tap`, and a `.tap`, which is already their file, gives the bare bytes (`.pure.bin`).
 
 ### D22. Packaged as the Calc-U apps (was O16)
 

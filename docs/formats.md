@@ -529,8 +529,9 @@ The full list:
 | `.bbas`, `.tap` with BASIC, `.img`, a PC-1403 or PC-1360 disk file | `convert` | a listing `.bas` |
 | a PC-1500 or PC-1600 `.tap` with machine code | `convert` | `.bin` with the machine's header |
 | a PC-1403 or PC-1360 `.tap` with machine code | `convert` | `.ce140f.bin`, without a run address |
+| a PC-1401, PC-1402 or PC-1421 `.tap` with machine code | `convert -d pc1401` (`pc1402`, `pc1421`) | `.pure.bin`; the address is printed |
 | machine code with a header: `.bin`, a `.ce140f.bin` or another PC-1403 or PC-1360 disk file | `convert` | `.pure.bin`; the addresses are printed |
-| `.pure.bin` | `convert --start-address [--run-address]` | `.ce158.bin`, `.pc1600.bin` or `.ce140f.bin`, by `-d` |
+| `.pure.bin` | `convert --start-address [--run-address]` | `.ce158.bin`, `.pc1600.bin`, `.ce140f.bin` or, for the PC-1401, PC-1402 and PC-1421, `.tap` (no run address), by `-d` |
 | `.pure.bin` | `convert -d pc1403 -f tap --start-address` | a PC-1403 `.tap` (no run address) |
 | a cassette `.wav` | `convert` | each file on the tape (below) |
 | any program | `convert -f wav` | a cassette `.wav` |
@@ -543,7 +544,7 @@ The files of a WAV, or of a PC-1500 or PC-1600 tape image, come out as follows:
 | BASIC, any machine | a listing `.bas` |
 | PC-1500 machine code | `.bin` with a CE-158 header |
 | PC-1600 machine code | `.bin` with a PC-1600 header |
-| PC-1403 or PC-1360 machine code | `.ce140f.bin`, without a run address |
+| PC-1403 or PC-1360 machine code | `.ce140f.bin`, without a run address; `.tap` with `-d pc1401`, `pc1402` or `pc1421` |
 | PC-1403 or PC-1360 `PRINT#` data | `.tap` |
 | PC-1500 Reserve Area | its text form `.sdar` |
 

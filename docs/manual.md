@@ -584,7 +584,8 @@ Converted prog.bin -> prog.ce140f.bin (CE-140F header added, load=0xE030 run=0xE
 For the PC-1600 the address has 24 bits, with the bank in the top byte: `--start-address 1C000` is address `C000`
 in bank 1. The PC-1403 and the PC-1360 have no serial header, so their file gets the header their ROM writes to a
 CE-140F floppy with `SAVE M`, run address included. The same `prog.ce140f.bin` loads with `LOAD M` from a floppy
-image or a host drive, where `LOAD M` starts it at the run address, and `sde put` plays it as a tape.
+image or a host drive, where `LOAD M` starts it at the run address, and `sde put` plays it as a tape. The PC-1401,
+the PC-1402 and the PC-1421 have no drive: their file is the tape image `prog.tap`, which has no run address.
 
 **Send it.** Send the file with its header, and type the load command before you press Enter: `CLOADM` on the
 PC-1500, `BLOAD "COM1:"` on the PC-1600, `CLOAD M` on the PC-1403 and the PC-1360:
@@ -603,7 +604,8 @@ sde put program.bin --start-address 38C5 --run-address 38C5
 ```
 
 `--run-address` is an error for the PC-1403 and the PC-1360 here, and with `-f tap` or `-f wav`, because their
-tape has no place for it. Add the header with `convert` first.
+tape has no place for it. Add the header with `convert` first. For the PC-1401, the PC-1402 and the PC-1421 it is
+always an error.
 
 **Strip the header.** Convert a file with a header to get the bare bytes; the addresses are printed, because the
 new file no longer holds them:
@@ -662,6 +664,14 @@ To start it:
 
 The `.usage` line says how to start the program, with values filled in from the source: `{expr}` in hex,
 `{expr:d}` in decimal. Without `.usage`, a PC-1403 program gets `To start it, type CALL &XXXX` from its `.entry`.
+
+To get a tape instead, add `-f wav` or `-f tap`. To put the program on a floppy image or a host drive, add
+`-f binary`; without it, the source is stored there as text:
+
+```sh
+sde convert -f wav passes.asm
+sde convert -f binary game.asm Progs.floppy.yaml:0:
+```
 
 If the source includes files from another folder, add it with `-I`:
 
@@ -1101,11 +1111,11 @@ Between files on your computer, `convert` turns each input into its other form:
 | a BASIC listing, with `-f img` | the bare program lines without a header, `.img` |
 | any program or a cassette WAV, with `-f tap` | a tape image `.tap` for each file, for the machine Sharp-Data-Exchange decides on |
 | tokenized BASIC with a header, a `.tap` with BASIC, a PC-1403 or PC-1360 disk file, bare lines (`.img`) | the listing, `.bas` |
-| a `.tap` with machine code | the machine code with its header: `.bin` (PC-1500, PC-1600), `.ce140f.bin` (PC-1403, PC-1360, no run address) |
+| a `.tap` with machine code | the machine code with its header: `.bin` (PC-1500, PC-1600), `.ce140f.bin` (PC-1403, PC-1360, no run address); with `-d pc1401`, `pc1402` or `pc1421` the bare bytes, `NAME.pure.bin` |
 | machine code with a header | the bare bytes, `NAME.pure.bin`; the load and run addresses are printed |
-| bytes without a header, with `--start-address` | machine code with a header: `NAME.ce158.bin`, `NAME.pc1600.bin` or, for the PC-1403 and the PC-1360, `NAME.ce140f.bin`; `-f tap`: `NAME.tap` |
+| bytes without a header, with `--start-address` | machine code with a header: `NAME.ce158.bin`, `NAME.pc1600.bin` or, for the PC-1403 and the PC-1360, `NAME.ce140f.bin`; for the PC-1401, the PC-1402 and the PC-1421, and with `-f tap`: `NAME.tap` |
 | text in the Sharp form (CR LF, a final `1A`) | text in your computer's form: its own line ends, no `1A`; the name kept |
-| a cassette WAV | every file on the tape, as `get` writes a received file, except PC-1403 and PC-1360 machine code: `.ce140f.bin`, no run address |
+| a cassette WAV | every file on the tape, as `get` writes a received file, except PC-1403 and PC-1360 machine code: `.ce140f.bin`, no run address (with `-d pc1401`, `pc1402` or `pc1421`: `.tap`) |
 | an assembly source (`.asm`) | its loadable file ([Assembly sources](#215-assembly-sources)) |
 | anything, with `-f wav` | a cassette WAV of what `put` would send |
 
@@ -1149,7 +1159,7 @@ the file (the PC-1600, the PC-1403 or the PC-1360; the PC-1500, the PC-1401 and 
 | machine code with a CE-140F header (`.ce140f.bin`) | unchanged, for the machine its header names |
 | a tape image, a file on a cassette WAV | the matching disk file (PC-1600, PC-1403, PC-1360) |
 | a PC-1500 file, Reserve Area, Variables | an error; `--raw` stores the bytes anyway |
-| an `.asm` source | text |
+| an `.asm` source | text; `-f binary`: the assembled program, `NAME.BIN`, as `SAVE M` or `BSAVE` writes it |
 
 The name on the disk comes from the input: upper case, `BAS` for BASIC, else the input's extension. A name that
 doesn't fit 8.3, such as `toolongname.bas`, is refused. An existing file is replaced only with `--force`, which also
@@ -1183,7 +1193,8 @@ writes the program's bytes, and make the loadable file of its `.machine` from th
 
 | `.machine` | Loadable file |
 |---|---|
-| `pc1401`, `pc1402`, `pc1403`, `pc1403h`, `pc1421` | `X.ce140f.bin`, the PC-1403's CE-140F header and code, `.entry` as the run address |
+| `pc1403`, `pc1403h` | `X.ce140f.bin`, the PC-1403's CE-140F header and code, `.entry` as the run address |
+| `pc1401`, `pc1402`, `pc1421` | `X.tap`, a `CSAVE M` tape image, no run address; `X.ce140f.bin` if the source also names a machine with a drive |
 | `pc1360`, `pc1360k`, `pc1365`, `pc1365k` | `X.ce140f.bin`, the PC-1360's CE-140F header and code, `.entry` as the run address |
 | `pc1500`, `pc1500a`; `pc1600` with `.cpu lh5801` or `lh5803` | `X.ce158.bin`, CE-158 header and code |
 | `pc1600` with `.cpu z80` or `z80u` | `X.pc1600.bin`, PC-1600 header and code |
@@ -1193,8 +1204,11 @@ writes the program's bytes, and make the loadable file of its `.machine` from th
   several outputs (one per bank), or to the file you name when there is one output. `put` sends the file without
   writing it, and refuses a source with several outputs: write them with `convert` and put each one. To the PC-1403
   and the PC-1360, `put` plays a `CSAVE M` tape, which has no run address, and prints the `CALL` from `.entry`.
-- The addresses come from `.org` and `.entry`, so `--start-address` is an error, and for `convert` so are `-d` and
-  `-f`. `put` takes `-d`, which must match the `.machine`, and `-f wav`, which plays the file as a tape.
+- The addresses come from `.org` and `.entry`. `--start-address` and `--run-address`, each on its own, replace them in
+  the header, for code that is relocatable or runs in another bank. The code is not assembled for the new address. A
+  source with several outputs takes neither, and a tape of the PC-1403 or the PC-1360 no run address.
+- `convert -f wav` and `-f tap` write a tape of the program. `-d` is an error for `convert`, because the source names
+  its machine. `put` takes `-d`, which must match the `.machine`, and `-f wav`, which plays the file as a tape.
 - `-I <dir>` adds an include folder, searched after the including file's folder; `--name` sets the name in the
   header (default: the source's name in upper case, cut to the format's length).
 - An include that names the machine's ROM routines (`.include "PC1500.inc"`, `PC1403.inc`, …) assembles without
@@ -1205,7 +1219,9 @@ writes the program's bytes, and make the loadable file of its `.machine` from th
 - Diagnostics are printed as the assembler prints them. On an error nothing is written or sent, and the exit status
   is 1. A source without `.machine` is an error, because it has no loadable file: assemble it with `cuasm` and add
   a header with `sde convert --start-address`.
-- On a floppy image or a host drive, an `.asm` file is stored as text, and `put --raw` sends it as text.
+- On a floppy image or a host drive, an `.asm` file is stored as text. `-f binary` assembles it and stores the program;
+  `-d` then picks one of several machines in the source. The PC-1600 takes only `.cpu z80` code from a disk.
+  `put --raw` sends the source as text.
 
 The language is described in the [Calc-U-Asm manual](https://github.com/tinue/Calc-U-Asm/blob/main/docs/manual.md).
 
@@ -1512,12 +1528,14 @@ Not a setting.
 
 #### 25.13 `--run-address`
 
-`--run-address <hex>`, for `put` and `convert`, with `--start-address`. The address where the program starts after
+`--run-address <hex>`, for `put` and `convert`, with `--start-address`, or alone for an `.asm` source, where it replaces
+`.entry`. The address where the program starts after
 loading, written into the header. `0x` is optional; on the PC-1600 it has 24 bits, like the start address.
 Default: no start (`FFFF`; on the PC-1600 in the bank of the load address, as `BSAVE` writes it; `0000` in a CE-140F
 header). For the PC-1403 and the PC-1360 it goes into the CE-140F header that `convert` writes (`.ce140f.bin`, or a
 file on a floppy side or a host drive), where `LOAD M` starts the program; `put` to these machines, `-f tap` and
-`-f wav` refuse it, because their tape has no place for it. Not a setting.
+`-f wav` refuse it, because their tape has no place for it. The PC-1401, the PC-1402 and the PC-1421 have only the
+tape, so it is always an error there. Not a setting.
 
 #### 25.14 `--sample-rate`
 
@@ -2187,7 +2205,7 @@ line on every machine.
 
 - **Machines.** The PC-1500, PC-1500A, PC-1600, PC-1403, PC-1403H, PC-1401, PC-1402, PC-1421, PC-1360, PC-1365
   and their kanji models PC-1360K and PC-1365K. The PC-1401, PC-1402 and PC-1421 have no disk drive; their machine
-  code gets the PC-1403's `.ce140f.bin`, which `put` plays as a `CSAVE M` tape. The PC-1360's 15-pin serial port is
+  code is a `CSAVE M` tape image (`.tap`), without a run address. The PC-1360's 15-pin serial port is
   not used.
 - **Windows.** Only the COM ports of USB serial devices are found automatically. For another COM port, give `--port`
   or the setting `port`. Sharp-Data-Exchange expands `*` and `?` in file names itself, because the command prompt
@@ -2382,7 +2400,9 @@ that the files it writes say what they hold. It can't make the files you bring d
 | `invalid file name "…": name longer than 8 characters; rename it to an 8.3 name (NAME.EXT) first` | Disks take 8.3 names: rename the file. |
 | Changes to a floppy image are gone | The emulator wrote its copy back: eject the disk in the emulator before you change the image. |
 | ``the source has no `.machine`, so there is no loadable file to write; nothing written`` | Add `.machine` to the source, or assemble it with `cuasm` and add a header with `sde convert --start-address`. |
-| `-d, -f and --start-address do not apply to an assembly source (its .machine, .org and .entry decide)` | Remove the option; change the source instead. |
+| `-d does not apply to an assembly source (its .machine decides)` | Remove the option; change the source instead. |
+| `an assembly source is stored as text; add -f binary to assemble it` | `--start-address` and `--run-address` change the program's header: on a floppy side or a host drive they need `-f binary`. |
+| `--run-address doesn't fit a PC-1401 tape, and the PC-1401 has no other file: …` | The PC-1401, the PC-1402 and the PC-1421 can't store a run address: leave it out and start the program with `CALL`. |
 | `` `sde config` asks questions and needs a terminal `` | The setup can't run in a script: use `sde config set`. |
 | `host.ce1600f: ~/pc1600/s3 doesn't exist` | The default host drive in the setting isn't there: mount the disk it is on, create the folder, or change the setting with `sde config set host.ce1600f <folder>` ([The default host drive](#298-the-default-host-drive)). |
 | `-y/--yes is gone: --no-hints sends at once, …` | Use `--no-hints`, or `sde config set hints false` for good. |

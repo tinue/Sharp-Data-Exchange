@@ -23,6 +23,8 @@ use sharpdx::filename::{
 pub struct ConvertOptions {
     /// Keyword table + header flavor when tokenizing or adding a machine header.
     pub device: Device,
+    /// `-d`, as given.
+    pub typed: Option<Device>,
     /// Line ending of a de-tokenized listing.
     pub eol: LineEnding,
     /// `--start-address`: treat the (headerless) input as machine code and add a
@@ -335,6 +337,18 @@ fn add_header(
 
     let device = opts.device;
     let name = base_stem(in_path).to_ascii_uppercase();
+    if device.is_sc61860() && !device.has_ce140f() {
+        // No drive: the only file these computers have is the tape's.
+        crate::wav_cmd::check_run_address_fits(device, opts.run_address)?;
+        let bytes = sharpdx::convert::add_machine_header(raw, device, Some(&name), start, None)?;
+        let computer = sharpdx::decide::computer_name(device);
+        let out_path = machine_output(dest, &format!("{}.{TAP_EXT}", base_stem(in_path)), TAP_EXT)?;
+        return one_file(in_path, &out_path, bytes, format!("{computer} tape image"), Some(device), format!(
+            "Converted {} -> {} ({computer} tape image, load=0x{start:04X})",
+            in_path.display(),
+            out_path.display(),
+        ));
+    }
     if let Some(series) = device.tape_series() {
         // The PC-1403 and the PC-1360 have no serial header: their machine code gets the
         // header their ROM writes to a CE-140F floppy with SAVE M, run address included.
@@ -464,6 +478,17 @@ fn strip_tape(
         mon.note(format!("Dropping {} trailing bytes past the tape file", f.trailing),
         );
     }
+    // For a computer without a drive the tape image is the file with a header: what is left
+    // is to strip it.
+    if let Some(d) = opts.typed.filter(|d| d.is_sc61860() && !d.has_ce140f()) {
+        let out_path = derive_machine_output(dest, in_path, PURE_TAG)?;
+        return one_file(in_path, &out_path, f.payload, "header stripped", Some(d), format!(
+            "Converted {} -> {} (tape image unpacked, load=0x{:04X})",
+            in_path.display(),
+            out_path.display(),
+            h.start
+        ));
+    }
     // A CSAVE M tape is the same on both computers: the one of step ② gets the file.
     let series = opts.device.tape_series().unwrap_or_default();
     let bytes = disk::from_tap(raw, series)?;
@@ -575,7 +600,13 @@ pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
 /// Output for a machine-code add/strip: the given file (`.bin` appended if it has no
 /// extension; `.bas`/`.bbas` rejected), else `<folder>/<base>.<tag>.bin`.
 fn derive_machine_output(dest: &Dest, in_path: &Path, tag: &str) -> Result<PathBuf> {
-    let p = dest.path(&format!("{}.{tag}.{MACHINE_EXT}", base_stem(in_path)), MACHINE_EXT);
+    machine_output(dest, &format!("{}.{tag}.{MACHINE_EXT}", base_stem(in_path)), MACHINE_EXT)
+}
+
+/// The same for a file called `name` in a folder, and with `ext` appended when a given name
+/// has none.
+fn machine_output(dest: &Dest, name: &str, ext: &str) -> Result<PathBuf> {
+    let p = dest.path(name, ext);
     if let (Dest::File(_), Some(e @ (ASCII_EXT | TOKENIZED_EXT))) = (dest, ext_of(&p).as_deref()) {
         bail!(
             "output {} has extension .{e}, which is for BASIC",
@@ -668,6 +699,7 @@ mod tests {
     fn opts(start_address: Option<u32>) -> ConvertOptions {
         ConvertOptions {
             device: Device::Pc1500,
+            typed: None,
             eol: LineEnding::Lf,
             start_address,
             run_address: None,

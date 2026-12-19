@@ -411,8 +411,8 @@ pub fn plan_tape(
 // ── get / convert from a WAV ──────────────────────────────────────────────
 
 pub struct WavGetOptions {
-    /// `convert`: PC-1403 and PC-1360 machine code becomes a `.ce140f.bin`; `get` keeps the
-    /// tape image (`.tap`).
+    /// `convert`: PC-1403 and PC-1360 machine code becomes a `.ce140f.bin`, unless `device`
+    /// is a computer without a drive; `get` keeps the tape image (`.tap`).
     pub machine_as_ce140f: bool,
     /// `-d`: the computer the files are for, among those that could have written them.
     pub device: Option<Device>,
@@ -486,6 +486,7 @@ fn plan_tape_file(
     };
     let device = f.device_for(o.device);
     if o.machine_as_ce140f
+        && device.has_ce140f()
         && f.kind == wav::TapeKind::Machine
         && f.format == wav::TapeFormat::Pc1403Ce126p
     {
@@ -538,6 +539,8 @@ fn host_name(f: &TapeFile, x: &transfer::Extracted) -> String {
 /// What `convert -f wav` and `-f tap` write, and where.
 pub struct ToTape<'a> {
     pub infile: &'a str,
+    /// The files that go on the tape, when they are made already (an assembly source's).
+    pub files: Option<Vec<TapeFile>>,
     pub dest: &'a crate::paths::Dest,
     pub device: Device,
     pub start_address: Option<u32>,
@@ -547,9 +550,9 @@ pub struct ToTape<'a> {
 
 /// `sde convert <input> [output] -f wav`.
 pub fn plan_convert_to_wav(c: &ToTape, mon: &mut dyn Monitor) -> Result<Plan> {
-    let (raw, files) = c.input()?;
+    let (is_wav, files) = c.input()?;
     let in_path = Path::new(c.infile);
-    let clean = if wav::is_wav(&raw) { "-clean" } else { "" };
+    let clean = if is_wav { "-clean" } else { "" };
     let out = c.dest.path(&format!("{}{clean}.wav", input_stem(in_path)), "wav");
     crate::paths::refuse_overwrite(in_path, &out)?;
     let mut plan = plan_tape(&files, &out, c.tape, mon)?;
@@ -570,11 +573,14 @@ impl ToTape<'_> {
         f.device_for(Some(self.device))
     }
 
-    /// The input's bytes, and the files that go on the tape.
-    fn input(&self) -> Result<(Vec<u8>, Vec<TapeFile>)> {
+    /// Whether the input is a WAV, and the files that go on the tape.
+    fn input(&self) -> Result<(bool, Vec<TapeFile>)> {
+        if let Some(files) = &self.files {
+            return Ok((false, files.clone()));
+        }
         let raw = crate::paths::read_input(Path::new(self.infile))?;
         let files = tape_files_from(&raw, self.infile, self.device, self.start_address, self.run_address, self.tape)?;
-        Ok((raw, files))
+        Ok((wav::is_wav(&raw), files))
     }
 }
 
@@ -612,6 +618,9 @@ pub fn plan_convert_to_tap(c: &ToTape, mon: &mut dyn Monitor) -> Result<Plan> {
 pub fn check_run_address_fits(device: Device, run_address: Option<u32>) -> Result<()> {
     if run_address.is_some() && device.is_sc61860() {
         let c = sharpdx::decide::computer_name(sharpdx::decide::base_computer(device));
+        if !device.has_disk_drive() {
+            bail!("--run-address doesn't fit a {c} tape, and the {c} has no other file: CALL starts the program there");
+        }
         let key = sharpdx::decide::computer_key(sharpdx::decide::base_computer(device));
         bail!("--run-address doesn't fit a {c} tape: add the header with sde convert -d {key} first");
     }

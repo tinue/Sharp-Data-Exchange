@@ -45,21 +45,30 @@ pub fn plan(
     }
     // An assembly source: cuasm assembles it, sharpdx makes its loadable file.
     if asm::is_source(input) {
-        if r.device.is_some() || r.format.is_some() || r.start_address.is_some() {
-            bail!("{input}: -d, -f and --start-address do not apply to an assembly source (its .machine, .org and .entry decide)");
+        if r.device.is_some() {
+            bail!("{input}: -d does not apply to an assembly source (its .machine decides)");
         }
-        if r.tape.sample_rate.is_some() || r.tape.leader.is_some() {
+        if matches!(r.format, Some(Output::Ascii | Output::Img)) {
+            bail!("{input}: an assembly source becomes machine code: -f takes binary, wav or tap");
+        }
+        if r.format != Some(Output::Wav) && (r.tape.sample_rate.is_some() || r.tape.leader.is_some()) {
             bail!("--sample-rate and --leader only apply with -f wav");
         }
         let o = AsmOptions {
             include_dirs: r.include_dirs.clone(),
             name: r.tape.name.clone(),
+            start_address: r.start_address,
+            run_address: r.run_address,
         };
+        if matches!(r.format, Some(Output::Wav | Output::Tap)) {
+            return asm::plan_convert_to_tape(input, dest, &o, r, config, mon);
+        }
         return asm::plan_convert(input, dest, &o, mon);
     }
     if !r.include_dirs.is_empty() {
         bail!("-I only applies to an assembly source (.asm)");
     }
+    check_addresses(r.start_address, r.run_address)?;
     let decision = decide_input(input, r.device, config, mon)?;
     let device = decision
         .as_ref()
@@ -69,6 +78,14 @@ pub fn plan(
     let mut plan = plan_decided(input, dest, r, device, decision.as_ref(), config, mon)?;
     plan.decision = decision;
     Ok(plan)
+}
+
+/// Bytes without a header need the load address before a run address.
+pub(crate) fn check_addresses(start: Option<u32>, run: Option<u32>) -> Result<()> {
+    if run.is_some() && start.is_none() {
+        bail!("--run-address needs --start-address");
+    }
+    Ok(())
 }
 
 /// Steps ① and ② for an input file. `None` for a recording, which carries its own
@@ -123,6 +140,7 @@ fn plan_decided(
         wav_cmd::check_run_address_fits(device, r.run_address)?;
         let c = wav_cmd::ToTape {
             infile: input,
+            files: None,
             dest,
             device,
             start_address: r.start_address,
@@ -152,6 +170,7 @@ fn plan_decided(
     }
     let opts = paths::ConvertOptions {
         device,
+        typed: r.device,
         eol,
         start_address: r.start_address,
         run_address: r.run_address,

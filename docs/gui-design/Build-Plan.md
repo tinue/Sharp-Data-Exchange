@@ -14,7 +14,7 @@ Paused by the user after step 1. To pick it up, in this order:
    Ctrl-C stops it: the PC-1600 only uses the handshake while it receives, so `sde` can't tell. Not a bug.
 2. **Open item O20** (errors that name `sde`'s options). Recommended to the user: such an error gets a code, the GUI has
    its own text for it, `sde`'s text stays. Not answered yet; needed before step 2. O19 is open as well.
-3. **"After step 1"** below, starting with `convert --dry-run`.
+3. **"After step 1"** below. Its first item, the changes to `sde`, is done; the GUI is next.
 
 What the last session checked: 482 tests with all features, 351 with none, and 5962 cases in which the old and the new
 `sde` gave the same files, text and exit codes. That comparison script was temporary and may be gone; before step 2
@@ -114,7 +114,7 @@ One commit each, tests green before the next.
 
 ## After step 1
 
-1. Changes to `sde`, each with `docs/manual.md`: `convert --dry-run` (D5, done), the `.asm` options (D17), `.tap` instead
+1. Done. Changes to `sde`, each with `docs/manual.md`: `convert --dry-run` (D5), the `.asm` options (D17), `.tap` instead
    of `.ce140f.bin` for the PC-1401 family (D19, D21; also `docs/formats.md`).
 2. The GUI: Convert between folders, then floppy images and host drives, then Put · Get (D8).
 3. Settings and the transfer states are drawn (D20), in light only. Dark follows.
@@ -124,4 +124,5 @@ One commit each, tests green before the next.
 - Which conversions work on floppy images, and for the PC-1403, PC-1360, PC-1401 and PC-1421 beyond adding a
   header and writing a tape. The README's list "Not in `sde` today" rests on trials with PC-1500 and PC-1600 files.
   Milestone 1 covers part of this.
-- Whether Calc-U-SDK's tests or examples rely on a `.ce140f.bin` for a PC-1401, PC-1402 or PC-1421 (D21).
+- Calc-U-SDK (D21): its tests and examples don't rely on a `.ce140f.bin` for a PC-1401, PC-1402 or PC-1421, but its
+  `AGENTS.md` says that every SC61860 machine gets one. To correct there once `sde` 1.2.0 is released.

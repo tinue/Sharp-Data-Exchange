@@ -140,9 +140,6 @@ fn plan(request: &str, mon: &mut dyn Monitor) -> Result<Plan> {
         .leader
         .map(|l| sharpdx_io::wav_cmd::parse_leader(&l).map_err(|e| anyhow!("request: leader {e}")))
         .transpose()?;
-    if r.run_address.is_some() && r.start_address.is_none() {
-        bail!("request: `run_address` needs `start_address`");
-    }
     let config = match &r.settings {
         Some(text) => Config::from_text(text),
         None => Config::load_with(&[])?,

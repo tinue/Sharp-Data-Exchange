@@ -457,6 +457,8 @@ pub struct DiskPutOptions {
     pub format: Option<Format>,
     pub start_address: Option<u32>,
     pub run_address: Option<u32>,
+    /// `-I`, for an assembly source with `-f binary`.
+    pub include_dirs: Vec<String>,
     pub raw: bool,
 }
 
@@ -712,6 +714,15 @@ fn convert_for_disk(
     target: &str,
     mon: &mut dyn Monitor,
 ) -> Result<StoreFile> {
+    if crate::asm::is_source(input) && !o.raw {
+        if o.format == Some(Format::Binary) {
+            return assemble_for_disk(input, name, name_hint, o, target, mon);
+        }
+        if o.start_address.is_some() || o.run_address.is_some() {
+            bail!("{input}: an assembly source is stored as text; add -f binary to assemble it");
+        }
+    }
+    crate::convert::check_addresses(o.start_address, o.run_address)?;
     let (raw, tape_name) = crate::wav_cmd::Source::read(input, mon)?.into_image(mon)?;
     let from_tape = tape_name.is_some();
     let input = tape_name.unwrap_or_else(|| input.to_string());
@@ -767,6 +778,40 @@ fn convert_for_disk(
         what: describe_put(out.kind),
         bytes: out.bytes,
         device: decision,
+    })
+}
+
+/// An assembly source with `-f binary`: its program as the ROM saves it (`SAVE M`, `BSAVE`).
+fn assemble_for_disk(
+    input: &str,
+    name: Option<&str>,
+    name_hint: &str,
+    o: &DiskPutOptions,
+    target: &str,
+    mon: &mut dyn Monitor,
+) -> Result<StoreFile> {
+    let options = crate::asm::AsmOptions {
+        include_dirs: o.include_dirs.clone(),
+        name: None,
+        start_address: o.start_address,
+        run_address: o.run_address,
+    };
+    let (bytes, device) = crate::asm::for_drive(input, &options, o.device, mon)?;
+    let computer = sharpdx::decide::computer_name(device);
+    mon.status(format!("{input}: assembly source → {computer} (.machine) → {target}"));
+    let name = match name {
+        Some(n) => FileName::parse(n)?,
+        None => {
+            let program = Path::new(input).with_extension(sharpdx::filename::MACHINE_EXT);
+            default_disk_name(&program.to_string_lossy(), PutKind::AsIs, &bytes, name_hint)?
+        }
+    };
+    Ok(StoreFile {
+        input: input.to_string(),
+        name,
+        bytes,
+        what: "assembled, header added",
+        device: Some(device),
     })
 }
 
@@ -948,6 +993,7 @@ mod tests {
             format,
             start_address: None,
             run_address: None,
+            include_dirs: Vec::new(),
             raw: false,
         };
         let config = Config::from_text("");

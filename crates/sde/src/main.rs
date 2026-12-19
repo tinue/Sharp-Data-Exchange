@@ -150,18 +150,21 @@ struct ConvertArgs {
     /// bare program lines, no header (`.img`). `tap`: write the tape image (`.tap`) of
     /// what `wav` would record. Onto a floppy side or host drive, `binary` (default)
     /// tokenizes a listing and `ascii` stores it as text; off one, `ascii` (default)
-    /// writes a program as a listing and `binary` keeps it as stored. Otherwise the
-    /// direction is detected from content.
+    /// writes a program as a listing and `binary` keeps it as stored. An `.asm` source is
+    /// text on a drive, and `binary` stores the assembled program. Otherwise the direction
+    /// is detected from content.
     #[arg(short = 'f', long, value_enum)]
     format: Option<FormatArg>,
     #[command(flatten)]
     tape: TapeArgs,
     /// Add a machine-language header with this load address (hex, e.g. 38C5; PC-1600:
-    /// 24-bit with the bank in the top byte) to a headerless input.
+    /// 24-bit with the bank in the top byte) to a headerless input. An `.asm` source: the
+    /// load address in the header, in place of `.org` (the code stays as assembled).
     #[arg(long, value_parser = parse_hex_u32)]
     start_address: Option<u32>,
-    /// Auto-run address for the added header (hex). Default: no auto-start.
-    #[arg(long, value_parser = parse_hex_u32, requires = "start_address")]
+    /// Auto-run address for the added header (hex). Default: no auto-start; for an `.asm`
+    /// source its `.entry`.
+    #[arg(long, value_parser = parse_hex_u32)]
     run_address: Option<u32>,
     /// An `.asm` source: look for includes in DIR as well, after the including
     /// file's directory (as cuasm's -I; may be given more than once).
@@ -256,11 +259,13 @@ struct PutArgs {
     /// Gone: `--no-hints` sends at once.
     #[arg(short = 'y', long, hide = true)]
     yes: bool,
-    /// Load address for a headerless machine-language input (hex, e.g. 38C5).
+    /// Load address for a headerless machine-language input (hex, e.g. 38C5), or in place
+    /// of an `.asm` source's `.org`.
     #[arg(long, value_parser = parse_hex_u32)]
     start_address: Option<u32>,
-    /// Auto-run address for a headerless machine-language input (hex).
-    #[arg(long, value_parser = parse_hex_u32, requires = "start_address")]
+    /// Auto-run address for a headerless machine-language input (hex), or in place of an
+    /// `.asm` source's `.entry`.
+    #[arg(long, value_parser = parse_hex_u32)]
     run_address: Option<u32>,
     /// An `.asm` source: look for includes in DIR as well, after the including
     /// file's directory (as cuasm's -I; may be given more than once).
@@ -767,7 +772,7 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
         args: c,
     };
     if args.is_empty() {
-        if c.args.start_address.is_some() {
+        if c.args.start_address.is_some() || c.args.run_address.is_some() {
             bail!("--start-address needs an input file (stdin mode only tokenizes BASIC)");
         }
         if c.args.format.is_some() {
@@ -865,14 +870,17 @@ fn convert_onto_drive(
     if matches!(c.args.format, Some(FormatArg::Wav | FormatArg::Img | FormatArg::Tap)) {
         bail!("-f wav, -f img and -f tap write files of your computer, not a floppy side or a host drive");
     }
-    if !c.args.include.is_empty() {
-        bail!("-I only applies to assembling a source to a file of your computer; on a disk an .asm source is text");
+    let assembles = c.args.format.map(Output::from) == Some(Output::Binary)
+        && inputs.iter().any(|i| matches!(i, StoreInput::Host(p) if sharpdx_io::asm::is_source(p)));
+    if !c.args.include.is_empty() && !assembles {
+        bail!("-I only applies to assembling a source; on a disk an .asm source is text unless you add -f binary");
     }
     let opts = disk_cmd::DiskPutOptions {
         device: c.typed,
         format: file_format(c.args.format.map(Output::from)),
         start_address: c.args.start_address,
         run_address: c.args.run_address,
+        include_dirs: c.args.include.clone(),
         raw: c.args.raw,
     };
     let plan = disk_cmd::plan_store(inputs, arg, addr, &opts, config, mon)?;

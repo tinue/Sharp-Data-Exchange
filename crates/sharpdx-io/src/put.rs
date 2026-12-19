@@ -243,12 +243,12 @@ fn read_source(r: &mut Request, mon: &mut dyn Monitor) -> Result<(Source, StartI
         bail!("-I only applies to sending one assembly source (.asm)");
     }
     if assemble && std::path::Path::new(&r.input).is_file() {
-        if r.start_address.is_some() {
-            bail!("--start-address does not apply to an assembly source (its .org and .entry decide)");
-        }
         let o = AsmOptions {
             include_dirs: std::mem::take(&mut r.include_dirs),
             name: r.tape.name.take(),
+            // They are in the file's header then.
+            start_address: r.start_address.take(),
+            run_address: r.run_address.take(),
         };
         let (file, start) = asm::stand_in(&r.input, &o, mon)?;
         let source = Source {
@@ -259,6 +259,7 @@ fn read_source(r: &mut Request, mon: &mut dyn Monitor) -> Result<(Source, StartI
         };
         return Ok((source, start));
     }
+    crate::convert::check_addresses(r.start_address, r.run_address)?;
     let source = Source::read(&r.input, mon)?;
     if source.bytes.is_empty() {
         bail!("{} is empty", source.path.display());

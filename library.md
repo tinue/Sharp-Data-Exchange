@@ -666,7 +666,8 @@ void sde_io_canceller_free(sde_io_canceller *cancel);
 - **The request:** `{"input": "/abs/prog.bas", "dir": "/abs/out"}` is enough; `file` instead of `dir` names the
   file to write. Further keys, as the options of `sde convert`: `device` (`"pc1600"`), `format` (`"ascii"`,
   `"binary"`, `"wav"`, `"img"`, `"tap"`), `eol` (`"lf"`, `"crlf"`, `"cr"`), `start_address` and `run_address`
-  (numbers), `name`, `sample_rate`, `leader` (`"5"`, `"default"`, `"rom"`), `include_dirs`. `settings` is the text of
+  (numbers), `name`, `sample_rate`, `leader` (`"5"`, `"default"`, `"rom"`), `include_dirs`. For an assembly source the
+  addresses replace `.org` and `.entry` in the header, each on its own. `settings` is the text of
   a settings file; without it `~/.sderc` is read. An unknown key is an error.
 - **The plan's answer:** `{"ok": true, "kind", "device", "device_why", "writes": [{"path", "what", "device", "size",
   "replaces"}], "rename", "incomplete"}`. `kind`, `device` and `device_why` say what the input is and how its computer

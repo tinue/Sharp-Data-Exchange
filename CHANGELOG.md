@@ -7,6 +7,10 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [Unreleased]
 
 ## [1.2.0] - WIP
+- **`convert --dry-run`** names every file it would write and which it would replace.
+- **`.asm` sources:** `--start-address` and `--run-address` change the header, `convert -f wav` and `-f tap` write a tape,
+  and `-f binary` assembles onto a floppy side or a host drive.
+- **PC-1401, PC-1402 and PC-1421:** `convert` writes their machine code as a `.tap`, no longer as a `.ce140f.bin`.
 
 ## [1.1.0] - 2026-12-18
 - **Formats Manual** (`docs/formats.md`): how the PC-1500, PC-1600 and PC-1403 write a program to tape, serial and
