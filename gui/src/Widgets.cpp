@@ -1,6 +1,9 @@
 #include "Widgets.hpp"
 
+#include <QClipboard>
 #include <QEvent>
+#include <QGuiApplication>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
@@ -55,6 +58,30 @@ void Panel::paintEvent(QPaintEvent*) {
     p.drawText(t, Qt::AlignCenter, title());
 }
 
+// The frame, the focus and the radio button that both cards have.
+static void paintCard(QPainter& p, const QRadioButton* card) {
+    const auto& c = theme::colours();
+    const bool on = card->isChecked();
+    p.setRenderHint(QPainter::Antialiasing);
+    if (!card->isEnabled()) p.setOpacity(0.5);
+    p.setPen(QPen(on ? c.accent : c.hair, on ? 2 : 1));
+    p.setBrush(on ? c.field : c.well);
+    p.drawRoundedRect(QRectF(card->rect()).adjusted(1, 1, -1, -1), 4, 4);
+    if (card->hasFocus()) {
+        p.setPen(QPen(c.fg3, 1, Qt::DotLine));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(QRectF(card->rect()).adjusted(3.5, 3.5, -3.5, -3.5), 3, 3);
+    }
+    p.setPen(on ? c.accent : c.edge);
+    p.setBrush(c.field);
+    p.drawEllipse(QRectF(10.5, 8.5, 13, 13));
+    if (on) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(c.accent);
+        p.drawEllipse(QRectF(14, 12, 6, 6));
+    }
+}
+
 OfferCard::OfferCard(const QString& title, const QString& about, QWidget* parent)
     : QRadioButton(title, parent), about_(about) {
     setAttribute(Qt::WA_LayoutUsesWidgetRect);   // macOS: no overlap with the next card
@@ -66,24 +93,7 @@ OfferCard::OfferCard(const QString& title, const QString& about, QWidget* parent
 void OfferCard::paintEvent(QPaintEvent*) {
     const auto& c = theme::colours();
     QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    const bool on = isChecked();
-    p.setPen(QPen(on ? c.accent : c.hair, on ? 2 : 1));
-    p.setBrush(on ? c.field : c.well);
-    p.drawRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 4, 4);
-    if (hasFocus()) {
-        p.setPen(QPen(c.fg3, 1, Qt::DotLine));
-        p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(QRectF(rect()).adjusted(3.5, 3.5, -3.5, -3.5), 3, 3);
-    }
-    p.setPen(on ? c.accent : c.edge);
-    p.setBrush(c.field);
-    p.drawEllipse(QRectF(10.5, 8.5, 13, 13));
-    if (on) {
-        p.setPen(Qt::NoPen);
-        p.setBrush(c.accent);
-        p.drawEllipse(QRectF(14, 12, 6, 6));
-    }
+    paintCard(p, this);
     const QRect in = rect().adjusted(32, 5, -10, -5);
     const QFont bold = theme::body(13, QFont::Bold);
     p.setFont(bold);
@@ -94,6 +104,134 @@ void OfferCard::paintEvent(QPaintEvent*) {
     p.setPen(c.fg2);
     p.drawText(QRect(in.left(), in.top() + 16, in.width(), 16), Qt::AlignLeft | Qt::AlignVCenter,
                QFontMetrics(f).elidedText(about_, Qt::ElideRight, in.width()));
+}
+
+LinkCard::LinkCard(const QString& title, QWidget* parent) : QRadioButton(title, parent) {
+    setAttribute(Qt::WA_LayoutUsesWidgetRect);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+}
+
+void LinkCard::show(const QString& state, bool there, const QString& detail, const QString& about) {
+    state_ = state;
+    there_ = there;
+    detail_ = detail;
+    about_ = about;
+    setAccessibleDescription(state + ", " + detail + ", " + about);
+    setToolTip(detail.isEmpty() ? about : detail + '\n' + about);
+    update();
+}
+
+void LinkCard::paintEvent(QPaintEvent*) {
+    const auto& c = theme::colours();
+    QPainter p(this);
+    paintCard(p, this);
+    const QRect in = rect().adjusted(32, 5, -10, -5);
+    const auto line = [&](int i, const QFont& f, const QColor& ink, const QString& s, int align = Qt::AlignLeft) {
+        p.setFont(f);
+        p.setPen(ink);
+        p.drawText(QRect(in.left(), in.top() + 17 * i, in.width(), 17), align | Qt::AlignVCenter,
+                   QFontMetrics(f).elidedText(s, Qt::ElideMiddle, in.width()));
+    };
+    line(0, theme::body(13, QFont::Bold), c.fg, text());
+    const QFont small = theme::body(12);
+    line(0, small, there_ ? c.okInk : c.fg3, state_, Qt::AlignRight);
+    const int w = QFontMetrics(small).horizontalAdvance(state_);
+    p.setPen(Qt::NoPen);
+    p.setBrush(there_ ? c.newDot : c.edge);
+    p.drawEllipse(QRectF(in.right() - w - 13, in.top() + 5, 7, 7));
+    line(1, theme::mono(12), c.fg2, detail_);
+    line(2, small, c.fg2, about_);
+}
+
+Meter::Meter(int height, QWidget* parent) : QProgressBar(parent) {
+    setFixedHeight(height);
+    setRange(0, 1000);
+    setValue(0);
+    setTextVisible(false);
+}
+
+void Meter::setLook(Look look) {
+    look_ = look;
+    update();
+}
+
+void Meter::paintEvent(QPaintEvent*) {
+    const auto& c = theme::colours();
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    QPainterPath frame;
+    frame.addRoundedRect(r, 3, 3);
+    p.fillPath(frame, c.field);
+    if (value() > minimum()) {
+        QRectF done = r;
+        done.setWidth(r.width() * (value() - minimum()) / qMax(1, maximum() - minimum()));
+        p.save();
+        p.setClipPath(frame);
+        p.fillRect(done, look_ == Good ? c.newDot : look_ == Stopped ? c.edge : look_ == Bad ? c.errDot : c.accent);
+        p.restore();
+    }
+    p.setPen(c.hair);
+    p.drawPath(frame);
+}
+
+ResultBox::ResultBox(QWidget* parent) : QWidget(parent) {
+    auto* v = new QVBoxLayout(this);
+    v->setContentsMargins(36, 8, 10, 8);
+    v->setSpacing(3);
+    title_ = new QLabel;
+    title_->setFont(theme::body(13, QFont::Bold));
+    text_ = new QLabel;
+    text_->setFont(theme::body(12));
+    for (QLabel* l : {title_, text_}) {
+        l->setWordWrap(true);
+        l->setTextFormat(Qt::PlainText);
+        l->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        v->addWidget(l);
+    }
+    auto* h = new QHBoxLayout;
+    typed_ = label("lcd", theme::mono(13));
+    typed_->setWordWrap(false);
+    typed_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    copy_ = button("Copy");
+    connect(copy_, &QPushButton::clicked, this, [this] { QGuiApplication::clipboard()->setText(typed_->text()); });
+    h->addWidget(typed_);
+    h->addWidget(copy_);
+    h->addStretch(1);
+    v->addLayout(h);
+}
+
+void ResultBox::show(Kind kind, const QString& title, const QString& text, const QStringList& typed) {
+    kind_ = kind;
+    title_->setText(title);
+    text_->setText(text);
+    text_->setVisible(!text.isEmpty());
+    typed_->setText(typed.join('\n'));
+    typed_->setVisible(!typed.isEmpty());
+    copy_->setVisible(!typed.isEmpty());
+    setVisible(true);
+    update();
+}
+
+QString ResultBox::title() const { return title_->text(); }
+QString ResultBox::text() const { return text_->text(); }
+QString ResultBox::typed() const { return typed_->text(); }
+
+void ResultBox::paintEvent(QPaintEvent*) {
+    const auto& c = theme::colours();
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QColor dot = kind_ == Good ? c.newDot : kind_ == Warning ? c.warnDot : c.errDot;
+    p.setPen(dot);
+    p.setBrush(kind_ == Good ? c.newBg : kind_ == Warning ? c.warnBg : c.errBg);
+    p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
+    const QRectF mark(10, 9, 18, 18);
+    p.setPen(Qt::NoPen);
+    p.setBrush(dot);
+    p.drawEllipse(mark);
+    p.setPen(c.panel);
+    p.setFont(theme::body(12, QFont::Bold));
+    p.drawText(mark, Qt::AlignCenter, kind_ == Good ? "✓" : kind_ == Warning ? "!" : "×");
 }
 
 Faceplates::Faceplates(QWidget* parent) : QWidget(parent) {

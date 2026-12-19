@@ -17,7 +17,7 @@ struct Colours {
     QColor accent, accentHi, accentLo, accentDeep, onAccent, legend, targetEdge;
     QColor lcd, lcdInk, lcdFrame;
     QColor button1, button2;
-    QColor newBg, newDot, okInk, replBg, replDot, replInk, errBg, errDot, errInk;
+    QColor newBg, newDot, okInk, replBg, replDot, replInk, errBg, errDot, errInk, warnBg, warnDot;
 };
 
 // The colours now in force.

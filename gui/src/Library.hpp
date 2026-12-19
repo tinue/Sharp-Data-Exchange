@@ -1,10 +1,11 @@
 // libsharpdx's feature `io` in Qt's types. The requests and answers are those of library.md,
-// "Converting files"; the calls block, so they belong on a Jobs thread.
+// "Converting files" and "Put and Get"; the calls block, so they belong on a Jobs thread.
 #pragma once
 
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
+#include <functional>
 
 struct sde_io_canceller;
 
@@ -12,6 +13,8 @@ namespace library {
 
 // The settings as text, in place of ~/.sderc: for the tests. Set before any other call.
 void useSettings(const QString& text);
+// The ports and audio devices as given, in place of those plugged in: for the tests.
+void pretendConnected(const QJsonObject& connected);
 
 // What a call reported on the way: warnings and the assembler's own text.
 struct Log {
@@ -29,6 +32,19 @@ QJsonObject convert(QJsonObject request, bool replace, const sde_io_canceller* c
 // `sde_io_drive`: the files on a drive, and deleting, renaming and creating. Quick: it reads no
 // more than one image.
 QJsonObject drive(QJsonObject request);
+
+// `sde_io_links`: the ports, emulator sockets and audio devices that are there.
+QJsonObject links();
+
+// Gets each event of a transfer, on the thread of the call.
+using Events = std::function<void(const QJsonObject& event)>;
+struct Transfer {
+    QJsonObject plan, run;   // `run` is empty if the plan failed, or wasn't run
+};
+// `sde_io_transfer_plan`, and unless `planOnly` `sde_io_transfer_run`: one Put or Get. The
+// events of planning go to `planning`, those of the transfer to `running`.
+Transfer transfer(QJsonObject request, bool planOnly, const sde_io_canceller* cancel, const Events& planning,
+                  const Events& running = {});
 
 // The text of a message, and the same with a capital first letter.
 QString text(const QJsonValue& message);

@@ -3,6 +3,9 @@
 #include <QMainWindow>
 
 class ConvertPage;
+class Links;
+class TransferPage;
+class QStackedWidget;
 class QHBoxLayout;
 class QLabel;
 
@@ -10,7 +13,12 @@ class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
     MainWindow();
+    enum Mode { Convert, Put, Get };
     ConvertPage* convertPage() const { return convert_; }
+    TransferPage* putPage() const { return put_; }
+    TransferPage* getPage() const { return get_; }
+    Links* links() const { return links_; }
+    void setMode(Mode mode);
     void restore();   // the window and folders of the last time
 
 protected:
@@ -20,6 +28,9 @@ private:
     void buildActions();
     void buildKeyBar();
     void setCommanderKeys(bool on);
+    void showActions();   // those of the mode, and whether a transfer runs
+    void showLinks();
+    TransferPage* transfer() const;   // the page in front, unless it is Convert
 
     struct Key {
         QAction* action;
@@ -29,7 +40,17 @@ private:
         const char* colour;
     };
     QList<Key> keys_;
+    Mode mode_ = Convert;
+    Links* links_;
+    QStackedWidget* pages_;
     ConvertPage* convert_;
+    TransferPage *put_, *get_;
+    QList<QAction*> modes_, convertOnly_;
+    QAction *open_ = nullptr, *go_ = nullptr;
+    QString said_[3];
+    bool canConvert_ = false;
+    QLabel* goCap_ = nullptr;
+    QLabel *serial_, *emulator_, *audio_;
     QWidget* keyBar_;
     QLabel* status_;
     QAction* commander_ = nullptr;

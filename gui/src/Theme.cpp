@@ -24,6 +24,7 @@ Colours light() {
     c.newBg = "#c9d3c2"; c.newDot = "#3d6b2f"; c.okInk = "#2f5e24";
     c.replBg = "#e8cdbd"; c.replDot = "#d4683a"; c.replInk = "#7a2418";
     c.errBg = "#efcdb8"; c.errDot = "#8f2a22"; c.errInk = "#8f2a22";
+    c.warnBg = "#efe6c4"; c.warnDot = "#a87d12";
     return c;
 }
 
@@ -38,6 +39,7 @@ Colours dark() {
     c.newBg = "#2c3a27"; c.newDot = "#7fbf6a"; c.okInk = "#8fd07a";
     c.replBg = "#4a2e20"; c.replInk = "#f0936a";
     c.errBg = "#5c2e1e"; c.errInk = "#f6c4a8";
+    c.warnBg = "#433a1c"; c.warnDot = "#d9b03c";
     return c;
 }
 
@@ -75,6 +77,13 @@ QTreeView#files QHeaderView::section { background: %band; color: %bandInk; borde
 QPlainTextEdit#lcd, QLabel#lcd { background: %lcd; color: %lcdInk; border: 4px solid %lcdFrame; border-radius: 6px;
     padding: 3px 6px; selection-background-color: %lcdInk; selection-color: %lcd; }
 QLabel#pill { background: %well; color: %fg; border: 1px solid %hair; border-radius: 4px; padding: 4px 6px; }
+QLabel#phase { background: %well; color: %fg3; border: 1px solid %hair; border-radius: 4px; padding: 4px 8px; }
+QLabel#phase[done="true"] { background: %newBg; color: %fg; border-color: %newDot; }
+QCheckBox#corner { background: %panel; padding: 0 4px; }
+QLabel#step { color: %fg; }
+QLabel#cap { background: %band; color: %bandInk; border-radius: 4px; }
+QScrollArea#steps, QScrollArea#steps > QWidget > QWidget { background: transparent; border: 0; }
+QFrame#file { background: %well; border: 1px dashed %edge; border-radius: 4px; }
 QLabel#small { color: %fg3; }
 QLabel#warning { background: %errBg; color: %errInk; border: 1px solid %errDot; border-radius: 4px; padding: 6px 8px; }
 QScrollArea#offers, QScrollArea#offers > QWidget > QWidget { background: transparent; border: 0; }
@@ -90,7 +99,7 @@ QSplitter::handle { background: transparent; }
         {"%bandInk", c.bandInk}, {"%band", c.band}, {"%button1", c.button1}, {"%button2", c.button2},
         {"%disabled", c.disabled}, {"%edge", c.edge}, {"%errBg", c.errBg}, {"%errDot", c.errDot}, {"%errInk", c.errInk},
         {"%fg2", c.fg2}, {"%fg3", c.fg3}, {"%fg", c.fg}, {"%field", c.field}, {"%ground", c.ground}, {"%hair", c.hair},
-        {"%lcdFrame", c.lcdFrame}, {"%lcdInk", c.lcdInk}, {"%lcd", c.lcd}, {"%onAccent", c.onAccent},
+        {"%lcdFrame", c.lcdFrame}, {"%lcdInk", c.lcdInk}, {"%lcd", c.lcd}, {"%newBg", c.newBg}, {"%newDot", c.newDot}, {"%onAccent", c.onAccent},
         {"%panel", c.panel}, {"%statusBar", c.statusBar}, {"%well", c.well}};
     for (const auto& [name, colour] : names) s.replace(name, colour.name());
     return s;

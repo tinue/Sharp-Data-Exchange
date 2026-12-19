@@ -45,23 +45,29 @@ set_target_properties(sharpdx PROPERTIES
   IMPORTED_LOCATION ${sharpdx_lib}
   INTERFACE_INCLUDE_DIRECTORIES ${REPO}/include)
 add_dependencies(sharpdx sharpdx_build)
-# What the Rust standard library needs of the system.
+# What the Rust standard library, the serial ports and audio need of the system. (Windows and
+# Linux: not built yet.)
 if(WIN32)
-  target_link_libraries(sharpdx INTERFACE ws2_32 userenv ntdll bcrypt advapi32)
-elseif(NOT APPLE)
-  target_link_libraries(sharpdx INTERFACE pthread dl m)
+  target_link_libraries(sharpdx INTERFACE ws2_32 userenv ntdll bcrypt advapi32 setupapi ole32 oleaut32 propsys)
+elseif(APPLE)
+  target_link_libraries(sharpdx INTERFACE "-framework IOKit" "-framework CoreFoundation" "-framework Foundation"
+    "-framework CoreAudio" "-framework AudioToolbox" objc)
+else()
+  target_link_libraries(sharpdx INTERFACE pthread dl m asound udev)
 endif()
 
 # ── The application, as a library the tests use too ───────────────────────
 add_library(sde_gui STATIC
   src/Jobs.cpp            src/Jobs.hpp            # work on a thread of its own
   src/Library.cpp         src/Library.hpp         # the C library in Qt's types
+  src/Links.cpp           src/Links.hpp           # what is connected
   src/Place.cpp           src/Place.hpp           # a folder, a host drive or a floppy side
   src/Selection.cpp       src/Selection.hpp       # what fits all selected files (no widgets)
   src/Theme.cpp           src/Theme.hpp           # colours, fonts, style sheet
   src/Widgets.cpp         src/Widgets.hpp         # panel, conversion card, faceplate
   src/FileTree.cpp        src/FileTree.hpp        # the source's and target's file list
   src/ConvertPage.cpp     src/ConvertPage.hpp
+  src/TransferPage.cpp    src/TransferPage.hpp    # Put and Get
   src/MainWindow.cpp      src/MainWindow.hpp)
 target_include_directories(sde_gui PUBLIC src)
 target_compile_definitions(sde_gui PUBLIC SDE_VERSION="${PROJECT_VERSION}")
@@ -75,6 +81,8 @@ qt_add_resources(sde_gui assets PREFIX / FILES ${assets})
 qt_add_executable(Sharp-Data-Exchange MACOSX_BUNDLE WIN32 src/main.cpp)
 target_link_libraries(Sharp-Data-Exchange PRIVATE sde_gui)
 set_target_properties(Sharp-Data-Exchange PROPERTIES
+  # With the reason for using the microphone input: without it macOS ends the application.
+  MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in
   MACOSX_BUNDLE_BUNDLE_NAME "Sharp-Data-Exchange"
   MACOSX_BUNDLE_GUI_IDENTIFIER ch.erzberger.sharp-data-exchange
   MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
@@ -82,7 +90,7 @@ set_target_properties(Sharp-Data-Exchange PROPERTIES
 
 # ── Tests ─────────────────────────────────────────────────────────────────
 enable_testing()
-foreach(name selection_test convert_test)
+foreach(name selection_test convert_test transfer_test)
   qt_add_executable(${name} tests/${name}.cpp)
   target_link_libraries(${name} PRIVATE sde_gui Qt6::Test)
   add_test(NAME ${name} COMMAND ${name})

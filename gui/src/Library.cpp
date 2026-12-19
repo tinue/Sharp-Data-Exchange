@@ -10,12 +10,23 @@ namespace {
 
 QString settings;
 bool ownSettings = false;
+QJsonObject connected;
+bool ownConnected = false;
 
 QByteArray json(const QJsonObject& o) { return QJsonDocument(o).toJson(QJsonDocument::Compact); }
 
 QByteArray request(QJsonObject r) {
     if (ownSettings) r["settings"] = settings;
     return json(r);
+}
+
+QByteArray linkRequest(QJsonObject r) {
+    if (ownConnected) r["connected"] = connected;
+    return request(std::move(r));
+}
+
+void forward(void* ctx, const char* event) {
+    if (const auto& f = *static_cast<const Events*>(ctx)) f(QJsonDocument::fromJson(event).object());
 }
 
 QJsonObject take(char* answer) {
@@ -42,6 +53,22 @@ sde_io_event_fn handler(Log* log) { return log ? &onEvent : nullptr; }
 void useSettings(const QString& text) {
     settings = text;
     ownSettings = true;
+}
+
+void pretendConnected(const QJsonObject& c) {
+    connected = c;
+    ownConnected = true;
+}
+
+QJsonObject links() { return take(sde_io_links(linkRequest({}).constData())); }
+
+Transfer transfer(QJsonObject r, bool planOnly, const sde_io_canceller* cancel, const Events& planning, const Events& running) {
+    Transfer t;
+    sde_io_transfer* p = nullptr;
+    t.plan = take(sde_io_transfer_plan(linkRequest(std::move(r)).constData(), &forward, const_cast<Events*>(&planning), cancel, &p));
+    if (p && !planOnly) t.run = take(sde_io_transfer_run(p, &forward, const_cast<Events*>(&running), cancel));
+    else sde_io_transfer_free(p);
+    return t;
 }
 
 QJsonObject examine(QJsonObject r, const sde_io_canceller* cancel, Log* log) {

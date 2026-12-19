@@ -1262,7 +1262,8 @@ text   = Content: {content}
 
 [get.no-name]
 values = ext:text
-text   = No filename provided on command line or in header, saving to unnamed.{ext}
+text   = The file came without a name: saved as unnamed.{ext}
+sde    = No filename provided on command line or in header, saving to unnamed.{ext}
 
 [get.not-for-tape]
 text   = a tape can't be written from a file received unchanged or without its header

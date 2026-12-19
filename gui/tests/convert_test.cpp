@@ -105,6 +105,7 @@ class ConvertTest : public QObject {
 private slots:
     void initTestCase() {
         library::useSettings("");
+        library::pretendConnected({});
         theme::apply(*qApp);
         theme::setDark(*qApp, false);
     }
@@ -499,6 +500,7 @@ private slots:
         page->setTarget(dir->filePath("out"));
         const bool on = checkBox("Host drive rules")->isChecked();
         library::useSettings("");
+        library::pretendConnected({});
         QVERIFY(on);
     }
 

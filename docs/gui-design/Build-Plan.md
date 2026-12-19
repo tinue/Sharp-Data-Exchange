@@ -14,8 +14,8 @@ Step 1 is done. What came after it:
    Ctrl-C stops it: the PC-1600 only uses the handshake while it receives, so `sde` can't tell. Not a bug.
 2. **Errors and messages are codes** (D31, was O20): done. O19 is open, and only concerns the served drive.
 3. **"After step 1"** below. Its first item, the changes to `sde`, is done.
-4. **Steps 2 and 3, Convert between folders, floppy images and host drives:** built, in `gui/` (below). Next: step 4,
-   Put · Get.
+4. **Steps 2 to 4, Convert between folders, floppy images and host drives, and Put · Get:** built, in `gui/` (below).
+   Open for Put · Get: transfers with real hardware, which the tests can't do. Next: Settings and the packages (D22).
 
 Checked after the change to codes: 495 tests with all features, 357 with none, and 34215 cases of the old and the new
 `sde`, which differ only in three reworded messages. Calc-U-1403's and Calc-U-1600's core tests pass with the new library.
@@ -39,8 +39,26 @@ Qt 6 Widgets, C++20, its own CMake project; [development.md](../development.md#t
 - **A computer without a disk drive** (D26): the target falls back to its folder while such files are selected.
 - **Names in the target** are edited in the list (D32); the request then has the name in `drive` or `file`.
 - "New Floppy Image…" makes one with both sides formatted. Rename and Delete work on an image; Delete asks first (D11).
-- Disabled, with the reason as tooltip: Put, Get. Left out until they work: the
-  SharpManager method, the state of the links in the status bar, Settings (Norton Commander keys are in the View menu).
+- Left out until they work: SharpManager (as a channel and as a method), Settings (Norton Commander keys are in the
+  View menu; the emulator's socket folder and the audio devices come from `~/.sderc`).
+
+Put and Get are one page class, used once for each direction:
+
+- **The library decides and the page shows it:** `sde_io_transfer_plan` gives the computer and why, the link, the port and
+  the steps to type. A Put is tried as a dry run as soon as a file is chosen, so what can't be sent shows before Send.
+- **The last choice wins:** a channel the computer doesn't have picks another computer the file fits, and the other way
+  round. What runs is exactly what is shown, even if a cable was unplugged since.
+- **What is connected** is asked every 2.5 seconds while the application is in front (`Links`), not during a transfer.
+- **A Get receives into a temporary folder.** Only a complete file moves to the user's; if its name is taken, the GUI asks
+  whether to replace the file or keep both.
+- "Show command" writes the command to the log and copies it. `sde get` has no option for the link: a tape from a computer
+  that also has a serial port needs `--set pc1500.link=audio`, which the command then has.
+- Differs from the drawings: no block count of a tape (the decoder reports bytes), and no "Save recording…" after a
+  failed tape (the library keeps none).
+- macOS asks for the microphone before the first tape is received; `gui/Info.plist.in` has the reason it shows.
+- **Tested** with a pseudo-terminal in place of the emulator's socket and made-up ports and audio devices: no test opens a
+  real port or plays a sound.
+
 - Faceplates and fonts (Archivo, IBM Plex Mono, Barlow Condensed, all OFL) are compiled in.
 - Checked on macOS only. Not yet built on Windows or Linux, not in CI, no icon and no package (D22).
 
@@ -121,8 +139,8 @@ One commit each, tests green before the next.
 - Off by default, as `asm`. The header declares the functions always, also as with `asm`.
 - JSON in and out, like `cuasm_assemble`; events through a callback, cancel through a flag that any thread may set.
   Calls block, so the GUI makes them on a worker thread.
-- It covers conversions between folders. It builds `sharpdx-io` without `serial` and `audio`; Put and Get and the
-  drives are bound when the GUI needs them, and only then does `io` turn these features on.
+- It covered conversions between folders first. The drives came with step 3, Put and Get with step 4; since then `io`
+  turns on `serial` and `audio` of `sharpdx-io`.
 - **Tested** by `cargo test --workspace --all-features`, already in `release.yaml` and in CI.
 - **Emulators stay clean:** a new check in `release.yaml` fails if `cargo tree -p sharpdx-ffi --features asm` names
   `serialport`, `cpal`, `chrono` or `sharpdx-io`.
@@ -137,7 +155,7 @@ One commit each, tests green before the next.
 
 1. Done. Changes to `sde`, each with `docs/manual.md`: `convert --dry-run` (D5), the `.asm` options (D17), `.tap` instead
    of `.ce140f.bin` for the PC-1401 family (D19, D21; also `docs/formats.md`).
-2. The GUI: Convert between folders (done), then floppy images and host drives (done), then Put · Get (D8).
+2. The GUI: Convert between folders (done), then floppy images and host drives (done), then Put · Get (done) (D8).
 3. Settings and the transfer states are drawn (D20), in light only. Dark follows.
 
 ## Not checked

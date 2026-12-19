@@ -314,5 +314,7 @@ before that folder is cleaned up.
 - [ ] **A listing off a drive is reported as tokenized.** `sde convert P.floppy.yaml:0:A.BAS dir/` writes the listing
       `A.bas`, and says "tokenized BASIC (PC-1403), 11 bytes"; the GUI's preview says the same. Cause: `plan_off`
       (`disk_cmd.rs`) names the content it read (`x.content.term()`), not the form it wrote.
+- [ ] **A dry run of `put` names the file as the target:** "would send 31 bytes to globe.bas" (`put.would-send` in
+      `messages.txt` gets the input file). The GUI shows it under "Dry run" too.
 - [ ] **Wish, not specified:** the GUI's source list grays out files that are no Sharp files at all. Today a PDF is
       "Binary data, no header" that "needs address", like machine code without a header.
