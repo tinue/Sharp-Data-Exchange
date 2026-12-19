@@ -21,6 +21,7 @@ use sharpdx::decide;
 use sharpdx::detokenize::LineEnding;
 use sharpdx::registry::Device;
 use sharpdx_io::convert;
+use sharpdx_io::examine::{self, Examined};
 use sharpdx_io::paths::Dest;
 use sharpdx_io::plan::Plan;
 use sharpdx_io::settings::{Output, TapeRequest};
@@ -113,15 +114,34 @@ struct Request {
     include_dirs: Vec<String>,
     #[serde(default)]
     settings: Option<String>,
+    /// Of `sde_io_plan`: the same bytes under the same name.
+    #[serde(default)]
+    copy: bool,
+    /// Of `sde_io_examine`: without the offers.
+    #[serde(default)]
+    brief: bool,
+}
+
+fn parse(request: &str) -> Result<Request> {
+    Ok(serde_json::from_str(request).map_err(msg::request_not_json)?)
 }
 
 fn plan(request: &str, mon: &mut dyn Monitor) -> Result<Plan> {
-    let r: Request = serde_json::from_str(request).map_err(msg::request_not_json)?;
-    let dest = match (r.dir, r.file) {
+    let mut r = parse(request)?;
+    let dest = match (r.dir.take(), r.file.take()) {
         (Some(d), None) => Dest::Dir(d),
         (None, Some(f)) => Dest::File(f),
         _ => bail!(msg::request_dir_or_file()),
     };
+    if r.copy {
+        return convert::plan_copy(&r.input, &dest, mon);
+    }
+    let (input, request, config) = resolve(r)?;
+    convert::plan(&input, &dest, &request, &config, mon)
+}
+
+/// The request in the terms of `sharpdx_io`: input, options, settings.
+fn resolve(r: Request) -> Result<(String, convert::Request, Config)> {
     let device = r
         .device
         .map(|d| decide::computer_from_key(&d).ok_or_else(|| msg::request_unknown_device(&d)))
@@ -168,7 +188,51 @@ fn plan(request: &str, mon: &mut dyn Monitor) -> Result<Plan> {
         include_dirs: r.include_dirs,
         raw: false,
     };
-    convert::plan(&r.input, &dest, &request, &config, mon)
+    Ok((r.input, request, config))
+}
+
+/// The request's word for `-f`.
+fn format_key(f: Output) -> &'static str {
+    match f {
+        Output::Ascii => "ascii",
+        Output::Binary => "binary",
+        Output::Wav => "wav",
+        Output::Img => "img",
+        Output::Tap => "tap",
+    }
+}
+
+/// The answer that describes `x`.
+fn describe_examined(x: &Examined) -> Value {
+    let offers: Vec<Value> = x
+        .offers
+        .iter()
+        .map(|o| {
+            let writes: Vec<Value> = o
+                .writes
+                .iter()
+                .map(|w| {
+                    json!({"name": w.path.to_string_lossy(), "what": to_json(&w.what),
+                           "device": w.device.map(decide::computer_key), "size": w.bytes.len()})
+                })
+                .collect();
+            json!({"conversion": o.conversion.key(), "title": to_json(&o.conversion.term()),
+                   "about": to_json(&o.conversion.about()), "format": o.format.map(format_key),
+                   "addresses": o.addresses.key(), "needs_load": o.needs_load, "writes": writes})
+        })
+        .collect();
+    json!({
+        "ok": true,
+        "kind": x.kind.as_ref().map(to_json),
+        "devices": x.computers.iter().map(|d| decide::computer_key(*d)).collect::<Vec<_>>(),
+        "device": x.device.map(decide::computer_key),
+        "device_why": x.device_why.as_ref().map(to_json),
+        "load": x.addresses.map(|a| a.0),
+        "run": x.addresses.and_then(|a| a.1),
+        "bare_bytes": x.bare_bytes,
+        "offers": offers,
+        "problem": x.problem.as_ref().map(to_json),
+    })
 }
 
 /// The answer that describes `p`.
@@ -248,6 +312,35 @@ pub unsafe extern "C" fn sde_io_plan(
         let v = describe(&p);
         *out = Box::into_raw(Box::new(sde_io_conversion(p)));
         Ok(v)
+    })
+}
+
+/// What a file is, which pocket computers it fits and which conversions work on it; nothing
+/// is written. `request_json` is that of `sde_io_plan` without `"dir"` and `"file"`; with
+/// `"brief": true` the conversions are left out. library.md, "Converting files", has the
+/// answer. `event` and `cancel` may be NULL. Only in a library built with the feature `io`.
+///
+/// Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+///
+/// # Safety
+/// As for `sde_io_plan`.
+#[no_mangle]
+pub unsafe extern "C" fn sde_io_examine(
+    request_json: *const c_char,
+    event: sde_io_event_fn,
+    ctx: *mut c_void,
+    cancel: *const sde_io_canceller,
+) -> *mut c_char {
+    answer(|| {
+        if request_json.is_null() {
+            bail!(msg::request_null());
+        }
+        let request = CStr::from_ptr(request_json).to_str().map_err(|_| msg::request_not_utf8())?;
+        let mut mon = CMonitor { event, ctx, cancel: cancel.as_ref() };
+        let r = parse(request)?;
+        let brief = r.brief;
+        let (input, request, config) = resolve(r)?;
+        Ok(describe_examined(&examine::examine(&input, &request, &config, brief, &mut mon)?))
     })
 }
 
@@ -453,6 +546,42 @@ mod tests {
         let ran = run_c(plan, false, none);
         assert_eq!(ran["error"]["code"], "file.exists", "{ran}");
         assert!(text(&ran["error"]).ends_with("p.bbas already exists"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn examine_c(request: &Value) -> Value {
+        let request = c_string(request.clone());
+        take(unsafe { sde_io_examine(request.as_ptr(), None, std::ptr::null_mut(), std::ptr::null()) })
+    }
+
+    #[test]
+    fn an_offer_is_a_request() {
+        let d = scratch("examine");
+        std::fs::write(d.join("p.bas"), "10 PRINT \"HI\"\n").unwrap();
+        std::fs::create_dir(d.join("to")).unwrap();
+        let base = json!({"input": d.join("p.bas"), "device": "pc1500", "settings": ""});
+        let x = examine_c(&base);
+        assert_eq!(x["devices"].as_array().unwrap().len(), 6, "{x}");
+        assert_eq!(x["kind"]["code"], "kind.listing");
+        assert_eq!(text(&x["offers"][0]["title"]), "Tokenize");
+        for o in x["offers"].as_array().unwrap() {
+            let mut r = base.clone();
+            r["dir"] = json!(d.join("to"));
+            if o["conversion"] == "copy" {
+                r["copy"] = json!(true);
+            } else {
+                r["format"] = o["format"].clone();
+            }
+            let (a, plan) = plan_c(&r, &mut Vec::new(), std::ptr::null());
+            assert_eq!(a["ok"], true, "{o} {a}");
+            let name = if r["copy"] == true { json!("p.bas") } else { o["writes"][0]["name"].clone() };
+            assert_eq!(a["writes"][0]["path"], json!(d.join("to").join(name.as_str().unwrap())));
+            unsafe { sde_io_plan_free(plan) };
+        }
+        let mut brief = base.clone();
+        brief["brief"] = json!(true);
+        assert_eq!(examine_c(&brief)["offers"], json!([]));
+        assert_eq!(examine_c(&json!({"input": d.join("none")}))["error"]["code"], "file.read");
         let _ = std::fs::remove_dir_all(&d);
     }
 

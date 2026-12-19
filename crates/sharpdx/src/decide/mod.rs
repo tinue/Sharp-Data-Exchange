@@ -481,6 +481,34 @@ pub fn decide_device(
         });
     }
 
+    let Candidates { left, labels, detail } = by_clues(kind, data, allowed, clues, config)?;
+    if let [d] = left[..] {
+        return Ok(DeviceDecision {
+            device: d,
+            how: How::Clues(labels),
+            detail,
+        });
+    }
+    by_setting(left, detail, config)
+}
+
+/// The computers the clues leave, and what they said.
+struct Candidates {
+    left: Vec<Device>,
+    /// The clues that ruled a computer out.
+    labels: Vec<Message>,
+    detail: Vec<Message>,
+}
+
+/// Step ② without `-d`, certain evidence or the settings' order: what the clues leave of
+/// `allowed`, at least one computer.
+fn by_clues(
+    kind: &Kind,
+    data: &[u8],
+    allowed: &[Device],
+    clues: &[Clue],
+    config: &Config,
+) -> Result<Candidates> {
     let enabled = config
         .get("detect.device")
         .unwrap_or(crate::config::spec_default("detect.device"));
@@ -551,14 +579,17 @@ pub fn decide_device(
         }
         labels.push(clue.label.clone());
     }
-    if let [d] = left[..] {
-        return Ok(DeviceDecision {
-            device: d,
-            how: How::Clues(labels),
-            detail,
-        });
+    Ok(Candidates { left, labels, detail })
+}
+
+/// Every computer a file of `kind` fits, before the settings pick one: those a header or
+/// tape image names, else those the clues in the file leave.
+pub fn computers_that_fit(kind: &Kind, data: &[u8], config: &Config) -> Result<Vec<Device>> {
+    let certain = kind.certain_devices(data);
+    if !certain.is_empty() {
+        return Ok(certain);
     }
-    by_setting(left, detail, config)
+    Ok(by_clues(kind, data, &COMPUTERS, &[], config)?.left)
 }
 
 /// The first computer of the setting `device` among `left`, or an error naming them.

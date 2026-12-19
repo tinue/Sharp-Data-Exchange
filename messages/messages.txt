@@ -376,6 +376,84 @@ text   = text
 [content.unknown]
 text   = unrecognized content
 
+[conversion.add-header]
+text   = Add header
+
+[conversion.add-header-about]
+text   = Bare bytes to machine code with its load address
+
+[conversion.assemble]
+text   = Assemble
+
+[conversion.assemble-about]
+text   = Source to machine code; .machine names the computer
+
+[conversion.bare-lines]
+text   = Bare lines
+
+[conversion.bare-lines-about]
+text   = Tokenized program lines without a header
+
+[conversion.copy]
+text   = Copy unchanged
+
+[conversion.copy-about]
+text   = Same bytes, same name
+
+[conversion.decode]
+text   = Decode tape
+
+[conversion.decode-about]
+text   = Every file on the recording
+
+[conversion.drive-header]
+text   = Add drive header
+
+[conversion.drive-header-about]
+text   = The machine code of the tape as a file for a floppy drive
+
+[conversion.host-text]
+text   = Your computer's text
+
+[conversion.host-text-about]
+text   = Your line ends, without the Sharp end mark
+
+[conversion.list]
+text   = List
+
+[conversion.list-about]
+text   = Tokenized program to a listing you can edit
+
+[conversion.re-encode]
+text   = Re-encode
+
+[conversion.re-encode-about]
+text   = A clean copy of the recording
+
+[conversion.strip-header]
+text   = Strip header
+
+[conversion.strip-header-about]
+text   = The bare bytes, without their addresses
+
+[conversion.tape]
+text   = Make tape
+
+[conversion.tape-about]
+text   = A recording to play to the pocket computer
+
+[conversion.tape-image]
+text   = Tape image
+
+[conversion.tape-image-about]
+text   = The tape's bytes and checksums, no sound
+
+[conversion.tokenize]
+text   = Tokenize
+
+[conversion.tokenize-about]
+text   = Listing to a tokenized program
+
 [convert.only-basic]
 values = content:message
 text   = convert only handles BASIC; got {content}. A tokenized file must include a CE-158, PC-1600 or PC-1403 tape header.
@@ -582,6 +660,10 @@ text   = {computer} ({clues~; })
 values = computer:text
 text   = {computer} (from the settings)
 sde    = {computer} (setting device)
+
+[device.tape]
+values = computer:text
+text   = {computer} (tape signal)
 
 [device.mismatch]
 values = computers:list text, kind:message, computer:text
@@ -1429,6 +1511,12 @@ text   = PC-1360 machine code
 
 [kind.text]
 text   = text
+
+[kind.sharp-text]
+text   = text, Sharp form
+
+[kind.tape-image]
+text   = tape image
 
 [kind.unknown]
 text   = binary data, no header

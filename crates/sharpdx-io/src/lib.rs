@@ -17,6 +17,8 @@ pub mod disk_cmd;
 pub mod hints;
 /// Links, ports and audio devices.
 pub mod link;
+/// What a file is and what can be done with it.
+pub mod examine;
 /// Floppy image and host drive addresses.
 pub mod location;
 /// Filesystem glue (extension rules, output-path derivation).

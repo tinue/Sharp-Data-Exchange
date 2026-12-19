@@ -114,7 +114,7 @@ pub fn decode_source(src: &TapeSource, mon: &mut dyn Monitor) -> Result<Vec<Tape
 }
 
 /// [`decode_source`] of `data`, the bytes of the file `src` names.
-fn decode_files(src: &TapeSource, data: &[u8], mon: &mut dyn Monitor) -> Result<Vec<TapeFile>> {
+pub(crate) fn decode_files(src: &TapeSource, data: &[u8], mon: &mut dyn Monitor) -> Result<Vec<TapeFile>> {
     if !wav::is_wav(data) {
         let files = wav::decode_tap(data, None).with_context(|| msg::file_in(&src.path))?;
         mon.note(msg::tape_image_read(&src.path, files[0].describe_tape(), files.len()));

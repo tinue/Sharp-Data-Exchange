@@ -669,6 +669,8 @@ transfers.
 ```c
 typedef void (*sde_io_event_fn)(void *ctx, const char *event_json);
 
+char *sde_io_examine(const char *request_json, sde_io_event_fn event, void *ctx,
+                     const sde_io_canceller *cancel);
 char *sde_io_plan(const char *request_json, sde_io_event_fn event, void *ctx,
                   const sde_io_canceller *cancel, sde_io_conversion **out);
 char *sde_io_run(sde_io_conversion *plan, bool replace, sde_io_event_fn event, void *ctx,
@@ -692,6 +694,17 @@ void sde_io_canceller_free(sde_io_canceller *cancel);
   reports, without words. `values` and `cause` (another message) are left out when there are none; a value may be a
   message itself. React to `code`; `sde_message_text` gives the sentence to show. The codes and their values are in
   [`messages/messages.txt`](messages/messages.txt).
+  `"copy": true` plans the same bytes under the same name; the other options then don't count.
+- **Examining** (`sde_io_examine`) says what can be done with a file. The request is the same without `dir` and `file`;
+  `"brief": true` leaves out `offers`, which are planned one by one and take longer. The answer is `{"ok": true, "kind",
+  "devices", "device", "device_why", "load", "run", "bare_bytes", "offers", "problem"}`. `devices` are all the
+  computers the file fits, `device` the one it is converted for (`device` in the request chooses among them). `load` and
+  `run` are the addresses of an assembly source with one output. `bare_bytes` are bytes without a header. `kind` is `null` for a file that
+  is too large for a pocket computer. `problem` is `null`, or the message why the default conversion doesn't work.
+- **An offer** is a conversion that works on the file, the default one first, `copy` last: `{"conversion", "title",
+  "about", "format", "addresses", "needs_load", "writes": [{"name", "what", "device", "size"}]}`. `format` goes into the
+  request of `sde_io_plan` as it is (for `copy`: `"copy": true`). `addresses` says which addresses the target holds:
+  `"none"`, `"load"` or `"load-run"`. With `needs_load` the request must have `start_address`.
 - **The plan's answer:** `{"ok": true, "kind", "device", "device_why", "writes": [{"path", "what", "device", "size",
   "replaces"}], "rename", "incomplete"}`. `kind`, `device` and `device_why` say what the input is and how its computer
   was recognized (`kind`, `device_why` and `what` are messages); they are `null` for a recording and an assembly source, whose `writes` name the computer. `rename`

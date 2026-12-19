@@ -105,6 +105,9 @@ pub struct StartInfo {
     pub usage: Vec<String>,
     /// The computers of `.machine`, in its order.
     pub devices: Vec<Device>,
+    /// The load and run address of the header, a PC-1600's bank in the top byte; `None` for
+    /// a source with several outputs, where each has its own.
+    pub addresses: Option<(u32, Option<u32>)>,
 }
 
 impl StartInfo {
@@ -198,7 +201,16 @@ pub fn assemble(
             })),
         });
     }
+    let with_bank = |a: u32, bank: Option<i64>| a | bank.map_or(0, |b| (b as u32 & 0xFF) << 16);
+    let addresses = match program.outputs.as_slice() {
+        [out] => Some((
+            with_bank(out.start, out.number.filter(|_| banked)),
+            program.entry.map(|e| with_bank(e, program.entry_bank.filter(|_| banked))),
+        )),
+        _ => None,
+    };
     let start = StartInfo {
+        addresses,
         entry: o.run_address.or(entry),
         usage: asm.usage.into_iter().map(|(l, _)| l).collect(),
         devices: asm
@@ -460,6 +472,7 @@ mod tests {
             start,
             StartInfo {
                 devices: vec![Device::Pc1403],
+                addresses: Some((0x8030, None)),
                 ..StartInfo::default()
             }
         );
@@ -481,6 +494,7 @@ mod tests {
                 entry: Some(0x40C6),
                 usage: vec!["CALL &40C6".into()],
                 devices: vec![Device::Pc1500],
+                addresses: Some((0x40C5, Some(0x40C6))),
             }
         );
 

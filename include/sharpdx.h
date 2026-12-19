@@ -1012,6 +1012,22 @@ char *sde_io_plan(const char *request_json,
                   sde_io_conversion **out);
 
 /*
+ What a file is, which pocket computers it fits and which conversions work on it; nothing
+ is written. `request_json` is that of `sde_io_plan` without `"dir"` and `"file"`; with
+ `"brief": true` the conversions are left out. library.md, "Converting files", has the
+ answer. `event` and `cancel` may be NULL. Only in a library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ As for `sde_io_plan`.
+ */
+char *sde_io_examine(const char *request_json,
+                     sde_io_event_fn event,
+                     void *ctx,
+                     const sde_io_canceller *cancel);
+
+/*
  Write what `plan` holds. Without `replace`, a file that is there by now is an error and
  nothing is written. The plan is used up, whatever the answer: don't free it. Only in a
  library built with the feature `io`.

@@ -8,7 +8,7 @@ use sharpdx::{bail, msg, Result};
 use crate::asm::{self, AsmOptions};
 use crate::monitor::Monitor;
 use crate::paths::{self, Dest};
-use crate::plan::{Decision, Plan};
+use crate::plan::{Decision, Plan, Write};
 use crate::settings::{first_computer, Output, Settings, TapeRequest};
 use crate::wav_cmd::{self, WavGetOptions};
 use sharpdx::config::Config;
@@ -77,6 +77,23 @@ pub fn plan(
         .unwrap_or_else(|| first_computer(config));
     let mut plan = plan_decided(input, dest, r, device, decision.as_ref(), config, mon)?;
     plan.decision = decision;
+    Ok(plan)
+}
+
+/// Copying `input` unchanged to `dest`: the same bytes under the same name.
+pub fn plan_copy(input: &str, dest: &Dest, mon: &mut dyn Monitor) -> Result<Plan> {
+    mon.check_cancelled()?;
+    let path = Path::new(input);
+    let bytes = std::fs::read(path).map_err(|e| msg::file_read(path, e))?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let out = dest.path(&name, "");
+    let plan = Plan {
+        summary: vec![msg::convert_done(path, &out, msg::form_unchanged())],
+        writes: vec![Write::new(out, bytes, msg::form_unchanged(), None)],
+        input: Some(path.to_path_buf()),
+        ..Plan::default()
+    };
+    plan.check_input(path)?;
     Ok(plan)
 }
 
@@ -229,6 +246,20 @@ mod tests {
 
         plan_in(&d, "p.bas", &r).run(true, &mut Silent).unwrap();
         assert_ne!(std::fs::read(d.join("p.bbas")).unwrap(), b"mine");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_copy_keeps_bytes_and_name() {
+        let d = scratch("copy");
+        std::fs::create_dir(d.join("to")).unwrap();
+        std::fs::write(d.join("x.dat"), [1, 2, 0xFF]).unwrap();
+        let input = d.join("x.dat").to_string_lossy().into_owned();
+        let p = plan_copy(&input, &Dest::Dir(d.join("to")), &mut Silent).unwrap();
+        p.run(false, &mut Silent).unwrap();
+        assert_eq!(std::fs::read(d.join("to/x.dat")).unwrap(), [1, 2, 0xFF]);
+        let e = plan_copy(&input, &Dest::Dir(d.clone()), &mut Silent).unwrap_err();
+        assert_eq!(e.code().name(), "file.overwrites-input");
         let _ = std::fs::remove_dir_all(&d);
     }
 
