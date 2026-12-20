@@ -196,7 +196,7 @@ Panel* TransferPage::channelPanel() {
     settings_->setFixedHeight(38);   // the same for each channel
     int at = 0;
     for (const auto& [key, title] : {std::pair{"serial", "Serial cable"}, std::pair{"emulator", "Calc-U-1600"},
-                                     std::pair{"audio", "Cassette (audio)"}}) {
+                                     std::pair{"audio", "Cassette (audio)"}, std::pair{"interface", "Disk drive X:"}}) {
         Channel c;
         c.key = key;
         c.card = new LinkCard(title);
@@ -217,7 +217,7 @@ Panel* TransferPage::channelPanel() {
             socket_ = new Elided("small", theme::body(12));
             h->addWidget(socket_, 1);
         } else {
-            const QString what = c.key == "serial" ? "Port" : put ? "Output" : "Input";
+            const QString what = c.key == "serial" ? "Port" : c.key == "interface" ? "Interface" : put ? "Output" : "Input";
             c.port = new QComboBox;
             c.port->setAccessibleName(what);
             c.port->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -243,11 +243,6 @@ Panel* TransferPage::channelPanel() {
         settings_->addWidget(page);
         channels_.append(c);
     }
-    auto* later = new LinkCard("SharpManager");
-    later->setBadge("v2");
-    later->setEnabled(false);
-    later->show("", false, "", "Planned for version 2");
-    grid->addWidget(later, 1, 1);
     v->addLayout(grid);
     v->addWidget(settings_);
 
@@ -756,6 +751,9 @@ void TransferPage::showPorts() {
     for (const QJsonValue& d : now[put ? "outputs" : "inputs"].toArray()) devices.append({d["name"].toString(), d["name"].toString()});
     const QString set = now[put ? "output" : "input"].toString();
     fill(channel("audio")->port, set.isEmpty() ? "System default" : set + " (settings)", devices);
+    QList<std::pair<QString, QString>> interfaces;
+    for (const QJsonValue& i : now["interfaces"].toArray()) interfaces.append({i["name"].toString(), i["port"].toString()});
+    fill(channel("interface")->port, "Automatic", interfaces);
     showChannels();
 }
 
@@ -771,7 +769,7 @@ void TransferPage::showChannels() {
             k = {};
             for (const QJsonValue& d : those) {
                 if (!has(d, c.key)) continue;
-                const bool there = c.key == "serial" ? d["port"].isString() : c.key == "audio" || d["emulator"].toBool();
+                const bool there = c.key == "serial" ? d["port"].isString() : c.key != "emulator" || d["emulator"].toBool();
                 if (there || k.isEmpty()) k = d.toObject();
                 if (there) break;
             }
@@ -794,6 +792,11 @@ void TransferPage::showChannels() {
             const QString what = k.value("key") == "pc1500" ? "with its CE-158 powered" : "with the " + name;
             c.card->show(there ? "Running" : "Not running", there, shownPath(k.value("socket").toString()),
                          there ? "Connected as the " + name : "Start the emulator " + what + " to use it");
+        } else if (c.key == "interface") {
+            const QJsonArray all = now["interfaces"].toArray();
+            const QString port = own ? plan_.value("port_name").toString() : all.first()["name"].toString();
+            c.card->show(all.isEmpty() ? "Not plugged in" : "Plugged in", !all.isEmpty(), port,
+                         "Needs the Sharp Pocket Interface on the " + name + "'s 11-pin port");
         } else {
             QString device = own ? plan_.value("port_name").toString() : QString();
             const QJsonArray all = now[put ? "outputs" : "inputs"].toArray();
@@ -813,7 +816,7 @@ void TransferPage::showChannels() {
             // What "automatic" comes to.
             const QString port = plan_.value("port_name").toString();
             if (c.port && c.port->currentIndex() == 0)
-                c.port->setItemText(0, !port.isEmpty() ? port + " (auto)" : c.key == "serial" ? "No port plugged in" : "No device");
+                c.port->setItemText(0, !port.isEmpty() ? port + " (auto)" : c.key == "serial" ? "No port plugged in" : c.key == "interface" ? "Not plugged in" : "No device");
             settings_->setCurrentIndex(int(&c - channels_.data()));
         }
         if (c.key == "serial") {
@@ -958,6 +961,7 @@ void TransferPage::showSteps() {
         w->show();
     };
     const bool put = direction_ == Put;
+    const bool lent = link() == "interface";   // the file is there before the command is typed
     for (const QJsonValue& s : steps) {
         const QString action = s["action"].toString(), text = s["text"].toString();
         QStringList typed;
@@ -966,11 +970,12 @@ void TransferPage::showSteps() {
         else if (action == "set-up") row("Set up the port (after each power-on):", typed);
         else {
             if (!put) row("Press Start listening here first.");
+            else if (lent) row("Press Send here first.");
             row(put ? "Type the load command, then wait:" : "Then save on the pocket computer:", typed,
                 text.isEmpty() ? "" : put ? text : "Or: " + text);
         }
     }
-    if (put) row(link() == "audio" ? "Press Play tape here." : "Press Send here.");
+    if (put && !lent) row(link() == "audio" ? "Press Play tape here." : "Press Send here.");
 }
 
 // What the dry run says would be sent.

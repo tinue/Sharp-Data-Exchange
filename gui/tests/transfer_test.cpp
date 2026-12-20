@@ -52,10 +52,11 @@ class TransferTest : public QObject {
         return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("(missing)");
     }
     void settle() { QTRY_VERIFY_WITH_TIMEOUT(page->idle(), 10000); }
-    void connected(const QStringList& ports) {
+    void connected(const QStringList& ports, const QStringList& interfaces = {}) {
         library::pretendConnected({{"ports", QJsonArray::fromStringList(ports)},
                                    {"outputs", QJsonArray{"Speakers", "CalDigit Thunderbolt 3 Audio"}},
-                                   {"inputs", QJsonArray{"Microphone"}}});
+                                   {"inputs", QJsonArray{"Microphone"}},
+                                   {"interfaces", QJsonArray::fromStringList(interfaces)}});
     }
     void open(const QStringList& ports, MainWindow::Mode mode) {
         connected(ports);
@@ -265,6 +266,34 @@ private slots:
         QCOMPARE(computer()->currentText(), "PC-1600");
         pick(named<QComboBox>("Output"), 2);
         QCOMPARE(command(), "sde put -d pc1600 -p " + selection::shellPath("CalDigit Thunderbolt 3 Audio") + " -f wav " + selection::shellPath(at("hello.bas")));
+    }
+
+    // The Sharp Pocket Interface: a PC-1403 takes it while it is plugged in.
+    void the_drive_of_the_interface() {
+        open({"/dev/cu.usbserial-FTD4RJIR"}, MainWindow::Put);
+        send("hello.bas");
+        QVERIFY(card("Cassette (audio)")->isChecked());
+        QCOMPARE(card("Disk drive X:")->state(), "Not plugged in");
+        connected({"/dev/cu.usbserial-FTD4RJIR"}, {"/dev/cu.usbmodem1"});
+        window->links()->refresh();
+        QTRY_COMPARE(card("Disk drive X:")->state(), "Plugged in");
+        settle();
+        card("Disk drive X:")->click();
+        settle();
+        QCOMPARE(computer()->currentText(), "PC-1403");
+        QVERIFY(card("Disk drive X:")->isChecked());
+        QCOMPARE(card("Disk drive X:")->detail(), "cu.usbmodem1");
+        QCOMPARE(named<QComboBox>("Interface")->currentText(), "cu.usbmodem1 (auto)");
+        QCOMPARE(typed(), QStringList{"LOAD \"X:HELLO\""});
+        QCOMPARE(forms(), (QStringList{"Tokenized*", "As text"}));
+        QVERIFY(go()->isEnabled());
+        QVERIFY2(go()->text().startsWith("Send "), qPrintable(go()->text()));
+        QCOMPARE(command(), "sde put -d pc1403 " + selection::shellPath(at("hello.bas")));
+        shot("put-drive");
+        // The PC-1600 has another drive.
+        pick(computer(), computer()->findText("PC-1600"));
+        QVERIFY(card("Serial cable")->isChecked());
+        QCOMPARE(typed().last(), "LOAD \"COM1:\"");
     }
 
     // A click in the list picks one file; another click on another file that one.

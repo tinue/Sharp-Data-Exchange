@@ -747,13 +747,14 @@ void  sde_io_transfer_free(sde_io_transfer *transfer);   /* one that was not run
 
 Answers, messages, events and cancelling work as for conversions.
 
-- **What is connected** (`sde_io_links`, request `{}`): `{"ok": true, "computers", "ports", "outputs", "inputs", "output",
-  "input"}`. A computer is `{"key", "name", "links", "usual", "port", "port_name", "port_why", "port_problem", "baud",
-  "flow_control", "socket", "emulator", "cassette"}`: `links` are the links it has (`"serial"`, `"emulator"`, `"audio"`),
+- **What is connected** (`sde_io_links`, request `{}`): `{"ok": true, "computers", "ports", "outputs", "inputs", "interfaces",
+  "output", "input"}`. A computer is `{"key", "name", "links", "usual", "port", "port_name", "port_why", "port_problem", "baud",
+  "flow_control", "socket", "emulator", "cassette"}`: `links` are the links it has (`"serial"`, `"emulator"`, `"audio"`, `"interface"`),
   `usual` the first one used; `port` is the serial port it would use now, `port_problem` the message why none can be
   chosen; `flow_control` says whether the settings use RTS/CTS, `null` without such lines; `emulator` whether its `socket`
   is there; `cassette` is its cassette interface. `ports` are the USB serial ports (`{"port", "name", "computers"}`, the
-  computers they are assigned to), `outputs` and `inputs` the audio devices (`{"name", "default"}`), `output` and `input`
+  computers they are assigned to), `interfaces` the Sharp Pocket Interfaces (`{"port", "name"}`),
+  `outputs` and `inputs` the audio devices (`{"name", "default"}`), `output` and `input`
   the settings that name one, or `null`.
 - **The request of a transfer** has `put`, the file to send, or `get`, the file or folder to write to. Further keys:
   `device`, `link` (without it the first link that is there), `port` (the serial port, the socket or the audio device),
@@ -779,7 +780,7 @@ Answers, messages, events and cancelling work as for conversions.
   `null` until a header has named it), `{"event": "playing", "done", "seconds"}` (`done` from 0 to 1), and several times a
   second while a tape is received `{"event": "tape", "found", "name", "kind", "done", "seconds", "level"}`: `found` once
   the lead-in is recognized, `done` the bytes read once the header is, `level` in dBFS or `null` for silence.
-- **For tests,** `"connected": {"ports": [], "outputs": [], "inputs": []}` in either request takes the place of the devices
+- **For tests,** `"connected": {"ports": [], "outputs": [], "inputs": [], "interfaces": []}` in either request takes the place of the devices
   that are plugged in.
 
 ### Settings

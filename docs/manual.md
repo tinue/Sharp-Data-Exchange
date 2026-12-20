@@ -442,6 +442,25 @@ devices by the names the sound settings show. A "Monitor of …" input is the so
 Without a sound server it uses ALSA and lists the ALSA device descriptions. On Windows the devices have the names
 of the sound settings.
 
+**With the Sharp Pocket Interface.** This device sits between the 11-pin port and a USB port, and is a CE-140F floppy
+drive to the pocket computer ([a prototype](https://github.com/tinue/Sharp-Data-Exchange-Hardware)). While it is
+plugged in, `put` and `get` use it for the PC-1403, the PC-1360 and their variants, in place of a tape. The PC-1401,
+PC-1402 and PC-1421 have no lines for a disk drive in their port, so their programs still go over tape.
+
+1. Run `sde put -d pc1403 sum.bas`. Sharp-Data-Exchange puts the converted program on a temporary disk in drive `X:`:
+
+   ```text
+   sum.bas: BASIC listing → PC-1403 (-d) → disk drive X: of the Sharp Pocket Interface
+   On the PC-1403:
+     Connect: the Sharp Pocket Interface to the 11-pin port, then its USB cable to the computer
+     Then type: LOAD "X:SUM"
+   ```
+
+2. On the pocket computer, type the `LOAD` command. `sde` ends once the program is loaded.
+
+To send a tape all the same, add `-f wav`. To give the pocket computer a whole folder or floppy image as its drive, use
+[`sde drive`](#182-sde-drive).
+
 Both machines also read and write floppy disks with the CE-140F. In the Calc-U-1403 emulator those are floppy
 images: see [Store files on a floppy image](#12-store-files-on-a-floppy-image).
 
@@ -550,6 +569,9 @@ never falls back to the audio input.
 1. Run `sde get -d pc1403` (or `-d pc1360`). It prints `Waiting for the tape on "<input>" (PC-1403) …`.
 2. On the pocket computer, type `CSAVE` (`CSAVE M <start>,<end>` for machine code, `PRINT#` for data).
 3. Sharp-Data-Exchange decodes the tape while it plays and writes the file as soon as the last byte has arrived.
+
+While a Sharp Pocket Interface is plugged in, `sde get -d pc1403` lends the pocket computer an empty disk instead. Type
+`SAVE "X:SUM"`, and Sharp-Data-Exchange converts the file to `SUM.bas` once the pocket computer has closed it.
 
 There is no level to set: Sharp-Data-Exchange measures the signal on the tape's lead-in tone. It warns when the
 signal clips or is close to the noise, and `-v` prints the level. A checksum that fails stops it at once, and
@@ -936,6 +958,7 @@ sde --version
 | [`sde info`](#22-sde-info) | say what a file holds |
 | [`sde dir`, `sde del`](#23-sde-dir-and-sde-del) | list or delete the files on a floppy image or a host drive |
 | [`sde printer`](#181-sde-printer) | show what a Sharp prints, through the Sharp Pocket Interface |
+| [`sde drive`](#182-sde-drive) | give a Sharp a host drive or a floppy image as its disk drive, through the Sharp Pocket Interface |
 | [`sde config`](#24-sde-config) | show and change the settings; alone, the setup |
 
 **Help is a word, not an option.** `sde help` lists the commands, `sde put help` explains `put`, and
@@ -974,8 +997,36 @@ are left out.
 The interface keeps the last 32 KB printed while `sde printer` isn't running, and they come first. If it had to drop
 older ones, a warning says how many characters.
 
-`-p` is needed only with several interfaces plugged in; a part of the port's name is enough. `put` and `get` never use
-the interface's serial port by themselves.
+`-p` is needed only with several interfaces plugged in; a part of the port's name is enough. One program at a time can
+use the interface. What is printed during a `put` or `get` stays in it for the next `sde printer`.
+
+#### 18.2 `sde drive`
+
+```text
+sde drive [-p <name>] [-v] [<location> [<location>]]
+```
+
+Gives a PC-1403 or PC-1360 the disk drive `X:`, through the Sharp Pocket Interface, until you press **Ctrl-C**. With a
+second location there is a drive `Y:` too.
+
+| Location | The disk |
+|---|---|
+| `host:<folder>:` | a host drive, such as the one Calc-U-1403 uses |
+| `host:` (the default) | the host drive of the setting `host.ce140f`, else the current folder |
+| `<image>.floppy.yaml:<side>:` | one side of a floppy image |
+
+- Every byte passes as it is stored; nothing is converted. `sde convert` brings files onto such a disk and off it
+  ([Floppy images and host drives](#213-floppy-images-and-host-drives)).
+- A file that the pocket computer writes appears once it is complete: at the end of `SAVE`, or at `CLOSE`. Until then an
+  old file of that name stays.
+- **Ctrl-C** closes the data files that are still open. If the interface is unplugged, data files keep what was written
+  until then, and an unfinished `SAVE` is dropped.
+- With one drive, a `COPY` from `X:` to `Y:` asks for the other disk. Type its location into the terminal where
+  `sde drive` runs, press Enter, then press **ENTER** on the pocket computer.
+- What the pocket computer prints meanwhile goes to stdout, as with `sde printer`. Everything else goes to stderr.
+- On a host drive, only files with an 8.3 name are visible, `DSKF` shows 16777215 free bytes, and `SET` with `"P"` makes
+  a file read-only.
+- `INIT` is refused. `-v` names each file that is read, written, renamed or deleted.
 
 ### 19 `sde put`
 
@@ -1001,7 +1052,7 @@ What `put` sends, by what the file holds:
 | machine code with a header | the program, with the link's header; the result line adds `loaded at &XXXX` |
 | machine code without a header | with a header made from `--start-address`; without it, an error, unless `--raw` |
 | PC-1500 Reserve Area or Variables, as text or binary | tokenized, with the CE-158 header |
-| text | in the Sharp character set, CR LF line ends and a final `1A`; to the PC-1600 only |
+| text | in the Sharp character set, CR LF line ends and a final `1A`; to the PC-1600, or over the Sharp Pocket Interface |
 | a cassette WAV (`<tape.wav>[:NAME]`) | the file on the tape, decoded first; with several files, name one |
 | an assembly source (`.asm`) | its loadable file ([Assembly sources](#215-assembly-sources)) |
 
@@ -1009,6 +1060,11 @@ A cassette WAV and a tape image are always decoded into the file they hold, and 
 A PC-1600 tape from the internet therefore goes to a PC-1600 over serial, with the serial header. Over the audio
 link, the PC-1403's and the PC-1360's, or with `-f wav`, the file is encoded again as a fresh tape and played. A
 recording is never played as it is: a WAV that doesn't decode is an error that names the damaged place.
+
+**Over the Sharp Pocket Interface**, the file is converted as [`convert`](#213-floppy-images-and-host-drives) stores it on a
+floppy side, and lies alone on a temporary disk in drive `X:`. A name that isn't 8.3 is shortened. `put` doesn't wait for Enter: the file is there as soon as the command is shown. It ends when
+the pocket computer has read a program to its end, or has closed a data file, and prints
+`The pocket computer has loaded SUM.BAS (34 bytes)`.
 
 **Options:** [`-d`](#251---device), [`-p`](#2511---port), [`-f`](#255---format) (`ascii`, `binary`, `wav`),
 [`--start-address`](#2517---start-address), [`--run-address`](#2513---run-address), [`-I`](#257--i),
@@ -1053,7 +1109,12 @@ the system's default input. It decodes the tape while it plays:
 - A checksum that fails, or a signal that stops inside the file, stops it at once with the position. Nothing is
   written.
 
-**What `get` writes:**
+**From the Sharp Pocket Interface:** with `-d` for a PC-1403 or PC-1360 while the interface is plugged in, or without `-d`
+when no USB serial port is. `get` puts an empty temporary disk into drive `X:` and waits until the pocket computer has
+saved a file there, under any name. The file is then converted as [`convert`](#213-floppy-images-and-host-drives) takes it
+off a floppy side, so machine code becomes `.bin` with its CE-140F header. `--skip-header` doesn't apply.
+
+**What `get` writes** from serial and audio:
 
 | Received | Default | `-f binary` | `-f wav` |
 |---|---|---|---|
@@ -1614,7 +1675,7 @@ error that names `pc1401.leader`.
 | Setting | Values | Built-in | Per machine |
 |---|---|---|---|
 | `device` | a list of `pc1500`, `pc1500a`, `pc1600`, `pc1403`, `pc1401`, `pc1402`, `pc1421`, `pc1360`, `pc1360k`, `pc1365`, `pc1365k` | `pc1500, pc1600, pc1403, pc1360, pc1401, pc1421` | no |
-| `link` | a list of `serial`, `emulator`, `audio` | per machine | yes |
+| `link` | a list of `serial`, `emulator`, `audio`, `interface` | per machine | yes |
 | `port` | a serial port name, or a part of one | automatic | yes |
 | `emulator.dir` | the folder of Calc-U-1600's sockets | `~/Calc-U-1600` | no |
 | `host.ce1600f` | the PC-1600's default host drive, a folder | the current folder | no |
@@ -1637,7 +1698,7 @@ error that names `pc1401.leader`.
 - `device` is the order of preference: when several machines fit a file, the first one in this list that is
   still possible wins. It never contradicts a file.
 - `link` is the order of links for a machine. The built-in order is `serial, emulator` for the PC-1500 and the
-  PC-1600, and `audio` for every other machine. A setting for one machine takes only the links it has
+  PC-1600, `interface, audio` for the PC-1403 and the PC-1360, and `audio` for every other machine. A setting for one machine takes only the links it has
   ([Which link and which port](#274-which-link-and-which-port)).
 - `true` and `false` may also be written `yes`/`no`, `on`/`off` or `1`/`0`. Words are stored in lower case, and lists
   as `a, b, c`.
@@ -1654,6 +1715,7 @@ Put the machine's name in front of a key marked "per machine". The most useful o
 | `pc1500.port = cu.usbserial-D30IUOSH` | the same for the PC-1500 |
 | `pc1600.link = audio` | send to the PC-1600 as a tape (CE-1600P) instead of over serial |
 | `pc1600.link = emulator, serial` | prefer the emulator when it is running |
+| `pc1403.link = audio` | always use tapes, also while a Sharp Pocket Interface is plugged in |
 | `pc1403.leader = rom` | the long lead-in tone of the ROM, for the PC-1403 only |
 | `pc1600.no-flowcontrol = true` | the PC-1600 cable has no handshake lines |
 | `pc1600.format = ascii` | send PC-1600 listings as text |
@@ -1838,7 +1900,8 @@ Each machine has a list of links, and Sharp-Data-Exchange uses the first one tha
 |---|---|---|---|
 | PC-1500, PC-1500A | serial, emulator | audio | serial: a USB serial port is plugged in; emulator: Calc-U-1600's CE-158 socket exists |
 | PC-1600 | serial, emulator | audio | serial: a USB serial port is plugged in; emulator: Calc-U-1600's RS-232C socket exists |
-| PC-1403, PC-1360, PC-1401, PC-1421 | audio | – | always |
+| PC-1403, PC-1360 | interface, audio | – | interface: a Sharp Pocket Interface is plugged in; audio: always |
+| PC-1401, PC-1421 | audio | – | always |
 
 The setting `link` changes the list for a machine. With `link` for all machines, each one skips the links it doesn't
 have; if none is left (`link = serial` and a PC-1403), `put` and `get` stop with an error. `-f wav` replaces the list: it plays a tape for any machine.
@@ -2409,7 +2472,8 @@ that the files it writes say what they hold. It can't make the files you bring d
 | Machine code loads with `CLOAD` but doesn't run | `CLOAD` loads only BASIC: use `CLOADM`. To receive machine code, save it with `CSAVE M <start>,<end>`. |
 | Data is garbled or incomplete from a PC-1500 | Sharp-Data-Exchange already paces the bytes (1 ms each, 300 ms after the header): check the USB cable and the CE-158X. |
 | `WARNING: the file came from a PC-1600 (…), but the port was opened for the PC-1500 (19200 baud); if it is garbled, give -d` | The port isn't assigned to the machine that sent: give `-d`, or assign the port. |
-| `no Sharp Pocket Interface is plugged in` | `sde printer` found no interface: plug it in. A cable for a PC-1600 is not one. |
+| `no Sharp Pocket Interface is plugged in` | `sde printer` or `sde drive` found no interface: plug it in. A cable for a PC-1600 is not one. |
+| `the firmware of the Sharp Pocket Interface (0.1.0) has no disk drive yet: update it` | The interface can only print: load its current firmware, or use a tape with `--set pc1403.link=audio`. |
 | The PC-1403 doesn't load the tape | Check that the cable is in the CE-126P's tape input (the `EAR` plug), raise the volume, and start `CLOAD` before you press Enter. Choose the output with `sde config pick audio.output`. |
 | `sde get -d pc1403` waits, warns about the level, or stops with a checksum error | Check the `MIC` plug is in the audio input and that input's volume is at its maximum. If the signal clips, lower it. A checksum error means a disturbed signal: check the plug, keep the cable away from power supplies, and try again. `-v` prints the level. |
 | ``… is a tape recording: `get` moves files from the pocket computer. …`` | A WAV file is converted, not received: use `sde convert tape.wav`. |
@@ -2471,7 +2535,7 @@ after `REM`. `sde convert -f wav` takes the place of `bin2wav`, and
 | hints | what `put` and `get` print about setting up, connecting and typing on the pocket computer |
 | host drive | a folder on your computer that an emulator uses as a drive; written `host:<folder>:`, or `host:` for the one in the settings |
 | lead-in | the steady tone at the start of each file on a tape |
-| link | the way to a machine: serial, emulator or audio |
+| link | the way to a machine: serial, emulator, audio or the Sharp Pocket Interface |
 | listing | a BASIC program as text, one numbered line per line |
 | loadable file | the file a machine loads: the program's bytes with the header or tape framing of its `.machine` |
 | location | where `convert` writes: a folder, a floppy side or a host drive |

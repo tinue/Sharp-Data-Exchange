@@ -124,7 +124,7 @@ pub fn offers(kind: &Kind, assembled: bool, device: Device, link: Link) -> Vec<O
             ]
         }
         Content::Text => {
-            let refused = (tape || device != Device::Pc1600).then(|| msg::send_text_only_pc1600(computer_name(device)));
+            let refused = (tape || (device != Device::Pc1600 && link != Link::Interface)).then(|| msg::send_text_only_pc1600(computer_name(device)));
             vec![Offer { refused, ..offer(Form::SharpText) }]
         }
         _ => vec![Offer { addresses: if header { both } else { Addresses::None }, ..offer(Form::AsIs) }],

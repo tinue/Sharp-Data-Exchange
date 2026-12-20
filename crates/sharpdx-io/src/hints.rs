@@ -6,6 +6,7 @@
 //! Only what sde needs is asked for: a `put` (sde sends) never sets the computer's send
 //! side up, a `get` never its receive side.
 
+use sharpdx::diskfs::FileName;
 use sharpdx::registry::Device;
 
 use crate::link::Link;
@@ -114,6 +115,37 @@ pub fn get(device: Device, link: Link, flow_control: bool) -> Steps {
     let mut steps = connect(device, link, false, flow_control);
     let (cmd, text) = save_command(device, link);
     steps.push(Step { action: Action::Type, text: text.into(), typed: vec![cmd.into()] });
+    Steps { device, steps, put: false }
+}
+
+/// The command that loads `name` from drive X:, where `sde` has put it.
+pub fn put_on_drive(device: Device, what: What, name: &FileName) -> Steps {
+    // LOAD takes .BAS for a name without an extension.
+    let short = if name.ext() == "BAS" { name.stem() } else { name.to_string() };
+    let (typed, text) = match what {
+        What::Basic | What::AsciiListing => (format!(r#"LOAD "X:{short}""#), ""),
+        What::Machine => (format!(r#"LOAD M "X:{name}""#), ""),
+        _ => (format!(r#"OPEN "X:{name}" FOR INPUT AS #2"#), "in a program, then INPUT #2 and CLOSE #2"),
+    };
+    on_drive(device, typed, text)
+}
+
+/// The command that saves onto drive X:, which `sde` has emptied.
+pub fn get_from_drive(device: Device) -> Steps {
+    on_drive(
+        device,
+        r#"SAVE "X:FILE""#.into(),
+        r#"any name; SAVE "X:FILE",A as text, SAVE M "X:FILE.BIN",<start>,<end>[,<run>] for machine code"#,
+    )
+}
+
+fn on_drive(device: Device, typed: String, text: &str) -> Steps {
+    let plug = "the Sharp Pocket Interface to the 11-pin port, then its USB cable to the computer";
+    let steps = vec![
+        Step { action: Action::Connect, text: plug.into(), typed: Vec::new() },
+        Step { action: Action::Type, text: text.into(), typed: vec![typed] },
+    ];
+    // The disk is there before the command is typed.
     Steps { device, steps, put: false }
 }
 
@@ -345,6 +377,17 @@ mod tests {
             g.contains("CE-126P's tape output") && g.contains("Then type: CSAVE (CSAVE M"),
             "{g}"
         );
+    }
+
+    #[test]
+    fn the_drive_of_the_interface() {
+        let put = |what, name: &str| text(&put_on_drive(Device::Pc1403, what, &FileName::parse(name).unwrap()));
+        assert!(put(What::Basic, "SUM.BAS").ends_with(r#"Then type: LOAD "X:SUM""#));
+        assert!(put(What::Basic, "SUM").ends_with(r#"Then type: LOAD "X:SUM""#));
+        assert!(put(What::Machine, "SND.BIN").ends_with(r#"Then type: LOAD M "X:SND.BIN""#));
+        assert!(put(What::Other, "D.TXT").contains(r#"OPEN "X:D.TXT" FOR INPUT AS #2 (in a program"#));
+        let g = text(&get_from_drive(Device::Pc1360));
+        assert!(g.contains("11-pin port") && g.contains(r#"Then type: SAVE "X:FILE" (any name"#), "{g}");
     }
 
     #[test]

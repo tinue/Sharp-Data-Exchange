@@ -181,7 +181,7 @@ private slots:
 
     void links_of_a_machine() {
         open("");
-        order()->select("pc1403");
+        order()->select("pc1401");   // has only tapes
         settle();
         QVERIFY(!texted<QPushButton>("Edit links of the selected machine…")->isEnabled());
         order()->select("pc1600");

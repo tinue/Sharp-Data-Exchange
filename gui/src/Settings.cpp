@@ -29,6 +29,7 @@ namespace {
 QString linkName(const QString& link, const QString& computer) {
     if (link == "serial") return computer == "pc1500" ? "Serial (CE-158)" : "Serial";
     if (link == "emulator") return "Calc-U-1600";
+    if (link == "interface") return "Disk drive (Pocket Interface)";
     return link == "audio" ? "Tape" : link;
 }
 

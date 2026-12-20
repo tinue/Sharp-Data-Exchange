@@ -15,6 +15,10 @@ pub use sharpdx::registry::Link;
 pub trait Probe {
     /// The USB serial ports plugged in (full names, e.g. `/dev/cu.usbserial-D30IUOSH`).
     fn serial_ports(&self) -> Vec<String>;
+    /// The ports of the Sharp Pocket Interfaces plugged in; `serial_ports` leaves them out.
+    fn interfaces(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// Whether a file (the emulator's socket) exists.
     fn exists(&self, path: &str) -> bool;
     /// The audio outputs (or `inputs`), the system default marked `true`.
@@ -140,6 +144,33 @@ pub fn serial_port(
     }
 }
 
+/// The port of the Sharp Pocket Interface: the one `typed` names, else the only one.
+pub fn interface_port(typed: Option<&str>, plugged: &[String]) -> Result<String> {
+    match (typed, plugged) {
+        (_, []) => bail!(msg::interface_none()),
+        (Some(t), _) => match match_name(t, plugged) {
+            Ok(one) => Ok(one.clone()),
+            Err(_) => bail!(msg::interface_no_match(t, plugged.to_vec())),
+        },
+        (None, [one]) => Ok(one.clone()),
+        (None, _) => bail!(msg::interface_several(plugged.to_vec())),
+    }
+}
+
+/// The first link of `d` that counts now: the interface only while one is plugged in, and
+/// with `--port` only if that names it.
+pub fn first_link(d: Device, typed_port: Option<&str>, config: &Config, probe: &dyn Probe) -> Option<Link> {
+    links_for(d, config).into_iter().find(|l| *l != Link::Interface || has_interface(typed_port, probe))
+}
+
+pub(crate) fn has_interface(typed_port: Option<&str>, probe: &dyn Probe) -> bool {
+    let plugged = probe.interfaces();
+    match typed_port {
+        Some(t) => match_name(t, &plugged).is_ok(),
+        None => !plugged.is_empty(),
+    }
+}
+
 /// A serial port and how it was found.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SerialChoice {
@@ -196,6 +227,7 @@ fn available(
         ),
         Link::Emulator => emulator_socket(d, config).is_some_and(|s| probe.exists(&s)),
         Link::Audio => true,
+        Link::Interface => has_interface(typed_port, probe),
     }
 }
 
@@ -251,6 +283,9 @@ pub enum Route {
         output: Option<String>,
         name: Option<String>,
     },
+    Interface {
+        port: String,
+    },
     /// The link a dry run would take, which can't be reached now.
     Missing(Link),
 }
@@ -261,6 +296,7 @@ impl Route {
             Route::Serial { .. } => Link::Serial,
             Route::Emulator { .. } => Link::Emulator,
             Route::Audio { .. } => Link::Audio,
+            Route::Interface { .. } => Link::Interface,
             Route::Missing(link) => *link,
         }
     }
@@ -268,7 +304,7 @@ impl Route {
     /// The port, the socket or the audio output to open.
     pub fn address(&self) -> Option<&str> {
         match self {
-            Route::Serial { port, .. } => Some(port),
+            Route::Serial { port, .. } | Route::Interface { port } => Some(port),
             Route::Emulator { socket } => Some(socket),
             Route::Audio { output, .. } => output.as_deref(),
             Route::Missing(_) => None,
@@ -285,6 +321,8 @@ impl Route {
             Route::Missing(Link::Serial) => msg::route_no_port(),
             Route::Missing(Link::Emulator) => msg::route_no_emulator(),
             Route::Missing(Link::Audio) => msg::route_no_audio(),
+            Route::Interface { .. } => msg::route_interface(),
+            Route::Missing(Link::Interface) => msg::route_no_interface(),
         }
     }
 }
@@ -340,6 +378,14 @@ pub fn route(
                         msg::link_no_emulator(&socket)
                     });
                 }
+            }
+            Link::Interface => {
+                // `--port` may name the audio output instead.
+                if forced.is_some() || has_interface(typed_port, probe) {
+                    let port = interface_port(typed_port, &probe.interfaces())?;
+                    return Ok(Route::Interface { port });
+                }
+                tried.push(msg::interface_none());
             }
             Link::Audio => {
                 let out = audio_device(d, typed_port, config, probe, false)?;
@@ -419,6 +465,8 @@ pub struct Connected {
     /// The audio outputs and inputs, the system default marked `true`; or why there is no list.
     pub outputs: Result<Vec<(String, bool)>>,
     pub inputs: Result<Vec<(String, bool)>>,
+    /// The ports of the Sharp Pocket Interfaces.
+    pub interfaces: Vec<String>,
 }
 
 /// How one computer can be reached.
@@ -452,6 +500,7 @@ pub fn connected(config: &Config, probe: &dyn Probe) -> Connected {
         ports: plugged.iter().map(|p| (p.clone(), assigned_to(p, config, &plugged))).collect(),
         outputs: probe.audio_devices(false),
         inputs: probe.audio_devices(true),
+        interfaces: probe.interfaces(),
     }
 }
 
@@ -507,6 +556,7 @@ pub fn get_route(
 #[derive(Default)]
 pub struct RealProbe {
     ports: std::cell::OnceCell<Vec<String>>,
+    interfaces: std::cell::OnceCell<Vec<String>>,
 }
 
 impl Probe for RealProbe {
@@ -523,6 +573,16 @@ impl Probe for RealProbe {
                 }
             })
             .clone()
+    }
+
+    fn interfaces(&self) -> Vec<String> {
+        let list = || {
+            #[cfg(feature = "serial")]
+            return crate::serial::interface_ports().unwrap_or_default();
+            #[cfg(not(feature = "serial"))]
+            return Vec::new();
+        };
+        self.interfaces.get_or_init(list).clone()
     }
 
     fn exists(&self, path: &str) -> bool {
@@ -594,6 +654,41 @@ mod tests {
 
     fn cfg(t: &str) -> Config {
         Config::from_text(t)
+    }
+
+    #[test]
+    fn the_interface_counts_only_while_it_is_plugged_in() {
+        struct Plugged(usize);
+        impl Probe for Plugged {
+            fn serial_ports(&self) -> Vec<String> {
+                Vec::new()
+            }
+            fn interfaces(&self) -> Vec<String> {
+                ["/dev/cu.usbmodem1", "/dev/cu.usbmodem2"][..self.0].iter().map(|s| s.to_string()).collect()
+            }
+            fn exists(&self, _: &str) -> bool {
+                false
+            }
+            fn audio_devices(&self, _: bool) -> Result<Vec<(String, bool)>> {
+                Ok(vec![("Speakers".into(), true)])
+            }
+        }
+        let c = cfg("");
+        let link = |d, forced, port, n| route(d, forced, port, &c, &Plugged(n)).map(|r| r.link());
+        assert_eq!(link(Device::Pc1403, None, None, 0).unwrap(), Link::Audio);
+        assert_eq!(link(Device::Pc1403, None, None, 1).unwrap(), Link::Interface);
+        assert_eq!(link(Device::Pc1360, None, Some("modem2"), 2).unwrap(), Link::Interface);
+        // `--port` with the audio output, and a tape asked for.
+        assert_eq!(link(Device::Pc1403, None, Some("Speakers"), 1).unwrap(), Link::Audio);
+        assert_eq!(link(Device::Pc1403, Some(Link::Audio), None, 1).unwrap(), Link::Audio);
+        // The PC-1401's port has no lines for a drive.
+        assert_eq!(link(Device::Pc1401, None, None, 1).unwrap(), Link::Audio);
+        assert_eq!(link(Device::Pc1403, None, None, 2).unwrap_err().code(), sharpdx::Code::InterfaceSeveral);
+        assert_eq!(link(Device::Pc1403, Some(Link::Interface), None, 0).unwrap_err().code(), sharpdx::Code::InterfaceNone);
+        assert_eq!(first_link(Device::Pc1403, None, &c, &Plugged(0)), Some(Link::Audio));
+        assert_eq!(first_link(Device::Pc1403, None, &c, &Plugged(1)), Some(Link::Interface));
+        let only_tapes = cfg("pc1403.link = audio\n");
+        assert_eq!(first_link(Device::Pc1403, None, &only_tapes, &Plugged(1)), Some(Link::Audio));
     }
 
     #[test]

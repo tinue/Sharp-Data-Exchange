@@ -103,7 +103,7 @@ fn keywords_decide_the_computer() {
         "{err}"
     );
     assert!(out.contains("Dry run: would send"), "{out}");
-    let (out, err) = ok(&d, &["put", "charset.bas", "--dry-run"]);
+    let (out, err) = ok(&d, &["put", "charset.bas", "--dry-run", "--set", "pc1403.link=audio"]);
     assert!(
         err.starts_with("charset.bas: BASIC listing → PC-1403 (setting device) → tape via \""),
         "{err}"
@@ -142,6 +142,8 @@ fn the_setting_device_breaks_a_tie() {
             "detect.device=keywords",
             "--set",
             "device=pc1403,pc1600",
+            "--set",
+            "pc1403.link=audio",
         ],
     );
     assert!(

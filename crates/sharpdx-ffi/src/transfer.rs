@@ -53,9 +53,15 @@ struct Pretend {
     outputs: Vec<String>,
     #[serde(default)]
     inputs: Vec<String>,
+    #[serde(default)]
+    interfaces: Vec<String>,
 }
 
 impl Probe for Pretend {
+    fn interfaces(&self) -> Vec<String> {
+        self.interfaces.clone()
+    }
+
     fn serial_ports(&self) -> Vec<String> {
         self.ports.clone()
     }
@@ -373,7 +379,8 @@ fn describe_route(route: &Route) -> serde_json::Map<String, Value> {
 /// tape with `put`; else the first link of the settings counts.
 fn needed_setting(plan: &Plan, device: Device, link: Link, config: &Config) -> Option<String> {
     let by_option = link == Link::Emulator || (link == Link::Audio && matches!(plan, Plan::Put(_)));
-    let first = link::links_for(device, config).first().copied();
+    // The interface isn't there if it wasn't taken, unless a tape was asked for.
+    let first = link::links_for(device, config).into_iter().find(|l| *l != Link::Interface || link == *l);
     (!by_option && first != Some(link)).then(|| format!("{}.link={}", computer_key(device), link.key()))
 }
 
@@ -393,7 +400,7 @@ fn describe_links(c: &link::Connected, config: &Config) -> Value {
                 "key": computer_key(d),
                 "name": computer_name(d),
                 "links": d.links().available.iter().map(|l| l.key()).collect::<Vec<_>>(),
-                "usual": link::links_for(d, config).first().map(|l| l.key()),
+                "usual": link::links_for(d, config).iter().find(|l| **l != Link::Interface || !c.interfaces.is_empty()).map(|l| l.key()),
                 "port": port.map(|p| &p.port),
                 "port_name": port.map(|p| link::port_basename(&p.port)),
                 "port_why": port.map(|p| to_json(&p.how)),
@@ -418,8 +425,10 @@ fn describe_links(c: &link::Connected, config: &Config) -> Value {
         let list = d.as_deref().unwrap_or_default();
         list.iter().map(|(name, default)| json!({"name": name, "default": default})).collect()
     };
+    let interfaces: Vec<Value> =
+        c.interfaces.iter().map(|p| json!({"port": p, "name": link::port_basename(p)})).collect();
     json!({"ok": true, "computers": computers, "ports": ports, "outputs": devices(&c.outputs),
-           "inputs": devices(&c.inputs),
+           "inputs": devices(&c.inputs), "interfaces": interfaces,
            "output": config.get("audio.output"), "input": config.get("audio.input")})
 }
 
@@ -458,9 +467,33 @@ mod tests {
         assert_eq!((&c["socket"], &c["emulator"]), (&json!("/none/calcu1600-rs232c.serial"), &json!(false)));
         assert_eq!(of("pc1500")["port_name"], "cu.usbserial-B", "the only one left");
         let c = of("pc1403");
-        assert_eq!((&c["links"], &c["baud"], &c["cassette"]), (&json!(["audio"]), &json!(null), &json!("CE-126P")));
+        assert_eq!((&c["links"], &c["baud"], &c["cassette"]), (&json!(["interface", "audio"]), &json!(null), &json!("CE-126P")));
+        assert_eq!((&c["usual"], &v["interfaces"]), (&json!("audio"), &json!([])));
         assert_eq!(v["ports"][0]["computers"], json!(["PC-1600"]));
         assert_eq!((&v["output"], &v["outputs"][0]), (&json!("Line"), &json!({"name": "Speakers", "default": true})));
+    }
+
+    #[test]
+    fn a_put_and_a_get_over_the_interface() {
+        let d = scratch("interface");
+        let f = d.join("sum.bas");
+        std::fs::write(&f, "10 PRINT 1\n").unwrap();
+        let connected = json!({"interfaces": ["/dev/cu.usbmodem1"], "outputs": ["Speakers"]});
+        let (v, t) = plan_of(json!({"put": f, "device": "pc1403", "dry_run": true, "settings": "", "connected": connected}));
+        assert_eq!((&v["link"], &v["port_name"], &v["setting"]), (&json!("interface"), &json!("cu.usbmodem1"), &json!(null)), "{v}");
+        let steps = v["steps"].as_array().unwrap();
+        assert_eq!(steps.iter().map(|s| s["action"].clone()).collect::<Vec<_>>(), ["connect", "type"]);
+        assert_eq!(steps[1]["typed"], json!([r#"LOAD "X:SUM""#]));
+        let (ran, _) = run(t, std::ptr::null());
+        assert_eq!(ran["ok"], true, "{ran}");
+        let (v, t) = plan_of(json!({"get": d, "device": "pc1403", "settings": "", "connected": connected}));
+        assert_eq!(v["link"], "interface", "{v}");
+        assert!(v["steps"][1]["typed"][0].as_str().unwrap().starts_with("SAVE \"X:"));
+        unsafe { sde_io_transfer_free(t) };
+        // Without it, a tape.
+        let (v, t) = plan_of(json!({"get": d, "device": "pc1403", "settings": "", "connected": {"inputs": ["Line"]}}));
+        assert_eq!((&v["link"], &v["setting"]), (&json!("audio"), &json!(null)), "{v}");
+        unsafe { sde_io_transfer_free(t) };
     }
 
     #[test]

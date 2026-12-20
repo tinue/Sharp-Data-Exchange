@@ -1,6 +1,7 @@
 //! `put` from start to end: the file, its computer, the link and the port or audio output
 //! ([`plan`]), then sending it ([`PutPlan::run`]).
 
+use sharpdx::message::Context as _;
 use sharpdx::{bail, msg, Error, Message, Result};
 
 use crate::asm::{self, AsmOptions, StartInfo};
@@ -15,6 +16,7 @@ use crate::settings::{Output, Settings, TapeRequest};
 use crate::wav_cmd::{self, PlayOptions, Source};
 use sharpdx::config::Config;
 use sharpdx::decide;
+use sharpdx::diskfs::FileName;
 use sharpdx::registry::Device;
 
 /// What is asked for; `None`, `false` and empty: decided from the file and the settings.
@@ -69,6 +71,8 @@ enum Send {
     Nothing(Error),
     Serial(Source, PutOptions),
     Tape(PlayOptions),
+    /// On the interface's drive, lent for this file.
+    Drive { name: FileName, bytes: Vec<u8>, whole: bool },
 }
 
 /// Decide everything about a `put`; nothing is sent. The decision line is reported.
@@ -189,6 +193,26 @@ pub fn plan(
             };
             (what, Link::Audio, false, entry, send)
         }
+        Link::Interface => {
+            if r.no_flow_control == Some(true) {
+                bail!(msg::put_not_for_drive());
+            }
+            r.tape.for_format(None, &s)?;
+            let mut what = put_what(&kind, kind.recording, format, r.raw, r.start_address);
+            let send = match drive_file(source, &r, device, format, config, mon) {
+                Ok((name, bytes, stored)) => {
+                    if !r.raw {
+                        what = stored;
+                    }
+                    let whole = matches!(what, What::Basic | What::AsciiListing | What::Machine);
+                    Send::Drive { name, bytes, whole }
+                }
+                Err(e) if dry_run => Send::Nothing(e),
+                Err(e) => return Err(e),
+            };
+            // LOAD M starts a program that names its run address.
+            (what, Link::Interface, false, None, send)
+        }
         Link::Serial | Link::Emulator => {
             r.tape.for_format(None, &s)?;
             let what = put_what(&kind, kind.recording, format, r.raw, r.start_address);
@@ -213,6 +237,10 @@ pub fn plan(
         Send::Tape(o) => o.files[0].device_for(Some(device)),
         _ => device,
     };
+    let steps = show_hints.then(|| match &send {
+        Send::Drive { name, .. } => hints::put_on_drive(hinted, what, name),
+        _ => hints::put(hinted, via, what, flow),
+    });
     let after = match show_hints {
         true => hints::after_put(hinted, what, entry, &start.usage),
         false => Vec::new(),
@@ -223,7 +251,7 @@ pub fn plan(
         forms,
         addresses,
         route,
-        steps: show_hints.then(|| hints::put(hinted, via, what, flow)),
+        steps,
         start: hints::start(hinted, what, entry, &start.usage),
         after,
         unreachable,
@@ -250,6 +278,18 @@ impl PutPlan {
                 mon.event(Event::Hints(self.after));
                 mon.event(Event::Result(text));
             }
+            Send::Drive { name, bytes, whole } => {
+                mon.event(Event::Hints(hints.unwrap_or_default()));
+                if self.dry_run {
+                    mon.event(Event::Result(msg::put_would_lend(name, bytes.len())));
+                } else {
+                    let port = self.route.address().unwrap_or_default();
+                    mon.status(msg::put_on_drive(name, bytes.len()));
+                    crate::interface::lend(port, name, &bytes, whole, mon)?;
+                    mon.event(Event::Result(msg::put_loaded(name, bytes.len())));
+                }
+                mon.event(Event::Hints(self.after));
+            }
             Send::Serial(source, o) => {
                 if let Some(hints) = hints {
                     mon.event(Event::Hints(hints));
@@ -265,6 +305,42 @@ impl PutPlan {
         }
         Ok(())
     }
+}
+
+/// The file as `convert` stores it on a drive, with the name there and what it is.
+fn drive_file(
+    source: Source,
+    r: &Request,
+    device: Device,
+    format: Option<Output>,
+    config: &Config,
+    mon: &mut dyn Monitor,
+) -> Result<(FileName, Vec<u8>, What)> {
+    use sharpdx::transfer::{self, DiskFileKind, Endpoint, PutSpec};
+    let file = source.name.clone();
+    let (raw, tape_name) = source.into_image(mon)?;
+    let input = tape_name.unwrap_or(file);
+    let kind = decide::kind_of(None, &raw, config);
+    let spec = PutSpec {
+        source_name: &input,
+        device,
+        format: format.and_then(Output::file_format),
+        start_address: r.start_address,
+        run_address: r.run_address,
+        raw: r.raw,
+        endpoint: Endpoint::Disk,
+    };
+    let out = transfer::build_put(&raw, sharpdx::header::find(&raw).as_ref(), kind.content, &spec)
+        .with_context(|| msg::file_in(&input))?;
+    let hint = msg::drive_rename_first();
+    let (name, _) = crate::disk_cmd::default_disk_name(&input, out.kind, &out.bytes, &hint, true)?;
+    let what = match transfer::classify_disk_file(&out.bytes) {
+        DiskFileKind::Basic { .. } => What::Basic,
+        DiskFileKind::Machine { .. } => What::Machine,
+        DiskFileKind::AsciiBasic if kind.content != sharpdx::detect::Content::Text => What::AsciiListing,
+        _ => What::Other,
+    };
+    Ok((name, out.bytes, what))
 }
 
 /// The input, read. An assembly source is sent as its loadable file, assembled in memory
@@ -321,7 +397,7 @@ fn with_addresses(source: &Source, start: u32, run: Option<u32>) -> Result<Optio
 /// For a dry run, which still answers "what would you do?" when the computer can't be
 /// reached now: the route it would take.
 fn unreachable_route(d: Device, forced: Option<Link>, config: &Config) -> Route {
-    let link = forced.or_else(|| link::links_for(d, config).first().copied());
+    let link = forced.or_else(|| link::links_for(d, config).into_iter().find(|l| *l != Link::Interface));
     let link = link.unwrap_or(Link::Serial);
     match link::emulator_socket(d, config).filter(|_| link == Link::Emulator) {
         Some(socket) => Route::Emulator { socket },
@@ -549,6 +625,6 @@ mod tests {
         let p = ask(Some(Device::Pc1600), Link::Audio).unwrap();
         assert_eq!(p.route.link(), Link::Audio);
         let e = ask(Some(Device::Pc1403), Link::Serial).err().unwrap();
-        assert_eq!(*e.message(), msg::link_none("PC-1403", "serial", "audio"));
+        assert_eq!(*e.message(), msg::link_none("PC-1403", "serial", "interface, audio"));
     }
 }

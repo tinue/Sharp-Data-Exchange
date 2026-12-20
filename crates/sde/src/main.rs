@@ -55,6 +55,8 @@ struct Cli {
     set: Vec<String>,
 }
 
+mod interrupt;
+
 #[derive(Subcommand)]
 enum Command {
     /// Convert files on your computer, onto and off floppy images and host drives:
@@ -123,6 +125,23 @@ enum Command {
         /// The interface's serial port or a part of its name; only with several plugged in.
         #[arg(short, long)]
         port: Option<String>,
+    },
+
+    /// Give a PC-1403 or PC-1360 the disk drive X: through the Sharp Pocket Interface, until
+    /// Ctrl-C: `sde drive host:<folder>:`, `sde drive <image>.floppy.yaml:<side>:`. Files pass
+    /// as they are stored; `convert` brings them onto such a drive and off it. What the pocket
+    /// computer prints meanwhile is shown.
+    Drive {
+        /// What is in drive X:, and with a second location in Y:. Default: `host:`, the folder
+        /// of the setting `host.ce140f`. Typing another location here while it runs changes
+        /// the disk in X:.
+        #[arg(num_args = 0..=2)]
+        locations: Vec<String>,
+        /// The interface's serial port or a part of its name; only with several plugged in.
+        #[arg(short, long)]
+        port: Option<String>,
+        #[command(flatten)]
+        verbosity: VerbosityArgs,
     },
 
     /// Show and change settings (`~/.sderc`): every option is a setting with the same
@@ -701,11 +720,61 @@ fn run() -> Result<()> {
             Ok(sharpdx_io::interface::print(port.as_deref(), &mut line, &mut term)?)
         }
 
+        Command::Drive { locations, port, verbosity } => {
+            run_drive(&locations, port.as_deref(), Terminal::new(verbosity.resolve(&config)), &config)
+        }
+
         Command::Config {
             action: Some(action),
         } => run_config(action, config),
         Command::Config { action: None } => run_setup(config),
     }
+}
+
+/// `sde drive`.
+fn run_drive(locations: &[String], port: Option<&str>, term: Terminal, config: &Config) -> Result<()> {
+    use sharpdx_io::serve::Disk;
+
+    /// The terminal, and Ctrl-C to end in order: the open files are closed first.
+    struct Serving(Terminal);
+    impl Monitor for Serving {
+        fn event(&mut self, event: sharpdx_io::Event) {
+            self.0.event(event);
+        }
+        fn cancelled(&self) -> bool {
+            interrupt::asked()
+        }
+    }
+
+    let x = Disk::at(locations.first().map_or("host:", String::as_str), config)?;
+    let y = locations.get(1).map(|l| Disk::at(l, config)).transpose()?;
+    // Another disk for X:, typed while it runs. Ends with stdin.
+    let (typed, changes) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(std::io::Result::ok) {
+            if typed.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let mut change = || {
+        let line = changes.try_recv().ok()?;
+        let location = line.trim();
+        if location.is_empty() {
+            return None;
+        }
+        match Disk::at(location, config) {
+            Ok(disk) => Some(disk),
+            Err(e) => {
+                eprintln!("error: {}", text::message(e.message()));
+                None
+            }
+        }
+    };
+    let mut out = std::io::stdout();
+    let mut line = |text: &str| writeln!(out, "{text}").and_then(|()| out.flush()).is_ok();
+    interrupt::watch();
+    Ok(sharpdx_io::interface::drive(port, x, y, &mut change, &mut line, &mut Serving(term))?)
 }
 
 /// The options of `sde convert`, its computer resolved.

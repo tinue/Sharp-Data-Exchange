@@ -234,19 +234,19 @@ mod cli {
         );
         assert!(out.contains("PC-1403 (CE-126P) tape"), "{out}");
         // The PC-1403's link is audio: no -f wav needed.
-        let (success, _, stderr) = sde(&d, &["put", "cal.bas", "-d", "pc1403", "--dry-run"]);
+        let (success, _, stderr) = sde(&d, &["put", "cal.bas", "-d", "pc1403", "--dry-run", "--set", "pc1403.link=audio"]);
         assert!(
             success && stderr.contains("cal.bas: BASIC listing → PC-1403 (-d) → tape via"),
             "{stderr}"
         );
         // get -d pc1403 records from the audio input: an input that isn't there stops it
         // before anything is opened, and so do serial-only options.
-        let e = fails(&d, &["get", "-d", "pc1403", "--port", "no-such-input-xyz"]);
+        let e = fails(&d, &["get", "--set", "pc1403.link=audio", "-d", "pc1403", "--port", "no-such-input-xyz"]);
         assert!(
             e.contains("audio input \"no-such-input-xyz\"") && e.contains("not connected"),
             "{e}"
         );
-        assert!(fails(&d, &["get", "-d", "pc1403", "--raw", "x.bin"])
+        assert!(fails(&d, &["get", "--set", "pc1403.link=audio", "-d", "pc1403", "--raw", "x.bin"])
             .contains("do not apply to the audio input"));
         // A file with a CE-158 header is not a PC-1403 file.
         assert!(fails(

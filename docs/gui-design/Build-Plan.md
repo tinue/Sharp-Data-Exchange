@@ -42,7 +42,9 @@ Qt 6 Widgets, C++20, its own CMake project; [development.md](../development.md#t
 - **A computer without a disk drive** (D26): the target falls back to its folder while such files are selected.
 - **Names in the target** are edited in the list (D32); the request then has the name in `drive` or `file`.
 - "New Floppy Image…" makes one with both sides formatted. Rename and Delete work on an image; Delete asks first (D11).
-- Left out until it works: SharpManager (as a channel, as a method and in Settings).
+- Left out until it works: SharpManager as a method of Convert and in Settings.
+- The Sharp Pocket Interface has SharpManager's place as the fourth channel of Put and Get ("Disk drive X:"). Serving a
+  folder or floppy image from Convert (D29, D30) is still to come; `sde drive` does it on the command line.
 
 Put and Get are one page class, used once for each direction:
 

@@ -832,6 +832,10 @@ text   = disk full: need {needed} bytes, {free} bytes free
 [disk.directory-full]
 text   = directory full (48 files per side)
 
+[disk.deleted]
+values = name:text
+text   = Deleted {name}
+
 [disk.bad-name]
 values = name:quoted
 text   = invalid file name {name}
@@ -1286,6 +1290,14 @@ text   = Waiting on {socket} ({computer} in Calc-U-1600) …
 values = port:text, computer:text, how:message, baud:int
 text   = Waiting on {port} ({computer} ({how}), {baud} baud) …
 
+[get.waiting-drive]
+values = computer:text
+text   = Drive X: is empty and waits for a file of the {computer} …
+
+[get.not-for-drive]
+text   = leaving out the header and flow control do not apply to the Sharp Pocket Interface
+sde    = --skip-header and --no-flowcontrol do not apply to the Sharp Pocket Interface
+
 [get.stripping-header]
 text   = Stripping detected header
 
@@ -1547,6 +1559,34 @@ sde    = --port {port} is not one Sharp Pocket Interface; plugged in: {ports}
 [interface.no-answer]
 values = port:text
 text   = the Sharp Pocket Interface on {port} doesn't answer
+
+[interface.no-drive]
+values = firmware:text
+text   = the firmware of the Sharp Pocket Interface ({firmware}) has no disk drive yet: update it
+
+[interface.drive]
+values = port:text, firmware:text
+text   = Disk drive on {port} (firmware {firmware})
+sde    = Disk drive on {port} (firmware {firmware}); Ctrl-C ends it
+
+[interface.disk]
+values = drive:text, disk:text
+text   = {drive}: {disk}
+
+[interface.read]
+values = name:text, bytes:int
+text   = Read: {name} ({bytes} bytes)
+
+[interface.written]
+values = name:text, bytes:int
+text   = Written: {name} ({bytes} bytes)
+
+[interface.lost]
+text   = the Sharp Pocket Interface had stopped, as after the computer's sleep; starting it again
+
+[interface.unfinished]
+values = name:text
+text   = {name} was still open: it has what was written until then
 
 [interface.refused]
 values = status:hex2
@@ -2004,6 +2044,22 @@ text   = Dry run: would send {bytes} bytes to {input} (header_len={header}, devi
 values = bytes:int, port:text, device:text
 text   = Sent {bytes} bytes to {port} ({device})
 
+[put.on-drive]
+values = name:text, bytes:int
+text   = {name} is on drive X: ({bytes} bytes) until the pocket computer has loaded it …
+
+[put.loaded]
+values = name:text, bytes:int
+text   = The pocket computer has loaded {name} ({bytes} bytes)
+
+[put.would-lend]
+values = name:text, bytes:int
+text   = Dry run: would put {name} ({bytes} bytes) on drive X:; nothing transmitted
+
+[put.not-for-drive]
+text   = flow control does not apply to the Sharp Pocket Interface
+sde    = --no-flowcontrol does not apply to the Sharp Pocket Interface
+
 [put.sent-at]
 values = bytes:int, port:text, device:text, address:text
 text   = Sent {bytes} bytes to {port} ({device}), loaded at {address}
@@ -2180,6 +2236,12 @@ text   = emulator (no socket)
 
 [route.no-audio]
 text   = tape via "(not connected)"
+
+[route.interface]
+text   = disk drive X: of the Sharp Pocket Interface
+
+[route.no-interface]
+text   = disk drive X: (no Sharp Pocket Interface)
 
 [route.handshake]
 values = route:message

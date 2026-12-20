@@ -24,11 +24,11 @@ use sharpdx::header;
 use sharpdx::registry::Device;
 use sharpdx::transfer::{self, DiskFileKind, Endpoint, Format, GetSpec, PutKind, PutSpec};
 
-fn load(image: &Path) -> Result<FloppyImage> {
+pub(crate) fn load(image: &Path) -> Result<FloppyImage> {
     floppy_image::read_path(image)
 }
 
-fn save(image: &Path, img: &FloppyImage) -> Result<()> {
+pub(crate) fn save(image: &Path, img: &FloppyImage) -> Result<()> {
     floppy_image::write_path_atomic(image, &floppy_image::format(img)?)
 }
 
@@ -52,15 +52,15 @@ fn describe_drive(arg: &str, addr: &DiskAddr) -> Message {
 // ── host drive folders ──────────────────────────────────────────────────
 
 /// A file in a host drive folder that has an 8.3 name, as the emulator's drive sees it.
-struct HostEntry {
-    name: FileName,
+pub(crate) struct HostEntry {
+    pub(crate) name: FileName,
     path: PathBuf,
-    meta: std::fs::Metadata,
+    pub(crate) meta: std::fs::Metadata,
 }
 
 /// The files of a host drive folder with an 8.3 name, matching `pattern` (case is
 /// ignored), sorted by name.
-fn host_entries(dir: &Path, pattern: Option<&Pattern>) -> Result<Vec<HostEntry>> {
+pub(crate) fn host_entries(dir: &Path, pattern: Option<&Pattern>) -> Result<Vec<HostEntry>> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(dir).map_err(|e| msg::file_read(dir, e))? {
         let entry = entry.map_err(|e| msg::file_read(dir, e))?;
@@ -622,7 +622,7 @@ fn store_host(puts: &[StoreFile], dirs: &[PathBuf], force: bool, dry_run: bool) 
 
 /// Where `name` goes in `dir`: an existing file whose name matches it ignoring case (an
 /// error without `force`), else `dir/NAME.EXT`.
-fn host_disk_path(dir: &Path, name: &FileName, force: bool) -> Result<PathBuf> {
+pub(crate) fn host_disk_path(dir: &Path, name: &FileName, force: bool) -> Result<PathBuf> {
     let wanted = name.to_string();
     let mut found = host_entries(dir, None)?;
     found.retain(|e| e.name == *name);
@@ -838,7 +838,7 @@ fn assemble_for_disk(
     })
 }
 
-fn describe_put(kind: PutKind) -> Message {
+pub(crate) fn describe_put(kind: PutKind) -> Message {
     match kind {
         PutKind::AsIs => msg::form_as_is(),
         PutKind::TokenizedBasic => msg::form_tokenized(),
@@ -852,7 +852,7 @@ fn describe_put(kind: PutKind) -> Message {
 
 /// Host stem upper-cased, plus [`transfer::disk_ext_for`].
 /// Whether it is a proposal, because that isn't 8.3, comes with it.
-fn default_disk_name(input: &str, kind: PutKind, bytes: &[u8], hint: &Message, propose: bool) -> Result<(FileName, bool)> {
+pub(crate) fn default_disk_name(input: &str, kind: PutKind, bytes: &[u8], hint: &Message, propose: bool) -> Result<(FileName, bool)> {
     let p = Path::new(input);
     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let host_ext = p.extension().and_then(|s| s.to_str());

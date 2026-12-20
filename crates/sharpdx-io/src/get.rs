@@ -3,6 +3,7 @@
 
 use sharpdx::{bail, msg, Error, Message, Result};
 
+use crate::disk_cmd::{self, DiskFile, DiskGetOptions};
 use crate::get_cmd::{self, GetOptions};
 use crate::hints::{self, Steps};
 use crate::link::{self, Link, Probe, Route};
@@ -100,6 +101,7 @@ pub struct GetPlan {
 enum Receive {
     Serial(GetOptions),
     Audio(AudioGetOptions),
+    Drive(DiskGetOptions, Option<String>, bool),
 }
 
 fn written_as(g: &Settled) -> Output {
@@ -126,9 +128,22 @@ pub fn plan(
     }
     // A computer whose first link is audio (the PC-1403; the PC-1600 with
     // `pc1600.link = audio`): record the tape from the audio input. Only when asked for.
-    let by_setting = r.device.filter(|d| link::links_for(*d, config).first() == Some(&Link::Audio));
-    match (r.link, by_setting) {
-        (Some(Link::Audio), _) | (None, Some(_)) => {
+    let typed = r.port.as_deref();
+    let first = r.device.and_then(|d| link::first_link(d, typed, config, probe));
+    // Without a computer the port may name the interface, or only the interface is there.
+    let only_interface = r.device.is_none()
+        && link::has_interface(typed, probe)
+        && (typed.is_some() || probe.serial_ports().is_empty());
+    match (r.link, first) {
+        (Some(Link::Interface), _) | (None, Some(Link::Interface)) => {
+            let (d, how) = device.unwrap_or_else(|| expected(Link::Interface));
+            plan_drive(d, how, r, g, config, probe)
+        }
+        (None, None) if only_interface => {
+            let (d, how) = expected(Link::Interface);
+            plan_drive(d, how, r, g, config, probe)
+        }
+        (Some(Link::Audio), _) | (None, Some(Link::Audio)) => {
             let (d, how) = device.unwrap_or_else(|| expected(Link::Audio));
             plan_audio(d, how, r, g, config, probe)
         }
@@ -154,6 +169,42 @@ pub fn plan(
             }
         },
     }
+}
+
+/// From the interface's drive, lent for this file.
+fn plan_drive(
+    d: Device,
+    how: Message,
+    r: Request,
+    g: Settled,
+    config: &Config,
+    probe: &dyn Probe,
+) -> Result<GetPlan> {
+    if r.skip_header || r.no_flow_control == Some(true) {
+        bail!(msg::get_not_for_drive());
+    }
+    let s = Settings::of(config, d);
+    let g = if r.device.is_none() { r.settle(&s)? } else { g };
+    let (route, unreachable) = match link::interface_port(r.port.as_deref(), &probe.interfaces()) {
+        Ok(port) => (Route::Interface { port }, None),
+        Err(e) => (Route::Missing(Link::Interface), Some(e)),
+    };
+    let options = DiskGetOptions {
+        device: Some(d),
+        format: g.format.and_then(Output::file_format),
+        raw: r.raw,
+        eol: g.eol,
+        tape: g.tape.clone(),
+    };
+    Ok(GetPlan {
+        device: d,
+        format: written_as(&g),
+        how,
+        route,
+        steps: s.hints(r.hints).then(|| hints::get_from_drive(d)),
+        unreachable,
+        receive: Receive::Drive(options, r.output, g.dry_run),
+    })
 }
 
 /// From the audio input.
@@ -245,6 +296,16 @@ impl GetPlan {
         }
         match self.receive {
             Receive::Audio(o) => wav_cmd::run_get_audio(&o, mon),
+            Receive::Drive(o, output, dry_run) => {
+                // A name that can't be written to is better known before than after.
+                let dest = crate::paths::Dest::of(output.as_deref())?;
+                mon.event(Event::Hints(self.steps.as_ref().map(Steps::lines).unwrap_or_default()));
+                mon.status(msg::get_waiting_drive(decide::computer_name(self.device)));
+                let port = self.route.address().unwrap_or_default();
+                let (name, bytes) = crate::interface::collect(port, mon)?;
+                mon.note(msg::get_received(bytes.len()));
+                disk_cmd::plan_off(&DiskFile { name, bytes }, &dest, &o, mon)?.run_or_say(dry_run, mon)
+            }
             Receive::Serial(o) => {
                 mon.event(Event::Hints(self.steps.as_ref().map(Steps::lines).unwrap_or_default()));
                 get_cmd::run_get(&o, mon)

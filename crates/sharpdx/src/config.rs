@@ -155,7 +155,7 @@ pub const SPECS: &[Spec] = &[
     spec(
         "link",
         ValueType::List {
-            of: &["serial", "emulator", "audio"],
+            of: &["serial", "emulator", "audio", "interface"],
             empty_ok: false,
         },
         "(per computer)",

@@ -43,6 +43,8 @@ pub enum Link {
     Emulator,
     /// The cassette interface, through the audio output.
     Audio,
+    /// The Sharp Pocket Interface, as a disk drive with the one file.
+    Interface,
 }
 
 impl Link {
@@ -52,11 +54,12 @@ impl Link {
             Link::Serial => "serial",
             Link::Emulator => "emulator",
             Link::Audio => "audio",
+            Link::Interface => "interface",
         }
     }
 
     pub fn from_key(k: &str) -> Option<Link> {
-        [Link::Serial, Link::Emulator, Link::Audio]
+        [Link::Serial, Link::Emulator, Link::Audio, Link::Interface]
             .into_iter()
             .find(|l| l.key() == k)
     }
@@ -79,17 +82,19 @@ pub struct Links {
 impl Device {
     /// The table of links: which ones a computer has, and which are used by default.
     pub fn links(self) -> Links {
-        use Link::{Audio, Emulator, Serial};
+        use Link::{Audio, Emulator, Interface, Serial};
         match self {
             Device::Pc1500 | Device::Pc1600 => Links {
                 available: &[Serial, Emulator, Audio],
                 built_in: &[Serial, Emulator],
             },
-            Device::Pc1403
-            | Device::Pc1401
-            | Device::Pc1421
-            | Device::Pc1360
-            | Device::Pc1360K => Links {
+            // The interface counts only while it is plugged in.
+            Device::Pc1403 | Device::Pc1360 | Device::Pc1360K => Links {
+                available: &[Interface, Audio],
+                built_in: &[Interface, Audio],
+            },
+            // Their port has no lines for a disk drive.
+            Device::Pc1401 | Device::Pc1421 => Links {
                 available: &[Audio],
                 built_in: &[Audio],
             },

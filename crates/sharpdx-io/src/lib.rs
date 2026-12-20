@@ -54,9 +54,12 @@ pub mod get;
 #[cfg(all(feature = "serial", feature = "audio"))]
 pub mod put;
 
-/// The Sharp Pocket Interface: its messages, and what the Sharp prints.
+/// The Sharp Pocket Interface: its messages, what the Sharp prints, and its disk drive.
 #[cfg(feature = "serial")]
 pub mod interface;
+/// The disks the interface gives a pocket computer.
+#[cfg(feature = "serial")]
+pub mod serve;
 /// `get` over a serial line.
 #[cfg(feature = "serial")]
 pub mod get_cmd;

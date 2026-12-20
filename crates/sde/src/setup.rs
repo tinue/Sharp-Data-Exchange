@@ -256,7 +256,8 @@ impl Setup<'_> {
         let links = if options.is_empty() {
             writeln!(
                 self.out,
-                "Tapes, through the audio output and input (CE-126P)."
+                "Tapes, through the audio output and input (CE-126P){}.",
+                if d.has_ce140f() { ", and the Sharp Pocket Interface while it is plugged in" } else { "" }
             )?;
             let mut links = links_for(d, self.config);
             if links.is_empty() {
@@ -682,7 +683,7 @@ mod tests {
             r.unwrap(),
             vec![
                 change("device", Some("pc1403")),
-                change("pc1403.link", Some("audio")),
+                change("pc1403.link", Some("interface, audio")),
                 change("audio.output", Some("TS4 Out")),
             ],
             "{out}"
