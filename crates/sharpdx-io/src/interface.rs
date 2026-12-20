@@ -27,7 +27,7 @@ const ORDER_TIME: Duration = Duration::from_secs(15);
 /// After so long without a word the interface is asked whether it is still there.
 const SILENCE: Duration = Duration::from_secs(3);
 /// A `put` or `get` is over once the interface has asked for nothing for so long: the pocket
-/// computer still takes the last bytes after the file is closed.
+/// computer still takes the last bytes after they are read here.
 const QUIET: Duration = Duration::from_millis(1500);
 
 const HELLO: u8 = 0x01;
@@ -702,7 +702,8 @@ mod tests {
     fn one_file_there_and_back() {
         let name = FileName::parse("SUM.BAS").unwrap();
         let read = |id, length| frame(0x22, id, &[1, 0, 0, 0, 0, 0, length, 0]);
-        let script = vec![frame(0x21, 1, b"\x01\0\0SUM     BAS"), read(2, 3), frame(0x26, 3, &[1, 0])];
+        // As after a real LOAD: the file isn't closed.
+        let script = vec![frame(0x21, 1, b"\x01\0\0SUM     BAS"), read(2, 3)];
         let (d, replies, asked) = device(script, vec![], 1);
         let put = Direction::Put { whole: true };
         assert_eq!(transfer(d, "port", &[(name, b"abc")], put, &mut crate::monitor::Silent).unwrap(), (name, b"abc".to_vec()));
@@ -746,7 +747,8 @@ mod tests {
         let closing = vec![frame(0x24, 16, b"\x03\0\0\0\0\x001\r\n\x1A"), frame(0x25, 17, &[3, 0])];
         let (result, told, asked, replies) = played([Some(d.disk()), None], script, closing, 1, None);
         result.unwrap();
-        assert_eq!(told, [msg::interface_drive("", "").code(), msg::interface_disk("", "").code()]);
+        let codes = [msg::interface_drive("", "").code(), msg::interface_disk("", "").code(), msg::interface_not_found("").code()];
+        assert_eq!(told, codes);
         assert_eq!(
             asked,
             [(HELLO, vec![1]), (DRIVES, vec![1]), (SERVE, vec![0, 1]), (LISTEN, vec![1]), (SERVE, vec![0, 0])]

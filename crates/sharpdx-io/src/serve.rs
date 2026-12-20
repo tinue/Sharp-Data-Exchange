@@ -55,7 +55,7 @@ const ENTRY: usize = 12;
 /// What is in a drive.
 #[derive(Debug)]
 pub struct Disk {
-    /// As the user named it.
+    /// Where it is: the full path, for a floppy image with its side.
     pub label: String,
     place: Place,
 }
@@ -91,7 +91,12 @@ impl Disk {
             }
             Drive::Host(folder) => Place::Folder(location::host_to_read(folder, Some(Device::Pc1403), config)?),
         };
-        Ok(Disk { label: arg.to_string(), place })
+        let label = match &place {
+            Place::Floppy { image, side } => format!("{}:{side}:", full(image)),
+            Place::Folder(dir) => full(dir),
+            Place::Memory(_) => String::new(),
+        };
+        Ok(Disk { label, place })
     }
 
     /// A temporary disk with these files.
@@ -352,13 +357,22 @@ fn status_of(e: &Error) -> u8 {
     .map_or(FAILED, |&(_, status)| status)
 }
 
-/// The status for an error; one that the pocket computer can't name is told here.
+/// The status for an error. The pocket computer shows ERROR 8 for all of them, so what the
+/// user can't guess is told here.
 fn refuse(name: &str, e: Error, mon: &mut dyn Monitor) -> u8 {
     let status = status_of(&e);
-    if status == FAILED {
-        mon.warn(msg::file_about(name, e));
+    match status {
+        FAILED => mon.warn(msg::file_about(name, e)),
+        NOT_FOUND => mon.status(msg::interface_not_found(name)),
+        _ => {}
     }
     status
+}
+
+/// The full path, without `.` and a `/` at its end.
+fn full(path: &Path) -> String {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    path.components().collect::<PathBuf>().display().to_string()
 }
 
 impl Server {
@@ -370,9 +384,11 @@ impl Server {
         self.transfer = Some(Transfer { direction, done: None });
     }
 
-    /// The file that came through, with nothing else under way.
+    /// The file that came through, with nothing else under way. A file that is read to its end
+    /// may still be open: the interface closes a loaded program only at the next command.
     pub(crate) fn transferred(&self) -> Option<FileName> {
-        self.transfer.as_ref().and_then(|t| t.done).filter(|_| self.files.is_empty())
+        let over = |f: &File| matches!(f, File::Read { bytes, far, .. } if *far == bytes.len());
+        self.transfer.as_ref().and_then(|t| t.done).filter(|_| self.files.values().all(over))
     }
 
     /// The body of the reply.
@@ -424,12 +440,15 @@ impl Server {
             READ => {
                 let (handle, offset, length) = (b.handle()?, b.number()?, usize::from(b.handle()?));
                 b.end()?;
-                let Some(File::Read { bytes, far, .. }) = self.files.get_mut(&handle) else { return Err(FAILED) };
+                let Some(File::Read { name, bytes, far }) = self.files.get_mut(&handle) else { return Err(FAILED) };
                 let rest = bytes.get(offset..).unwrap_or_default();
                 let part = rest[..rest.len().min(length).min(MOST_IN_REPLY)].to_vec();
                 *far = (*far).max(offset + part.len());
-                if self.transfer.is_some() {
+                if let Some(t) = &mut self.transfer {
                     mon.event(Event::Sent { done: *far, total: bytes.len() });
+                    if t.direction == (Direction::Put { whole: true }) && *far == bytes.len() {
+                        t.done = Some(*name);
+                    }
                 }
                 Ok(part)
             }
@@ -650,6 +669,18 @@ mod tests {
     }
 
     #[test]
+    fn the_label_is_the_full_path() {
+        let d = Folder::new("label");
+        let place = d.0.display().to_string();
+        assert_eq!(disk(&format!("host:{place}/./:")).unwrap().label, place);
+        let image = d.0.join("D.floppy.yaml");
+        disk_cmd::create(&image).unwrap();
+        let side = format!("{}:1:", image.display());
+        assert_eq!(disk(&side).unwrap().label, side);
+        assert_eq!(disk("host:.:").unwrap().label, std::env::current_dir().unwrap().display().to_string());
+    }
+
+    #[test]
     fn names_protection_and_errors() {
         let d = Folder::new("names");
         d.put("a.txt", b"1\n");
@@ -709,8 +740,16 @@ mod tests {
         assert_eq!(x.ask(READ, &[&[1, 0], &[0; 4], &[100, 0]]).0, 0);
         assert_eq!(x.ask(CLOSE, &[&[1, 0]]).0, 0);
         assert_eq!(x.0.transferred(), None);
-        assert_eq!(x.read("SUM.BAS").unwrap(), [7; 700]);
+        // Read to its end: loaded, though the interface closes it only at the next command.
+        assert_eq!(x.ask(OPEN, &[&[2, 0, 0], &raw("SUM.BAS")]).0, 0);
+        assert_eq!(x.ask(READ, &[&[2, 0], &[0; 4], &[0xFF, 1]]).0, 0);
+        assert_eq!(x.0.transferred(), None);
+        assert_eq!(x.ask(READ, &[&[2, 0], &[0xFF, 1, 0, 0], &[189, 0]]).0, 0);
         assert_eq!(x.0.transferred(), Some(name("SUM.BAS")));
+        // A second LOAD has begun.
+        assert_eq!(x.ask(CLOSE, &[&[2, 0]]).0, 0);
+        assert_eq!(x.ask(OPEN, &[&[3, 0, 0], &raw("SUM.BAS")]).0, 0);
+        assert_eq!(x.0.transferred(), None);
         // Data is done when its program closes it.
         let mut x = new(Direction::Put { whole: false });
         assert_eq!(x.ask(OPEN, &[&[1, 0, 0], &raw("SUM.BAS")]).0, 0);

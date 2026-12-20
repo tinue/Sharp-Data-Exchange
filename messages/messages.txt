@@ -1571,7 +1571,11 @@ sde    = Disk drive on {port} (firmware {firmware}); Ctrl-C ends it
 
 [interface.disk]
 values = drive:text, disk:text
-text   = {drive}: {disk}
+text   = Serving {disk} on {drive}
+
+[interface.not-found]
+values = name:text
+text   = Not found: {name}
 
 [interface.read]
 values = name:text, bytes:int

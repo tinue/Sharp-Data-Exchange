@@ -1015,6 +1015,7 @@ second location there is a drive `Y:` too.
 | `host:` (the default) | the host drive of the setting `host.ce140f`, else the current folder |
 | `<image>.floppy.yaml:<side>:` | one side of a floppy image |
 
+- It names the disk it serves, as in `Serving /Users/me/sharp/ce140f on X:`.
 - Every byte passes as it is stored; nothing is converted. `sde convert` brings files onto such a disk and off it
   ([Floppy images and host drives](#213-floppy-images-and-host-drives)).
 - A file that the pocket computer writes appears once it is complete: at the end of `SAVE`, or at `CLOSE`. Until then an
@@ -1026,6 +1027,10 @@ second location there is a drive `Y:` too.
 - What the pocket computer prints meanwhile goes to stdout, as with `sde printer`. Everything else goes to stderr.
 - On a host drive, only files with an 8.3 name are visible, `DSKF` shows 16777215 free bytes, and `SET` with `"P"` makes
   a file read-only.
+- A file that the pocket computer asks for and that isn't on the disk is reported as `Not found: FILETEST.DAT`. The
+  pocket computer shows `ERROR 8`, as for every error of the drive.
+- While `sde drive` runs, the interface's LED is lit from an access to the disk until three seconds after the last one,
+  like the CE-140F's busy lamp.
 - `INIT` is refused. `-v` names each file that is read, written, renamed or deleted.
 
 ### 19 `sde put`
@@ -2473,6 +2478,7 @@ that the files it writes say what they hold. It can't make the files you bring d
 | Data is garbled or incomplete from a PC-1500 | Sharp-Data-Exchange already paces the bytes (1 ms each, 300 ms after the header): check the USB cable and the CE-158X. |
 | `WARNING: the file came from a PC-1600 (…), but the port was opened for the PC-1500 (19200 baud); if it is garbled, give -d` | The port isn't assigned to the machine that sent: give `-d`, or assign the port. |
 | `no Sharp Pocket Interface is plugged in` | `sde printer` or `sde drive` found no interface: plug it in. A cable for a PC-1600 is not one. |
+| `ERROR 8` on the PC-1403 with `sde drive`, and `Not found: …` in the terminal | The file isn't on the disk named in `Serving … on X:`. Serve the right one, for example `sde drive host:.:` for the current folder. |
 | `the firmware of the Sharp Pocket Interface (0.1.0) has no disk drive yet: update it` | The interface can only print: load its current firmware, or use a tape with `--set pc1403.link=audio`. |
 | The PC-1403 doesn't load the tape | Check that the cable is in the CE-126P's tape input (the `EAR` plug), raise the volume, and start `CLOAD` before you press Enter. Choose the output with `sde config pick audio.output`. |
 | `sde get -d pc1403` waits, warns about the level, or stops with a checksum error | Check the `MIC` plug is in the audio input and that input's volume is at its maximum. If the signal clips, lower it. A checksum error means a disturbed signal: check the plug, keep the cable away from power supplies, and try again. `-v` prints the level. |
