@@ -162,12 +162,13 @@ impl Transport for RealSerial {
     }
 
     fn read(&mut self, poll_timeout: Duration) -> Result<Vec<u8>> {
-        use std::io::Read;
+        use std::io::{ErrorKind, Read};
         let _ = self.port.set_timeout(poll_timeout);
         let mut buf = [0u8; 4096];
         match self.port.read(&mut buf) {
             Ok(n) => Ok(buf[..n].to_vec()),
-            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Ok(Vec::new()),
+            // Interrupted: a signal such as Ctrl-C, which the caller asks about itself.
+            Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::Interrupted) => Ok(Vec::new()),
             Err(e) => Err(msg::port_read(e).into()),
         }
     }
@@ -299,11 +300,12 @@ impl Transport for PtySerial {
         if ready <= 0 {
             return Ok(Vec::new());
         }
-        use std::io::Read;
+        use std::io::{ErrorKind, Read};
         let mut buf = [0u8; 4096];
         match self.file.read(&mut buf) {
             Ok(n) => Ok(buf[..n].to_vec()),
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(Vec::new()),
+            // Interrupted: a signal such as Ctrl-C, which the caller asks about itself.
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => Ok(Vec::new()),
             Err(e) => Err(msg::port_read_terminal(e).into()),
         }
     }
