@@ -134,6 +134,19 @@ impl RealSerial {
     }
 }
 
+impl RealSerial {
+    /// Open the Sharp Pocket Interface. It is a USB device without a line: no baud rate, and
+    /// DTR says that a program is there.
+    pub fn open_interface(port_name: &str) -> Result<RealSerial> {
+        let mut port = serialport::new(port_name, 115_200)
+            .timeout(Duration::from_millis(50))
+            .open()
+            .map_err(|e| msg::port_open(port_name, e))?;
+        port.write_data_terminal_ready(true).map_err(|e| msg::port_open(port_name, e))?;
+        Ok(RealSerial { port })
+    }
+}
+
 impl Transport for RealSerial {
     /// The port is a blocking one: a write larger than the system's free buffer would hang
     /// in the system for as long as CTS is off, where neither the stall timeout nor a
@@ -337,7 +350,18 @@ pub fn open_transport(
 /// (in case the type is unknown, e.g. Linux without udev). On Linux a port goes by its
 /// stable name in `/dev/serial/by-id` (`usb-FTDI_TTL232R_FTD4RJIR-if00-port0`, with the
 /// cable's serial number), not `ttyUSB0`, whose number depends on the order of plugging in.
+/// Without the Sharp Pocket Interfaces: no pocket computer is on their serial port.
 pub fn usb_serial_ports() -> Result<Vec<String>> {
+    ports(false)
+}
+
+/// The serial ports of the Sharp Pocket Interfaces plugged in, named as by
+/// [`usb_serial_ports`].
+pub fn interface_ports() -> Result<Vec<String>> {
+    ports(true)
+}
+
+fn ports(interfaces: bool) -> Result<Vec<String>> {
     let ports = serialport::available_ports().map_err(msg::port_list)?;
     let ports: Vec<String> = ports
         .into_iter()
@@ -346,7 +370,7 @@ pub fn usb_serial_ports() -> Result<Vec<String>> {
                 &p.port_name,
                 matches!(p.port_type, serialport::SerialPortType::UsbPort(_)),
                 OS,
-            )
+            ) && is_interface(&p.port_type) == interfaces
         })
         .map(|p| p.port_name)
         .collect();
@@ -394,6 +418,11 @@ fn by_id_names(ports: Vec<String>, links: &[(String, std::path::PathBuf)]) -> Ve
 }
 
 const OS: &str = std::env::consts::OS;
+
+/// The Sharp Pocket Interface's USB ID: pid.codes' one for tests, until it has its own.
+fn is_interface(port: &serialport::SerialPortType) -> bool {
+    matches!(port, serialport::SerialPortType::UsbPort(u) if (u.vid, u.pid) == (0x1209, 0x0001))
+}
 
 /// Whether a port is one of [`usb_serial_ports`]: `usb` is what the system says about
 /// it. On macOS every device is there twice, as `tty.*` (for incoming calls) and `cu.*`:

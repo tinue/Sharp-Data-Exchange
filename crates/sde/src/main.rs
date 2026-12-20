@@ -117,6 +117,14 @@ enum Command {
         verbosity: VerbosityArgs,
     },
 
+    /// Show what a PC-1403, PC-1401 or PC-1402 prints, through the Sharp Pocket Interface,
+    /// until Ctrl-C. `sde printer > file` writes it to a file.
+    Printer {
+        /// The interface's serial port or a part of its name; only with several plugged in.
+        #[arg(short, long)]
+        port: Option<String>,
+    },
+
     /// Show and change settings (`~/.sderc`): every option is a setting with the same
     /// name, for all computers (`eol`) or for one (`pc1600.eol`). `sde config` alone walks
     /// through the settings most setups need, showing each current value.
@@ -683,6 +691,14 @@ fn run() -> Result<()> {
                 )?)
             );
             Ok(())
+        }
+
+        Command::Printer { port } => {
+            let mut term = Terminal::new(false);
+            let mut out = std::io::stdout();
+            // stdout closed (`| head`): the end, not an error.
+            let mut line = |text: &str| writeln!(out, "{text}").and_then(|()| out.flush()).is_ok();
+            Ok(sharpdx_io::interface::print(port.as_deref(), &mut line, &mut term)?)
         }
 
         Command::Config {

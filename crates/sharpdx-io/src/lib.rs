@@ -54,6 +54,9 @@ pub mod get;
 #[cfg(all(feature = "serial", feature = "audio"))]
 pub mod put;
 
+/// The Sharp Pocket Interface: its messages, and what the Sharp prints.
+#[cfg(feature = "serial")]
+pub mod interface;
 /// `get` over a serial line.
 #[cfg(feature = "serial")]
 pub mod get_cmd;

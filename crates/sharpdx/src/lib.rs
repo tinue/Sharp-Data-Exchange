@@ -5,6 +5,8 @@
 //! by the CLI (the `sde` crate) and the C ABI (the `sharpdx-ffi` crate).
 
 pub mod bcd;
+/// The CE-126P's characters and lines.
+pub mod ce126p;
 pub mod cp437;
 pub mod cpu_guess;
 pub mod decide;

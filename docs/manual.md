@@ -935,6 +935,7 @@ sde --version
 | [`sde convert`](#21-sde-convert) | convert files on your computer, also onto and off floppy images and host drives |
 | [`sde info`](#22-sde-info) | say what a file holds |
 | [`sde dir`, `sde del`](#23-sde-dir-and-sde-del) | list or delete the files on a floppy image or a host drive |
+| [`sde printer`](#181-sde-printer) | show what a Sharp prints, through the Sharp Pocket Interface |
 | [`sde config`](#24-sde-config) | show and change the settings; alone, the setup |
 
 **Help is a word, not an option.** `sde help` lists the commands, `sde put help` explains `put`, and
@@ -955,6 +956,26 @@ error to a folder or a host drive. 2 for a command line that doesn't parse (an u
 **`--set KEY=VALUE`** works with every command. It uses a setting for this command only, as if it were in
 `~/.sderc`, and may be given more than once: `sde put prog.bas --set eol=crlf --set pc1600.link=emulator`. A bad
 key or value is an error. See [Settings](#26-settings).
+
+#### 18.1 `sde printer`
+
+```text
+sde printer [-p <name>]
+```
+
+Shows what the pocket computer prints with `LPRINT`, `LLIST` and `LFILES`, line by line, until you press **Ctrl-C**. It needs
+the [Sharp Pocket Interface](https://github.com/tinue/Sharp-Data-Exchange-Hardware), a device between the 11-pin port
+of a PC-1403, PC-1401 or PC-1402 and a USB port, which is a CE-126P to the pocket computer. That device is a prototype.
+
+The printed lines go to stdout, everything else to stderr, so `sde printer > listing.txt` writes them to a file. The
+characters are the CE-126P's as Unicode; one that has no Unicode character is shown as `�`. Spaces at the end of a line
+are left out.
+
+The interface keeps the last 32 KB printed while `sde printer` isn't running, and they come first. If it had to drop
+older ones, a warning says how many characters.
+
+`-p` is needed only with several interfaces plugged in; a part of the port's name is enough. `put` and `get` never use
+the interface's serial port by themselves.
 
 ### 19 `sde put`
 
@@ -2388,6 +2409,7 @@ that the files it writes say what they hold. It can't make the files you bring d
 | Machine code loads with `CLOAD` but doesn't run | `CLOAD` loads only BASIC: use `CLOADM`. To receive machine code, save it with `CSAVE M <start>,<end>`. |
 | Data is garbled or incomplete from a PC-1500 | Sharp-Data-Exchange already paces the bytes (1 ms each, 300 ms after the header): check the USB cable and the CE-158X. |
 | `WARNING: the file came from a PC-1600 (…), but the port was opened for the PC-1500 (19200 baud); if it is garbled, give -d` | The port isn't assigned to the machine that sent: give `-d`, or assign the port. |
+| `no Sharp Pocket Interface is plugged in` | `sde printer` found no interface: plug it in. A cable for a PC-1600 is not one. |
 | The PC-1403 doesn't load the tape | Check that the cable is in the CE-126P's tape input (the `EAR` plug), raise the volume, and start `CLOAD` before you press Enter. Choose the output with `sde config pick audio.output`. |
 | `sde get -d pc1403` waits, warns about the level, or stops with a checksum error | Check the `MIC` plug is in the audio input and that input's volume is at its maximum. If the signal clips, lower it. A checksum error means a disturbed signal: check the plug, keep the cable away from power supplies, and try again. `-v` prints the level. |
 | ``… is a tape recording: `get` moves files from the pocket computer. …`` | A WAV file is converted, not received: use `sde convert tape.wav`. |

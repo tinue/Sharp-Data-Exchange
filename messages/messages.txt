@@ -1531,6 +1531,31 @@ text   = {count} trailing bytes after the tape file
 values = extension:text, suggests:message, kind:message
 text   = .{extension} suggests {suggests}; content is {kind}, so it was ignored
 
+[interface.none]
+text   = no Sharp Pocket Interface is plugged in
+
+[interface.several]
+values = ports:list text
+text   = several Sharp Pocket Interfaces are plugged in ({ports}); name one
+sde    = several Sharp Pocket Interfaces are plugged in ({ports}); name one with --port
+
+[interface.no-match]
+values = port:text, ports:list text
+text   = {port} is not one Sharp Pocket Interface; plugged in: {ports}
+sde    = --port {port} is not one Sharp Pocket Interface; plugged in: {ports}
+
+[interface.no-answer]
+values = port:text
+text   = the Sharp Pocket Interface on {port} doesn't answer
+
+[interface.refused]
+values = status:hex2
+text   = the Sharp Pocket Interface refused the request (status {status})
+
+[interface.newer]
+values = version:int, known:int
+text   = the Sharp Pocket Interface speaks version {version} of its protocol, this program only {known}: update this program
+
 [kind.wav]
 text   = cassette WAV
 
@@ -1899,6 +1924,15 @@ text   = no USB serial port is plugged in
 values = count:int, ports:list text, computer:text, key:text
 text   = {count} serial ports are plugged in ({ports}), and none is assigned to the {computer}. Name one
 sde    = {count} serial ports are plugged in ({ports}), and none is assigned to the {computer}. Name one: --port, or for good `sde config pick {key}.port`
+
+[printer.dropped]
+values = count:int
+text   = {count} {count|character|characters} printed earlier are lost: the interface keeps only the last ones
+
+[printer.listening]
+values = port:text, firmware:text
+text   = Printer on {port} (firmware {firmware})
+sde    = Printer on {port} (firmware {firmware}); Ctrl-C ends it
 
 [put.other-computer]
 values = device:text
