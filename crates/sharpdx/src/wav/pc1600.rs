@@ -12,8 +12,10 @@
 //!   MODE-2 type (00 ML, 01 BASIC, 02 RESERVE), `19`-`1C` month/day/hour/minute,
 //!   `1D`/`1E`/`1F` the top bytes of length/load/entry (`FFFF`+`FF` = no entry).
 
+use crate::bail;
+use crate::message::{Message, msg, Result};
 use super::encode::Synth;
-use super::{find_steady, Leader, TapeError, TapeFile, TapeFormat, TapeIssue, TapeKind, Tracker};
+use super::{find_steady, Leader, TapeFile, TapeFormat, TapeIssue, TapeKind, Tracker};
 
 const F0: f64 = 3000.0;
 const F1: f64 = 1200.0;
@@ -187,19 +189,19 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
             _ => None,
         };
         // `truncated`: the last block so far breaks off, where more may still come.
-        let mut issue = |time: f64, msg: String, truncated: bool, bytes: usize| {
+        let mut issue = |time: f64, problem: Message, truncated: bool, bytes: usize| {
             issues.push(TapeIssue {
                 format: TapeFormat::Pc1600Ce1600p,
                 time,
                 name: (!name.is_empty()).then(|| name.clone()),
                 kind,
-                message: msg,
+                problem,
                 truncated,
                 bytes,
             })
         };
         if !header_checksum_ok(h) {
-            issue(hb.t, "header checksum error".into(), false, 0);
+            issue(hb.t, msg::tape_header_checksum(), false, 0);
             continue;
         }
         let kind = match kind {
@@ -207,7 +209,7 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
             Some(k) => {
                 issue(
                     hb.t,
-                    format!("{} files are not supported", k.describe()),
+                    msg::tape_kind_unsupported(k.term()),
                     false,
                     0,
                 );
@@ -217,7 +219,7 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
         };
         let len = u32::from_le_bytes([h[0x12], h[0x13], h[0x1D], 0]) as usize;
         let Some(db) = blocks.get(i) else {
-            issue(hb.end, "tape ends before the data".into(), true, 0);
+            issue(hb.end, msg::tape_ends_before_data(), true, 0);
             break;
         };
         i += 1;
@@ -227,17 +229,14 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
             let got = d.len().min(len);
             issue(
                 db.t,
-                format!(
-                    "data breaks off after {} of {len} bytes",
-                    d.len().saturating_sub(2).min(len)
-                ),
+                msg::tape_data_breaks_off(d.len().saturating_sub(2).min(len), len),
                 last,
                 got,
             );
             continue;
         }
         if popcount16(&d[..len]) != u16::from_be_bytes([d[len], d[len + 1]]) {
-            issue(db.t, "data checksum error".into(), false, len);
+            issue(db.t, msg::tape_data_checksum(), false, len);
             continue;
         }
         files.push(TapeFile {
@@ -257,23 +256,18 @@ fn interpret(blocks: &[Block]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
 }
 
 /// The 48-byte tape header of `f`, as the CE-1600P's `CSAVE` fills it.
-fn header(f: &TapeFile) -> Result<Vec<u8>, TapeError> {
+fn header(f: &TapeFile) -> Result<Vec<u8>> {
     let (t1, t2) = match f.kind {
         TapeKind::Basic => (0x02, 0x01),
         TapeKind::Machine => (0x01, 0x00),
         TapeKind::Reserve => (0x02, 0x02),
         k => {
-            return Err(TapeError::Unsupported(format!(
-                "writing a {} to tape",
-                k.describe()
-            )))
+            bail!(msg::tape_unsupported().because(msg::tape_writing(k.term())))
         }
     };
     let len = f.payload.len() as u32;
     if len >= 0x100_0000 {
-        return Err(TapeError::Unsupported(format!(
-            "{len} bytes is too long for a PC-1600 tape"
-        )));
+        bail!(msg::tape_unsupported().because(msg::tape_too_long_for(len, "PC-1600")));
     }
     let (load, entry) = match f.kind {
         TapeKind::Machine if !crate::transfer::is_autorun(f.entry) => (f.load, 0xFF_FFFF),
@@ -300,7 +294,7 @@ fn header(f: &TapeFile) -> Result<Vec<u8>, TapeError> {
 
 /// The bytes of `f` on a PC-1600 tape: the header and its checksum, the data and its
 /// checksum. A tape image holds exactly these.
-pub(super) fn tape_bytes(f: &TapeFile) -> Result<Vec<u8>, TapeError> {
+pub(super) fn tape_bytes(f: &TapeFile) -> Result<Vec<u8>> {
     let h = header(f)?;
     let mut out = Vec::with_capacity(HEADER_LEN + f.payload.len() + 4);
     for part in [&h[..], &f.payload[..]] {
@@ -338,7 +332,7 @@ pub(super) fn parse_image(raw: &[u8]) -> (Vec<TapeFile>, Vec<TapeIssue>) {
     interpret(&blocks)
 }
 
-pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<(), TapeError> {
+pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<()> {
     let h = header(f)?;
     let (lead_h, lead_d) = match leader {
         Leader::Default => ((DEFAULT_LEADER_SECS * F0) as usize, DEFAULT_DATA_LEADER),

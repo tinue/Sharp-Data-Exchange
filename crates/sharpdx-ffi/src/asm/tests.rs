@@ -576,58 +576,33 @@ fn file(a: &serde_json::Value, path: &str) -> Vec<u8> {
     super::loadable::base64_decode(f["base64"].as_str().unwrap()).unwrap()
 }
 
-/// cuasm writes the plain bytes; libsharpdx adds the tape, as `cuasm -f load` did up to
-/// cuasm 0.9.0.
+/// cuasm writes the plain bytes; libsharpdx adds the CE-140F header, for a computer without a
+/// drive too, with `.entry` as the run address.
 #[test]
-fn assemble_writes_the_loadable_tape() {
-    let src = ".cpu sc61860\n.machine pc1403\n.include \"x.inc\"\n.org 0x8030\nlia X\nrtn\n";
-    let (c, _) = assemble(
-        r#"{"source": "/w/main.asm", "name": "demo"}"#,
-        &[("/w/main.asm", src), INC],
-    );
-    let a = json(&c);
-    assert_eq!(a["exit"], 0, "{a}");
-    assert_eq!(paths(&a), ["/w/main.tap"]);
-    let tape =
-        sharpdx::pc1403::machine_tape(&[0x02, 0x41, 0x37], Some("DEMO"), 0x8030, None).unwrap();
-    assert_eq!(file(&a, "/w/main.tap"), tape);
-
-    // The default name is the source's; `bin,load` gives both, `bin` the plain file only.
-    let (c, _) = assemble(
-        r#"{"source": "/w/main.asm", "formats": "bin,load"}"#,
-        &[("/w/main.asm", src), INC],
-    );
-    let a = json(&c);
-    assert_eq!(paths(&a), ["/w/main.tap", "/w/main.bin"]);
-    assert_eq!(
-        file(&a, "/w/main.tap"),
-        sharpdx::pc1403::machine_tape(&[0x02, 0x41, 0x37], Some("MAIN"), 0x8030, None).unwrap()
-    );
-    let (c, rust) = assemble(
-        r#"{"source": "/w/main.asm", "formats": "bin"}"#,
-        &[("/w/main.asm", src), INC],
-    );
-    assert_eq!(paths(&json(&c)), ["/w/main.bin"]);
-    assert_eq!(json(&c)["files"], json(&rust)["files"]);
-
-    // A shortened name is a warning.
-    let (c, _) = assemble(
-        r#"{"source": "/w/main.asm", "name": "toolongname"}"#,
-        &[("/w/main.asm", src), INC],
-    );
-    let a = json(&c);
-    assert_eq!(
-        (a["exit"].as_i64(), a["diagnostics"][0]["severity"].as_str()),
-        (Some(0), Some("warning")),
-        "{a}"
-    );
-    assert!(
-        a["rendered"]
-            .as_str()
-            .unwrap()
-            .contains("at most 7 characters"),
-        "{a}"
-    );
+fn assemble_writes_the_ce140f_file() {
+    let code = [0x02, 0x41, 0x37];
+    for (machine, entry, run) in [("pc1403", "", None), ("pc1401", ".entry 0x8032\n", Some(0x8032))] {
+        let src: &'static str = format!(
+            ".cpu sc61860\n.machine {machine}\n{entry}.include \"x.inc\"\n.org 0x8030\nlia X\nrtn\n"
+        )
+        .leak();
+        let saved =
+            sharpdx::pc1403::disk::build_machine_for(sharpdx::pc1403::tape::Series::New, &code, 0x8030, run).unwrap();
+        // `bin,load` gives both, `bin` the plain file only.
+        for (formats, files) in [
+            (r#""name": "toolongname""#, &["/w/main.ce140f.bin"][..]),
+            (r#""formats": "bin,load""#, &["/w/main.ce140f.bin", "/w/main.bin"]),
+        ] {
+            let request = format!(r#"{{"source": "/w/main.asm", {formats}}}"#);
+            let a = json(&assemble(&request, &[("/w/main.asm", src), INC]).0);
+            assert_eq!((a["exit"].as_i64(), a["diagnostics"].as_array().map(Vec::len)), (Some(0), Some(0)), "{a}");
+            assert_eq!(paths(&a), files);
+            assert_eq!(file(&a, "/w/main.ce140f.bin"), saved);
+        }
+        let (c, rust) = assemble(r#"{"source": "/w/main.asm", "formats": "bin"}"#, &[("/w/main.asm", src), INC]);
+        assert_eq!(paths(&json(&c)), ["/w/main.bin"]);
+        assert_eq!(json(&c)["files"], json(&rust)["files"]);
+    }
 }
 
 /// What Calc-U's loaders ask: `load` with the debug info, whose outputs name the loadable

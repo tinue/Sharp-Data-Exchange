@@ -17,17 +17,19 @@ changelog:
   insert_next: after-unreleased
   compare_links: https://github.com/tinue/Sharp-Data-Exchange
 
-# cuasm, through its SHA-1 mirror: `release pin cuasm` once Calc-U-Asm has its release.
+# cuasm's source, by its commit: the same for a pre-release and its release, so releasing cuasm changes
+# nothing here. The tag behind it is only a label. The commit is on Calc-U-Asm's dev-X.Y.Z branch: keep those.
 pins:
   - name: cuasm
     repo: tinue/Calc-U-Asm
+    by: build
     read:
-      file: crates/sde/Cargo.toml
-      regex: 'Calc-U-Asm", tag = "([^"]+)"'
-      commit: 'Calc-U-Asm\?tag=[^#]+#([0-9a-f]+)'
+      file: crates/sharpdx-io/Cargo.toml
+      regex: 'Calc-U-Asm", rev = .* # (\S+)'
+      commit: 'Calc-U-Asm\?rev=[^#]+#([0-9a-f]+)'
       commit_file: Cargo.lock
-    update: tools/pin-cuasm.sh {tag} {commit}
-    files: [crates/sde/Cargo.toml, crates/sharpdx-ffi/Cargo.toml, Cargo.lock]
+    update: tools/pin-cuasm.sh {tag} {commit} {from}
+    files: [crates/sharpdx-io/Cargo.toml, crates/sharpdx-ffi/Cargo.toml, Cargo.lock]
     # `release train --local`: build against the Calc-U-Asm checkout (a git-ignored cargo patch)
     local: tools/pin-cuasm.sh --local {path}
 
@@ -46,11 +48,14 @@ next:
   extra_files: [Cargo.lock]
 
 checks:
+  - release winscan   # code that is likely to break on Windows (ReleaseIt's README): fix it, or `// windows: ok, <why>`
   - cargo clippy --workspace --all-targets --all-features -- -D warnings
   - cargo build --release --workspace
   - cargo test --workspace
-  - cargo test --workspace --all-features   # sharpdx-ffi's feature `asm`
-  - cargo test --workspace --no-default-features   # sde's modules without their transports
+  - cargo test --workspace --all-features   # sharpdx-ffi's features `asm` and `io`
+  - cargo test --workspace --no-default-features   # sharpdx-io without its transports
+  # The library the emulators embed has no serial, audio or clock code
+  - 't=$(cargo tree -p sharpdx-ffi --features asm --target all) && ! echo "$t" | grep -E "serialport|cpal|chrono|sharpdx-io"'
 
 release:
   # The signed + notarized `sde` from CI's macOS tarball goes into
@@ -70,6 +75,12 @@ build:
       - { artifact: sharpdx-windows-x86_64.zip,   file: sharpdx-windows-x86_64.zip }
       - { artifact: sharpdx-windows-aarch64.zip,  file: sharpdx-windows-aarch64.zip }
       - { artifact: sde-manual.pdf,               file: sde-manual.pdf }
+      # The GUI
+      - { artifact: gui-mac-aarch64,    file: Sharp-Data-Exchange-mac-aarch64.dmg }
+      - { artifact: gui-windows-x86_64, file: Sharp-Data-Exchange-windows-x86_64.exe }
+      - { artifact: gui-windows-arm64,  file: Sharp-Data-Exchange-windows-arm64.exe }
+      - { artifact: gui-linux-x86_64,   file: Sharp-Data-Exchange-linux-x86_64.AppImage,  executable: true }
+      - { artifact: gui-linux-aarch64,  file: Sharp-Data-Exchange-linux-aarch64.AppImage, executable: true }
 
 # Developer ID certificates the macOS CI job signs with; rotated yearly with
 # ReleaseIt's `renew-certs` (see .github/macos-signing.md).

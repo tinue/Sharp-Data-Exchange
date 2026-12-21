@@ -7,13 +7,16 @@
 //! Both come from the same analysis, so they never disagree. Pure: no file I/O, never
 //! fails (anything that doesn't parse becomes a problem flag / warning).
 
+use crate::bail;
+use crate::message::{Message, msg, Result, Value};
 use crate::cpu_guess::{self, Cpu, CpuGuess};
 use crate::detect::{self, Content};
 use crate::header::{self, FileType, ParsedHeader};
-use crate::pc1403::tape::{TapeFile as Pc1403Tape, TapeProblem};
+use crate::pc1403::disk::DiskFile;
+use crate::pc1403::tape::{Series, TapeFile as Pc1403Tape, TapeProblem};
 use crate::registry::{Device, Registry};
 use crate::scanner::SegmentMarker;
-use crate::wav::{self, DecodeReport, TapeError, TapeFile, TapeFormat};
+use crate::wav::{self, DecodeReport, TapeFile, TapeFormat, TapeIssue};
 use crate::{convert, detokenize, pc1403, reserve, text, variables};
 
 /// What a file is, as a stable one-word token ([`FileKind::as_str`]).
@@ -196,15 +199,15 @@ pub struct FileInfo {
     /// One-line verdict, e.g. `LH5801 machine code, CE-158 header`.
     pub summary: String,
     /// `key: value` details, in display order.
-    pub details: Vec<(String, String)>,
+    pub details: Vec<(String, Value)>,
     /// Problems found (truncated payload, trailing bytes, …).
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
     /// How a CPU guess was reached (for `-v`); empty when none was made.
-    pub evidence: Vec<String>,
+    pub evidence: Vec<Value>,
 }
 
 impl FileInfo {
-    fn detail(&mut self, key: &str, value: impl Into<String>) {
+    fn detail(&mut self, key: &str, value: impl Into<Value>) {
         self.details.push((key.to_string(), value.into()));
     }
 }
@@ -216,8 +219,10 @@ struct Analysis<'a> {
     payload: &'a [u8],
     guess: Option<CpuGuess>,
     decoded: Decoded,
-    /// A PC-1403 tape image.
+    /// A PC-1403 tape image, or the tape form of `disk`.
     tape: Option<Pc1403Tape>,
+    /// A CE-140F disk file (`SAVE`, `SAVE M`) and whose it is.
+    disk: Option<(DiskFile, Series)>,
 }
 
 enum Decoded {
@@ -225,7 +230,7 @@ enum Decoded {
     Lines(Vec<String>),
     Reserve(Box<reserve::ReserveLayout>),
     Variables(variables::VarFile),
-    Failed(String),
+    Failed(Message),
 }
 
 fn analyze(data: &[u8]) -> Analysis<'_> {
@@ -251,12 +256,19 @@ fn analyze_as(data: &[u8], content: Option<Content>) -> Analysis<'_> {
         guess: None,
         decoded: Decoded::Nothing,
         tape: None,
+        disk: pc1403::disk::parse(data).ok().zip(pc1403::disk::series(data)),
     };
     if data.is_empty() {
         return a;
     }
-    if let Some(f) = pc1403::tape::parse(&pc1403::disk::tape_form(data)) {
+    let tap = a.disk.as_ref().and_then(|(f, series)| pc1403::disk::to_tap(f, "", *series).ok());
+    if let Some(f) = pc1403::tape::parse(tap.as_ref().map_or(data, |(t, _)| t)) {
         analyze_tape(&mut a, f);
+        // A tape has no place for the entry address of `SAVE M`.
+        if let Some((DiskFile::Machine { entry: Some(entry), .. }, _)) = a.disk {
+            a.summary.run_addr = entry.into();
+            a.summary.autorun = true;
+        }
         return a;
     }
     let content = content.unwrap_or_else(|| detect::detect_from_header(a.header.as_ref(), data));
@@ -281,14 +293,14 @@ fn analyze_as(data: &[u8], content: Option<Content>) -> Analysis<'_> {
             s.kind = FileKind::ReserveText;
             a.decoded = match reserve::from_ascii(&String::from_utf8_lossy(data)) {
                 Ok(layout) => Decoded::Reserve(Box::new(layout)),
-                Err(e) => Decoded::Failed(format!("does not parse: {e:#}")),
+                Err(e) => Decoded::Failed(msg::info_not_parsed().because(e)),
             };
         }
         Content::Ce158Variables => {
             s.kind = FileKind::VariablesText;
             a.decoded = match variables::from_ascii(&String::from_utf8_lossy(data)) {
                 Ok(file) => Decoded::Variables(file),
-                Err(e) => Decoded::Failed(format!("does not parse: {e:#}")),
+                Err(e) => Decoded::Failed(msg::info_not_parsed().because(e)),
             };
         }
         Content::Text => s.kind = FileKind::Text,
@@ -342,7 +354,7 @@ fn analyze_headered<'a>(a: &mut Analysis<'a>, data: &'a [u8], h: &ParsedHeader) 
             };
             a.decoded = match detokenize::detokenize(a.payload, reg) {
                 Ok(lines) => Decoded::Lines(lines),
-                Err(e) => Decoded::Failed(format!("payload does not de-tokenize: {e:#}")),
+                Err(e) => Decoded::Failed(msg::info_not_detokenized().because(e)),
             };
         }
         FileType::Machine => {
@@ -362,14 +374,14 @@ fn analyze_headered<'a>(a: &mut Analysis<'a>, data: &'a [u8], h: &ParsedHeader) 
             s.kind = FileKind::Reserve;
             a.decoded = match reserve::decode_payload(a.payload, reg) {
                 Ok(layout) => Decoded::Reserve(Box::new(layout)),
-                Err(e) => Decoded::Failed(format!("payload does not decode: {e:#}")),
+                Err(e) => Decoded::Failed(msg::info_not_decoded().because(e)),
             };
         }
         FileType::Variables => {
             s.kind = FileKind::Variables;
             a.decoded = match variables::decode_payload(a.payload) {
                 Ok(file) => Decoded::Variables(file),
-                Err(e) => Decoded::Failed(format!("payload does not decode: {e:#}")),
+                Err(e) => Decoded::Failed(msg::info_not_decoded().because(e)),
             };
         }
     }
@@ -413,7 +425,7 @@ fn analyze_tape(a: &mut Analysis, f: Pc1403Tape) {
                 };
                 a.decoded = match lines {
                     Ok(lines) => Decoded::Lines(lines),
-                    Err(e) => Decoded::Failed(format!("payload does not de-tokenize: {e:#}")),
+                    Err(e) => Decoded::Failed(msg::info_not_detokenized().because(e)),
                 };
             }
         }
@@ -426,20 +438,20 @@ fn analyze_tape(a: &mut Analysis, f: Pc1403Tape) {
 /// PC-1403 tape image's program lines or machine code without its checksums. An error
 /// for a file without a recognised header (a WAV: decode it first) or one with a fatal
 /// problem.
-pub fn payload(data: &[u8]) -> anyhow::Result<Vec<u8>> {
+pub fn payload(data: &[u8]) -> crate::message::Result<Vec<u8>> {
     if wav::is_wav(data) {
-        anyhow::bail!("a cassette WAV holds files; decode one first");
+        bail!(msg::file_holds_files());
     }
     let a = analyze(data);
     if a.summary.problems & problem::FATAL != 0 {
         let w = warnings(&a, data);
-        anyhow::bail!("unusable file: {}", w.join("; "));
+        crate::bail!(msg::file_unusable(w));
     }
     if let Some(f) = a.tape {
         return Ok(f.payload);
     }
     if a.header.is_none() {
-        anyhow::bail!("no CE-158, PC-1600 or PC-1403 tape header found");
+        bail!(msg::header_none_of_any());
     }
     Ok(a.payload.to_vec())
 }
@@ -475,15 +487,10 @@ pub fn describe_file(
     let kind = decide::kind_of(Some(path), data, config);
     let plain = detect::detect(data);
     let mut info = describe_as(data, Some(kind.content));
-    let content_word = |k: &decide::Kind| k.describe();
     if let Some((ext, says)) = &kind.ext_ignored {
         info.detail(
             "extension",
-            format!(
-                ".{ext} suggests {}; content is {}, so it was ignored",
-                says.describe(),
-                content_word(&kind)
-            ),
+            msg::info_extension_ignored(ext, says.term(), kind.term()),
         );
     } else if let Some((ext, _)) = &kind.ext_used {
         if kind.content != plain {
@@ -497,13 +504,13 @@ pub fn describe_file(
     }
     if kind.content == Content::AsciiBasic || kind.bare_basic {
         info.details
-            .retain(|(k, v)| !(k == "note" && v.starts_with("bare tokenized program lines")));
+            .retain(|(k, v)| !(k == "note" && matches!(v, Value::Text(t) if t.starts_with("bare tokenized program lines"))));
         match decide::decide_device(&kind, data, None, &[], &decide::COMPUTERS, &[], config) {
             Ok(d) => {
-                info.detail("computer", d.describe());
-                info.evidence.extend(d.detail);
+                info.detail("computer", d.term());
+                info.evidence.extend(d.detail.into_iter().map(Value::from));
             }
-            Err(e) => info.detail("computer", format!("{e:#}")),
+            Err(e) => info.detail("computer", Message::from(e)),
         }
     }
     info
@@ -578,26 +585,26 @@ fn describe_as(data: &[u8], content: Option<Content>) -> FileInfo {
             unreachable!("handled by describe_wav")
         }
     };
-    if let (Ok(file), Some(series)) = (pc1403::disk::parse(data), pc1403::disk::series(data)) {
+    if let Some((file, series)) = &a.disk {
         let computer = series.computer();
         info.summary = match file {
-            pc1403::disk::DiskFile::Basic(_) => {
+            DiskFile::Basic(_) => {
                 format!("{computer} tokenized BASIC program, disk file (SAVE)")
             }
-            pc1403::disk::DiskFile::Machine { .. } => {
+            DiskFile::Machine { .. } => {
                 format!("SC61860 machine code, {computer} disk file (SAVE M)")
             }
         };
         info.detail("header", format!("{computer} disk header, 16 bytes"));
         match file {
-            pc1403::disk::DiskFile::Basic(lines) => {
+            DiskFile::Basic(lines) => {
                 info.detail("payload", format!("{} bytes", lines.len()))
             }
-            pc1403::disk::DiskFile::Machine { code, start, entry } => {
+            DiskFile::Machine { code, start, entry } => {
                 info.detail("load address", format!("0x{start:04X}"));
                 info.detail(
                     "end address",
-                    format!("0x{:04X}", start as usize + code.len() - 1),
+                    format!("0x{:04X}", *start as usize + code.len() - 1),
                 );
                 info.detail("payload", format!("{} bytes", code.len()));
                 let entry = entry.map_or("none".to_string(), |e| {
@@ -668,43 +675,35 @@ fn describe_as(data: &[u8], content: Option<Content>) -> FileInfo {
                 format!("{} (heuristic)", cpu_name(looks)),
             );
         }
-        info.evidence = evidence(guess);
+        info.evidence = evidence(guess).into_iter().map(Value::from).collect();
     }
     info.warnings = warnings(&a, data);
     info
 }
 
-fn warnings(a: &Analysis, data: &[u8]) -> Vec<String> {
+fn warnings(a: &Analysis, data: &[u8]) -> Vec<Message> {
     let p = a.summary.problems;
     let mut w = Vec::new();
     if let Some(h) = &a.header {
         if p & problem::LEADING_NOISE != 0 {
-            w.push(format!("{} bytes of 00 noise before the header", h.offset));
+            w.push(msg::info_noise(h.offset));
         }
         if p & problem::TRUNCATED != 0 {
-            w.push(format!(
-                "truncated: the header records {} payload bytes, only {} follow it",
-                h.length, a.summary.payload_len
-            ));
+            w.push(msg::info_cut(h.length, a.summary.payload_len));
         }
         if p & problem::TRAILING != 0 {
             let end = a.summary.payload_offset + a.summary.payload_len;
-            w.push(format!(
-                "{} trailing bytes after the payload",
-                data.len() - end
-            ));
+            w.push(msg::info_trailing(data.len() - end));
         }
     }
     if p & problem::HEADER_CUT != 0 {
         let hdr = header_magic(data).unwrap_or("serial");
-        w.push(format!(
-            "starts like a {hdr} header, but the header is cut short or has an unknown type byte"
-        ));
+        w.push(msg::info_header_cut(hdr));
     }
     if let Some(f) = &a.tape {
-        w.extend(f.problems.iter().map(ToString::to_string));
+        w.extend(f.problems.iter().map(TapeProblem::message));
         if f.trailing > 0 {
-            w.push(format!("{} trailing bytes after the tape file", f.trailing));
+            w.push(msg::info_trailing_tape(f.trailing));
         }
     }
     if let Decoded::Failed(msg) = &a.decoded {
@@ -791,8 +790,11 @@ fn machine_details(info: &mut FileInfo, h: &ParsedHeader) {
 }
 
 /// Which header's magic `data` starts with (after `00` noise), for a file
-/// [`header::find`] could not parse.
+/// [`header::find`] could not parse. A CE-140F header is one the data behind it is too short for.
 fn header_magic(data: &[u8]) -> Option<&'static str> {
+    if pc1403::disk::is_disk_file(data) {
+        return Some("CE-140F");
+    }
     let data = &data[data.iter().position(|&b| b != 0)?..];
     if data.first() == Some(&0x01) && data.get(2..5) == Some(b"COM") {
         Some(Device::Pc1500.header_name())
@@ -906,7 +908,7 @@ fn eol_details(info: &mut FileInfo, data: &[u8]) {
 }
 
 /// Summary of a cassette WAV from its decode result.
-fn wav_summary(data: &[u8], r: &Result<DecodeReport, TapeError>) -> FileSummary {
+fn wav_summary(data: &[u8], r: &Result<DecodeReport>) -> FileSummary {
     let mut s = FileSummary {
         kind: FileKind::Wav,
         problems: 0,
@@ -963,7 +965,7 @@ fn describe_wav(data: &[u8]) -> FileInfo {
         Ok(r) => r,
         Err(e) => {
             info.summary = "WAV file, not readable".into();
-            info.warnings.push(e.to_string());
+            info.warnings.push(e.into());
             return info;
         }
     };
@@ -1015,9 +1017,9 @@ fn describe_wav(data: &[u8]) -> FileInfo {
             f.start_time,
             f.end_time,
             f.speed_percent()
-        ));
+        ).into());
     }
-    info.warnings.extend(r.issues.iter().map(wav::issue_text));
+    info.warnings.extend(r.issues.iter().map(TapeIssue::message));
     info
 }
 
@@ -1038,7 +1040,7 @@ fn describe_tap(data: &[u8]) -> FileInfo {
     match wav::decode_tap(data, None) {
         Err(e) => {
             info.summary = format!("{fmt} tape image, not readable");
-            info.warnings.push(e.to_string());
+            info.warnings.push(e.into());
         }
         Ok(files) => match files.as_slice() {
             [f] => {
@@ -1089,6 +1091,7 @@ fn tape_file_details(info: &mut FileInfo, f: &TapeFile) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Code;
 
     fn fixture(name: &str) -> Vec<u8> {
         std::fs::read(format!(
@@ -1102,7 +1105,10 @@ mod tests {
         info.details
             .iter()
             .find(|(k, _)| k == key)
-            .map(|(_, v)| v.as_str())
+            .map(|(_, v)| match v {
+                Value::Text(t) => t.as_str(),
+                v => panic!("{key} is {v}"),
+            })
             .unwrap_or_else(|| panic!("no {key:?} in {info:?}"))
     }
 
@@ -1163,25 +1169,22 @@ mod tests {
         let ce =
             convert::add_machine_header(&[1, 2, 3], Device::Pc1500, None, 0x4000, None).unwrap();
         let short = describe(&ce[..ce.len() - 1]);
-        assert!(short.warnings[0].starts_with("truncated"), "{short:?}");
+        assert_eq!(short.warnings[0].code(), Code::InfoCut);
         let mut long = ce.clone();
         long.extend([0, 0]);
         assert_eq!(
             describe(&long).warnings,
-            ["2 trailing bytes after the payload"]
+            [msg::info_trailing(2)]
         );
         let mut noisy = vec![0, 0];
         noisy.extend(&ce);
         assert_eq!(
             describe(&noisy).warnings,
-            ["2 bytes of 00 noise before the header"]
+            [msg::info_noise(2)]
         );
         let cut = describe(&ce[..20]);
         assert_eq!(cut.warnings.len(), 1);
-        assert!(
-            cut.warnings[0].starts_with("starts like a CE-158 header"),
-            "{cut:?}"
-        );
+        assert_eq!(cut.warnings[0], msg::info_header_cut("CE-158"));
     }
 
     #[test]
@@ -1333,6 +1336,20 @@ mod tests {
             (raw.payload_offset, raw.payload_len, raw.load_addr),
             (0, 40, 0)
         );
+    }
+
+    /// The file of `SAVE M` keeps its entry address; one the data is too short for is no code.
+    #[test]
+    fn classify_disk_file() {
+        let file = |entry| pc1403::disk::build_machine_for(Series::Pc1360, &[1, 2, 3], 0x8030, entry).unwrap();
+        for (entry, run, autorun) in [(Some(0x8031), 0x8031, true), (None, 0, false)] {
+            let s = classify(&file(entry));
+            assert_eq!((s.kind, s.problems), (FileKind::MlSc61860, 0));
+            assert_eq!((s.load_addr, s.run_addr, s.autorun, s.payload_len), (0x8030, run, autorun, 3));
+        }
+        let saved = file(Some(0x8031));
+        let cut = classify(&saved[..saved.len() - 1]);
+        assert_eq!((cut.kind, cut.problems), (FileKind::Raw, problem::HEADER_CUT));
     }
 
     #[test]

@@ -4,7 +4,8 @@ pub mod basic;
 pub mod disk;
 pub mod tape;
 
-use anyhow::{bail, Result};
+use crate::bail;
+use crate::message::{msg, Result};
 
 /// The name for a tape header from a caller's name (e.g. a file stem): upper case, at
 /// most 7 characters; `""` for none.
@@ -45,13 +46,13 @@ pub fn machine_tape(
     run: Option<u32>,
 ) -> Result<Vec<u8>> {
     if run.is_some() {
-        bail!("a CSAVE M tape file has no run address (it saves only the start address and length)");
+        bail!(msg::tape_no_run_address());
     }
     if start > 0xFFFF {
-        bail!("start address {start:#X} does not fit in 16 bits (the address space)");
+        bail!(msg::machine_start_range(start));
     }
     if start as usize + payload.len() > 0x1_0000 {
-        bail!("{} bytes from {start:#06X} run past FFFF", payload.len());
+        bail!(msg::machine_past_end(payload.len(), start));
     }
     let header = tape::MachineHeader {
         reserved: [0; 4],

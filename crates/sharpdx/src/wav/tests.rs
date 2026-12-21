@@ -1,6 +1,7 @@
 //! Round-trip and robustness tests: encode, distort like a real tape / sound card
 //! would, decode, and require the exact payload — or a clean rejection.
 
+use crate::Code;
 use super::*;
 
 /// Every format, each with the kinds a test file can have.
@@ -331,7 +332,7 @@ fn corrupted_block_is_rejected_not_misread() {
         assert_eq!(r.issues[0].name.as_deref(), Some("TEST"));
         assert!(matches!(
             decode_files(&riff::write_pcm16(&s, rate)),
-            Err(TapeError::Corrupt(_))
+            Err(e) if e.code() == Code::TapeCorrupt
         ));
     }
 }
@@ -342,7 +343,7 @@ fn silence_and_non_tape_audio_have_no_files() {
     let silence = vec![0.0f32; rate as usize];
     assert!(matches!(
         decode_files(&riff::write_pcm16(&silence, rate)),
-        Err(TapeError::NoSignal)
+        Err(e) if e.code() == Code::TapeNoSignal
     ));
     let tone: Vec<f32> = (0..rate * 2)
         .map(|i| (i as f32 * 0.31).sin() * 0.5)
@@ -585,8 +586,8 @@ fn tape_image_with_a_bad_checksum_is_refused() {
     let mut p1600 = hex(BAS_1600);
     p1600[55] ^= 0x10;
     for bad in [p1500, p1600] {
-        let e = decode_tap(&bad, None).unwrap_err().to_string();
-        assert!(e.contains("checksum"), "{e}");
+        let e = decode_tap(&bad, None).unwrap_err();
+        assert!(e.code() == Code::TapeCorrupt, "{e}");
     }
     // Cut short: the data breaks off.
     let short = &hex(BAS_1600)[..60];

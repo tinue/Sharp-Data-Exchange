@@ -9,7 +9,7 @@ use std::io::{BufRead, Write};
 
 use anyhow::{bail, Result};
 
-use crate::link::{links_for, port_basename, Link, Probe};
+use sharpdx_io::link::{links_for, port_basename, Link, Probe};
 use sharpdx::config::{normalize, spec_default, Config, Source, DEFAULT_PC1600EMUL_DIR};
 use sharpdx::decide::{computer_from_key, computer_key, computer_name};
 use sharpdx::registry::Device;
@@ -256,7 +256,8 @@ impl Setup<'_> {
         let links = if options.is_empty() {
             writeln!(
                 self.out,
-                "Tapes, through the audio output and input (CE-126P)."
+                "Tapes, through the audio output and input (CE-126P){}.",
+                if d.has_ce140f() { ", and the Sharp Pocket Interface while it is plugged in" } else { "" }
             )?;
             let mut links = links_for(d, self.config);
             if links.is_empty() {
@@ -371,7 +372,7 @@ impl Setup<'_> {
                     if input { "input" } else { "output" }
                 )?)
             }
-            Err(e) => return Ok(writeln!(self.out, "Cannot list the audio devices: {e:#}")?),
+            Err(e) => return Ok(writeln!(self.out, "Cannot list the audio devices: {}", crate::text::message(e.message()))?),
         };
         let mut options: Vec<(String, String)> = devices
             .into_iter()
@@ -542,7 +543,7 @@ mod tests {
         fn exists(&self, _: &str) -> bool {
             false
         }
-        fn audio_devices(&self, inputs: bool) -> Result<Vec<(String, bool)>> {
+        fn audio_devices(&self, inputs: bool) -> sharpdx::Result<Vec<(String, bool)>> {
             Ok(if inputs {
                 vec![("Mic".into(), true), ("TS4 In".into(), false)]
             } else {
@@ -682,7 +683,7 @@ mod tests {
             r.unwrap(),
             vec![
                 change("device", Some("pc1403")),
-                change("pc1403.link", Some("audio")),
+                change("pc1403.link", Some("interface, audio")),
                 change("audio.output", Some("TS4 Out")),
             ],
             "{out}"

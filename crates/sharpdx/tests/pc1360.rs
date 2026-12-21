@@ -195,7 +195,7 @@ fn bare_lines_and_names_decide_the_pc1360() {
         let k = kind_of(Some(std::path::Path::new("p.img")), &img, &c);
         assert!(k.bare_basic, "{stem}");
         let d = decide_device(&k, &img, None, &[], &COMPUTERS, &[], &c).unwrap();
-        assert_eq!(d.describe(), "PC-1360 (structure)", "{stem}");
+        assert_eq!(d.term(), sharpdx::msg::device_clues("PC-1360", [sharpdx::msg::clue_structure()]), "{stem}");
     }
     assert_eq!(computer_from_key("pc1365"), Some(Device::Pc1360));
     assert_eq!(computer_from_key("pc1365k"), Some(Device::Pc1360K));

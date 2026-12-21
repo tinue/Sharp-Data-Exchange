@@ -302,7 +302,7 @@ dependencies = [
 [[package]]
 name = "cuasm"
 version = "1.1.0"
-source = "git+https://github.com/tinue/Calc-U-Asm?tag=v1.1.0#38ac205b3e1f5a8ba447628570fd528888f70a7a"
+source = "git+https://github.com/tinue/Calc-U-Asm?rev=38ac205b3e1f5a8ba447628570fd528888f70a7a#38ac205b3e1f5a8ba447628570fd528888f70a7a"
 dependencies = [
  "serde",
  "serde_json",
@@ -972,16 +972,14 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "sde"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
- "chrono",
  "clap",
- "cpal",
- "cuasm",
  "libc",
- "serialport",
  "sharpdx",
+ "sharpdx-io",
+ "sharpdx-messages",
 ]
 
 [[package]]
@@ -1063,19 +1061,38 @@ dependencies = [
 
 [[package]]
 name = "sharpdx"
-version = "1.1.0"
-dependencies = [
- "anyhow",
-]
+version = "1.2.0"
 
 [[package]]
 name = "sharpdx-ffi"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
- "anyhow",
  "cbindgen",
  "cuasm",
+ "libc",
+ "serde",
  "serde_json",
+ "sharpdx",
+ "sharpdx-io",
+ "sharpdx-messages",
+]
+
+[[package]]
+name = "sharpdx-io"
+version = "1.2.0"
+dependencies = [
+ "chrono",
+ "cpal",
+ "cuasm",
+ "libc",
+ "serialport",
+ "sharpdx",
+]
+
+[[package]]
+name = "sharpdx-messages"
+version = "1.2.0"
+dependencies = [
  "sharpdx",
 ]
 

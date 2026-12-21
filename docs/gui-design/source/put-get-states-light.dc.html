@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sharp-Data-Exchange — Put · Get transfer states</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&amp;family=Barlow+Condensed:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#7d8288}
+.c16{font-family:"Archivo","Helvetica Neue",Arial,sans-serif;font-size:13px;color:#161616;-webkit-font-smoothing:antialiased}
+.c16 *{box-sizing:border-box}
+.mono{font-family:"IBM Plex Mono",Menlo,Consolas,monospace}
+.gb{position:relative;background:#dcdfe2;border:1px solid #9a9ea3;border-radius:6px;padding:18px 12px 10px}
+.gbt{position:absolute;top:-9px;left:10px;padding:0 6px;background:#bcc1c6;font-weight:700;font-size:12px;letter-spacing:.1em;text-transform:uppercase;line-height:16px}
+.le{background:#eef0f2;border:1px solid #9a9ea3;border-radius:4px;color:#161616;padding:4px 8px;font:500 13px "Archivo",sans-serif;height:28px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 12px;border-radius:5px;border:1px solid #7f848a;background:linear-gradient(180deg,#e8eaec,#c6c9cc);color:#161616;font:600 12px "Archivo",sans-serif;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;text-decoration:none}
+.btn.primary{border-color:#9e4a22;background:linear-gradient(180deg,#e0784a,#c85e30);color:#151210;font-weight:700}
+.btn.dark{border-color:#000;background:linear-gradient(180deg,#2a2622,#151210);color:#f4f2ee}
+.k{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:22px;padding:0 6px;border-radius:5px;font:700 12px "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.k.blk{background:linear-gradient(180deg,#2c2723,#151210);color:#f4f2ee;border:1px solid #000}
+.k.gry{background:linear-gradient(180deg,#a7a9ac,#94969a);color:#101010;border:1px solid #686a6d}
+.k.org{background:linear-gradient(180deg,#e0784a,#d4683a);color:#151210;border:1px solid #8a3e18}
+.lcd{background:#a6b19e;color:#202818;border:4px solid #80858a;border-radius:6px;font-family:"IBM Plex Mono",Menlo,monospace}
+.hdr{display:grid;gap:8px;padding:4px 8px;background:#443a31;color:#ecebe7;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.tb a,.tb button{display:flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:5px;border:0;background:none;color:#ecebe7;font:600 12px "Archivo",sans-serif;letter-spacing:.08em;text-transform:uppercase;text-decoration:none;cursor:pointer}
+.tb .on{background:rgba(212,104,58,.22);border-bottom:2px solid #d4683a;border-radius:5px 5px 0 0}
+.dot{width:8px;height:8px;border-radius:99px;display:inline-block}
+</style>
+</helmet>
+<div class="c16" style="min-height: 870px; background: #7d8288; padding: 22px 24px 28px; display: flex; flex-direction: column; gap: 16px">
+<header style="display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap; color: #161616">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font: 700 12px 'Barlow Condensed', sans-serif; letter-spacing: .16em; text-transform: uppercase; color: #2b2f33">Put · Get</span>
+<h1 style="margin: 0; font-size: 22px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase">The Transfer box in each state</h1>
+</div>
+<p style="margin: 0; flex: 1 1 520px; font-size: 13px; line-height: 1.5; color: #161616">The rest of the window stays as drawn. While a transfer runs, the File, Channel and Pocket computer boxes and the mode toolbar are disabled, and closing the window asks first. Each card ends with what the window’s status bar says.</p>
+</header>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 16px; align-items: stretch">
+<sc-for list="{{states}}" as="s" hint-placeholder-count="6">
+<article aria-label="{{s.title}}" style="display: flex; flex-direction: column; border: 1px solid #5c6168; border-radius: 8px; overflow: hidden; background: #bcc1c6">
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #443a31; color: #ecebe7">
+<span class="dot" style="background: {{s.tagColor}}"></span>
+<strong style="font: 700 14px 'Barlow Condensed', sans-serif; letter-spacing: .1em; text-transform: uppercase">{{s.title}}</strong>
+<span style="margin-left: auto; font-size: 11px; color: #c9c2b8">{{s.when}}</span>
+</div>
+<section class="gb" aria-label="Transfer" style="margin: 16px 12px 10px; flex-grow: 1; display: flex; flex-direction: column; gap: 10px">
+<span class="gbt">Transfer</span>
+<div class="lcd" role="log" style="padding: 8px 12px; font-size: 12px; line-height: 1.6; white-space: pre-line; min-height: 58px">{{s.log}}</div>
+<sc-if value="{{s.hasPhases}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; gap: 4px">
+<sc-for list="{{s.phases}}" as="p" hint-placeholder-count="3">
+<li style="flex: 1 1 0; display: flex; flex-direction: column; gap: 3px; padding: 5px 8px; border-radius: 4px; border: 1px solid {{p.border}}; background: {{p.bg}}">
+<span style="font: 700 11px 'Barlow Condensed', sans-serif; letter-spacing: .08em; text-transform: uppercase; color: {{p.fg}}">{{p.mark}} {{p.name}}</span>
+<span style="font-size: 11px; color: #2b2f33">{{p.detail}}</span>
+</li>
+</sc-for>
+</ol>
+<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #2b2f33">Input level
+<span style="flex-grow: 1; height: 10px; border: 1px solid #7f848a; border-radius: 2px; background: linear-gradient(90deg, #3d6b2f 0 62%, #c9a227 62% 80%, #a23a2a 80% 100%); position: relative; overflow: hidden"><span style="position: absolute; top: 0; bottom: 0; left: 58%; right: 0; background: #eef0f2"></span></span>
+<span class="mono">−14 dBFS</span>
+</div>
+</div>
+</sc-if>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; font-size: 12px; color: #2b2f33"><span>{{s.progressLabel}}</span><span class="mono">{{s.progressNum}}</span></div>
+<div role="progressbar" aria-label="Progress" style="height: 18px; border: 1px solid #7f848a; border-radius: 4px; background: #eef0f2; overflow: hidden"><div style="height: 100%; width: {{s.progressW}}; background: {{s.barColor}}"></div></div>
+</div>
+<sc-if value="{{s.hasBanner}}" hint-placeholder-val="{{true}}">
+<div role="status" style="display: flex; gap: 10px; padding: 8px 10px; border-radius: 4px; border: 1px solid {{s.bannerBorder}}; background: {{s.bannerBg}}">
+<span aria-hidden="true" style="flex: 0 0 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: {{s.bannerBorder}}; color: #ffffff; font: 700 12px Archivo, sans-serif">{{s.bannerIcon}}</span>
+<span style="display: flex; flex-direction: column; gap: 3px; min-width: 0">
+<strong style="font-weight: 700; font-size: 13px">{{s.bannerTitle}}</strong>
+<span style="font-size: 12px; line-height: 1.45; color: #2b2f33">{{s.bannerText}}</span>
+<sc-if value="{{s.hasCmd}}" hint-placeholder-val="{{false}}"><span style="display: flex; gap: 6px; align-items: center; margin-top: 2px"><span class="lcd mono" style="padding: 2px 8px; font-size: 13px">{{s.cmd}}</span><button class="btn" style="height: 22px; font-size: 11px">Copy</button></span></sc-if>
+</span>
+</div>
+</sc-if>
+<div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto">
+<sc-for list="{{s.buttons}}" as="b" hint-placeholder-count="3">
+<button class="{{b.cls}}" disabled="{{b.off}}" style="flex: {{b.flex}}; height: 34px; font-size: 13px; opacity: {{b.opacity}}">{{b.label}}</button>
+</sc-for>
+</div>
+</section>
+<div style="display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 12px; background: #d3d6d9; border-top: 1px solid #9a9ea3; font-size: 12px; color: #2b2f33">
+<span style="font-size: 10px; font-weight: 700; letter-spacing: .08em; color: #3a3e43">STATUS BAR</span><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{s.statusMsg}}</span>
+</div>
+</article>
+</sc-for>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":920}}'>
+class Component extends DCLogic {
+renderVals() {
+const ORANGE = '#d4683a', GREEN = '#3d6b2f', RED = '#a23a2a', AMBER = '#c9a227', GREY = '#9a9ea3';
+const btn = (label, kind, off) => ({ label, cls: kind === 'primary' ? 'btn primary' : 'btn', off: !!off, opacity: off ? '.45' : '1', flex: kind === 'primary' ? '1 1 180px' : '0 0 auto' });
+const banner = (kind, title, text, cmd) => {
+const c = { ok: [GREEN, '#dfe8d9', '✓'], warn: [AMBER, '#f2ead0', '!'], error: [RED, '#f1dcd7', '×'] }[kind];
+return { hasBanner: true, bannerBorder: c[0], bannerBg: c[1], bannerIcon: c[2], bannerTitle: title, bannerText: text, hasCmd: !!cmd, cmd: cmd || '' };
+};
+const none = { hasBanner: false, bannerBorder: '', bannerBg: '', bannerIcon: '', bannerTitle: '', bannerText: '', hasCmd: false, cmd: '' };
+const phase = (name, detail, st) => ({ name, detail, mark: st === 'done' ? '✓' : st === 'now' ? '▸' : '·',
+border: st === 'now' ? ORANGE : '#9a9ea3', bg: st === 'done' ? '#dfe8d9' : st === 'now' ? '#f3d9c9' : '#cfd3d7', fg: st === 'todo' ? '#3a3e43' : '#161616' });
+const S = [
+{ title: 'Running', when: 'Put · serial · PC-1600', tagColor: ORANGE,
+log: 'globe.bas → PC-1600 over cu.usbserial-FTD4RJIR, 9600 baud\nCTS raised: sending', progressLabel: 'Sending', progressNum: '512 / 1,104 bytes', progressW: '46%', barColor: ORANGE,
+...none, buttons: [btn('Cancel', 'primary'), btn('Show command', '', 1)], statusMsg: 'Sending globe.bas to the PC-1600… 46%' },
+{ title: 'Receiving a tape', when: 'Get · cassette (audio) · PC-1500', tagColor: ORANGE, hasPhases: true,
+phases: [phase('Lead-in', 'Tone found', 'done'), phase('Header', 'BASIC “ORBIT”', 'done'), phase('Data', 'Block 5 of 16', 'now')],
+log: 'Listening on CalDigit Thunderbolt 3 Audio\nHeader: BASIC program “ORBIT”, 2,048 bytes, PC-1500', progressLabel: 'Decoding', progressNum: '640 / 2,048 bytes', progressW: '31%', barColor: ORANGE,
+...none, buttons: [btn('Stop listening', 'primary')], statusMsg: 'Receiving “ORBIT” from tape… block 5 of 16' },
+{ title: 'Finished', when: 'Put · SharpManager tape · PC-1403', tagColor: GREEN,
+log: 'mon.asm assembled: 412 bytes, loads at &8030\nmon.tap sent through SharpManager (CE-126P cassette)', progressLabel: 'Done in 9 s', progressNum: '412 / 412 bytes', progressW: '100%', barColor: GREEN,
+...banner('ok', 'Loaded on the PC-1403', 'It is machine code. To start it, type:', 'CALL &8030'), buttons: [btn('Send again', 'primary'), btn('Show command')], statusMsg: 'mon.tap sent to the PC-1403' },
+{ title: 'Send cancelled', when: 'Put · serial · PC-1600', tagColor: AMBER,
+log: 'globe.bas → PC-1600 over cu.usbserial-FTD4RJIR\nCancelled after 640 of 1,104 bytes', progressLabel: 'Cancelled', progressNum: '640 / 1,104 bytes', progressW: '58%', barColor: GREY,
+...banner('warn', 'The PC-1600 may still be waiting', 'It got part of the file. Press BREAK on it before sending again; what it loaded so far is incomplete.'), buttons: [btn('Send again', 'primary'), btn('Show command')], statusMsg: 'Cancelled: the PC-1600 may still be waiting' },
+{ title: 'Failed · no CTS', when: 'Put · serial · PC-1600', tagColor: RED,
+log: 'Waiting for CTS on cu.usbserial-FTD4RJIR…\nNo CTS within the time-out: nothing was sent', progressLabel: 'Not started', progressNum: '0 / 1,104 bytes', progressW: '0%', barColor: ORANGE,
+...banner('error', 'The PC-1600 never raised CTS', 'Check that the cable is in the 15-pin serial port, that SETCOM ran after the last power-on, and that LOAD "COM1:" was typed before pressing Send.'), buttons: [btn('Try again', 'primary'), btn('Show steps')], statusMsg: 'Failed: no CTS from the PC-1600' },
+{ title: 'Failed · checksum', when: 'Get · cassette (audio) · PC-1500', tagColor: RED,
+log: 'Header: BASIC program “ORBIT”, 2,048 bytes, PC-1500\nChecksum error in block 9 of 16, at 0:41 of the recording', progressLabel: 'Stopped at block 9', progressNum: '1,024 / 2,048 bytes', progressW: '50%', barColor: RED,
+...banner('error', 'The tape could not be read', 'Nothing was saved. Play it again with the input volume higher, or the tape slightly louder; the level is shown while listening.'), buttons: [btn('Listen again', 'primary'), btn('Save recording…')], statusMsg: 'Failed: checksum error in block 9 of “ORBIT”' }
+];
+return { states: S.map((s) => ({ hasPhases: false, phases: [], ...s })) };
+}
+}
+</script>
+</body>
+</html>

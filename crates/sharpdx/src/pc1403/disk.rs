@@ -17,7 +17,8 @@
 //! `SAVE …,A` writes a listing with CR LF and a final `1A`; `PRINT#` writes text. Neither
 //! has a header.
 
-use anyhow::{bail, Result};
+use crate::bail;
+use crate::message::{msg, Result};
 
 use super::basic::END_MARKER;
 use super::tape::{self, Series, TapeType};
@@ -74,7 +75,7 @@ pub fn is_disk_file(data: &[u8]) -> bool {
 /// Parse a PC-1403 binary disk file.
 pub fn parse(data: &[u8]) -> Result<DiskFile> {
     if !is_disk_file(data) {
-        bail!("not a PC-1403 or PC-1360 disk file (no FF 20 or FF 30 header)");
+        bail!(msg::diskfile_no_header());
     }
     let body = &data[HEADER_LEN..];
     match data[4] {
@@ -86,10 +87,7 @@ pub fn parse(data: &[u8]) -> Result<DiskFile> {
         _ => {
             let len = u32::from_le_bytes([data[5], data[6], data[7], 0]) as usize;
             if body.len() < len {
-                bail!(
-                    "disk file: the header says {len} bytes of code, the file holds {}",
-                    body.len()
-                );
+                bail!(msg::diskfile_length(len, body.len()));
             }
             let start = u16::from_le_bytes([data[8], data[9]]);
             let entry = u16::from_le_bytes([data[11], data[12]]);
@@ -120,13 +118,10 @@ pub fn build_machine_for(
     entry: Option<u16>,
 ) -> Result<Vec<u8>> {
     if code.is_empty() {
-        bail!("no machine code to store");
+        bail!(msg::machine_empty());
     }
     if code.len() > 0x1_0000 || start as usize + code.len() > 0x1_0000 {
-        bail!(
-            "{} bytes from {start:#06X} run past the end of the 16-bit address space",
-            code.len()
-        );
+        bail!(msg::machine_past_end(code.len(), start));
     }
     let mut out = header(
         series,
@@ -187,7 +182,7 @@ pub fn from_tap(tap: &[u8], series: Series) -> Result<Vec<u8>> {
             build_machine_for(series, &f.payload, f.machine.map_or(0, |h| h.start), None)
         }
         TapeType::Data => {
-            bail!("PRINT# data on a tape has no disk form (a disk data file is text: PRINT# #n)")
+            bail!(msg::diskfile_tape_data())
         }
     }
 }
@@ -220,7 +215,7 @@ pub fn text_to_host(data: &[u8], eol: &str) -> Result<String> {
             b'\r' | b'\n' => out.push_str(eol),
             b => match super::basic::byte_to_char(b) {
                 Some(c) => out.push(c),
-                None => bail!("byte {b:#04X} at offset {i} is not a PC-1403 character"),
+                None => bail!(msg::basic_byte(b, i)),
             },
         }
         i += 1;
@@ -250,7 +245,7 @@ pub fn ascii_listing_for(series: Series, listing: &str) -> Result<Vec<u8>> {
             match to_byte(c) {
                 Some(b) => out.push(b),
                 None if c == '\t' => out.push(b' '),
-                None => bail!("line {}: the {computer} has no character {c:?}", i + 1),
+                None => bail!(msg::basic_no_character(i + 1, computer, c.escape_debug())),
             }
         }
         out.extend_from_slice(b"\r\n");

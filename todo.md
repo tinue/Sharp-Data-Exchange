@@ -294,3 +294,59 @@ alone, for the same reasons as §7.
 - [ ] Shared helpers for the ROM tests (`tests/pc1401.rs`, `pc1403.rs`, `pc1421.rs`) and for running `sde` in
       `crates/sde/tests`; one `make_fixtures.py` for the PC-1401 and PC-1421 (needs the Calc-U harness to check).
 - [ ] `release.yml` runs `cargo test --release` without `--target`, so every job compiles the dependencies twice.
+
+## 11. Found with the GUI (2026-12-19): recorded, not fixed yet
+
+The first two are in `sde` 1.2.0 as of commit 170f2db. The files are in `~/Downloads`; keep copies as fixtures
+before that folder is cleaned up.
+
+- [ ] **A PC-1360 cassette WAV is not recognized.** `CHANGER1360-play.wav` (48 kHz, 16-bit, mono, 39.6 s, -16.3 dBFS)
+      should be seen as a PC-1360 file; `convert` and `info` both decode 0 files. Cause not looked into.
+      `CHANGER1360.tap` beside it, `CSAVE M` of `CHANGER` (ID 76, load 8030, 2957 bytes), is read correctly.
+- [ ] **`info` and `convert` word the same failure differently,** in the current build too. `info`: "no PC-1500 / PC-1600
+      tape signal found", which leaves out the SC61860 computers. `convert` and the GUI: "no PC-1500 (CE-150),
+      PC-1600 (CE-1600P) or PC-1403 tape signal found in the WAV file", which leaves out the PC-1360. One message for
+      both, naming every computer whose tapes are read.
+- [ ] **A `.ce140f.bin` is refused on a drive.** `sde convert prog.ce140f.bin host:~/s3:` fails: "name longer than 8
+      characters", because the tag counts as part of the name. The manual (21.3) says such a file is stored unchanged, and
+      `sde` writes these names itself. Likely fix: drop the tags `.pure`, `.ce158`, `.pc1600` and `.ce140f` for the name
+      on the disk, as `convert` does for its other outputs.
+- [ ] **A listing off a drive is reported as tokenized.** `sde convert P.floppy.yaml:0:A.BAS dir/` writes the listing
+      `A.bas`, and says "tokenized BASIC (PC-1403), 11 bytes"; the GUI's preview says the same. Cause: `plan_off`
+      (`disk_cmd.rs`) names the content it read (`x.content.term()`), not the form it wrote.
+- [ ] **A dry run of `put` names the file as the target:** "would send 31 bytes to globe.bas" (`put.would-send` in
+      `messages.txt` gets the input file). The GUI shows it under "Dry run" too.
+- [ ] **A text file picks the wrong computer:** `sde put t.txt` with the setting `device = pc1403` goes for the PC-1403 and
+      then fails, although only the PC-1600 takes text.
+- [ ] **A listing with `99999` lines sent as text loads only its first program:** the PC-1600 ends the load at `99999`.
+      Tokenized, all programs arrive. `put -f ascii` should say so. Seen with `39-ZEICH.BAS` (three programs).
+- [x] **ERROR 112 on a real PC-1600** with `39-ZEICH.BAS` from the GUI, over RTS/CTS. Solved on 2026-12-19 by unplugging
+      the USB/UART adapter and plugging it in again; neither the program nor the GUI was at fault. Why the adapter lost
+      bytes is unknown. In the manual's troubleshooting table.
+- [ ] **Wish, not specified:** the GUI's source list grays out files that are no Sharp files at all. Today a PDF is
+      "Binary data, no header" that "needs address", like machine code without a header.
+- [ ] **Messages name a computer as the code does:** "Converted hello.bas -> hello.bbas (tokenized, Pc1500)", which should
+      be PC-1500. `paths.rs`, `get_cmd.rs` and `convert.rs` pass `format!("{:?}", device)` instead of `computer_name`. The
+      manual (four examples) and `docs/formats.md` show the old form. The GUI shows it too.
+- [ ] **`sde config set` can empty `~/.sderc`:** `Config::set` and `Config::unset` (`config.rs`) take a file they cannot
+      read for an empty one (`read_to_string(…).unwrap_or_default()`) and then write it with the one key. One byte that is
+      not UTF-8 is enough. Found by reading the code. The GUI's `Config::change_file` reports the error instead.
+
+## 12. Ideas for further work (2026-12-21): recorded, not designed
+
+- [ ] **PC-1261 support.** Needs work on its ROM first, and a keyword table in Sharp-BASIC-Ref (`Keyword-Tokens.md` has none
+      for it). The WAV side as such works.
+- [ ] **Use the `CASSETTE` signal of Calc-U-Audio** (the Sharp Pocket Interface's USB sound card) to write perfect WAV files:
+      the event says when the Sharp switches the cassette on and off, so a recording can start and end exactly there. See
+      `Specification.md` §6.5 (event 41) and §7.4 in Sharp-Data-Exchange-Hardware. The event doesn't say whether the Sharp
+      reads or writes.
+- [ ] **A program catalog as another source for Put and Convert** (GUI). If the source folder has a top-level catalog file,
+      the source side switches from the files view to a catalog view: browse the programs, select one, put it to the
+      device, then read its full instructions there.
+      - The catalog lists every program: its purpose, its usage, possibly a screenshot, and the path to its `.bas`, `.bin` or
+        `.asm` file. The instructions may be a Markdown file of their own that the catalog points to and `sde` renders.
+      - First collection to serve: `~/Development/sharp/PC-1600/PC-1600-Material/Basic` (about 250 programs). It has
+        `programs.md` (the packages), one `.md` with a table of programs per package, and full instructions for a few
+        programs (e.g. `atlantis/atlantis.md`). A first catalog could be generated from these.
+      - To decide: the format (YAML, XML or Markdown) and the file's name; how a `.asm` gets assembled (`cuasm`), or whether
+        its `.bin` is listed; whether the CLI gets the catalog too.

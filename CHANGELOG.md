@@ -6,6 +6,25 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-21
+- **`sde printer`** shows what a PC-1403, PC-1401, PC-1402 or PC-1245 to PC-1262 prints, through the Sharp Pocket Interface
+  (a prototype).
+- **Disk drive of the Sharp Pocket Interface:** `put` and `get` use it for a PC-1403 or PC-1360 while it is plugged in
+  (`LOAD "X:SUM"`, `SAVE "X:FILE"`), and **`sde drive`** serves a host drive or a floppy image as `X:`, as does Convert in
+  the desktop application (`sde_io_serve` in the C library).
+- **Tape hints** ask for the audio cable only with a Sharp cassette interface: the Sharp Pocket Interface is a sound card.
+- **Desktop application** for macOS, Windows and Linux: Convert, Put and Get in a window, with the settings of `sde`.
+- **`convert --dry-run`** names every file it would write and which it would replace.
+- **`.asm` sources:** `--start-address` and `--run-address` change the header, `convert -f wav` and `-f tap` write a tape,
+  and `-f binary` assembles onto a floppy side or a host drive.
+- **`put --start-address`** with a file that has a header sends it with the new addresses; it was ignored.
+- **PC-1401, PC-1402 and PC-1421:** `convert` writes their machine code as a `.tap`; `-f binary` or the setting `machine-file`
+  (`pc1401.machine-file = ce140f`) writes a `.ce140f.bin`, which keeps the run address.
+- **Run address of a `.ce140f.bin`:** `sde_file_info` reports it, and `cuasm_assemble` returns this file, no longer a
+  `.tap`, for a PC-1403, PC-1401, PC-1421 or PC-1360 source, with `.entry` in it.
+- **Errors have codes:** `sde_last_error_code()` names the error (`disk.not-found`); the library's texts no longer name
+  `sde`'s options. **Breaking for Rust callers:** errors and notes are `sharpdx::Error` and `Message`, not text.
+
 ## [1.1.0] - 2026-12-18
 - **Formats Manual** (`docs/formats.md`): how the PC-1500, PC-1600 and PC-1403 write a program to tape, serial and
   floppy (headers, checksums, the ROMs' own bytes), and how Sharp-Data-Exchange converts between its files.
@@ -134,7 +153,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [0.1.0] - 2026-09-08
 - First version: `sde convert` tokenizes and de-tokenizes PC-1500 / PC-1600 BASIC; the C library `libsharpdx`.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.5...v1.0.0
 [0.9.5]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.4...v0.9.5

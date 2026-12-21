@@ -65,6 +65,11 @@ Every entry point:
 * on failure, leaves a human-readable message retrievable with `sde_last_error()`
   — a thread-local, NUL-terminated string valid until the next `sde_*` call **on
   the same thread**. It is never `NULL` (empty string when there is no error).
+  `sde_last_error_code()` gives the name of its code, such as `disk.not-found`.
+
+React to the number or to the code, and show the message: its wording may change, a code
+stays the same. The codes are finer than the numbers; all of them, with their texts, are in
+[`messages/messages.txt`](messages/messages.txt). New ones may come with any version.
 
 Functions that produce data write a **Rust-allocated** buffer through an
 `(uint8_t **out, size_t *out_len)` pair. The caller owns it and must release it
@@ -104,6 +109,7 @@ de-tokenizing.
 ```c
 const char *sde_version(void);          /* static, NUL-terminated "x.y.z" */
 const char *sde_last_error(void);       /* thread-local; never NULL       */
+const char *sde_last_error_code(void);  /* "disk.not-found"; the same     */
 void        sde_buf_free(uint8_t *ptr, size_t len);
 
 int32_t sde_detect(const uint8_t *in, size_t in_len, SdeContent *out_kind);
@@ -180,7 +186,7 @@ be added:
 | `basic-pc1360` | tokenized PC-1360 BASIC in a tape image (`.tap`, `CSAVE`, ID 72 or 73) |
 | `ml-lh5801` | machine code behind a CE-158 header |
 | `ml-z80` | machine code behind a PC-1600 header |
-| `ml-sc61860` | SC61860 machine code in a PC-1403 tape image (`.tap`, `CSAVE M`; the PC-1360 writes the same) |
+| `ml-sc61860` | SC61860 machine code in a PC-1403 tape image (`.tap`, `CSAVE M`; the PC-1360 writes the same) or behind a CE-140F header (`.ce140f.bin`, `SAVE M`) |
 | `data-pc1403` | variables saved by `PRINT#` in a PC-1403 tape image (`.tap`) |
 | `raw-lh5801` / `raw-z80` | headerless binary whose code looks like that CPU's (a **heuristic guess**) |
 | `raw` | headerless binary, CPU not recognized |
@@ -205,8 +211,8 @@ headerless binary the CPU is guessed from the code (see [`sde info`](docs/manual
 | `problems` | `SDE_PROBLEM_*` bits |
 | `payload_offset` | first payload byte in `in`: after the header, `0` if headerless; `0` for a WAV or a PC-1403 tape image (below) |
 | `payload_len` | payload bytes present in `in` (never past its end, even when truncated); for a WAV or a PC-1403 tape image the decoded payload's length (`data-pc1403`: `0`) |
-| `load_addr`, `run_addr` | `ml-*` only: load and run address (PC-1600: bank in bits 16–23); else `0`. `ml-sc61860` has a load address only (`run_addr` `0`, `autorun` `0`) |
-| `autorun` | `ml-*` only: `1` if `run_addr` really starts the program (its low 16 bits are not `FFFF`) |
+| `load_addr`, `run_addr` | `ml-*` only: load and run address (PC-1600: bank in bits 16–23); else `0`. A tape image of `ml-sc61860` has a load address only (`run_addr` `0`, `autorun` `0`); a file with a CE-140F header has both |
+| `autorun` | `ml-*` only: `1` if `run_addr` really starts the program (its low 16 bits are not `FFFF`; with a CE-140F header, not `0000`) |
 | `name` | CE-158 header filename, PC-1403 tape name or the SDAR/SDAV name; UTF-8, NUL-terminated, `""` if none |
 
 | `SDE_PROBLEM_*` | value | meaning |
@@ -315,9 +321,9 @@ module target. See [`examples/embed_swift.swift`](examples/embed_swift.swift).
 sharpdx = { git = "https://github.com/tinue/Sharp-Data-Exchange" }
 ```
 
-The library has no features and depends only on `anyhow`. The `get`/`put` transports
-(serial, audio) and the other program-only modules live in the `sde` crate
-(`crates/sde`), with its features `cli`, `serial` and `audio`.
+The library has no features and no dependencies. The `get`/`put` transports
+(serial, audio), files, floppy images and host drives live in the crate `sharpdx-io`
+(`crates/sharpdx-io`, features `serial` and `audio`), which `sde` is built on.
 
 The pure core is safe Rust — no need to go through the C ABI:
 
@@ -338,14 +344,26 @@ Use `convert_with(&input, device, name, with_header, LineEnding::CrLf,
 SegmentMarker::Wire)` (or `::Lf` / `::Cr` / `::Platform`) to force a specific
 terminator; the last argument is the `#SEGMENT` form, as for `sde_tokenize`.
 
+An error (`sharpdx::Error`) is a code with its values, and possibly a cause: no text. The same
+goes for the notes and warnings in results (`sharpdx::Message`). React to `e.code()`, for
+example `Code::DiskNotFound`. The crate `sharpdx-messages` has the text:
+
+```rust
+use sharpdx_messages::{text, Reader};
+
+if let Err(e) = convert(&input, device, None, true) {
+    eprintln!("{}", text(e.message(), Reader::Gui)); // Reader::Sde names sde's options
+}
+```
+
 The disk modules are plain Rust too: `sharpdx::floppy_image` reads and writes
 `.floppy.yaml` files, `sharpdx::diskfs::Volume` works on one side, and
 `sharpdx::transfer` holds the conversions (`build_put` with `Endpoint::Disk`,
 `extract`, `classify_disk_file`).
 
 `sharpdx::loadable` makes the file a machine loads from an assembled program's plain
-bytes (cuasm's outputs, `.machine`, `.cpu`, `.entry`): the PC-1403 `.tap`, the CE-158
-file, the PC-1600 file.
+bytes (cuasm's outputs, `.machine`, `.cpu`, `.entry`): the CE-140F file of the PC-1403 family,
+the CE-158 file, the PC-1600 file.
 
 `sharpdx::VERSION` is the crate version string. The C ABI is the crate `sharpdx-ffi`
 (`crates/sharpdx-ffi`), which is built on `sharpdx`.
@@ -631,9 +649,10 @@ void  cuasm_free(char *answer);
   "references", "includes"}`.
   A `NULL` request, one that is not UTF-8, or a panic caught at the boundary answer
   `"exit": 2` with `"error"` set (`request: NULL`, `request: not UTF-8`).
-- With `.machine pc1401` … `pc1421` the loadable file is the `CSAVE M` tape image (`.tap`), with
+- With `.machine pc1401` … `pc1421` the loadable file is the CE-140F file (`.ce140f.bin`), with
   `pc1500`, `pc1500a` (and `pc1600` with `.cpu lh5801` or `lh5803`) the CE-158 file (`.ce158.bin`), with `pc1600`
-  and the Z80 the PC-1600 file (`.pc1600.bin`): the same bytes as `sde convert X.asm`. It comes first among an
+  and the Z80 the PC-1600 file (`.pc1600.bin`): the same bytes as `sde convert X.asm -f binary`,
+  `.entry` in the header as the run address. It comes first among an
   output's files, and the debug info's `outputs[]` name it (`"loadable": {"file",
   "format", "header_len"}`). Several `.machine` names must all load the same file. The answer's `program` keeps
   cuasm's `machines` and `mem` (the `.mem`, `.mem1`, `.mem2` modules) for the caller.
@@ -641,11 +660,182 @@ void  cuasm_free(char *answer);
 cuasm's `crates/cuasm/src/request.rs` documents cuasm's fields;
 `crates/sharpdx-ffi/src/asm/loadable.rs` the library's.
 
+## Converting files (feature `io`)
+
+Everything above works on bytes in memory. A library built with `--features io` also converts files as `sde convert`
+does, in two steps: the plan says what would be written, running it writes. It is off by default and not in the release
+archives; the header always declares the functions. It also covers floppy images, host drives, and Put and Get (below).
+On Linux the build then needs the ALSA development package.
+
+```c
+typedef void (*sde_io_event_fn)(void *ctx, const char *event_json);
+
+char *sde_io_examine(const char *request_json, sde_io_event_fn event, void *ctx,
+                     const sde_io_canceller *cancel);
+char *sde_io_plan(const char *request_json, sde_io_event_fn event, void *ctx,
+                  const sde_io_canceller *cancel, sde_io_conversion **out);
+char *sde_io_run(sde_io_conversion *plan, bool replace, sde_io_event_fn event, void *ctx,
+                 const sde_io_canceller *cancel);
+void  sde_io_plan_free(sde_io_conversion *plan);   /* a plan that was not run */
+char *sde_message_text(const char *message_json);
+void  sde_io_free(char *answer);                   /* an answer, or such a text */
+
+sde_io_canceller *sde_io_canceller_new(void);
+void sde_io_cancel(const sde_io_canceller *cancel);
+void sde_io_canceller_free(sde_io_canceller *cancel);
+```
+
+- **The request:** `{"input": "/abs/prog.bas", "dir": "/abs/out"}` is enough; `file` instead of `dir` names the
+  file to write, and `drive` is a floppy side or a host drive to store it on, by the address `sde` uses
+  (`"/abs/Progs.floppy.yaml:0:"`, `"host:/abs/s3:"`). `input` may name a file on a drive the same way
+  (`"/abs/Progs.floppy.yaml:0:HELLO.BAS"`). Further keys, as the options of `sde convert`: `device` (`"pc1600"`), `format` (`"ascii"`,
+  `"binary"`, `"wav"`, `"img"`, `"tap"`), `eol` (`"lf"`, `"crlf"`, `"cr"`), `start_address` and `run_address`
+  (numbers), `name`, `sample_rate`, `leader` (`"5"`, `"default"`, `"rom"`), `include_dirs`. For an assembly source the
+  addresses replace `.org` and `.entry` in the header, each on its own. `settings` is the text of
+  a settings file; without it `~/.sderc` is read. An unknown key is an error.
+- **A message** is `{"code": "file.read", "values": {"path": "…", "reason": "…"}, "cause": {…}}`: what the library
+  reports, without words. `values` and `cause` (another message) are left out when there are none; a value may be a
+  message itself. React to `code`; `sde_message_text` gives the sentence to show. The codes and their values are in
+  [`messages/messages.txt`](messages/messages.txt).
+  `"copy": true` plans the same bytes under the same name; the other options then don't count.
+- **Examining** (`sde_io_examine`) says what can be done with a file. The request is the same without `dir` and `file`;
+  with `drive` the offers are those onto that drive, and `device` is a computer that has one;
+  `"brief": true` leaves out `offers`, which are planned one by one and take longer. The answer is `{"ok": true, "kind",
+  "devices", "device", "device_why", "load", "run", "bare_bytes", "offers", "problem"}`. `devices` are all the
+  computers the file fits (`{"key": "pc1600", "name": "PC-1600", "drive": true}`, `drive`: it has a disk drive), `device` the one it is converted for (`device` in the request chooses among them). `load` and
+  `run` are the addresses of an assembly source with one output, of machine code with a header or of a tape with one
+  file, else `null`; `run` is also `null` without an auto-start. `bare_bytes` are bytes without a header. `kind` is `null` for a file that
+  is too large for a pocket computer. `problem` is `null`, or the message why the default conversion doesn't work.
+- **An offer** is a conversion that works on the file, the default one first, `copy` last: `{"conversion", "title",
+  "about", "format", "device", "addresses", "keeps", "needs_load", "proposed", "writes": [{"name", "what", "device", "size"}]}`. `format`, and `device` unless it is `null`, go into the
+  request of `sde_io_plan` as they are (for `copy`: `"copy": true`). `addresses` says which addresses can be given:
+  `"none"`, `"load"` or `"load-run"`. `keeps` says the same way which addresses in the file's own header the target
+  still has. With `proposed` the file's own name is none for the drive (not 8.3), and the write's `name` is a proposal:
+  the plan is an error unless `drive` ends with a name, `"<image>:0:NAME.EXT"`. `writes` is empty for a copy into a folder. With `needs_load` the request must have `start_address`.
+- **The plan's answer:** `{"ok": true, "kind", "device", "device_why", "writes": [{"path", "name", "what", "device",
+  "size", "replaces"}], "rename", "incomplete", "free", "takes"}`. `kind`, `device` and `device_why` say what the input is and how its computer
+  was recognized (`kind`, `device_why` and `what` are messages); they are `null` for a recording and an assembly source, whose `writes` name the computer. `rename`
+  (`{"from", "to"}` or `null`) is a tokenized input that gives its name to its listing. `incomplete` is `null`, or the message why
+  a later file of a tape can't be converted: running the plan writes the files before it, then fails.
+  `free` and `takes` are `null` but for a floppy side: its free bytes, and how many fewer will be free afterwards.
+- **Drives** (`sde_io_drive`): the request has one action. `{"list": "<image>:0:"}` answers `{"ok": true, "files":
+  [{"name", "size", "protected"}], "unreadable", "free", "disk_name", "formatted"}`; `unreadable` (`[{"name", "to"}]`) are the files in a
+  host drive's folder that the pocket computer can't see, each with a name it could. `{"delete": "<image>:0:OLD.BAS"}` deletes without asking, also
+  a write-protected file. `{"rename": "<image>:0:OLD.BAS", "to": "NEW.BAS"}` is for a floppy side. `{"create":
+  "/abs/New.floppy.yaml"}` makes an image with both sides formatted. These three answer with a `report`.
+  `{"host-drives": true}` answers the folders of the settings `host.ce1600f` and `host.ce140f` that are set:
+  `{"ok": true, "host_drives": [{"setting", "folder"}]}`.
+- **Running** uses the plan up, whatever the answer. Without `replace`, a file that is there by then is an error and
+  nothing is written. The answer is `{"ok": true, "report"}`, `report` being a list of messages, the lines `sde` prints.
+- **An error** of either call is `{"ok": false, "error"}`, `error` being a message; the answer is never `NULL`.
+- **Events** (`event` may be `NULL`) are `{"event", "message"}` with `"note"`, `"detail"` (more about the
+  note or status before it), `"warning"`, `"status"` or `"result"`, and `{"event": "diagnostics", "text"}`, the
+  assembler's own text. Ignore names you don't know. They come on the thread that made the call.
+- **Cancel** (`cancel` may be `NULL`) from any thread. A canceller stays set: use a new one for the next call. A
+  conversion checks it before it starts to plan and before it starts to write. The error then has the code
+  `run.cancelled`.
+
+### Put and Get
+
+```c
+char *sde_io_links(const char *request_json);
+char *sde_io_transfer_plan(const char *request_json, sde_io_event_fn event, void *ctx,
+                           const sde_io_canceller *cancel, sde_io_transfer **out);
+char *sde_io_transfer_run(sde_io_transfer *transfer, sde_io_event_fn event, void *ctx,
+                          const sde_io_canceller *cancel);
+void  sde_io_transfer_free(sde_io_transfer *transfer);   /* one that was not run */
+```
+
+Answers, messages, events and cancelling work as for conversions.
+
+- **What is connected** (`sde_io_links`, request `{}`): `{"ok": true, "computers", "ports", "outputs", "inputs", "interfaces",
+  "output", "input", "output_name", "input_name"}`. A computer is `{"key", "name", "links", "usual", "port", "port_name", "port_why", "port_problem", "baud",
+  "flow_control", "socket", "emulator", "cassette", "audio_output", "audio_input"}`: `links` are the links it has (`"serial"`, `"emulator"`, `"audio"`, `"interface"`),
+  `usual` the first one used; `port` is the serial port it would use now, `port_problem` the message why none can be
+  chosen; `flow_control` says whether the settings use RTS/CTS, `null` without such lines; `emulator` whether its `socket`
+  is there; `cassette` is its cassette interface; `audio_output` and `audio_input` are the audio devices a tape
+  would use now, `null` if the one of the settings isn't there. `ports` are the USB serial ports (`{"port", "name", "computers"}`, the
+  computers they are assigned to), `interfaces` the Sharp Pocket Interfaces (`{"port", "name"}`),
+  `outputs` and `inputs` the audio devices (`{"name", "default"}`), `output` and `input`
+  the settings that name one, or `null`, `output_name` and `input_name` the devices in use by them.
+- **The request of a transfer** has `put`, the file to send, or `get`, the file or folder to write to. Further keys:
+  `device`, `link` (without it the first link that is there), `port` (the serial port, the socket or the audio device),
+  `flow_control` (`true`, `false`), `dry_run`, `settings`, and as for a conversion `format`, `eol`, `start_address`,
+  `run_address`, `name`, `sample_rate`, `leader`, `include_dirs`, and `raw` (`true`: without a header). A dry run of a `put` sends nothing; a dry run of a `get`
+  receives and writes nothing.
+- **The plan's answer:** `{"ok": true, "device", "device_why", "link", "port", "port_name", "port_why", "steps",
+  "unreachable", "setting"}`, for a `put` also `kind`, `start`, `form`, `forms`, `load` and `run`, for a `get` also
+  `format`, what a program is written as. `steps` is what to do on the pocket computer, in order:
+  `{"action": "connect" | "set-up" | "type", "text", "typed"}`, `typed` being the lines to type, `text` what to connect or
+  a remark. `start` is what to type to start machine code afterwards. `unreachable` is the message why the computer can't
+  be reached now: for a `get`, or a `put` with `dry_run`; without `dry_run` it is the error of a `put`. `setting`
+  (`"pc1500.link=audio"` or `null`) is what `sde` needs as `--set` to take the same link.
+- **What a file can be sent as:** `forms`, the usual one first, for this computer and link; `form` names the one in use.
+  Each is `{"form", "title", "about", "format", "raw", "addresses", "needs_load", "refused"}`. `form` is `tokenized`,
+  `text`, `as-is`, `assembled`, `add-header`, `raw`, `decoded` or `sharp-text`; `format` and `raw` are what a request
+  needs for it; `addresses` says which can be given (`none`, `load`, `load-run`); `refused` is the message why this form
+  can't be chosen, or `null`. `load` and `run` are the addresses machine code is sent with, or `null`. With `dry_run`, a
+  file that can't be sent as asked still has a plan, and running it gives the error.
+- **Running** blocks until the transfer has ended. A `get` waits for the pocket computer until it is cancelled. A `put`
+  starts to send at once: the pocket computer must be waiting. A `get` that fails or is cancelled writes nothing.
+- **More events:** `{"event": "sent", "done", "total"}` and `{"event": "received", "done", "total"}` in bytes (`total` is
+  `null` until a header has named it), `{"event": "playing", "done", "seconds"}` (`done` from 0 to 1), and several times a
+  second while a tape is received `{"event": "tape", "found", "name", "kind", "done", "seconds", "level"}`: `found` once
+  the lead-in is recognized, `done` the bytes read once the header is, `level` in dBFS or `null` for silence.
+- **For tests,** `"connected": {"ports": [], "outputs": [], "inputs": [], "interfaces": []}` in either request takes the place of the devices
+  that are plugged in.
+
+### Serving a disk drive
+
+```c
+char *sde_io_serve(const char *request_json, sde_io_event_fn event, void *ctx,
+                   const sde_io_canceller *cancel);
+```
+
+Gives a PC-1403 or PC-1360 the disk drive `X:` through the Sharp Pocket Interface, as `sde drive` does, and blocks until
+`cancel` ends it. Every byte passes as it is stored.
+
+- **The request** has `x`, a host drive (`"host:<folder>:"`) or a floppy side (`"<image>.floppy.yaml:<side>:"`), and can have
+  `y`, the disk in a second drive, `port`, needed only with several interfaces plugged in, and `settings`.
+- **Events:** `status`, `note` and `warning` say what is served, read, written, deleted and not found.
+  `{"event": "printed", "text"}` is a line the pocket computer has printed meanwhile.
+- **Its end:** after a cancel the answer is `{"ok": true}`, once the files the pocket computer has open are written. That can
+  take some seconds, so wait for it. If the interface is unplugged, the answer is an error; data files keep what was
+  written until then, and an unfinished `SAVE` is dropped.
+- **For tests,** `connected` is as for a transfer. The interface's port is then a pseudo-terminal (not on Windows).
+
+### Settings
+
+```c
+char *sde_io_settings(const char *request_json);
+char *sde_io_sound_check(const char *request_json, sde_io_event_fn event, void *ctx,
+                         const sde_io_canceller *cancel);
+```
+
+- **Reading** (`sde_io_settings`, request `{}`) answers `{"ok": true, "path", "text", "settings", "computers", "order",
+  "problems"}`. `text` is the text of the file.
+  `settings` has every setting of the manual's table but `ext.*`, and for each computer those it can have of its own
+  (`"pc1600.port"`): `{"value", "from", "default"}`. `value` is the one in effect, `from` the key in the file it comes from
+  (`"port"` or `"pc1600.port"`), `null` for the built-in default. `default` is `null` where the default is no value, as for
+  `port`. A setting for all computers also has `words`, the words it takes, or `null`. A computer is `{"key", "name",
+  "aliases", "links", "used", "flow_control", "drive"}`: the links it has, those it uses in order, whether its serial link has
+  RTS/CTS, and the setting of its host drive or `null`. `order` is the setting `device`, each computer as `{"word", "key",
+  "name"}`, `word` being the name as written, maybe an alias. `problems` are messages about lines of the file that are ignored.
+- **Changing:** `"changes": {"pc1600.port": "cu.usbserial-A", "eol": null}` sets one key and removes the other; the
+  answer is the one after the change. One mistake is an error, and then nothing is changed. A value that is the built-in one is not stored, unless the
+  key for all computers says something else. Comments and other lines of the file stay. With `"dry_run": true` the
+  answer says what the changes would do, and nothing is written.
+- **For tests,** `settings` is the text of a settings file in place of `~/.sderc`. Nothing is written then; the answer's
+  `text` is the new text, which other requests take as their `settings`.
+- **Trying an audio device** (`sde_io_sound_check`): `{"output": "Line"}` plays a short tone and returns at its end,
+  `{"input": "Line"}` listens until it is cancelled (`run.cancelled`) and reports `{"event": "level", "level"}` ten times a
+  second, in dBFS or `null` for silence. `null` as the name is the system default.
+
 ## Threading
 
 The core holds no global mutable state; independent conversions on separate
-threads do not interfere. The only per-thread state is the `sde_last_error()`
-buffer, which is thread-local by design — read it on the same thread that made
+threads do not interfere. The only per-thread state is the last error (`sde_last_error()`,
+`sde_last_error_code()`), which is thread-local by design — read it on the same thread that made
 the failing call.
 
 ## Versioning and ABI stability
@@ -655,6 +845,10 @@ set, `Sde*` enum values, struct layouts) and the Rust API stay compatible. A bre
 version. Releases before 1.0.0 gave no such promise: a program built against one of them needs a look at the
 [changelog](https://github.com/tinue/Sharp-Data-Exchange/blob/main/CHANGELOG.md), and a rebuild against the current
 header.
+
+One exception: 1.2.0 changed the Rust API without a new major version. Errors, notes and warnings are codes
+(`sharpdx::Error`, `sharpdx::Message`) instead of `anyhow::Error`, `DiskError`, `TapeError` and text. The C ABI kept
+its promise.
 
 Additions come with minor versions and keep what exists: new functions, new enum values at the end
 (`SDE_DEVICE_PC1403 = 2`, `SDE_DEVICE_PC1401 = 3`, `SDE_CONTENT_PC1403_BASIC = 5`), new `sde_file_kind` tokens (whose

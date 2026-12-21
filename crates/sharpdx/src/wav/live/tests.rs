@@ -1,6 +1,7 @@
 //! The live decoder against the batch decoder: every fixture, fed in odd chunks, at odd
 //! levels, with noise, without pre-roll; and the early end on a damaged or cut tape.
 
+use crate::Code;
 use super::*;
 use crate::wav::{decode, encode_samples, riff, EncodeOptions, Leader};
 
@@ -216,7 +217,7 @@ fn checksum_error_ends_reception_early() {
         let end = s.len() as f64 / rate as f64;
         let (o, t, _) = run(format, &s, rate, 3);
         match o {
-            Some(Outcome::Failed(m)) => assert!(m.contains("checksum"), "{format:?}: {m}"),
+            Some(Outcome::Failed(m)) => assert!(m.to_string().contains("checksum"), "{format:?}: {m}"),
             o => panic!("{format:?}: {o:?}"),
         }
         // The error is in byte 300 of 600: stop well before the end.
@@ -307,7 +308,7 @@ fn wrong_computer() {
     .unwrap();
     let (o, _, _) = run(TapeFormat::Pc1403Ce126p, &s, rate, 13);
     match o {
-        Some(Outcome::Failed(m)) => assert!(m.contains("no PC-1403"), "{m}"),
+        Some(Outcome::Failed(m)) => assert_eq!(m.code(), Code::LiveNoLock),
         o => panic!("{o:?}"),
     }
 }

@@ -1,0 +1,28 @@
+// Where files are: a folder, a folder used as a host drive, or one side of a floppy image (D26).
+#pragma once
+
+#include <QString>
+#include <QStringList>
+
+struct Place {
+    QString folder;      // of a floppy image: the folder it is in
+    QString image;       // the image file; empty for a folder
+    int side = 0;
+    bool host = false;   // the folder has the host drive rules
+
+    static Place in(const QString& folder, bool host = false) { return {folder, {}, 0, host}; }
+    static Place on(const QString& image, int side);
+
+    bool floppy() const { return !image.isEmpty(); }
+    bool drive() const { return floppy() || host; }
+    bool isNull() const { return folder.isEmpty(); }
+    QString address() const;                     // a drive as the library and sde name it: "P.floppy.yaml:0:"
+    QString path(const QString& name) const;     // a file there, for the library to read
+    QString shown() const;                       // "~/progs", "Progs, side 0"
+    bool operator==(const Place&) const = default;
+};
+
+QString shownPath(const QString& path);          // with ~ for the home folder
+// Puts a place first in a list of recent ones, which keeps `keep`.
+void remember(QStringList& recent, const QString& path, int keep);
+inline constexpr char kImageSuffix[] = ".floppy.yaml";

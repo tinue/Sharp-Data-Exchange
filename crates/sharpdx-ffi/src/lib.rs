@@ -3,7 +3,8 @@
 //! Contract:
 //! * every entry point returns `int32_t`: `0` = OK, negative = error.
 //! * on error, `sde_last_error()` returns a thread-local, NUL-terminated message,
-//!   valid until the next `sde_*` call on the same thread.
+//!   valid until the next `sde_*` call on the same thread, and `sde_last_error_code()` the
+//!   name of its code.
 //! * `*out` / `*out_len` receive a Rust-allocated buffer the caller must release with
 //!   `sde_buf_free`.
 //! * panics never cross the boundary (`catch_unwind`).
@@ -16,6 +17,7 @@ use sharpdx::detect::Content;
 use sharpdx::detokenize::LineEnding;
 use sharpdx::registry::Device;
 use sharpdx::scanner::SegmentMarker;
+use sharpdx::{msg, Message};
 
 pub const SDE_OK: i32 = 0;
 pub const SDE_ERR: i32 = -1;
@@ -32,6 +34,18 @@ pub use wav::*;
 mod asm;
 #[cfg(feature = "asm")]
 pub use asm::*;
+#[cfg(feature = "io")]
+mod io;
+#[cfg(feature = "io")]
+mod settings;
+#[cfg(feature = "io")]
+mod transfer;
+#[cfg(feature = "io")]
+mod serve;
+#[cfg(feature = "io")]
+mod message_json;
+#[cfg(feature = "io")]
+pub use io::*;
 
 #[cfg(test)]
 mod tests;
@@ -159,17 +173,30 @@ impl From<Content> for SdeContent {
     }
 }
 
-thread_local! {
-    static LAST_ERROR: RefCell<CString> = RefCell::new(CString::new("").unwrap());
+/// What the last call on this thread failed with.
+#[derive(Default)]
+struct LastError {
+    text: CString,
+    code: CString,
 }
 
-fn set_error(msg: &str) {
-    let c = CString::new(msg.replace('\0', " ")).unwrap_or_else(|_| CString::new("error").unwrap());
-    LAST_ERROR.with(|e| *e.borrow_mut() = c);
+thread_local! {
+    static LAST_ERROR: RefCell<LastError> = RefCell::default();
+}
+
+/// The text of a message for a program that is not `sde`.
+fn message_text(m: &Message) -> String {
+    sharpdx_messages::text(m, sharpdx_messages::Reader::Gui)
+}
+
+fn set_error(m: &Message) {
+    let c = |s: &str| CString::new(s.replace('\0', " ")).unwrap_or_default();
+    let error = LastError { text: c(&message_text(m)), code: c(m.code().name()) };
+    LAST_ERROR.with(|e| *e.borrow_mut() = error);
 }
 
 fn clear_error() {
-    LAST_ERROR.with(|e| *e.borrow_mut() = CString::new("").unwrap());
+    LAST_ERROR.with(|e| *e.borrow_mut() = LastError::default());
 }
 
 /// Crate version, static NUL-terminated string.
@@ -181,7 +208,15 @@ pub extern "C" fn sde_version() -> *const c_char {
 /// Last error message on this thread. Never NULL; empty string if no error.
 #[no_mangle]
 pub extern "C" fn sde_last_error() -> *const c_char {
-    LAST_ERROR.with(|e| e.borrow().as_ptr())
+    LAST_ERROR.with(|e| e.borrow().text.as_ptr())
+}
+
+/// The code of the last error on this thread, e.g. `"disk.not-found"`: what to react to,
+/// where the message is what to show. Codes stay the same between versions, and more may
+/// come. Never NULL; empty string if no error. Valid until the next call on this thread.
+#[no_mangle]
+pub extern "C" fn sde_last_error_code() -> *const c_char {
+    LAST_ERROR.with(|e| e.borrow().code.as_ptr())
 }
 
 /// Release a buffer returned via an `out` / `out_len` pair.
@@ -226,7 +261,7 @@ unsafe fn write_buf(bytes: Vec<u8>, out: *mut *mut u8, out_len: *mut usize) -> R
 }
 
 unsafe fn finish_bytes(
-    result: anyhow::Result<Vec<u8>>,
+    result: sharpdx::Result<Vec<u8>>,
     out: *mut *mut u8,
     out_len: *mut usize,
 ) -> i32 {
@@ -236,7 +271,7 @@ unsafe fn finish_bytes(
             Err(c) => c,
         },
         Err(e) => {
-            set_error(&e.to_string());
+            set_error(e.message());
             SDE_ERR
         }
     }
@@ -249,7 +284,7 @@ fn guard(f: impl FnOnce() -> i32) -> i32 {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(code) => code,
         Err(_) => {
-            set_error("panic in sharpdx");
+            set_error(&msg::library_panic());
             SDE_ERR_PANIC
         }
     }
@@ -314,7 +349,7 @@ pub unsafe extern "C" fn sde_tokenize(
                 finish_bytes(Ok(o.bytes), out, out_len)
             }
             Ok(_) => {
-                set_error("input is not ASCII BASIC");
+                set_error(&msg::basic_not_a_listing());
                 SDE_ERR
             }
             Err(e) => finish_bytes(Err(e), out, out_len),

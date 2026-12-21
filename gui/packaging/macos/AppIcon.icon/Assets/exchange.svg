@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- A pocket computer, and the two ways a file goes: Put and Get -->
+  <rect x="112" y="152" width="800" height="400" rx="40" fill="#c9ced2"/>
+  <rect x="112" y="152" width="800" height="400" rx="40" fill="none" stroke="#f2f4f5" stroke-width="10"/>
+  <rect x="156" y="196" width="712" height="150" rx="16" fill="#3b332b"/>
+  <rect x="180" y="218" width="664" height="106" rx="6" fill="#b9c4a2"/>
+  <g fill="#2c2720">
+    <rect x="208" y="244" width="18" height="54"/><rect x="244" y="244" width="62" height="18"/><rect x="244" y="280" width="62" height="18"/>
+    <rect x="324" y="244" width="18" height="54"/><rect x="360" y="280" width="62" height="18"/>
+  </g>
+  <g fill="#3b332b">
+    <rect x="156" y="378" width="64" height="48" rx="10"/><rect x="240" y="378" width="64" height="48" rx="10"/><rect x="324" y="378" width="64" height="48" rx="10"/><rect x="408" y="378" width="64" height="48" rx="10"/><rect x="492" y="378" width="64" height="48" rx="10"/>
+    <rect x="156" y="450" width="64" height="48" rx="10"/><rect x="240" y="450" width="64" height="48" rx="10"/><rect x="324" y="450" width="64" height="48" rx="10"/><rect x="408" y="450" width="64" height="48" rx="10"/><rect x="492" y="450" width="64" height="48" rx="10"/>
+    <rect x="612" y="378" width="72" height="48" rx="10"/><rect x="704" y="378" width="72" height="48" rx="10"/>
+    <rect x="612" y="450" width="72" height="48" rx="10"/><rect x="704" y="450" width="72" height="48" rx="10"/><rect x="796" y="450" width="72" height="48" rx="10"/>
+  </g>
+  <rect x="796" y="378" width="72" height="48" rx="10" fill="#d9673a"/>
+  <path d="M176 664 H700 V600 L868 704 L700 808 V744 H176 Z" fill="#d9673a" transform="translate(0 -16)"/>
+  <path d="M848 832 H324 V768 L156 872 L324 976 V912 H848 Z" fill="#e6e9eb" transform="translate(0 -46)"/>
+</svg>

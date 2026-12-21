@@ -13,7 +13,8 @@
 //! hold a big-endian signed 16-bit integer and the rest of the record is don't-care.
 //! `encode` never produces this form.
 
-use anyhow::{bail, Result};
+use crate::bail;
+use crate::message::{msg, Result};
 
 const LEN: usize = 8;
 const ALT_INT_MARKER_BYTE: usize = 4;
@@ -23,10 +24,7 @@ const ALT_INT_MARKER: u8 = 0xB2;
 /// fixed-point for a base-10 exponent in `-4..=9`, otherwise `<d>.<ddd>E<+/-><exp>`.
 pub fn decode(bytes: &[u8]) -> Result<String> {
     if bytes.len() != LEN {
-        bail!(
-            "BCD numeric value must be exactly 8 bytes, got {}",
-            bytes.len()
-        );
+        bail!(msg::number_size(bytes.len()));
     }
     if bytes[ALT_INT_MARKER_BYTE] == ALT_INT_MARKER {
         let v = i16::from_be_bytes([bytes[5], bytes[6]]);
@@ -84,7 +82,7 @@ pub fn encode(value: &str) -> Result<[u8; 8]> {
 
     let exponent = point_pos - first_nonzero as i32 - 1 + exp_adjust;
     if !(-99..=99).contains(&exponent) {
-        bail!("numeric value out of range for PC-1500 storage (exponent {exponent}, must be -99..=99)");
+        bail!(msg::number_range(exponent));
     }
 
     let mut out = [0u8; 8];
@@ -183,7 +181,7 @@ fn parse_decimal(input: &str) -> Result<(bool, Vec<u8>, i32)> {
     let sci_exp: i32 = match exp_part {
         Some(e) => e
             .parse()
-            .map_err(|_| anyhow::anyhow!("invalid decimal value: {input:?}"))?,
+            .map_err(|_| msg::number_invalid(input))?,
         None => 0,
     };
 
@@ -192,12 +190,12 @@ fn parse_decimal(input: &str) -> Result<(bool, Vec<u8>, i32)> {
         None => (mantissa_part, ""),
     };
     if int_part.is_empty() && frac_part.is_empty() {
-        bail!("invalid decimal value: {input:?}");
+        bail!(msg::number_invalid(input));
     }
     if !int_part.bytes().all(|b| b.is_ascii_digit())
         || !frac_part.bytes().all(|b| b.is_ascii_digit())
     {
-        bail!("invalid decimal value: {input:?}");
+        bail!(msg::number_invalid(input));
     }
 
     let mut digits: Vec<u8> = Vec::with_capacity(int_part.len() + frac_part.len());

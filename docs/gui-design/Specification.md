@@ -1,0 +1,252 @@
+# Sharp-Data-Exchange GUI: specification
+
+Status: 2026-12-19, one open item (O19). The one place for decisions and open items. [README.md](README.md)
+describes the screens and follows these decisions; where the two differ, this document wins.
+
+A new question goes under "Open items" and moves up to "Decisions" once it is settled. "(was O…)"
+gives the number an item had while it was open.
+
+## Decisions
+
+### D1. Shortcuts follow the platform; Norton Commander keys are an option
+
+- Default: a modern GUI adapted to the platform, with that platform's own shortcuts.
+- Optional: a setting turns on the Norton Commander style keys (F3 info, F5 convert, F6
+  rename, F8 delete, F9 settings).
+
+### D2. Qt 6, on macOS, Windows and Linux (was O1)
+
+One GUI for all three platforms, built with Qt 6. The HTML/CSS of the design is a specification, not
+code to reuse.
+
+### D3. Qt Widgets (was O1)
+
+As in the Calc-U apps; no QML. The design's own parts (conversion cards, LCD panels, chips) are styled
+or painted widgets.
+
+### D4. One shared library, reached through the existing C binding (was O2)
+
+The GUI is an alternative to the `sde` command line, on the same library. It repeats no rules.
+
+- Today serial, audio, port and link choice, put/get, reading and writing files, and the steps on the
+  pocket computer are in the `sde` crate. They move into a Rust library layer on top of `sharpdx`
+  (the transfer layer). `sde` keeps its arguments, prompts and text output.
+- The existing C binding (`sharpdx-ffi`) gets that layer as an optional feature, off by default, as
+  cuasm is with the feature `asm`. The GUI builds with it.
+- The emulators build without it and get no serial or audio code.
+
+### D5. Converting is a plan, then its execution (was O3)
+
+The shared layer splits convert into a plan (structured data) and its execution. The GUI shows the plan
+as "What will happen" and as new / replaces / refused; `sde convert --dry-run` (new) prints it.
+
+### D6. Calc-U look, native dialogs and fields (was O8)
+
+Panels, headers, conversion cards, LCD panels and the main button follow the design, light and dark.
+Menus, file pickers, message dialogs, text fields, drop-downs, checkboxes and scroll bars are native.
+
+### D7. This repository, one release with `sde` (was O12)
+
+Same version number as `sde` and the library. Qt parts wanted from Calc-U are copied.
+
+### D8. First version: Convert and Put · Get (was O12)
+
+Build order: 1. move the shared layer out of `sde`, whose behaviour stays the same; 2. Convert between
+folders; 3. floppy images and host drives; 4. Put · Get. No GUI is published before step 4. The changes
+to `sde`'s behaviour (D5, D17, D19) are made separately, after step 1.
+
+### D9. A click toggles a file (was O7)
+
+A click anywhere on a file, or Space, toggles it and leaves the others selected; Shift-click adds a range.
+Changed by the user on 2026-12-19; before, a click selected one file only. Info and Rename are for the file clicked
+last, Delete for all selected, and it asks when there are several. The key bar
+shows only with Norton Commander keys on. Every action is in the menu bar, file actions also in a
+context menu.
+
+### D10. Replacing files is off by default (was O5)
+
+An existing file in the target is then marked "refused", and "Same as" names only the files that will be
+converted. With the option on it is marked "replaces", and the command gets `--force` for floppy images
+and host drives. The behaviour of `sde convert` stays: into a folder it replaces without asking, on
+disks only with `--force`.
+
+### D11. Rename and delete work in all three locations (was O5)
+
+In a folder or host drive, delete moves the file to the system trash. On a floppy image the GUI asks
+first. `sde` gets no rename command; the shared layer is enough.
+
+### D12. Both addresses of an `.asm` source can be changed (was O6)
+
+Some code is relocatable or runs in another bank. A changed load or run address goes only into the
+target's header: the source file is not modified and the code is not assembled for the new address.
+A field that differs from the source stands out visually as a warning, and the note under it names
+the source's value. Where the target holds no run address, that field stays off; which targets do is a rule of the library,
+by machine and format (D18), not of the GUI.
+
+The addresses in a file's own header are shown but can't be changed. The note under them says what becomes of them in the
+chosen conversion: copied, stripped, or only the load address copied (user, 2026-12-19).
+
+### D13. Settings are shared with `sde` (was O10)
+
+The GUI reads and writes `~/.sderc`. Settings that only concern the GUI (window size, last folders,
+Norton Commander keys) are stored separately.
+
+### D14. Every transfer can be cancelled (was O4)
+
+The shared layer reports progress events and takes a cancel signal. Send and Get have a Cancel button. It is
+there to stop a transfer that hangs or is no longer wanted; an orderly end mid-transfer is not needed. A
+cancelled Get writes no file. After a cancelled Send the GUI says that the pocket computer may still be
+waiting or hold an incomplete program, and how to stop it there.
+
+### D15. One window layout, usable by keyboard (was O11)
+
+A fixed minimum size that fits a 1280 × 800 screen; the file lists scroll, the panels can be resized, and
+"What will happen" can be collapsed. Everything works by keyboard and is labelled for screen readers.
+
+### D16. Name and language (was O13)
+
+"Sharp-Data-Exchange", in English only for now.
+
+### D17. `.asm` sources get the missing options in `sde` (was O6)
+
+So that "Same as" always shows a command that works: `--start-address` and `--run-address` change the target's
+header (D12); `-f wav` makes a tape from the source; `-f binary` assembles it onto a floppy image or host
+drive, where the default stays text. "Copy unchanged" shows no command.
+
+### D18. The library says which target holds a run address (was O14)
+
+| Machine | Tape (WAV, `.tap`) | File with header |
+|---|---|---|
+| PC-1500, PC-1600 | load and run | load and run |
+| PC-1403, PC-1360 | load only | load and run |
+| PC-1401, PC-1402, PC-1421 | load only | load and run, not the default (D19) |
+
+The GUI asks the library and holds no such rule. The design as drawn (no tape holds one) is wrong for the
+PC-1500 and PC-1600.
+
+### D19. The file with a full header is not the default for the PC-1401, PC-1402 and PC-1421 (was O14)
+
+These machines have no drive and no serial link, so a real one can never load such a file: the default is the tape
+image (D21). An emulator loads the `.ce140f.bin` and takes the run address from it, so Convert offers it as well, and
+the library's loadable file for an `.asm` source, which an emulator gets when one is dropped on it, is this file.
+
+### D20. Screens to draw: Settings and the transfer states (was O9)
+
+Drawn before programming: Settings (ports, default machine, Norton Commander keys) and a transfer running,
+finished and failed. Described in this document only: file info, errors, first start, empty folder or image, a new
+floppy image, playing and recording a tape.
+
+Drawn on 2026-12-19, light only (dark follows once the design is settled): `screenshots/settings-light.png`,
+`screenshots/put-get-states-light.png`, with their sources.
+
+### D21. `sde` writes a `.tap` for the PC-1401 family (was O15)
+
+For the PC-1401, PC-1402 and PC-1421, `sde convert` writes a `.tap` from an `.asm` source and from bytes with
+`--start-address`; `--run-address` is an error that names `-f binary`, which writes the `.ce140f.bin` with the run
+address. The setting `machine-file` changes the default. Convert offers both files for these computers. A source that
+also names a machine with a drive (`.machine pc1401, pc1403`) keeps the `.ce140f.bin`. Machine code decoded from a tape stays
+`.ce140f.bin`, as the tape does not say which machine it is for, unless `-d` names one of the three: then a WAV
+gives the `.tap`, and a `.tap`, which is already their file, gives the bare bytes (`.pure.bin`).
+
+### D22. Packaged as the Calc-U apps (was O16)
+
+`.dmg` (Apple Silicon), Windows setup (x86_64, arm64), AppImage (x86_64, aarch64), separate from today's `sde`
+archives and `.pkg`. The app works without `sde` and does not install it.
+
+### D23. Put sends one file at a time (was O17)
+
+Convert handles several files at once.
+
+### D24. The library says what can be done with a file (was O18)
+
+The converter offers what the plan (D5) reports for each file, not a fixed table in the GUI. This also covers
+tape images (`.tap`), bare program lines (`.img`), machine code with its header (`.ce158.bin`, `.pc1600.bin`,
+`.ce140f.bin`), and PC-1500 Reserve Area and variables files, which the design does not show. The
+README's table gives examples.
+
+### D25. The window as drawn for Qt
+
+A QMainWindow: the menu bar (at the top of the screen on macOS, in the window on Windows and Linux), a
+mode toolbar with Convert, Put and Get, the central widget and a status bar. The status bar shows the
+current action and the state of each link: serial port and its machine, emulator, audio device,
+and the Sharp Pocket Interface while one is plugged in. Panels are QGroupBoxes with the title on the frame; file lists are QTreeViews with
+checkboxes and a coloured square as each kind's icon. The design draws only what a Qt style sheet can
+draw: flat colours, gradients, borders and radii, no shadows and no texture (`tokens.css`).
+
+### D26. A location is a folder or a floppy image; host drive rules are a checkbox
+
+Source and target each choose Folder or Floppy image. "…" takes either, whichever is active: on the Mac in
+one dialog, elsewhere after a menu with both. A target folder has the checkbox "Host drive
+rules": files are stored as the pocket computer saves them (8.3 names, tokenized `NAME.BAS`, text with
+CR LF and `1A`), and the command uses `host:<folder>:`. Picking the folder named in `host.ce1600f` or
+`host.ce140f` ticks it; it can be unticked. A floppy image always uses these rules, so the checkbox shows
+ticked and disabled there. For a machine without a drive (PC-1500, PC-1401, PC-1402, PC-1421), Floppy image
+and the checkbox are disabled with the reason. The source has no such checkbox: its files are read by content.
+
+### D32. Every name in the target can be changed, and an 8.3 name is proposed
+
+The name of a planned file is edited in the target list: by its pencil, a double-click or Rename. It belongs to the source
+file and the conversion; empty brings the usual name back. Files that are there are not part of the plan: they have no
+pencil, and only Rename, with its dialog, changes them at once. The conversions show no name. Where a drive
+needs an 8.3 name, the library proposes one (`CHANGER1360.tap` becomes `CHANGER1.BIN`, a second one `CHANGER2.BIN`);
+`sde` still refuses and asks for a name. The command shown has the name at the end of its target.
+
+### D27. Names a pocket computer cannot read are marked
+
+With host drive rules on, a file already in the target folder whose name is not 8.3 is marked
+"unreadable", with the reason as its tooltip, a count in the footer and a warning box: the pocket
+computer cannot see it with FILES or LOAD. The same holds for the source while it is served as drive X:
+(D29). This matters most when an existing folder is turned into a host drive.
+
+### D28. Disk-form files in a folder are read by content
+
+A tokenized program with its header, Sharp text (CR LF, `1A`) or machine code with its header in an
+ordinary folder is recognised as such: it can be listed, turned into your computer's text, or stripped
+of its header; onto a host drive it is stored unchanged. Swap turns a host-drive target into a plain
+source folder, and ticks the checkbox for the new target if it is the host-drive folder.
+
+### D29. SharpManager is version 2, mocked in both screens
+
+[SharpManager](https://github.com/codaris/SharpManager) (an Arduino on the 11-pin port, emulating the
+CE-140F and the CE-126P cassette and printer) is to be driven by `sde` and the GUI, which replace its
+Windows app. Until the library supports it, the design shows it marked "v2 preview":
+
+- Put · Get: a fourth channel with the modes Floppy drive (CE-140F), Cassette (CE-126P, a `.tap`) and
+  Printer (Get only). Each channel has its own settings row (a QStackedWidget page). The pocket
+  computer, file and steps follow the channel; "Show command" is disabled.
+- Convert: the method "SharpManager drive". The source folder or floppy image is served as drive X:
+  until Stop; the target is a static PC-1403. Selection is off, since the whole folder is served.
+- The temporary drive folder behind Put and Get through the drive is not shown in the GUI; see the
+  README's note.
+
+### D30. "Convert on the fly" for a served drive
+
+Off by default: files are served byte for byte and files the pocket computer saves are stored as
+written. On: files keep their names but are served in the form the pocket computer loads (listings
+tokenized if they fit the machine, text in the Sharp form), and files it saves are converted back. A
+column "Served as" shows the result per file. Disabled for a floppy image, which already holds the disk
+form.
+
+### D31. The libraries report codes, one table has the texts
+
+Errors, notes, warnings and status lines of `sharpdx` and `sharpdx-io` are codes with values (`file.read` with the
+path and the reason), never text. `messages/messages.txt` has the wording: a neutral one for the GUI and the
+emulators, and one for `sde` where it names options. The GUI gets its text from the library
+(`sde_message_text`) and has no second table. What it does about a code (a button, a marked field) is the GUI's
+code. [library.md](../../library.md#converting-files-feature-io) has the form of a message.
+
+### D33. Put · Get: a folder listing, and the form in the channel
+
+The panel of the file is a folder listing like Convert's source; Put picks one file by selecting its row,
+without checkboxes. The channel panel holds the link and the form together: "Send as" in Put, "Write as"
+in Get, with the choices the library offers for the file, machine and link. A listing is sent tokenized
+unless "As text" is picked. The pocket computer's steps and the decision line follow the form. Drawn in
+`put-get-light`; the dark version still shows the earlier layout.
+
+## Open items
+
+### O19. When is a saved file converted back?
+
+With "Convert on the fly" (D30), a file the pocket computer saves is converted back into your
+computer's form. To settle: when (probably once the pocket computer has closed the file), what happens
+if the folder already holds a file of that name, and what happens with a file that does not convert.

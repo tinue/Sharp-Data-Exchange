@@ -11,8 +11,9 @@ use std::ffi::c_char;
 use super::{
     finish_bytes, guard, opt_str, set_error, slice, SdeLineEnding, SDE_ERR, SDE_ERR_ARGS, SDE_OK,
 };
-use sharpdx::diskfs::{self, DiskError, DosTimestamp, FileName, Volume};
+use sharpdx::diskfs::{self, DosTimestamp, FileName, Volume};
 use sharpdx::registry::Device;
+use sharpdx::{msg, Code, Error, Message};
 use sharpdx::transfer::{self, DiskFileKind, Endpoint, Format, GetSpec, PutSpec};
 
 pub const SDE_ERR_NOT_FOUND: i32 = -4;
@@ -118,23 +119,23 @@ pub struct SdeDiskTime {
     pub second: u8,
 }
 
-fn disk_error_code(e: &anyhow::Error) -> i32 {
-    match e.downcast_ref::<DiskError>() {
-        Some(DiskError::NotFound(_)) => SDE_ERR_NOT_FOUND,
-        Some(DiskError::Exists(_)) => SDE_ERR_EXISTS,
-        Some(DiskError::DiskFull { .. }) => SDE_ERR_DISK_FULL,
-        Some(DiskError::NotFormatted) => SDE_ERR_NOT_FORMATTED,
-        Some(DiskError::Protected(_)) => SDE_ERR_PROTECTED,
-        Some(DiskError::BadName(_)) => SDE_ERR_BAD_NAME,
-        Some(DiskError::Corrupt(_)) => SDE_ERR_CORRUPT,
-        Some(DiskError::DirectoryFull) => SDE_ERR_DIRECTORY_FULL,
-        None => SDE_ERR,
+fn disk_error_code(m: &Message) -> i32 {
+    match m.code() {
+        Code::DiskNotFound => SDE_ERR_NOT_FOUND,
+        Code::DiskExists => SDE_ERR_EXISTS,
+        Code::DiskFull => SDE_ERR_DISK_FULL,
+        Code::DiskNotFormatted => SDE_ERR_NOT_FORMATTED,
+        Code::DiskProtected => SDE_ERR_PROTECTED,
+        Code::DiskBadName => SDE_ERR_BAD_NAME,
+        Code::DiskCorrupt => SDE_ERR_CORRUPT,
+        Code::DiskDirectoryFull => SDE_ERR_DIRECTORY_FULL,
+        _ => m.cause().map_or(SDE_ERR, disk_error_code),
     }
 }
 
-fn fail(e: anyhow::Error) -> i32 {
-    set_error(&format!("{e:#}"));
-    disk_error_code(&e)
+fn fail(e: Error) -> i32 {
+    set_error(e.message());
+    disk_error_code(e.message())
 }
 
 unsafe fn side<'a>(p: *const u8, len: usize) -> Option<&'a [u8]> {
@@ -150,11 +151,10 @@ unsafe fn side<'a>(p: *const u8, len: usize) -> Option<&'a [u8]> {
 unsafe fn edit_side<T>(
     side_buf: *mut u8,
     bytes: &[u8],
-    edit: impl FnOnce(&mut Volume<&mut [u8]>) -> anyhow::Result<T>,
+    edit: impl FnOnce(&mut Volume<&mut [u8]>) -> sharpdx::Result<T>,
 ) -> Result<T, i32> {
     let mut copy = bytes.to_vec();
     let result = Volume::open_floppy_side(&mut copy[..])
-        .map_err(anyhow::Error::from)
         .and_then(|mut vol| edit(&mut vol));
     match result {
         Ok(v) => {
@@ -200,7 +200,7 @@ pub unsafe extern "C" fn sde_disk_list(
         }
         let vol = match Volume::open_floppy_side(bytes) {
             Ok(v) => v,
-            Err(e) => return fail(e.into()),
+            Err(e) => return fail(e),
         };
         let list = vol.list();
         for (i, e) in list.iter().take(capacity).enumerate() {
@@ -252,12 +252,12 @@ pub unsafe extern "C" fn sde_disk_get(
         let (Some(bytes), Some(name)) = (side(side_buf, side_len), opt_str(name)) else {
             return SDE_ERR_ARGS;
         };
-        let result = (|| -> anyhow::Result<Vec<u8>> {
+        let result = (|| -> sharpdx::Result<Vec<u8>> {
             let vol = Volume::open_floppy_side(bytes)?;
             let n = FileName::parse(name)?;
             let e = vol
                 .find(&n)
-                .ok_or_else(|| DiskError::NotFound(n.to_string()))?;
+                .ok_or_else(|| msg::disk_not_found(n.to_string()))?;
             let stored = vol.read(&e)?;
             if !out_kind.is_null() {
                 *out_kind = kind_of(transfer::classify_disk_file(&stored)).0;
@@ -345,7 +345,7 @@ pub unsafe extern "C" fn sde_disk_put(
             if matches!(mode, SdeDiskPutMode::AsciiListing)
                 && content != sharpdx::detect::Content::AsciiBasic
             {
-                anyhow::bail!("input is not a BASIC listing");
+                sharpdx::bail!(msg::basic_not_a_listing());
             }
             let out = transfer::build_put(
                 data,
@@ -411,7 +411,7 @@ pub unsafe extern "C" fn sde_disk_format(side_buf: *mut u8, side_len: usize) -> 
         }
         match diskfs::format_floppy_side(std::slice::from_raw_parts_mut(side_buf, side_len)) {
             Ok(()) => SDE_OK,
-            Err(e) => fail(e.into()),
+            Err(e) => fail(e),
         }
     })
 }
@@ -439,7 +439,7 @@ pub unsafe extern "C" fn sde_disk_rename(
             let (a, b) = (FileName::parse(from)?, FileName::parse(to)?);
             let e = vol
                 .find(&a)
-                .ok_or_else(|| DiskError::NotFound(a.to_string()))?;
+                .ok_or_else(|| msg::disk_not_found(a.to_string()))?;
             vol.rename(&e, &b)?;
             Ok(())
         });

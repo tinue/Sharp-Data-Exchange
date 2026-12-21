@@ -46,7 +46,7 @@ pub struct SdeFileInfo {
     pub payload_len: usize,
     /// `ml-*`: load address (PC-1600: bank in bits 16-23). Else `0`.
     pub load_addr: u32,
-    /// `ml-*`: run address. Else `0`.
+    /// `ml-*`: run address; `0` for a tape image of `ml-sc61860`, which has none. Else `0`.
     pub run_addr: u32,
     /// `ml-*`: `1` if `run_addr` is a real auto-start, else `0`.
     pub autorun: i32,
@@ -205,7 +205,7 @@ pub unsafe extern "C" fn sde_tape_image_info(
             return SDE_ERR_ARGS;
         }
         let Some((f, problems)) = info::pc1403_tape(data) else {
-            set_error("not a PC-1403 tape image");
+            set_error(&sharpdx::msg::tape_not_an_image());
             return SDE_ERR;
         };
         let h = f.machine;

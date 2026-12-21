@@ -28,7 +28,8 @@
 //! nibble (carry dropped); the sum starts at 0 before each checksummed part and after each
 //! 120-byte body block.
 
-use anyhow::{bail, Result};
+use crate::bail;
+use crate::message::{msg, Message, Result};
 
 use super::basic::{byte_to_char, char_to_byte, END_MARKER};
 
@@ -180,7 +181,7 @@ impl DataBlock {
 }
 
 /// A parsed tape-file image.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TapeFile {
     pub kind: TapeType,
     /// [`Series::Pc1360`] for the IDs 72 and 73.
@@ -203,29 +204,22 @@ pub struct TapeFile {
 }
 
 /// What is wrong with a tape image.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TapeProblem {
     /// A checksum does not match (`what` names the block).
-    Checksum { what: String, offset: usize },
+    Checksum { what: Message, offset: usize },
     /// The image ends before the file does.
     Truncated,
     /// The BASIC body is not a sequence of lines.
     BadLines { offset: usize },
 }
 
-impl std::fmt::Display for TapeProblem {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl TapeProblem {
+    pub fn message(&self) -> Message {
         match self {
-            TapeProblem::Checksum { what, offset } => {
-                write!(f, "{what} checksum does not match (offset {offset})")
-            }
-            TapeProblem::Truncated => write!(f, "the tape image ends before the file's end mark"),
-            TapeProblem::BadLines { offset } => {
-                write!(
-                    f,
-                    "the BASIC body is not a sequence of lines (offset {offset})"
-                )
-            }
+            TapeProblem::Checksum { what, offset } => msg::tape_checksum(what.clone(), *offset),
+            TapeProblem::Truncated => msg::tape_cut(),
+            TapeProblem::BadLines { offset } => msg::tape_bad_lines(*offset),
         }
     }
 }
@@ -274,20 +268,17 @@ fn decode_name(block: &[u8]) -> String {
         .collect()
 }
 
-fn encode_name(name: &str, what: &str) -> Result<[u8; 8]> {
+fn encode_name(name: &str, what: Message) -> Result<[u8; 8]> {
     let mut field = [0u8; 8];
     field[0] = 0xF5;
     let chars: Vec<char> = name.chars().collect();
     if chars.len() > 7 {
-        bail!("{what} {name:?} is longer than 7 characters");
+        bail!(msg::tape_name_length(what, name));
     }
     for (i, &c) in chars.iter().enumerate() {
         match char_to_byte(c) {
             Some(b) => field[i + 1] = b,
-            None => bail!(
-                "{what} {name:?}: U+{:04X} '{c}' is not in the PC-1403 character set",
-                c as u32
-            ),
+            None => bail!(msg::tape_name_character(what, name, c, c)),
         }
     }
     let mut out = [0u8; 8];
@@ -321,7 +312,7 @@ impl<'a> BodyReader<'a> {
         if let Some(&cs) = self.data.get(self.pos) {
             if cs != self.sum {
                 self.problems.push(TapeProblem::Checksum {
-                    what: format!("body block {}", self.block_no),
+                    what: msg::block_body(self.block_no),
                     offset: self.pos,
                 });
             }
@@ -358,7 +349,7 @@ impl<'a> BodyReader<'a> {
                 let sum = checksum_add(self.sum, END_MARKER);
                 if cs != sum {
                     self.problems.push(TapeProblem::Checksum {
-                        what: "final".into(),
+                        what: msg::block_final(),
                         offset: self.pos + 2,
                     });
                 }
@@ -378,10 +369,10 @@ impl<'a> BodyReader<'a> {
 /// Parse a tape image that must be whole: not one, or one with a problem, is an error.
 pub fn read(data: &[u8]) -> Result<TapeFile> {
     let Some(f) = parse(data) else {
-        bail!("not a PC-1403 tape image")
+        bail!(msg::tape_not_pc1403())
     };
     if let Some(p) = f.problems.first() {
-        bail!("damaged PC-1403 tape image: {p}");
+        bail!(msg::tape_damaged().because(p.message()));
     }
     Ok(f)
 }
@@ -405,14 +396,14 @@ pub fn parse(data: &[u8]) -> Option<TapeFile> {
     };
     let mut pos = 10;
     // A checksummed 8-byte block after the name.
-    let mut block = |what: &str, f: &mut TapeFile| -> Option<[u8; 8]> {
+    let mut block = |what: Message, f: &mut TapeFile| -> Option<[u8; 8]> {
         let Some(b) = data.get(pos..pos + 9) else {
             f.problems.push(TapeProblem::Truncated);
             return None;
         };
         if checksum(&b[..8]) != b[8] {
             f.problems.push(TapeProblem::Checksum {
-                what: what.into(),
+                what,
                 offset: pos + 8,
             });
         }
@@ -425,11 +416,11 @@ pub fn parse(data: &[u8]) -> Option<TapeFile> {
             read_data(data, pos, &mut f);
             return Some(f);
         }
-        TapeType::BasicPassword => match block("password", &mut f) {
+        TapeType::BasicPassword => match block(msg::block_password(), &mut f) {
             Some(b) => f.password = Some(decode_name(&b)),
             None => return Some(f),
         },
-        TapeType::Machine => match block("header", &mut f) {
+        TapeType::Machine => match block(msg::block_header(), &mut f) {
             Some(b) => {
                 let t = b.map(swap);
                 f.machine = Some(MachineHeader {
@@ -482,7 +473,7 @@ fn data_group(
     data: &[u8],
     pos: &mut usize,
     n: usize,
-    what: &str,
+    what: Message,
     out: &mut Vec<u8>,
     f: &mut TapeFile,
 ) -> bool {
@@ -492,7 +483,7 @@ fn data_group(
     };
     if checksum(&g[..n]) != g[n] {
         f.problems.push(TapeProblem::Checksum {
-            what: what.into(),
+            what,
             offset: *pos + n,
         });
     }
@@ -506,7 +497,7 @@ fn read_data(data: &[u8], mut pos: usize, f: &mut TapeFile) {
     while pos < data.len() {
         let no = f.blocks.len() + 1;
         let mut raw = Vec::new();
-        if !data_group(data, &mut pos, 5, &format!("label {no}"), &mut raw, f) {
+        if !data_group(data, &mut pos, 5, msg::block_label(no), &mut raw, f) {
             return;
         }
         let mut block = DataBlock {
@@ -532,7 +523,7 @@ fn read_data(data: &[u8], mut pos: usize, f: &mut TapeFile) {
                             data,
                             &mut pos,
                             8,
-                            &format!("block {no} item"),
+                            msg::block_item(no),
                             &mut block.data,
                             f,
                         ) {
@@ -550,7 +541,7 @@ fn read_data(data: &[u8], mut pos: usize, f: &mut TapeFile) {
                     data,
                     &mut pos,
                     n,
-                    &format!("block {no} data"),
+                    msg::block_data(no),
                     &mut block.data,
                     f,
                 );
@@ -572,15 +563,12 @@ pub fn build_data(name: &str, blocks: &[DataBlock]) -> Result<Vec<u8>> {
         out.extend_from_slice(b);
         out.push(checksum(b));
     };
-    group(&mut out, &encode_name(name, "name")?);
+    group(&mut out, &encode_name(name, msg::block_name())?);
     for b in blocks {
         group(&mut out, &b.label.map(swap));
         if b.is_fixed() {
             if b.data.len() % 8 != 0 {
-                bail!(
-                    "fixed variables are 8 bytes each, not {} bytes in all",
-                    b.data.len()
-                );
+                bail!(msg::tape_variables_length(b.data.len()));
             }
             for item in b.data.chunks(8) {
                 group(&mut out, item);
@@ -590,11 +578,7 @@ pub fn build_data(name: &str, blocks: &[DataBlock]) -> Result<Vec<u8>> {
             }
         } else {
             if b.data.len() != b.declared_len() {
-                bail!(
-                    "the label promises {} data bytes, the block has {}",
-                    b.declared_len(),
-                    b.data.len()
-                );
+                bail!(msg::tape_label_length(b.declared_len(), b.data.len()));
             }
             for g in b.data.chunks(8) {
                 group(&mut out, g);
@@ -670,36 +654,29 @@ pub fn build_for(
         out.extend_from_slice(b);
         out.push(checksum(b));
     };
-    block(&mut out, &encode_name(name, "name")?);
+    block(&mut out, &encode_name(name, msg::block_name())?);
     let body: &[u8] = match kind {
         TapeType::Basic | TapeType::BasicPassword => {
             match (kind, password) {
                 (TapeType::Basic, Some(_)) => {
-                    bail!("a password needs the BASIC-with-password type (71)")
+                    bail!(msg::tape_password_type())
                 }
-                (TapeType::BasicPassword, None) => bail!("type 71 needs a password"),
-                (_, Some(pw)) => block(&mut out, &encode_name(pw, "password")?),
+                (TapeType::BasicPassword, None) => bail!(msg::tape_no_password()),
+                (_, Some(pw)) => block(&mut out, &encode_name(pw, msg::block_password())?),
                 _ => {}
             }
             payload.strip_suffix(&[END_MARKER]).unwrap_or(payload)
         }
-        TapeType::Data => bail!("a data file (74) is written with build_data"),
+        TapeType::Data => bail!(msg::tape_data_builder()),
         TapeType::Machine => {
             let Some(h) = machine else {
-                bail!("machine code needs a start address")
+                bail!(msg::machine_no_start())
             };
             if payload.is_empty() || payload.len() > 0x1_0000 {
-                bail!(
-                    "machine code of {} bytes does not fit a tape header (1–65536)",
-                    payload.len()
-                );
+                bail!(msg::tape_machine_length(payload.len()));
             }
             if h.length != payload.len() {
-                bail!(
-                    "the header's length {} is not the payload's {}",
-                    h.length,
-                    payload.len()
-                );
+                bail!(msg::tape_header_length(h.length, payload.len()));
             }
             block(&mut out, &h.to_bytes().map(swap));
             payload
@@ -915,7 +892,7 @@ mod tests {
     #[test]
     fn names() {
         assert_eq!(
-            encode_name("TEST", "name").unwrap(),
+            encode_name("TEST", msg::block_name()).unwrap(),
             [0x00, 0x00, 0x00, 0x45, 0x35, 0x54, 0x45, 0x5F]
         );
         assert_eq!(
@@ -923,7 +900,7 @@ mod tests {
             "TEST"
         );
         assert_eq!(decode_name(&[0, 0, 0, 0, 0, 0, 0, 0x5F]), "");
-        assert!(encode_name("TOOLONG8", "name").is_err());
+        assert!(encode_name("TOOLONG8", msg::block_name()).is_err());
     }
 
     #[test]

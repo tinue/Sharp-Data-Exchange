@@ -5,7 +5,8 @@
 //! This is the single place that decides what `--format`, `--raw`, `--skip-header` and
 //! `--start-address`/`--run-address` mean, so the targets cannot drift apart.
 
-use anyhow::{bail, Result};
+use crate::bail;
+use crate::message::{msg, Message, Result};
 
 use crate::detect::Content;
 use crate::detokenize::{self, LineEnding};
@@ -165,10 +166,7 @@ pub fn build_put(
 
     if !spec.raw && content == Content::Text && spec.format != Some(Format::Binary) {
         if spec.device != Device::Pc1600 {
-            bail!(
-                "plain text transfer is only supported for the PC-1600 family \
-                 (use --raw to send the file unmodified)"
-            );
+            bail!(msg::transfer_text_only_pc1600());
         }
         let text = decode_host_text(raw)?;
         return Ok(PutBytes {
@@ -187,10 +185,7 @@ pub fn build_put(
         });
     }
 
-    bail!(
-        "headerless machine-language input needs --start-address (or --raw to send it \
-         completely unmodified)"
-    )
+    bail!(msg::transfer_no_start_address())
 }
 
 /// The bytes of a file stored on a PC-1600 floppy (the device is always PC-1600):
@@ -221,13 +216,10 @@ fn build_disk_put(
     }
     if let Some(h) = header {
         if h.device != Device::Pc1600 {
-            bail!(
-                "file has a PC-1500 (CE-158) header; the floppy is PC-1600 only. Convert a BASIC \
-                 program with `sde convert` to a listing first, or use --raw to store it unchanged"
-            );
+            bail!(msg::disk_pc1500_header());
         }
         if spec.start_address.is_some() || spec.run_address.is_some() {
-            bail!("file already has a PC-1600 header; --start-address/--run-address cannot override it");
+            bail!(msg::disk_has_header_pc1600());
         }
         return Ok(PutBytes {
             bytes: raw.to_vec(),
@@ -254,12 +246,9 @@ fn build_disk_put(
             Ok(PutBytes { bytes: encode_text(&text)?, header_len: 0, kind: PutKind::Text })
         }
         Content::Ce158Reserve | Content::Ce158Variables => {
-            bail!("{} files are PC-1500 only and cannot be stored on a PC-1600 floppy", content.describe())
+            bail!(msg::disk_only_pc1500(content.term()))
         }
-        _ => bail!(
-            "binary input without a header needs --start-address (to store it as a machine-language \
-             file) or --raw (to store it unchanged)"
-        ),
+        _ => bail!(msg::disk_no_start_address()),
     }
 }
 
@@ -277,10 +266,7 @@ fn build_disk_put_pc1403(
     let pc1360 = series == Series::Pc1360;
     let computer = series.computer();
     if let Some(h) = header {
-        bail!(
-            "file has a {} header: it is not for the {computer}",
-            h.device.header_name()
-        );
+        bail!(msg::disk_other_header(h.device.header_name(), computer));
     }
     // A program, or a disk file, names its computer: it loads only there.
     let other = match content {
@@ -290,16 +276,13 @@ fn build_disk_put_pc1403(
         _ => None,
     };
     if let Some(other) = other {
-        bail!(
-            "file is a {other} {}: the {computer} doesn't load it",
-            content.describe()
-        );
+        bail!(msg::disk_other_computer(other, content.term(), computer));
     }
     let addresses = spec.start_address.is_some() || spec.run_address.is_some();
     let ours = content.is_basic() || content.is_machine();
     match content {
         _ if ours && addresses => {
-            bail!("file is already {computer} {}; --start-address/--run-address cannot override it", content.describe())
+            bail!(msg::disk_has_header(computer, content.term()))
         }
         _ if ours && disk::is_disk_file(raw) => {
             Ok(PutBytes { bytes: raw.to_vec(), header_len: disk::HEADER_LEN, kind: PutKind::AsIs })
@@ -314,17 +297,17 @@ fn build_disk_put_pc1403(
             header_len: disk::HEADER_LEN,
             kind: PutKind::MachineWrapped,
         }),
-        Content::Pc1403Data => bail!("PRINT# data on a tape has no disk form; a disk data file is text"),
+        Content::Pc1403Data => bail!(msg::disk_tape_data()),
         _ if spec.start_address.is_some() => {
             let start = spec.start_address.unwrap_or_default();
             let run = spec.run_address;
             if start > 0xFFFF || run.is_some_and(|r| r > 0xFFFF) {
-                bail!("the {computer}'s addresses are 16 bits (--start-address/--run-address up to 0xFFFF)");
+                bail!(msg::disk_address_range(computer));
             }
             let bytes = disk::build_machine_for(series, raw, start as u16, run.map(|r| r as u16))?;
             Ok(PutBytes { bytes, header_len: disk::HEADER_LEN, kind: PutKind::MachineWrapped })
         }
-        _ if spec.run_address.is_some() => bail!("--run-address needs --start-address"),
+        _ if spec.run_address.is_some() => bail!(msg::address_run_without_start()),
         Content::AsciiBasic if spec.format == Some(Format::Ascii) => {
             let text = decode_host_text(raw)?;
             Ok(PutBytes { bytes: disk::ascii_listing_for(series, &text)?, header_len: 0, kind: PutKind::AsciiListing })
@@ -337,7 +320,7 @@ fn build_disk_put_pc1403(
                 crate::pc1403::basic::tokenize(&text)?
             };
             if lines.is_empty() {
-                bail!("--format binary: the input has no numbered BASIC lines");
+                bail!(msg::basic_no_numbered_lines());
             }
             Ok(PutBytes {
                 bytes: disk::build_basic_for(series, &lines),
@@ -358,12 +341,9 @@ fn build_disk_put_pc1403(
             kind: PutKind::Text,
         }),
         Content::Ce158Reserve | Content::Ce158Variables => {
-            bail!("{} files are PC-1500 only", content.describe())
+            bail!(msg::transfer_only_pc1500(content.term()))
         }
-        _ => bail!(
-            "binary input without a header needs --start-address (to store it as SAVE M machine code) or --raw \
-             (to store it unchanged)"
-        ),
+        _ => bail!(msg::disk_no_start_address_save_m()),
     }
 }
 
@@ -457,13 +437,13 @@ fn tokenize_forced(
         if content == Content::AsciiBasic {
             e
         } else {
-            e.context("--format binary: the input does not tokenize as a BASIC listing")
+            msg::basic_not_a_listing().because(e).into()
         }
     })?;
     // The scanner drops lines without a line number, so input that is no listing at all
     // tokenizes to an empty program.
     if header::find(&bytes).is_some_and(|h| bytes.len() <= h.payload_start()) {
-        bail!("--format binary: the input has no numbered BASIC lines");
+        bail!(msg::basic_no_numbered_lines());
     }
     Ok(bytes)
 }
@@ -521,7 +501,7 @@ pub struct Extracted {
     pub ext: &'static str,
     pub header: Option<ParsedHeader>,
     /// Warnings for the caller to print (stderr).
-    pub notes: Vec<String>,
+    pub notes: Vec<Message>,
 }
 
 /// Convert device bytes into host-file bytes per `spec`, and pick the host extension
@@ -550,7 +530,7 @@ pub fn extract_for(raw: &[u8], spec: &GetSpec, device: Option<Device>) -> Result
     });
 
     if file_type == Some(FileType::Machine) && format == Format::Ascii {
-        bail!("machine language cannot be converted to ASCII; use --format binary");
+        bail!(msg::convert_machine_as_text());
     }
 
     let bytes = match (format, &header, content) {
@@ -583,19 +563,14 @@ pub fn extract_for(raw: &[u8], spec: &GetSpec, device: Option<Device>) -> Result
             crate::variables::to_ascii(&file).into_bytes()
         }
         (Format::Ascii, _, _) => {
-            bail!(
-                "cannot produce an ASCII listing from this content ({})",
-                content.describe()
-            );
+            bail!(msg::convert_no_listing(content.term()));
         }
         (Format::Binary, _, _) => {
             if spec.skip_header {
                 match &header {
                     Some(h) => raw[h.payload_start()..].to_vec(),
                     None => {
-                        notes.push(
-                            "--skip-header given but no header was found; saving all bytes".into(),
-                        );
+                        notes.push(msg::get_nothing_to_skip());
                         raw.to_vec()
                     }
                 }
@@ -606,15 +581,11 @@ pub fn extract_for(raw: &[u8], spec: &GetSpec, device: Option<Device>) -> Result
     };
 
     if spec.skip_header && format == Format::Binary && header.is_some() {
-        notes.push(
-            "--skip-header omits the header from the saved file. \
-             The file cannot be identified or reloaded without it."
-                .into(),
-        );
+        notes.push(msg::get_without_header());
     }
 
     if header.is_none() && content == Content::Unknown && spec.format.is_none() {
-        notes.push("unrecognized content, saved unchanged".into());
+        notes.push(msg::get_unrecognized());
     }
 
     let ext = match file_type {
@@ -669,18 +640,12 @@ fn extract_pc1403(
             let text = crate::convert::detokenize_payload(&f.payload, device, spec.eol)?;
             (text.into_bytes(), filename::BASIC_ASCII_EXT)
         }
-        Format::Ascii => bail!(
-            "{} cannot be converted to ASCII; use --format binary",
-            content.describe()
-        ),
+        Format::Ascii => bail!(msg::convert_not_as_text(content.term())),
         Format::Binary if spec.skip_header && content == Content::Pc1403Data => {
-            bail!("a PRINT# file has no header to skip; its blocks are the file")
+            bail!(msg::convert_data_without_header())
         }
         Format::Binary if spec.skip_header => {
-            notes.push(
-                "--skip-header leaves out the tape header (name, addresses): the file cannot be identified later"
-                    .into(),
-            );
+            notes.push(msg::get_without_tape_header());
             (
                 f.payload.clone(),
                 if basic { filename::IMG_EXT } else { filename::MACHINE_EXT },
@@ -710,10 +675,7 @@ pub fn decode_host_text(raw: &[u8]) -> Result<String> {
     let raw = raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(raw);
     match std::str::from_utf8(raw) {
         Ok(s) => Ok(s.to_string()),
-        Err(e) => bail!(
-            "text input is not valid UTF-8 (byte offset {})",
-            e.valid_up_to()
-        ),
+        Err(e) => bail!(msg::text_not_utf8(e.valid_up_to())),
     }
 }
 
@@ -738,10 +700,7 @@ pub fn encode_text(text: &str) -> Result<Vec<u8>> {
             }
             _ => match crate::cp437::to_byte(c) {
                 Some(b) => out.push(b),
-                None => bail!(
-                    "line {line}, column {col}: U+{:04X} '{c}' has no equivalent in the Sharp character set",
-                    c as u32
-                ),
+                None => bail!(msg::text_no_equivalent(line, col, c as u32, c)),
             },
         }
         col += 1;
@@ -782,6 +741,7 @@ fn apply_eol(s: &str, eol: LineEnding) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Code;
 
     /// Without a run address a PC-1600 program doesn't start: `FFFF` in its own bank, over
     /// serial as on a disk.
@@ -819,8 +779,8 @@ mod tests {
 
     #[test]
     fn encode_text_rejects_unmappable() {
-        let err = encode_text("ok\nsnow \u{2603}").unwrap_err().to_string();
-        assert!(err.contains("line 2, column 6"), "{err}");
+        let err = encode_text("ok\nsnow \u{2603}").unwrap_err();
+        assert_eq!(err, msg::text_no_equivalent(2, 6, '\u{2603}', '\u{2603}').into());
     }
 
     #[test]
@@ -929,26 +889,17 @@ mod tests {
 
         let mut with_start = disk_spec("x.bbas");
         with_start.start_address = Some(0x1000);
-        assert!(disk_put(&p16, &with_start)
-            .unwrap_err()
-            .to_string()
-            .contains("already has a PC-1600 header"));
+        assert_eq!(disk_put(&p16, &with_start).unwrap_err().code(), Code::DiskHasHeaderPc1600);
 
         let mut ce = header::build(Device::Pc1500, Some("x"), 4);
         ce.extend_from_slice(&[0x00, 0x0A, 0x01, 0x0D]);
-        assert!(disk_put(&ce, &disk_spec("x.bin"))
-            .unwrap_err()
-            .to_string()
-            .contains("sde convert"));
+        assert_eq!(disk_put(&ce, &disk_spec("x.bin")).unwrap_err().code(), Code::DiskPc1500Header);
         let mut raw = disk_spec("x.bin");
         raw.raw = true;
         assert_eq!(disk_put(&ce, &raw).unwrap().kind, PutKind::Raw);
 
         let blob = [0xC3u8, 0x00, 0x00, 0x01];
-        assert!(disk_put(&blob, &disk_spec("mc.bin"))
-            .unwrap_err()
-            .to_string()
-            .contains("--start-address"));
+        assert_eq!(disk_put(&blob, &disk_spec("mc.bin")).unwrap_err().code(), Code::DiskNoStartAddress);
         let mut mc = disk_spec("mc.bin");
         mc.start_address = Some(0x01_C000);
         let out = disk_put(&blob, &mc).unwrap();
@@ -974,10 +925,7 @@ mod tests {
         assert!(disk_put(&blob, &mc).is_err());
 
         let sdav = format!("{}1.0 pc1500\n; Count: 1\n42\n", crate::variables::MARKER);
-        assert!(disk_put(sdav.as_bytes(), &disk_spec("v.sdav"))
-            .unwrap_err()
-            .to_string()
-            .contains("PC-1500 only"));
+        assert_eq!(disk_put(sdav.as_bytes(), &disk_spec("v.sdav")).unwrap_err().code(), Code::DiskOnlyPc1500);
     }
 
     #[test]
@@ -1051,7 +999,7 @@ mod tests {
         assert_eq!(out.ext, "bin");
         assert_eq!(
             out.notes,
-            vec!["unrecognized content, saved unchanged".to_string()]
+            [msg::get_unrecognized()]
         );
         // ASCII-saved BASIC listing -> listing with host line endings, 1A stripped.
         let out = extract(b"10 PRINT\r\n20 END\r\n\x1A", &auto(LineEnding::Lf)).unwrap();
@@ -1085,7 +1033,7 @@ mod tests {
         );
         // Text that is no listing at all is an error naming the override.
         let err = disk_put(b"hello world\n", &forced).unwrap_err();
-        assert!(format!("{err:#}").contains("--format binary"), "{err:#}");
+        assert_eq!(err.code(), Code::BasicNoNumberedLines);
         let pc1500 = PutSpec {
             format: Some(Format::Binary),
             ..put_spec(Device::Pc1500)

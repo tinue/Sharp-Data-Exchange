@@ -23,7 +23,8 @@
 //! Only upper-case `A..=Z` triggers keyword matching, matching the ROM (and the old
 //! grammar, whose keyword literals are upper-case).
 
-use anyhow::{bail, Result};
+use crate::bail;
+use crate::message::{msg, Result};
 
 use crate::cp437;
 use crate::registry::{Device, Registry, REM_CODE};
@@ -95,10 +96,7 @@ pub fn tokenize(source: &str, reg: &Registry, marker: SegmentMarker) -> Result<V
 
         let content = scan_line(rest, reg);
         if content.len() > MAX_CONTENT {
-            bail!(
-                "line {line_no} is too long: {} tokenized bytes (max {MAX_CONTENT})",
-                content.len()
-            );
+            bail!(msg::basic_line_too_long(line_no, content.len(), MAX_CONTENT));
         }
         out.extend_from_slice(&line_no.to_be_bytes());
         out.push((content.len() + 1) as u8);

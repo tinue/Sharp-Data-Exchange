@@ -30,7 +30,8 @@ pub mod pc1600;
 mod riff;
 mod tap;
 
-use std::fmt;
+use crate::bail;
+use crate::message::{Message, msg, Result};
 
 use crate::header::{self, BuildHeader, FileType};
 use crate::registry::Device;
@@ -118,6 +119,18 @@ impl TapeKind {
             TapeKind::DefKeys => "DEF key file",
             TapeKind::Data => "data file",
             TapeKind::Ascii => "ASCII program",
+        }
+    }
+
+    /// [`TapeKind::describe`] as a message.
+    pub fn term(self) -> Message {
+        match self {
+            TapeKind::Basic => msg::tape_kind_basic(),
+            TapeKind::Machine => msg::tape_kind_machine(),
+            TapeKind::Reserve => msg::tape_kind_reserve(),
+            TapeKind::DefKeys => msg::tape_kind_def_keys(),
+            TapeKind::Data => msg::tape_kind_data(),
+            TapeKind::Ascii => msg::tape_kind_ascii(),
         }
     }
 }
@@ -223,12 +236,24 @@ pub struct TapeIssue {
     /// Name / kind, when the header itself was readable.
     pub name: Option<String>,
     pub kind: Option<TapeKind>,
-    pub message: String,
+    pub problem: Message,
     /// The signal (so far) ends inside the file: more of it could still complete the file.
     /// A live recording waits on these; any other issue is final.
     pub truncated: bool,
     /// Payload bytes read so far (for a progress display).
     pub bytes: usize,
+}
+
+impl TapeIssue {
+    /// The problem, with the file and its position on the tape.
+    pub fn message(&self) -> Message {
+        let (problem, time) = (self.problem.clone(), self.time);
+        match (&self.name, self.kind) {
+            (Some(n), Some(k)) => msg::tape_issue_named(k.term(), n, problem, time),
+            (None, Some(k)) => msg::tape_issue_kind(k.term(), problem, time),
+            _ => msg::tape_issue(problem, time),
+        }
+    }
 }
 
 /// Everything found on a tape.
@@ -254,36 +279,9 @@ impl DecodeReport {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum TapeError {
-    /// Not a RIFF/WAVE file at all.
-    NotWav(String),
-    /// A WAV, but in a form or with content this crate doesn't handle.
-    Unsupported(String),
-    /// A WAV with no recognisable PC-1500 / PC-1600 / PC-1403 tape signal.
-    NoSignal,
-    /// A tape file that was found but failed its checksums / structure checks.
-    Corrupt(String),
-}
-
-impl fmt::Display for TapeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            TapeError::NotWav(m) => write!(f, "not a WAV file: {m}"),
-            TapeError::Unsupported(m) => write!(f, "unsupported: {m}"),
-            TapeError::NoSignal => {
-                write!(f, "no PC-1500 (CE-150), PC-1600 (CE-1600P) or PC-1403 tape signal found in the WAV file")
-            }
-            TapeError::Corrupt(m) => write!(f, "tape could not be decoded safely: {m}"),
-        }
-    }
-}
-
-impl std::error::Error for TapeError {}
-
 /// Decode every file on the tape. Fails only when the buffer isn't a usable WAV; a WAV
 /// with no tape signal returns an empty report (see [`decode_files`] for the strict form).
-pub fn decode(wav: &[u8]) -> Result<DecodeReport, TapeError> {
+pub fn decode(wav: &[u8]) -> Result<DecodeReport> {
     let pcm = riff::read(wav)?;
     let e = demod::edges(|| pcm.samples(), pcm.sample_rate);
     let (mut files, mut issues) = pc1500::decode(&e.times);
@@ -306,25 +304,15 @@ pub fn decode(wav: &[u8]) -> Result<DecodeReport, TapeError> {
 }
 
 /// [`decode`], but an error unless at least one file decoded safely.
-pub fn decode_files(wav: &[u8]) -> Result<Vec<TapeFile>, TapeError> {
+pub fn decode_files(wav: &[u8]) -> Result<Vec<TapeFile>> {
     let r = decode(wav)?;
     if r.files.is_empty() {
         return Err(match r.issues.first() {
-            Some(i) => TapeError::Corrupt(issue_text(i)),
-            None => TapeError::NoSignal,
+            Some(i) => msg::tape_corrupt().because(i.message()).into(),
+            None => msg::tape_no_signal().into(),
         });
     }
     Ok(r.files)
-}
-
-/// One-line description of an issue, with its position on the tape.
-pub fn issue_text(i: &TapeIssue) -> String {
-    let what = match (&i.name, i.kind) {
-        (Some(n), Some(k)) => format!("{} \"{n}\": ", k.describe()),
-        (None, Some(k)) => format!("{}: ", k.describe()),
-        _ => String::new(),
-    };
-    format!("{what}{} (at {:.2} s)", i.message, i.time)
 }
 
 /// How long a lead-in tone to write before each header.
@@ -373,28 +361,22 @@ impl Default for EncodeOptions {
 pub const MIN_WRITE_RATE: u32 = 16_000;
 
 /// Encode files (all of one format) to a 16-bit mono WAV.
-pub fn encode(files: &[TapeFile], opts: &EncodeOptions) -> Result<Vec<u8>, TapeError> {
+pub fn encode(files: &[TapeFile], opts: &EncodeOptions) -> Result<Vec<u8>> {
     if opts.sample_rate < MIN_WRITE_RATE {
-        return Err(TapeError::Unsupported(format!(
-            "sample rate {} Hz (a tape needs at least {MIN_WRITE_RATE} Hz to load reliably)",
-            opts.sample_rate
-        )));
+        bail!(msg::tape_unsupported().because(msg::wav_rate_too_low(opts.sample_rate, MIN_WRITE_RATE)));
     }
     let samples = encode_samples(files, opts)?;
     Ok(riff::write_pcm16(&samples, opts.sample_rate))
 }
 
 /// Encode to raw samples in `-1.0..=1.0` at `opts.sample_rate` (for live playback).
-pub fn encode_samples(files: &[TapeFile], opts: &EncodeOptions) -> Result<Vec<f32>, TapeError> {
+pub fn encode_samples(files: &[TapeFile], opts: &EncodeOptions) -> Result<Vec<f32>> {
     if !(4000..=384_000).contains(&opts.sample_rate) {
-        return Err(TapeError::Unsupported(format!(
-            "sample rate {} Hz",
-            opts.sample_rate
-        )));
+        bail!(msg::tape_unsupported().because(msg::wav_rate(opts.sample_rate)));
     }
     if let Leader::Seconds(s) = opts.leader {
         if !(s.is_finite() && s > 0.0 && s <= 600.0) {
-            return Err(TapeError::Unsupported(format!("leader length {s} s")));
+            bail!(msg::tape_unsupported().because(msg::wav_leader(s)));
         }
     }
     let mut synth = encode::Synth::new(opts.sample_rate);
@@ -410,7 +392,7 @@ pub fn encode_samples(files: &[TapeFile], opts: &EncodeOptions) -> Result<Vec<f3
 
 /// A WAV's audio as mono samples in `-1.0..=1.0` and its sample rate (the loudest
 /// channel of a multi-channel file), e.g. to play a recording unchanged.
-pub fn read_samples(wav: &[u8]) -> Result<(Vec<f32>, u32), TapeError> {
+pub fn read_samples(wav: &[u8]) -> Result<(Vec<f32>, u32)> {
     let pcm = riff::read(wav)?;
     Ok((pcm.samples().collect(), pcm.sample_rate))
 }
@@ -423,7 +405,7 @@ pub fn duration(samples: &[f32], rate: u32) -> f64 {
 /// The CE-158 / PC-1600 serial image (header + payload) for a decoded tape file — the
 /// form `sde` stores binary files in and every other module understands. PC-1403: the
 /// `.tap` tape image.
-pub fn to_image(f: &TapeFile) -> Result<Vec<u8>, TapeError> {
+pub fn to_image(f: &TapeFile) -> Result<Vec<u8>> {
     if f.format == TapeFormat::Pc1403Ce126p {
         return Ok(f.header.clone());
     }
@@ -432,11 +414,7 @@ pub fn to_image(f: &TapeFile) -> Result<Vec<u8>, TapeError> {
         (_, TapeKind::Machine) => FileType::Machine,
         (TapeFormat::Pc1500Ce150, TapeKind::Reserve) => FileType::Reserve,
         (fmt, k) => {
-            return Err(TapeError::Unsupported(format!(
-                "{} on a {} tape can't be converted yet",
-                k.describe(),
-                fmt.describe()
-            )))
+            bail!(msg::tape_unsupported().because(msg::tape_not_converted(k.term(), fmt.describe())))
         }
     };
     let mut out = header::build_header(BuildHeader {
@@ -454,22 +432,20 @@ pub fn to_image(f: &TapeFile) -> Result<Vec<u8>, TapeError> {
 /// A tape file from a serial image (CE-158 or PC-1600 header + payload) or a PC-1403
 /// tape image (`.tap`). The tape format follows the header; `name` overrides the
 /// header's file name (the PC-1600 header has none).
-pub fn from_image(raw: &[u8], name: Option<&str>) -> Result<TapeFile, TapeError> {
+pub fn from_image(raw: &[u8], name: Option<&str>) -> Result<TapeFile> {
     if crate::pc1403::tape::looks_like_tape(raw) {
         let name = name.map(|n| crate::pc1403::tape_name(Some(n)));
         return pc1403::from_tap(raw, name.as_deref());
     }
     let h = header::find(raw).ok_or_else(|| {
-        TapeError::Unsupported("the input has no CE-158 / PC-1600 header to put on tape".into())
+        msg::tape_unsupported().because(msg::tape_no_header())
     })?;
     let kind = match h.file_type {
         FileType::Basic => TapeKind::Basic,
         FileType::Machine => TapeKind::Machine,
         FileType::Reserve => TapeKind::Reserve,
         FileType::Variables => {
-            return Err(TapeError::Unsupported(
-                "variables can't be saved to tape".into(),
-            ))
+            bail!(msg::tape_unsupported().because(msg::tape_variables()))
         }
     };
     let start = h.payload_start().min(raw.len());
@@ -482,10 +458,7 @@ pub fn from_image(raw: &[u8], name: Option<&str>) -> Result<TapeFile, TapeError>
         TapeFormat::Pc1403Ce126p => unreachable!("header::find never returns a PC-1403 header"),
     };
     if end - start >= limit {
-        return Err(TapeError::Unsupported(format!(
-            "{} bytes is too long for a tape file",
-            end - start
-        )));
+        bail!(msg::tape_unsupported().because(msg::tape_too_long(end - start)));
     }
     Ok(TapeFile {
         format,

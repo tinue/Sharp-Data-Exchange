@@ -24,6 +24,8 @@
 //! time word, year field 6, first free directory slot (a `KILL`ed one is reused) and
 //! first free clusters.
 
+use crate::bail;
+use crate::message::{msg, Result};
 mod name;
 mod time;
 
@@ -90,41 +92,6 @@ impl Geometry {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DiskError {
-    /// The FAT does not start with the expected media id (e.g. a blank side).
-    NotFormatted,
-    NotFound(String),
-    Exists(String),
-    Protected(String),
-    DiskFull {
-        needed: usize,
-        free: usize,
-    },
-    DirectoryFull,
-    BadName(String),
-    Corrupt(String),
-}
-
-impl std::fmt::Display for DiskError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            DiskError::NotFormatted => write!(f, "side is not formatted (no CE-1600F FAT)"),
-            DiskError::NotFound(n) => write!(f, "file not found: {n}"),
-            DiskError::Exists(n) => write!(f, "{n} already exists (use --force to replace it)"),
-            DiskError::Protected(n) => write!(f, "{n} is write-protected (use --force)"),
-            DiskError::DiskFull { needed, free } => {
-                write!(f, "disk full: need {needed} bytes, {free} bytes free")
-            }
-            DiskError::DirectoryFull => write!(f, "directory full (48 files per side)"),
-            DiskError::BadName(n) => write!(f, "invalid file name {n}"),
-            DiskError::Corrupt(why) => write!(f, "filesystem is corrupt: {why}"),
-        }
-    }
-}
-
-impl std::error::Error for DiskError {}
-
 /// One used directory entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DirEntry {
@@ -168,24 +135,20 @@ pub struct Volume<B> {
 }
 
 impl<B: AsRef<[u8]>> Volume<B> {
-    /// Mount a CE-1600F side. Fails with [`DiskError::NotFormatted`] unless FAT byte 0 is
+    /// Mount a CE-1600F side. Fails with `disk.not-formatted` unless FAT byte 0 is
     /// the media id `F2`. The CE-140F (PC-1403) takes the same disk: its 62 464 bytes and
     /// 48 files per side are this layout's.
-    pub fn open_floppy_side(buf: B) -> Result<Self, DiskError> {
+    pub fn open_floppy_side(buf: B) -> Result<Self> {
         Self::open(buf, Geometry::CE1600F)
     }
 
-    fn open(buf: B, geo: Geometry) -> Result<Self, DiskError> {
+    fn open(buf: B, geo: Geometry) -> Result<Self> {
         let data = buf.as_ref();
         if data.len() != geo.volume_size() {
-            return Err(DiskError::Corrupt(format!(
-                "side is {} bytes, expected {}",
-                data.len(),
-                geo.volume_size()
-            )));
+            bail!(msg::disk_corrupt().because(msg::disk_side_size(data.len(), geo.volume_size())));
         }
         if data[geo.fat_offset()] != geo.media_id {
-            return Err(DiskError::NotFormatted);
+            bail!(msg::disk_not_formatted());
         }
         Ok(Volume { geo, buf })
     }
@@ -243,24 +206,24 @@ impl<B: AsRef<[u8]>> Volume<B> {
     }
 
     /// The entries a user-given name or wildcard pattern selects; `NotFound` if none.
-    pub fn matching(&self, name_or_pattern: &str) -> Result<Vec<DirEntry>, DiskError> {
+    pub fn matching(&self, name_or_pattern: &str) -> Result<Vec<DirEntry>> {
         if Pattern::is_wildcard(name_or_pattern) {
             let found = self.glob(&Pattern::parse(name_or_pattern)?);
             if found.is_empty() {
-                return Err(DiskError::NotFound(name_or_pattern.to_string()));
+                bail!(msg::disk_not_found(name_or_pattern));
             }
             Ok(found)
         } else {
             let n = FileName::parse(name_or_pattern)?;
             Ok(vec![self
                 .find(&n)
-                .ok_or_else(|| DiskError::NotFound(n.to_string()))?])
+                .ok_or_else(|| msg::disk_not_found(n))?])
         }
     }
 
     /// The cluster chain of `entry`, validated (no loops, no free or out-of-range links,
     /// long enough for the file's size).
-    pub fn chain(&self, entry: &DirEntry) -> Result<Vec<u8>, DiskError> {
+    pub fn chain(&self, entry: &DirEntry) -> Result<Vec<u8>> {
         let needed = clusters_for(entry.size as usize, self.geo.sector_size);
         let mut chain = Vec::new();
         if entry.size == 0 && entry.start_cluster == 0 {
@@ -269,16 +232,10 @@ impl<B: AsRef<[u8]>> Volume<B> {
         let mut c = entry.start_cluster;
         loop {
             if c == 0 || c > self.geo.max_cluster {
-                return Err(DiskError::Corrupt(format!(
-                    "{}: cluster {c:#04X} out of range",
-                    entry.name
-                )));
+                bail!(msg::disk_corrupt().because(msg::disk_cluster_range(entry.name, c)));
             }
             if chain.contains(&c) {
-                return Err(DiskError::Corrupt(format!(
-                    "{}: cluster chain loops at {c:#04X}",
-                    entry.name
-                )));
+                bail!(msg::disk_corrupt().because(msg::disk_chain_loops(entry.name, c)));
             }
             chain.push(c);
             let next = self.fat(c);
@@ -286,26 +243,18 @@ impl<B: AsRef<[u8]>> Volume<B> {
                 break;
             }
             if next == 0 {
-                return Err(DiskError::Corrupt(format!(
-                    "{}: chain runs into free cluster",
-                    entry.name
-                )));
+                bail!(msg::disk_corrupt().because(msg::disk_chain_ends(entry.name)));
             }
             c = next;
         }
         if chain.len() < needed {
-            return Err(DiskError::Corrupt(format!(
-                "{}: {} clusters for {} bytes",
-                entry.name,
-                chain.len(),
-                entry.size
-            )));
+            bail!(msg::disk_corrupt().because(msg::disk_chain_short(entry.name, chain.len(), entry.size)));
         }
         Ok(chain)
     }
 
     /// The file's bytes, exactly `entry.size` of them.
-    pub fn read(&self, entry: &DirEntry) -> Result<Vec<u8>, DiskError> {
+    pub fn read(&self, entry: &DirEntry) -> Result<Vec<u8>> {
         let cs = self.geo.sector_size;
         let mut out = Vec::with_capacity(entry.size as usize);
         for c in self.chain(entry)? {
@@ -338,14 +287,10 @@ impl<B: AsRef<[u8]>> Volume<B> {
 /// Format a CE-1600F side as the CE-1600P's `INIT` leaves it: every byte zero but the
 /// media id `F2` at the head of the FAT and of its copy (Calc-U's bundled "Formatted"
 /// disk). Fails only for a buffer of the wrong size.
-pub fn format_floppy_side(buf: &mut [u8]) -> Result<(), DiskError> {
+pub fn format_floppy_side(buf: &mut [u8]) -> Result<()> {
     let geo = Geometry::CE1600F;
     if buf.len() != geo.volume_size() {
-        return Err(DiskError::Corrupt(format!(
-            "side is {} bytes, expected {}",
-            buf.len(),
-            geo.volume_size()
-        )));
+        bail!(msg::disk_corrupt().because(msg::disk_side_size(buf.len(), geo.volume_size())));
     }
     buf.fill(0);
     buf[geo.fat_offset()] = geo.media_id;
@@ -362,13 +307,13 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Volume<B> {
 
     /// Rename `entry` to `to` in place (its clusters and the rest of its entry stay).
     /// Refused for a write-protected file and when `to` names another file.
-    pub fn rename(&mut self, entry: &DirEntry, to: &FileName) -> Result<DirEntry, DiskError> {
+    pub fn rename(&mut self, entry: &DirEntry, to: &FileName) -> Result<DirEntry> {
         if entry.is_protected() {
-            return Err(DiskError::Protected(entry.name.to_string()));
+            bail!(msg::disk_protected(entry.name));
         }
         if let Some(other) = self.find(to) {
             if other.slot != entry.slot {
-                return Err(DiskError::Exists(to.to_string()));
+                bail!(msg::disk_exists(to));
             }
         }
         let off = self.geo.dir_offset(entry.slot);
@@ -409,15 +354,11 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Volume<B> {
         data: &[u8],
         ts: DosTimestamp,
         force: bool,
-    ) -> Result<DirEntry, DiskError> {
+    ) -> Result<DirEntry> {
         let existing = self.find(name);
         if let Some(e) = &existing {
             if !force {
-                return Err(if e.is_protected() {
-                    DiskError::Protected(name.to_string())
-                } else {
-                    DiskError::Exists(name.to_string())
-                });
+                bail!(if e.is_protected() { msg::disk_protected(name) } else { msg::disk_exists(name) });
             }
         }
         let old_chain = match &existing {
@@ -429,14 +370,11 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Volume<B> {
         let needed = clusters_for(data.len(), cs).max(1);
         let available = self.free_clusters() + old_chain.len();
         if needed > available {
-            return Err(DiskError::DiskFull {
-                needed: data.len(),
-                free: available * cs,
-            });
+            bail!(msg::disk_full(data.len(), available * cs));
         }
         let slot = match &existing {
             Some(e) => e.slot,
-            None => self.free_slot().ok_or(DiskError::DirectoryFull)?,
+            None => self.free_slot().ok_or_else(msg::disk_directory_full)?,
         };
 
         for &c in &old_chain {
@@ -485,9 +423,9 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Volume<B> {
 
     /// Delete `entry`: mark it `E5` and free its clusters. Write-protected files need
     /// `force`.
-    pub fn delete(&mut self, entry: &DirEntry, force: bool) -> Result<(), DiskError> {
+    pub fn delete(&mut self, entry: &DirEntry, force: bool) -> Result<()> {
         if entry.is_protected() && !force {
-            return Err(DiskError::Protected(entry.name.to_string()));
+            bail!(msg::disk_protected(entry.name));
         }
         for c in self.chain(entry)? {
             self.set_fat(c, 0);
@@ -505,6 +443,7 @@ fn clusters_for(len: usize, cluster_size: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Code;
     use crate::floppy_image::{self, Side, SIDE_SIZE};
 
     fn side(fixture: &str, side: Side) -> Vec<u8> {
@@ -554,11 +493,11 @@ mod tests {
     fn blank_side_is_not_formatted() {
         assert_eq!(
             Volume::open_floppy_side(side("dw.floppy.yaml", Side::B)).err(),
-            Some(DiskError::NotFormatted)
+            Some(msg::disk_not_formatted().into())
         );
         assert!(matches!(
             Volume::open_floppy_side(vec![0u8; 100]),
-            Err(DiskError::Corrupt(_))
+            Err(e) if e.code() == Code::DiskCorrupt
         ));
     }
 
@@ -606,7 +545,7 @@ mod tests {
         let mut vol = Volume::open_floppy_side(side("dw.floppy.yaml", Side::A)).unwrap();
         assert!(matches!(
             vol.write(&name("BIO.BAS"), b"x", TS, false),
-            Err(DiskError::Exists(_))
+            Err(e) if e.code() == Code::DiskExists
         ));
         let free = vol.free_clusters();
         let e = vol.write(&name("BIO.BAS"), b"x", TS, true).unwrap();
@@ -622,11 +561,11 @@ mod tests {
         assert_eq!(e.attr_letters(), "P--");
         assert!(matches!(
             vol.write(&name("BIO.BAS"), b"y", TS, false),
-            Err(DiskError::Protected(_))
+            Err(e) if e.code() == Code::DiskProtected
         ));
         assert!(matches!(
             vol.delete(&e, false),
-            Err(DiskError::Protected(_))
+            Err(e) if e.code() == Code::DiskProtected
         ));
         vol.delete(&e, true).unwrap();
         assert!(vol.find(&name("BIO.BAS")).is_none());
@@ -656,10 +595,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             err,
-            DiskError::DiskFull {
-                needed: 62465,
-                free: 62464
-            }
+            msg::disk_full(62465, 62464).into()
         );
         vol.write(&name("FITS"), &vec![1u8; 62464], TS, false)
             .unwrap();
@@ -673,7 +609,7 @@ mod tests {
         let mut vol = Volume::open_floppy_side(before.clone()).unwrap();
         assert_eq!(
             vol.write(&name("ONEMORE"), b"", TS, false),
-            Err(DiskError::DirectoryFull)
+            Err(msg::disk_directory_full().into())
         );
         assert_eq!(vol.into_inner(), before);
     }
@@ -681,24 +617,24 @@ mod tests {
     #[test]
     fn corrupt_chains_are_reported() {
         let base = side("dw.floppy.yaml", Side::A);
-        let cases: [(usize, u8, &str); 3] = [
-            (0x200 + 5, 3, "loops"), // 1→…→5→3
-            (0x200 + 5, 0x7F, "out of range"),
-            (0x200 + 5, 0x00, "free cluster"),
+        let cases: [(usize, u8, Code); 3] = [
+            (0x200 + 5, 3, Code::DiskChainLoops), // 1→…→5→3
+            (0x200 + 5, 0x7F, Code::DiskClusterRange),
+            (0x200 + 5, 0x00, Code::DiskChainEnds),
         ];
         for (at, v, want) in cases {
             let mut buf = base.clone();
             buf[at] = v;
             let vol = Volume::open_floppy_side(buf).unwrap();
             let e = vol.find(&name("GLOBUS.BAS")).unwrap();
-            let err = vol.read(&e).unwrap_err().to_string();
-            assert!(err.contains(want), "{want}: {err}");
+            let err = vol.read(&e).unwrap_err();
+            assert!(err.has(want), "{want:?}: {err}");
         }
         let mut buf = base.clone();
         buf[0x200 + 5] = 0xF0; // chain ends after 5 clusters, size needs 12
         let vol = Volume::open_floppy_side(buf).unwrap();
         let e = vol.find(&name("GLOBUS.BAS")).unwrap();
-        assert!(vol.read(&e).unwrap_err().to_string().contains("5 clusters"));
+        assert!(vol.read(&e).unwrap_err().has(Code::DiskChainShort));
     }
 
     #[test]
@@ -711,7 +647,7 @@ mod tests {
         assert_eq!(vol.free_bytes(), 62464);
         assert!(matches!(
             format_floppy_side(&mut [0u8; 10]),
-            Err(DiskError::Corrupt(_))
+            Err(e) if e.code() == Code::DiskCorrupt
         ));
     }
 
@@ -721,7 +657,7 @@ mod tests {
         let bio = vol.find(&name("BIO.BAS")).unwrap();
         assert_eq!(
             vol.rename(&bio, &name("GLOBUS.BAS")),
-            Err(DiskError::Exists("GLOBUS.BAS".into()))
+            Err(msg::disk_exists("GLOBUS.BAS").into())
         );
         let renamed = vol.rename(&bio, &name("life.bas")).unwrap();
         assert_eq!(
@@ -738,7 +674,7 @@ mod tests {
         let p = vol.set_attr(&renamed, ATTR_PROTECTED, 0);
         assert!(matches!(
             vol.rename(&p, &name("X.BAS")),
-            Err(DiskError::Protected(_))
+            Err(e) if e.code() == Code::DiskProtected
         ));
     }
 

@@ -15,15 +15,17 @@ Debian/Ubuntu, `alsa-lib-devel` and `systemd-devel` on Fedora). The C
 library alone (`cargo build --release -p sharpdx-ffi`) needs neither. On macOS, `install.sh` builds the release
 binary and copies it to `~/.local/bin`.
 
-The repository is a Cargo workspace of three crates:
+The repository is a Cargo workspace of five crates:
 
 | Crate | Path | Builds |
 |---|---|---|
-| `sharpdx` | `crates/sharpdx` | the Rust library: formats, headers, tokenizer (only dependency `anyhow`) |
+| `sharpdx` | `crates/sharpdx` | the Rust library: formats, headers, tokenizer (no dependencies) |
+| `sharpdx-messages` | `crates/sharpdx-messages` | the text of everything the libraries report |
 | `sharpdx-ffi` | `crates/sharpdx-ffi` | its C ABI: `libsharpdx.a`, `libsharpdx.dylib`/`.so`/`sharpdx.dll`, `include/sharpdx.h` |
-| `sde` | `crates/sde` | the `sde` program (serial, audio, disk-image and setup code) |
+| `sharpdx-io` | `crates/sharpdx-io` | what `sde` and the GUI share: files, floppy images, host drives, serial, audio, assembling |
+| `sde` | `crates/sde` | the `sde` program: arguments, prompts, text, setup |
 
-A plain `cargo build --release` builds all three. The C library's feature `asm`
+A plain `cargo build --release` builds all of them. The C library's feature `asm`
 (`cargo build --release -p sharpdx-ffi --features asm`, as in the release archives) adds the disassembler and the
 assembler of [cuasm](https://github.com/tinue/Calc-U-Asm): see [library.md](../library.md#disassembler-feature-asm).
 
@@ -31,6 +33,34 @@ To build against a cuasm checkout instead of the pinned release (trying a cuasm 
 `tools/pin-cuasm.sh --local ../path/to/Calc-U-Asm` once, then `tools/build-local.sh`. The override is a cargo patch
 in `target/train-local/`. The pin and `Cargo.lock` stay as they are. ReleaseIt's `release --local` does
 both steps and installs `sde`; `release train --local` does them for the whole chain.
+
+## The GUI
+
+`gui/` is the desktop GUI, Qt 6 Widgets on the C library with its feature `io`. What is built
+and what comes next is in [gui-design/Build-Plan.md](gui-design/Build-Plan.md). It needs Qt 6.4 or later and CMake;
+Cargo is called by the build, through `tools/build-local.sh`.
+
+```
+cmake -S gui -B build/gui -G Ninja
+cmake --build build/gui
+ctest --test-dir build/gui -j 4
+```
+
+The tests drive the real window without showing it. `SDE_GUI_SHOTS=<folder>` makes `convert_test`, `transfer_test` and
+`settings_test` save pictures of it. No test opens a real serial port or audio device.
+
+The packages are in `gui/packaging/`, and the `gui-*` jobs of `.github/workflows/release.yml` make them:
+
+| Platform | Package | Made with |
+|---|---|---|
+| macOS (Apple Silicon) | `.dmg`, signed and notarized | `cmake --install`, macdeployqt, `.github/actions/mac-sign-dmg` |
+| Windows (x86_64, arm64) | setup, not signed | `cmake --install` (with windeployqt), `windows/setup.iss` (Inno Setup) |
+| Linux (x86_64, aarch64) | AppImage | `linux/appimage.sh` (linuxdeploy) |
+
+`gui/packaging/linux/container.sh` does the Linux job on a Mac, in Podman: build, tests, AppImage, and a picture of the
+started AppImage. To try the jobs on GitHub without a release, push the branch and run
+`gh workflow run release.yml --ref <branch> -f gui_only=true`. `gui/packaging/make-icons.sh` makes all icons from one
+drawing; run it after a change of the drawing and commit the results.
 
 ## Testing
 
@@ -73,6 +103,27 @@ git submodule update --init                 # in an existing clone
   table) and a row in its Sets table in Sharp-BASIC-Ref, add a `Device` variant for the new set in
   `crates/sharpdx/src/registry.rs` and its facts there (`tape_series`, `has_ce140f`, `keyword_set`), then update the
   submodule pointer.
+
+## Messages
+
+The libraries (`sharpdx`, `sharpdx-io`) report codes with values, never text. `sde`, the GUI and the C library turn
+them into text with the crate `sharpdx-messages`. Codes, values and texts are in one table,
+[`messages/messages.txt`](../messages/messages.txt), whose head explains the format. The build generates the enum
+`sharpdx::Code` and one constructor per code (`sharpdx::msg`) from it, and fails with file:line on a mistake.
+
+To add an error or a note:
+
+1. Add an entry to the table. `text` is for everyone and never names an option or a command; add `sde` where the
+   user of `sde` needs to know one.
+2. Report it: `bail!(msg::area_what(values))`, `.with_context(|| msg::area_what(values))` to say what was being done when
+   another error came up, or `mon.note(msg::area_what(values))` in `sharpdx-io`.
+
+Rules:
+
+- A code is permanent once released. Its wording may change.
+- Text from elsewhere (the system, a driver, cuasm) is passed on as a value.
+- Tests in the libraries compare codes; tests that run `sde` compare its text.
+- What stays text: `sde info`, the hints, cuasm's diagnostics, and the errors of `sde`'s own argument handling.
 
 ## The manual
 

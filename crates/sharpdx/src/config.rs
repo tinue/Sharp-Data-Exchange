@@ -13,7 +13,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use anyhow::{bail, Context, Result};
+use crate::bail;
+use crate::message::{msg, Context, Message, Result};
 
 use crate::decide::{computer_from_key, computer_name};
 use crate::registry::{Device, Link};
@@ -78,6 +79,10 @@ pub fn expand_home(p: &str) -> PathBuf {
         _ => PathBuf::from(p),
     }
 }
+
+/// The file `convert` writes for machine code of an SC61860 computer: the tape image or the
+/// CE-140F disk file.
+pub const KEY_MACHINE_FILE: &str = "machine-file";
 
 /// Options that are not settings: each belongs to one file.
 pub const NOT_SETTINGS: &[&str] = &["start-address", "run-address", "raw", "force", "name"];
@@ -154,7 +159,7 @@ pub const SPECS: &[Spec] = &[
     spec(
         "link",
         ValueType::List {
-            of: &["serial", "emulator", "audio"],
+            of: &["serial", "emulator", "audio", "interface"],
             empty_ok: false,
         },
         "(per computer)",
@@ -175,6 +180,12 @@ pub const SPECS: &[Spec] = &[
         "format",
         ValueType::Choice(&["ascii", "binary"]),
         "(put: binary, get: ascii)",
+        true,
+    ),
+    spec(
+        KEY_MACHINE_FILE,
+        ValueType::Choice(&["tap", "ce140f"]),
+        "(PC-1401, PC-1421: tap, PC-1403, PC-1360: ce140f)",
         true,
     ),
     spec(
@@ -236,21 +247,17 @@ pub fn known_spec(key: &str) -> Result<(Spec, Option<&'static str>)> {
     if let Some((name, rest)) = key.split_once('.') {
         let meant = alias_of(name).map(|d| (d, format!("{d}.{rest}")));
         if let Some((d, meant)) = meant.filter(|(_, m)| spec_for(m).is_some()) {
-            bail!("{key}: did you mean {meant}? {name} is only another name for {d}");
+            bail!(msg::setting_alias(key, &meant, name, d));
         }
     }
-    bail!("unknown setting {key:?} (`sde config list` shows them all)")
+    bail!(msg::setting_unknown(key))
 }
 
 /// `key`, the setting `link` of the computer `d`, may only name links it has.
 fn check_link_words(key: &str, d: Device, words: &[&str]) -> Result<()> {
     let has = d.links().available;
     if let Some(w) = words.iter().find(|w| has.iter().all(|l| l.key() != **w)) {
-        bail!(
-            "{key}: the {} has no {w} link, only {}",
-            computer_name(d),
-            Link::list(has)
-        );
+        bail!(msg::setting_no_link(key, computer_name(d), w, Link::list(has)));
     }
     Ok(())
 }
@@ -261,18 +268,22 @@ pub fn normalize(key: &str, value: &str) -> Result<String> {
     let (spec, scope) = known_spec(key)?;
     let v = value.trim();
     let lower = v.to_ascii_lowercase();
-    let bad = |what: String| -> Result<String> { bail!("{key}: {v:?} is not {what}") };
+    if spec.key == KEY_MACHINE_FILE {
+        if let Some(d) = scope.and_then(computer_from_key).filter(|d| !d.is_sc61860()) {
+            bail!(msg::setting_no_machine_file(key, computer_name(d)));
+        }
+    }
     match spec.ty {
         ValueType::Bool => match lower.as_str() {
             "true" | "yes" | "on" | "1" => Ok("true".into()),
             "false" | "no" | "off" | "0" => Ok("false".into()),
-            _ => bad("true or false".into()),
+            _ => bail!(msg::setting_not_bool(key, v)),
         },
         ValueType::Choice(words) => {
             if words.contains(&lower.as_str()) {
                 Ok(lower)
             } else {
-                bad(format!("one of {}", words.join(", ")))
+                bail!(msg::setting_not_one_of(key, v, words))
             }
         }
         ValueType::List { of, empty_ok } => {
@@ -283,15 +294,15 @@ pub fn normalize(key: &str, value: &str) -> Result<String> {
                 .filter(|w| !w.is_empty())
             {
                 let Some(w) = of.iter().find(|x| **x == w) else {
-                    return bad(format!("a list of {}", of.join(", ")));
+                    bail!(msg::setting_not_a_list(key, v, of));
                 };
                 if out.contains(w) {
-                    bail!("{key}: {w} is listed twice");
+                    bail!(msg::setting_twice(key, w));
                 }
                 out.push(w);
             }
             if out.is_empty() && !empty_ok {
-                bail!("{key}: give at least one of {}", of.join(", "));
+                bail!(msg::setting_give_one(key, of));
             }
             if spec.key == "link" {
                 if let Some(d) = scope.and_then(computer_from_key) {
@@ -304,16 +315,16 @@ pub fn normalize(key: &str, value: &str) -> Result<String> {
             "rom" | "default" => Ok(lower),
             s => match s.trim_end_matches('s').parse::<f32>() {
                 Ok(x) if x > 0.0 && x <= 600.0 => Ok(x.to_string()),
-                _ => bad("seconds (at most 600), default or rom".into()),
+                _ => bail!(msg::setting_not_a_leader(key, v)),
             },
         },
         ValueType::SampleRate => match v.parse::<u32>() {
             Ok(r) if (16_000..=192_000).contains(&r) => Ok(r.to_string()),
-            _ => bad("a sample rate from 16000 to 192000".into()),
+            _ => bail!(msg::setting_not_a_rate(key, v)),
         },
         ValueType::Name | ValueType::Path => {
             if v.is_empty() {
-                bail!("{key}: give a value (`sde config unset {key}` removes it)");
+                bail!(msg::setting_no_value(key));
             }
             Ok(v.to_string())
         }
@@ -346,34 +357,27 @@ pub struct Config {
     entries: BTreeMap<String, String>,
     /// Valid `--set` entries, normalized.
     overrides: BTreeMap<String, String>,
-    problems: Vec<String>,
+    problems: Vec<Message>,
 }
 
 impl Config {
     /// The settings file: `~/.sderc` (`%USERPROFILE%\.sderc` on Windows). It need not
     /// exist.
     pub fn path() -> Result<PathBuf> {
-        let home = home_dir()
-            .context("could not determine home directory ($HOME / %USERPROFILE% not set)")?;
+        let home = home_dir().ok_or_else(msg::file_no_home)?;
         Ok(home.join(".sderc"))
     }
 
     /// Load the settings file and apply `--set key=value` entries. A bad `--set` is an
     /// error; a bad line in the file only a [`Config::problems`] entry.
     pub fn load_with(sets: &[String]) -> Result<Config> {
-        let path = Self::path()?;
-        let text = match std::fs::read_to_string(&path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
-        };
-        let mut c = Self::from_text(&text);
+        let mut c = Self::from_text(&Self::read_file()?);
         for s in sets {
             let Some((k, v)) = s.split_once('=') else {
-                bail!("--set {s:?}: write it as key=value");
+                bail!(msg::setting_set_form(s));
             };
             let k = k.trim().to_ascii_lowercase();
-            let v = normalize(&k, v).with_context(|| format!("--set {s}"))?;
+            let v = normalize(&k, v).with_context(|| msg::setting_set(s))?;
             c.overrides.insert(k, v);
         }
         Ok(c)
@@ -397,29 +401,25 @@ impl Config {
             if let Some(scope) = legacy_yes_scope(&k) {
                 let new = scope.map_or(KEY_HINTS.to_string(), |d| format!("{d}.{KEY_HINTS}"));
                 let Ok(yes) = normalize(&new, &v) else {
-                    problems.push(format!(
-                        "{k} = {v}: not true or false; ignored (`sde config unset {k}` removes it)"
-                    ));
+                    problems.push(msg::setting_yes_ignored(&k, &v));
                     continue;
                 };
                 let hints = if yes == "true" { "false" } else { "true" };
-                problems.push(format!("{k} is now {new} (the reverse): read as {new} = {hints}; `sde config set {new} {hints}` and `sde config unset {k}` update the file"));
+                problems.push(msg::setting_yes(&k, &new, hints));
                 if !keys.contains(&new) {
                     entries.insert(new, hints.to_string());
                 }
                 continue;
             }
             if k == "clean" || k.ends_with(".clean") {
-                problems.push(format!("{k} is gone: put always plays a freshly encoded tape; ignored (`sde config unset {k}` removes it)"));
+                problems.push(msg::setting_clean(&k));
                 continue;
             }
             match normalize(&k, &v) {
                 Ok(v) => {
                     entries.insert(k, v);
                 }
-                Err(e) => problems.push(format!(
-                    "{e:#}; ignored (`sde config unset {k}` removes it)"
-                )),
+                Err(e) => problems.push(msg::setting_ignored(e, &k)),
             }
         }
         Config {
@@ -430,7 +430,7 @@ impl Config {
     }
 
     /// Lines of the file that were ignored, and why.
-    pub fn problems(&self) -> &[String] {
+    pub fn problems(&self) -> &[Message] {
         &self.problems
     }
 
@@ -544,9 +544,30 @@ impl Config {
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let legacy = (key == KEY_EMULATOR_DIR).then_some(LEGACY_KEY_PC1600EMUL_PORT);
         std::fs::write(&path, with_key(&text, &key, Some(&value), legacy))
-            .with_context(|| format!("cannot write {}", path.display()))?;
+            .map_err(|e| msg::file_write(&path, e))?;
         self.entries.insert(key, value.clone());
         Ok(value)
+    }
+
+    /// Make `changes` in the settings file ([`edited`]), all or none.
+    pub fn change_file(changes: &[(String, Option<String>)]) -> Result<()> {
+        let path = Self::path()?;
+        let text = Self::read_file()?;
+        let new = edited(&text, changes)?;
+        if new != text {
+            std::fs::write(&path, new).map_err(|e| msg::file_write(&path, e))?;
+        }
+        Ok(())
+    }
+
+    /// The text of the settings file, empty when there is none.
+    pub fn read_file() -> Result<String> {
+        let path = Self::path()?;
+        match std::fs::read_to_string(&path) {
+            Ok(t) => Ok(t),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => bail!(msg::file_read(&path, e)),
+        }
     }
 
     /// Remove `key` from the settings file. `false` if it was not set.
@@ -563,11 +584,50 @@ impl Config {
         let was = new != text;
         if was {
             std::fs::write(&path, new)
-                .with_context(|| format!("cannot write {}", path.display()))?;
+                .map_err(|e| msg::file_write(&path, e))?;
         }
         self.entries.remove(&key);
         Ok(was)
     }
+}
+
+/// The value `key` has when nothing is set; for `link` that of its computer. `None` where
+/// the default is no value but a way to find one (`port`: automatic), or for an unknown key.
+pub fn built_in(key: &str) -> Option<String> {
+    let (spec, dev) = spec_for(key)?;
+    match dev.and_then(computer_from_key) {
+        Some(d) if spec.key == "link" => Some(Link::list(d.links().built_in)),
+        _ => (!spec.default.is_empty() && !spec.default.starts_with('(')).then(|| spec.default.to_string()),
+    }
+}
+
+/// The text of a settings file with `changes` made: each a key and its new value, `None` to
+/// remove it. All are checked before any is made. A value that is the built-in one is not
+/// stored, unless the key is a computer's and the one for all computers says something else.
+pub fn edited(text: &str, changes: &[(String, Option<String>)]) -> Result<String> {
+    let mut new = Vec::new();
+    for (key, value) in changes {
+        let key = key.trim().to_ascii_lowercase();
+        let value = match value {
+            Some(v) => Some(normalize(&key, v)?),
+            None => {
+                known_spec(&key)?;
+                None
+            }
+        };
+        new.push((key, value));
+    }
+    let write = |text: &str, key: &str, value: Option<&str>| {
+        with_key(text, key, value, (key == KEY_EMULATOR_DIR).then_some(LEGACY_KEY_PC1600EMUL_PORT))
+    };
+    let text = new.iter().fold(text.to_string(), |t, (k, v)| write(&t, k, v.as_deref()));
+    let config = Config::from_text(&text);
+    let for_all = |key: &str| {
+        let (spec, scope) = spec_for(key)?;
+        scope.and(config.get(spec.key))
+    };
+    let needless = |(k, v): &&(String, Option<String>)| v.is_some() && *v == built_in(k) && for_all(k).is_none();
+    Ok(new.iter().filter(needless).fold(text.clone(), |t, (k, _)| write(&t, k, None)))
 }
 
 /// For the legacy key `yes` or `<computer>.yes`: `Some(the computer)`.
@@ -632,6 +692,16 @@ fn with_key(text: &str, key: &str, value: Option<&str>, legacy: Option<&str>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Code;
+
+    #[test]
+    fn machine_file_is_for_sc61860_computers() {
+        assert_eq!(normalize("pc1401.machine-file", "CE140F").unwrap(), "ce140f");
+        assert_eq!(normalize("machine-file", "tap").unwrap(), "tap");
+        for key in ["pc1500.machine-file", "pc1600.machine-file"] {
+            assert_eq!(normalize(key, "tap").unwrap_err().code().name(), "setting.no-machine-file");
+        }
+    }
 
     #[test]
     fn keys_and_scopes() {
@@ -756,11 +826,7 @@ mod tests {
         assert!(!c.flag("hints", Some("pc1403")));
         assert!(c.flag("hints", Some("pc1600")));
         assert_eq!(c.problems().len(), 1);
-        assert!(
-            c.problems()[0].contains("pc1403.hints = false"),
-            "{:?}",
-            c.problems()
-        );
+        assert_eq!(c.problems(), [msg::setting_yes("pc1403.yes", "pc1403.hints", "false")]);
         let c = Config::from_text("yes = false\n");
         assert!(c.flag("hints", None));
         // The new key wins, wherever each line is.
@@ -769,7 +835,7 @@ mod tests {
         assert_eq!(c.problems().len(), 1);
         let c = Config::from_text("yes = maybe\n");
         assert!(c.flag("hints", None));
-        assert!(c.problems()[0].contains("ignored"));
+        assert_eq!(c.problems()[0].code(), Code::SettingYesIgnored);
         assert!(spec_for("yes").is_none());
     }
 
@@ -790,16 +856,16 @@ mod tests {
         for (alias, device) in ALIASES {
             assert!(DEVICES.contains(alias) && DEVICES.contains(device));
         }
-        let e = normalize("pc1402.leader", "20").unwrap_err().to_string();
         assert_eq!(
-            e,
-            "pc1402.leader: did you mean pc1401.leader? pc1402 is only another name for pc1401"
+            normalize("pc1402.leader", "20").unwrap_err(),
+            msg::setting_alias("pc1402.leader", "pc1401.leader", "pc1402", "pc1401").into()
         );
-        let e = normalize("pc1402.colour", "1").unwrap_err().to_string();
-        assert!(e.contains("unknown setting"), "{e}");
+        let e = normalize("pc1402.colour", "1").unwrap_err();
+        assert_eq!(e.code(), Code::SettingUnknown);
         // In the file: ignored with the same message.
         let c = Config::from_text("pc1365.leader = 20\npc1360.leader = 10\n");
-        assert!(c.problems()[0].contains("did you mean pc1360.leader?"));
+        let alias = msg::setting_alias("pc1365.leader", "pc1360.leader", "pc1365", "pc1360");
+        assert_eq!(c.problems()[0], msg::setting_ignored(alias, "pc1365.leader"));
         // `-d pc1365` uses the PC-1360's settings; `device` takes the name.
         assert_eq!(c.get_for("leader", Some("pc1365")), Some("10"));
         assert!(normalize("device", "pc1402, pc1600").is_ok());
@@ -813,6 +879,7 @@ mod tests {
             "# mine\neol = lf\n# PC-1600\npc1600emul.port = /x\nyes = true\n"
         );
         assert_eq!(
+            // windows: ok, the setting as it was typed
             with_key(text, "emulator.dir", Some("/y"), Some("pc1600emul.port")),
             "# mine\neol = crlf   \n# PC-1600\nemulator.dir = /y\nyes = true\n"
         );
@@ -824,6 +891,27 @@ mod tests {
             with_key("", "device", Some("pc1403"), None),
             "device = pc1403\n"
         );
+    }
+
+    #[test]
+    fn several_changes_at_once() {
+        let set = |k: &str, v: &str| (k.to_string(), Some(v.to_string()));
+        let text = "# mine\ndevice = pc1403\npc1600.port = X\n";
+        let new = edited(text, &[set("pc1600.link", "AUDIO"), ("pc1600.port".into(), None), set("eol", "cr")]).unwrap();
+        assert_eq!(new, "# mine\ndevice = pc1403\npc1600.link = audio\neol = cr\n");
+        // A built-in value is not stored, …
+        let order = spec_default("device");
+        assert_eq!(edited("device = pc1403\n", &[set("device", order)]).unwrap(), "");
+        assert_eq!(edited("", &[set("pc1600.link", "serial, emulator")]).unwrap(), "");
+        // … unless the key for all computers says something else.
+        let new = edited("link = audio\n", &[set("pc1600.link", "serial, emulator")]).unwrap();
+        assert_eq!(new, "link = audio\npc1600.link = serial, emulator\n");
+        // An empty list is a value.
+        assert_eq!(edited("", &[set("detect.device", "")]).unwrap(), "detect.device = \n");
+        // One mistake, and nothing is changed.
+        assert!(edited("", &[set("eol", "cr"), set("pc1403.link", "serial")]).is_err());
+        assert!(edited("", &[("colour".into(), None)]).is_err());
+        assert_eq!(built_in("port"), None);
     }
 
     #[test]

@@ -7,3 +7,4 @@
 __pycache__/
 /tools/manual-pdf/node_modules/
 .DS_Store
+/build

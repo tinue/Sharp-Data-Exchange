@@ -5,6 +5,8 @@
 //! by the CLI (the `sde` crate) and the C ABI (the `sharpdx-ffi` crate).
 
 pub mod bcd;
+/// The CE-126P's characters and lines.
+pub mod ce126p;
 pub mod cp437;
 pub mod cpu_guess;
 pub mod decide;
@@ -15,6 +17,8 @@ pub mod info;
 pub mod keywords;
 /// The loadable file of an assembled program (cuasm's plain output plus the header).
 pub mod loadable;
+/// What the libraries report: codes with values.
+pub mod message;
 /// PC-1403 / PC-1403H BASIC lines and tape-file images.
 pub mod pc1360;
 pub mod pc1403;
@@ -47,6 +51,7 @@ pub use convert::{convert, convert_with, ConvertOutcome};
 pub use detect::Content;
 pub use detokenize::LineEnding;
 pub use info::{classify, FileKind, FileSummary};
+pub use message::{msg, Code, Error, Message, Result};
 pub use registry::Device;
 pub use scanner::SegmentMarker;
 

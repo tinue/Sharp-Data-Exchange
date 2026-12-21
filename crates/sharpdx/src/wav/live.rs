@@ -11,12 +11,13 @@
 //! stretch of them arrives, the format's batch parser runs again on all of them. That is
 //! cheap (a tape file is at most 64 KB) and means live and batch decoding are one parser.
 
+use crate::message::{Message, msg};
 use std::collections::VecDeque;
 
 use super::demod::{dbfs, EdgeDetector};
 use super::pc1500::{skip_tone, Bit, RunDemod};
 use super::pc1600::{Block, CycleDemod};
-use super::{find_steady, issue_text, pc1600, TapeFile, TapeFormat, TapeIssue, TapeKind};
+use super::{find_steady, pc1600, TapeFile, TapeFormat, TapeIssue, TapeKind};
 
 /// Level windows (RMS, peaks), seconds.
 const WINDOW_SECS: f64 = 0.02;
@@ -64,7 +65,7 @@ pub struct Lock {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
     Done(TapeFile),
-    Failed(String),
+    Failed(Message),
 }
 
 /// What the decoder is doing, for a status line.
@@ -453,7 +454,7 @@ impl LiveDecoder {
                     Verdict::File(f) => {
                         self.note(Some(f.name.clone()), Some(f.kind), f.header.len())
                     }
-                    Verdict::Final(i) => self.outcome = Some(Outcome::Failed(issue_text(&i))),
+                    Verdict::Final(i) => self.outcome = Some(Outcome::Failed(i.message())),
                     Verdict::Pending(i) => self.note(i.name, i.kind, i.bytes),
                     Verdict::Nothing => {}
                 }
@@ -467,9 +468,9 @@ impl LiveDecoder {
             let blocks = std::mem::take(&mut self.carried);
             self.outcome = Some(match judge_blocks(&blocks) {
                 Verdict::File(f) => Outcome::Done(f),
-                Verdict::Final(i) | Verdict::Pending(i) => Outcome::Failed(issue_text(&i)),
+                Verdict::Final(i) | Verdict::Pending(i) => Outcome::Failed(i.message()),
                 Verdict::Nothing => {
-                    Outcome::Failed("the tape signal ended before a file could be read".into())
+                    Outcome::Failed(msg::live_ended())
                 }
             });
             return;
@@ -478,10 +479,7 @@ impl LiveDecoder {
             && self.resume_until.is_none()
             && self.signal_since.is_some_and(|s| now - s > NO_LOCK_SECS)
         {
-            self.outcome = Some(Outcome::Failed(format!(
-                "a signal for {NO_LOCK_SECS:.0} s, but no {} tape (another computer? give it with -d)",
-                self.format.describe()
-            )));
+            self.outcome = Some(Outcome::Failed(msg::live_no_lock(NO_LOCK_SECS, self.format.describe())));
         }
     }
 
@@ -521,7 +519,7 @@ impl LiveDecoder {
             }
             match judge_blocks(&self.carried) {
                 Verdict::File(f) => self.outcome = Some(Outcome::Done(f)),
-                Verdict::Final(i) => self.outcome = Some(Outcome::Failed(issue_text(&i))),
+                Verdict::Final(i) => self.outcome = Some(Outcome::Failed(i.message())),
                 Verdict::Pending(i) => {
                     self.note(i.name, i.kind, i.bytes);
                     self.resume_until = Some(self.now() + RESUME_SECS);
@@ -539,12 +537,8 @@ impl LiveDecoder {
         }
         self.outcome = match verdict {
             Verdict::File(f) => Some(Outcome::Done(f)),
-            Verdict::Final(i) => Some(Outcome::Failed(issue_text(&i))),
-            Verdict::Pending(i) => Some(Outcome::Failed(format!(
-                "the tape signal ended inside the file, after {seconds:.1} s ({}){}",
-                issue_text(&i),
-                self.level_hint()
-            ))),
+            Verdict::Final(i) => Some(Outcome::Failed(i.message())),
+            Verdict::Pending(i) => Some(Outcome::Failed(msg::live_cut_off(seconds, i.message(), self.level()))),
             Verdict::Nothing if data_seen => Some(self.no_file(seconds)),
             Verdict::Nothing => {
                 self.lock = None;
@@ -555,24 +549,15 @@ impl LiveDecoder {
 
     /// `seconds` of tape signal that held no readable file.
     fn no_file(&self, seconds: f64) -> Outcome {
-        Outcome::Failed(format!(
-            "{seconds:.1} s of {} tape signal, but no file could be read from it{}",
-            self.format.describe(),
-            self.level_hint()
-        ))
+        Outcome::Failed(msg::live_no_file(seconds, self.format.describe(), self.level()))
     }
 
-    fn level_hint(&self) -> String {
-        match &self.lock {
-            Some(l) => format!(
-                "; leader level {:.0} dBFS{}",
-                l.level_dbfs,
-                l.snr_db
-                    .map(|s| format!(", {s:.0} dB above the noise"))
-                    .unwrap_or_default()
-            ),
-            None => String::new(),
-        }
+    /// How loud the leader was, if one was found.
+    fn level(&self) -> Option<Message> {
+        self.lock.as_ref().map(|l| match l.snr_db {
+            Some(snr) => msg::live_level_snr(l.level_dbfs, snr),
+            None => msg::live_level(l.level_dbfs),
+        })
     }
 
     /// What the bits of the current segment say.

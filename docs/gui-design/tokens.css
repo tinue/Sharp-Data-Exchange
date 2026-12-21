@@ -1,0 +1,131 @@
+/* Sharp-Data-Exchange GUI colours, fonts and widget styles, as drawn for Qt 6 Widgets.
+   Taken from the Calc-U-1600 site (calc-u.org/1600), which samples the PC-1600 faceplate.
+   Everything here can be written as a Qt style sheet: flat colours, qlineargradient,
+   borders and radii. No box shadows and no texture, which QSS cannot draw.
+   Light is the default; dark swaps only colours, never layout, type or spacing.
+   In Qt, follow QStyleHints::colorScheme (Qt 6.5 and later). */
+
+:root {
+  /* window */
+  --desktop: #7d8288;       /* behind the window in the mockups only */
+  --titlebar-1: #e4e6e8; --titlebar-2: #d3d6d9;
+  --window-edge: #5c6168;
+
+  /* ground and surfaces */
+  --ground: #bcc1c6;        /* aluminium: central widget, group box title background */
+  --panel: #dcdfe2;         /* QGroupBox */
+  --field: #eef0f2;         /* QLineEdit, QComboBox, tree background, selected card */
+  --well: #cfd3d7;          /* unselected cards, format pills, key bar */
+  --well-2: #c3c7cb;
+  --alt-row: #e4e7ea;       /* alternate rows in the trees */
+  --statusbar: #d3d6d9;     /* QStatusBar, nested group box */
+  --disabled: #d0d3d6;
+  --divider: #b4b8bd;
+  --hair: #9a9ea3;          /* group box and field borders */
+  --edge: #7f848a;          /* button borders, bezel grey */
+
+  /* display band: mode toolbar, tree headers */
+  --band: #443a31;
+  --band-2: #2b2622;        /* selected row */
+  --band-ink: #ecebe7;
+  --band-ink-2: #c9c2b8;
+  --band-rule: #5c5249;
+
+  /* text */
+  --fg: #161616;
+  --fg-2: #2b2f33;
+  --fg-3: #3a3e43;
+
+  /* accents */
+  --accent: #d4683a;        /* SHIFT orange: main action, selection, checked tool buttons */
+  --accent-hi: #e0784a;
+  --accent-deep: #9e4a22;   /* primary button border, "tokenized" in Served as */
+  --on-accent: #151210;
+  --legend: #8f2a22;        /* small red text: target title, warnings, v2 badge */
+  --link: #7a2418;
+  --target-edge: #b9744f;   /* the target group box's border */
+
+  /* LCD: decision lines, commands, logs, notes */
+  --lcd: #a6b19e;
+  --lcd-ink: #202818;
+  --lcd-frame: #80858a;
+
+  /* states */
+  --new-bg: #c9d3c2;   --new-dot: #3d6b2f;   --ok-ink: #2f5e24;   /* new, saved, connected */
+  --repl-bg: #e8cdbd;  --repl-dot: #d4683a;                     /* replaces */
+  --err-bg: #efcdb8;   --err-dot: #8f2a22;                      /* refused, unreadable, warning box */
+
+  /* file-kind marker squares in the trees: fill / border */
+  --kind-basic: #a6b19e;  --kind-basic-ink: #202818;
+  --kind-tok: #c9c2b8;    --kind-tok-ink: #2b2622;
+  --kind-asm: #cfc3d6;    --kind-asm-ink: #3c1f4a;   /* assembly source, machine code */
+  --kind-bin: #efcdb8;    --kind-bin-ink: #7a2418;   /* bytes without header */
+  --kind-tape: #b7c7ae;   --kind-tape-ink: #1f3a1a;
+  --kind-text: #c3c7cb;   --kind-text-ink: #2b2f33;
+
+  --font-body: "Archivo", "Helvetica Neue", Arial, sans-serif;   /* 13 px */
+  --font-keycap: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-mono: "IBM Plex Mono", Menlo, Consolas, monospace;      /* Calc-U's Qt apps bundle JetBrains Mono */
+  --radius-field: 4px; --radius-btn: 5px; --radius-panel: 6px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --desktop: #0b0a09;
+    --titlebar-1: #3a332d; --titlebar-2: #2f2924;
+    --window-edge: #000000;
+    --ground: #1c1916;
+    --panel: #2a2521;
+    --field: #36302a;
+    --well: #231f1c;
+    --well-2: #1f1b18;
+    --alt-row: #302a25;
+    --statusbar: #2f2924;
+    --disabled: #2f2a25;
+    --divider: #463e36;
+    --hair: #4f463d;
+    --edge: #5c5249;
+    --band-2: #4b3426;        /* selected row */
+    --fg: #ecebe7;
+    --fg-2: #d6d0c6;
+    --fg-3: #b3aca1;
+    --accent-deep: #f0a070;
+    --legend: #e8846a;
+    --link: #f0936a;
+    --new-bg: #2c3a27;   --new-dot: #7fbf6a;   --ok-ink: #8fd07a;
+    --repl-bg: #4a2e20;
+    --err-bg: #5c2e1e;
+    --kind-tok: #4a4038;    --kind-tok-ink: #e6ddd0;
+    --kind-asm: #43354d;    --kind-asm-ink: #e3d3ee;
+    --kind-bin: #5c2e1e;    --kind-bin-ink: #f6c4a8;
+    --kind-tape: #2f4229;   --kind-tape-ink: #cfe3c3;
+    --kind-text: #3a3530;   --kind-text-ink: #d6d0c6;
+    /* band, accent, LCD, basic marker and keycaps stay as in light */
+  }
+}
+
+/* Buttons (QPushButton, checkable QToolButton) */
+.btn { height: 28px; padding: 0 12px; border-radius: var(--radius-btn); border: 1px solid var(--edge);
+  background: linear-gradient(180deg, #e8eaec, #c6c9cc); color: var(--fg);
+  font: 600 12px var(--font-body); letter-spacing: .06em; text-transform: uppercase; }
+.btn.primary { border-color: var(--accent-deep); background: linear-gradient(180deg, #e0784a, #c85e30); color: #151210; font-weight: 700; }
+.btn.dark { border-color: #000; background: linear-gradient(180deg, #2a2622, #151210); color: #f4f2ee; }
+/* dark mode: .btn gradient #4d453e to #38312b */
+
+/* Keycap labels: steps, key bar, the converter's arrow */
+.k { min-width: 30px; height: 22px; padding: 0 6px; border-radius: 5px;
+  font: 700 12px var(--font-keycap); letter-spacing: .04em; text-transform: uppercase; }
+.k.blk { background: linear-gradient(180deg, #2c2723, #151210); color: #f4f2ee; border: 1px solid #000; }
+.k.gry { background: linear-gradient(180deg, #a7a9ac, #94969a); color: #101010; border: 1px solid #686a6d; }
+.k.org { background: linear-gradient(180deg, #e0784a, #d4683a); color: #151210; border: 1px solid #8a3e18; }
+
+/* LCD panel (read-only QPlainTextEdit or QLabel) */
+.lcd { background: var(--lcd); color: var(--lcd-ink); border: 4px solid var(--lcd-frame);
+  border-radius: var(--radius-panel); font-family: var(--font-mono); }
+
+/* QGroupBox: title on the frame, upper case, letter-spaced */
+.groupbox { background: var(--panel); border: 1px solid var(--hair); border-radius: var(--radius-panel); }
+.groupbox-title { background: var(--ground); font: 700 12px var(--font-body); letter-spacing: .1em; text-transform: uppercase; }
+
+/* Mode toolbar: checked action */
+.toolbar-action.checked { background: rgba(212,104,58,.22); border-bottom: 2px solid var(--accent); }

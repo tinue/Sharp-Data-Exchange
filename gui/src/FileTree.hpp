@@ -1,0 +1,125 @@
+// The files of a folder or a floppy side: name, what each holds, size, and the computers it is for (source) or
+// what will become of it (target). Put picks one file of such a list.
+#pragma once
+
+#include <QAbstractTableModel>
+#include <QDateTime>
+#include <QFileSystemWatcher>
+#include <QTimer>
+#include <QTreeView>
+
+#include "Jobs.hpp"
+#include "Place.hpp"
+
+struct FileRow {
+    enum State { There, New, Replaces, Refused, Written, Arriving };
+    QString name;
+    QString path;
+    qint64 size = -1;
+    QDateTime modified;
+    QString holds;       // "BASIC listing"; empty until it was looked into
+    QString holdsCode;   // "kind.listing"
+    QString computers;   // "PC-1600", "any of 6"
+    bool needsAddress = false;
+    bool unreadable = false;   // on a host drive, a name the pocket computer can't see (D27)
+    QString proposal;          // then: a name it could see
+    State state = There;
+    QString tip;
+    QString input;             // the source file a planned row is made from, if its name can be chosen
+    bool sameFile(const FileRow& o) const { return path == o.path && size == o.size && modified == o.modified && unreadable == o.unreadable; }
+};
+
+// A file a conversion is going to write, or has just written.
+struct Result {
+    QString name;
+    QString holds, holdsCode;
+    qint64 size = -1;
+    FileRow::State state = FileRow::New;
+    QString tip;
+    QString input;       // as in FileRow
+    bool operator==(const Result&) const = default;
+};
+
+class FileModel : public QAbstractTableModel {
+    Q_OBJECT
+public:
+    enum Column { Mark, Name, Holds, Size, Last, Columns };
+    FileModel(bool target, QObject* parent);
+    int rowCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : int(rows.size()); }
+    int columnCount(const QModelIndex& = {}) const override { return Columns; }
+    QVariant data(const QModelIndex& i, int role) const override;
+    Qt::ItemFlags flags(const QModelIndex& i) const override;
+    // Says what was typed; the row changes when the plan or the folder has.
+    bool setData(const QModelIndex& i, const QVariant& v, int role) override;
+    QVariant headerData(int section, Qt::Orientation o, int role) const override;
+    void reset(QList<FileRow> r);
+    void rowChanged(int row) { emit dataChanged(index(row, 0), index(row, Columns - 1)); }
+    QList<FileRow> rows;
+    bool choosing = true;   // as in FileTree
+
+signals:
+    void nameEdited(const FileRow& row, const QString& name);
+
+private:
+    bool target_;
+};
+
+class FileTree : public QTreeView {
+    Q_OBJECT
+public:
+    enum Role { Source, Target, Pick };   // Pick: as Source, but one file, without checkboxes
+    explicit FileTree(Role role, QWidget* parent = nullptr);
+
+    const Place& place() const { return place_; }
+    void setPlace(const Place& place);
+    void reload();                        // what changed there
+    // Off, on a page that isn't shown: files aren't looked into, and changes wait until it is on again.
+    void setActive(bool on);
+    int unreadable() const;
+    qint64 freeBytes() const { return free_; }       // of a floppy side, else -1
+    const QString& trouble() const { return trouble_; }   // why there is no list
+    QList<FileRow> chosen() const;        // the selected files that exist
+    void choose(const QStringList& names);
+    // Off: the whole source is meant, not some of its files. The selection comes back with it.
+    void setChoosing(bool on);
+    void setResults(const QList<Result>& results);
+    // The name of the current target row is edited in place, if it is planned.
+    bool editName();
+    const FileRow* current() const;       // the row clicked last, if it is a file that exists
+    bool finishEditing();                 // true if a name was being edited
+    static QRect pencil(const QRect& nameCell);
+    int fileCount() const { return int(files_.size()); }
+    static QString sizeText(qint64 bytes);
+
+signals:
+    void chosenChanged();    // other files are selected, or a selected one has changed
+    void filesChanged();
+    void nameEdited(const FileRow& row, const QString& name);
+
+protected:
+    void mousePressEvent(QMouseEvent* e) override;
+    void mouseReleaseEvent(QMouseEvent* e) override;
+    void closeEditor(QWidget* editor, QAbstractItemDelegate::EndEditHint hint) override;
+    QItemSelectionModel::SelectionFlags selectionCommand(const QModelIndex& i, const QEvent* e) const override;
+    void resizeEvent(QResizeEvent* e) override;
+
+private:
+    void showRows();
+    void look();
+    void noteChosen();
+    Role role_;
+    FileModel* model_;
+    Place place_;
+    qint64 free_ = -1;
+    QString trouble_;
+    QList<FileRow> files_;       // what is there
+    QList<Result> results_;
+    QList<FileRow> lastChosen_;
+    QStringList kept_;           // selected before choosing went off
+    bool settling_ = false;
+    bool active_ = true, stale_ = false;
+    bool late_ = false;          // the rows have changed while a name was edited
+    QFileSystemWatcher watcher_;
+    QTimer soon_;
+    Jobs jobs_;
+};

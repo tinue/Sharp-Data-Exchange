@@ -13,6 +13,8 @@
 
 use serde_json::{json, Value};
 
+use crate::message_text;
+
 /// What the request asks of the outputs: (plain file, loadable file); None for the default.
 type Formats = Option<(bool, bool)>;
 
@@ -110,7 +112,7 @@ fn push_diagnostic(a: &mut Value, error: bool, message: String, then: &str) {
 }
 
 /// What the debug info records of an output's loadable file: (extension, format, header length).
-type Record = (&'static str, &'static str, Option<usize>);
+type Record = (&'static str, &'static str, usize);
 
 /// Adds the loadable files to the answer; false when there are none (the answer is cuasm's).
 fn add_loadables(
@@ -192,7 +194,7 @@ fn add_loadables(
         });
         let mut record = None;
         if load {
-            let l = p.loadable(i, name).map_err(Refusal::Error)?;
+            let l = p.loadable(i, name).map_err(|e| Refusal::Error(message_text(&e.into())))?;
             warnings.extend(l.name_warning);
             let lpath = sharpdx::loadable::with_extension(path, l.extension);
             if lpath == *path {
@@ -222,7 +224,7 @@ fn add_loadables(
     a["program"] = program;
     a["files"] = Value::Array(out);
     for w in warnings {
-        push_diagnostic(a, false, w, "");
+        push_diagnostic(a, false, message_text(&w), "");
     }
     Ok(true)
 }

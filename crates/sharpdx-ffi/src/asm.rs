@@ -162,7 +162,7 @@ pub unsafe extern "C" fn cuasm_decode(
         }
         let cpu_name = CStr::from_ptr(cpu).to_string_lossy();
         let Some(c) = cuasm::cpu::by_name(&cpu_name) else {
-            set_error(&format!("unknown CPU '{cpu_name}'"));
+            set_error(&sharpdx::msg::asm_unknown_cpu(&cpu_name));
             return SDE_ERR;
         };
         let insn = match disasm::decode(c, addr, data) {

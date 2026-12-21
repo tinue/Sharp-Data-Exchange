@@ -411,6 +411,22 @@ typedef enum {
 } cuasm_flow;
 
 /*
+ Stops a call: `sde_io_cancel` may be called from any thread while the call runs.
+ */
+typedef struct sde_io_canceller sde_io_canceller;
+
+/*
+ What a conversion will write, made by `sde_io_plan`. It may move to another thread.
+ */
+typedef struct sde_io_conversion sde_io_conversion;
+
+/*
+ A transfer that is decided but not started, made by `sde_io_transfer_plan`. It may move to
+ another thread.
+ */
+typedef struct sde_io_transfer sde_io_transfer;
+
+/*
  One directory entry.
  */
 typedef struct {
@@ -475,7 +491,7 @@ typedef struct {
      */
     uint32_t load_addr;
     /*
-     `ml-*`: run address. Else `0`.
+     `ml-*`: run address; `0` for a tape image of `ml-sc61860`, which has none. Else `0`.
      */
     uint32_t run_addr;
     /*
@@ -607,6 +623,15 @@ typedef struct {
  */
 typedef const uint8_t *(*cuasm_read_fn)(void *ctx, const char *path, size_t *len);
 
+/*
+ Called with each event of a running call, on the thread that made the call:
+ `event_json` is `{"event": "note" | "detail" | "warning" | "status" | "result",
+ "message": {…}}` (a message for `sde_message_text`) or `{"event": "diagnostics",
+ "text": "…"}` (the assembler's own text), valid during the callback only; a transfer also
+ reports its progress (library.md, "Put and Get"). More events may be added: ignore those you don't know. It must not unwind (throw). The pointer itself may be NULL: no events.
+ */
+typedef void (*sde_io_event_fn)(void *ctx, const char *event_json);
+
 
 
 #ifdef __cplusplus
@@ -622,6 +647,13 @@ const char *sde_version(void);
  Last error message on this thread. Never NULL; empty string if no error.
  */
 const char *sde_last_error(void);
+
+/*
+ The code of the last error on this thread, e.g. `"disk.not-found"`: what to react to,
+ where the message is what to show. Codes stay the same between versions, and more may
+ come. Never NULL; empty string if no error. Valid until the next call on this thread.
+ */
+const char *sde_last_error_code(void);
 
 /*
  Release a buffer returned via an `out` / `out_len` pair.
@@ -962,6 +994,238 @@ char *cuasm_assemble(const char *request_json, cuasm_read_fn read, void *ctx);
  `answer` is NULL or what `cuasm_assemble` returned, released once.
  */
 void cuasm_free(char *answer);
+
+/*
+ Plan the conversion of one file, as `sde convert` does it. Nothing is written.
+ `request_json` needs `"input"` and one of `"dir"`, `"file"` and `"drive"`; library.md, "Converting
+ files", has the other fields and the answer: the files that would be written and
+ whether each replaces one. Only in a library built with the feature `io`.
+
+ On success `*out` is the plan, for `sde_io_run` or `sde_io_plan_free`; otherwise NULL,
+ and the answer has `"ok": false` and `"error"`, a message for `sde_message_text`.
+ `event` and `cancel` may be NULL.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ `request_json` is NULL or a NUL-terminated string; `event` follows `sde_io_event_fn`;
+ `cancel` is NULL or alive during the call; `out` is NULL or writable.
+ */
+char *sde_io_plan(const char *request_json,
+                  sde_io_event_fn event,
+                  void *ctx,
+                  const sde_io_canceller *cancel,
+                  sde_io_conversion **out);
+
+/*
+ What a file is, which pocket computers it fits and which conversions work on it; nothing
+ is written. `request_json` is that of `sde_io_plan` without `"dir"` and `"file"`;
+ `"drive"` asks for the conversions onto that drive instead of into a folder; with
+ `"brief": true` the conversions are left out. library.md, "Converting files", has the
+ answer. `event` and `cancel` may be NULL. Only in a library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ As for `sde_io_plan`.
+ */
+char *sde_io_examine(const char *request_json,
+                     sde_io_event_fn event,
+                     void *ctx,
+                     const sde_io_canceller *cancel);
+
+/*
+ The files on a floppy side or a host drive, and what a file manager does with them.
+ `request_json` has one action: `"list"`, `"delete"`, `"rename"` with `"to"`, `"create"` or
+ `"host-drives"`; library.md, "Converting files", has them and their answers. Nothing is
+ asked: a deleted file is gone. Only in a library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ `request_json` is NULL or a NUL-terminated string.
+ */
+char *sde_io_drive(const char *request_json);
+
+/*
+ Write what `plan` holds. Without `replace`, a file that is there by now is an error and
+ nothing is written. The plan is used up, whatever the answer: don't free it. Only in a
+ library built with the feature `io`.
+
+ Returns JSON as `sde_io_plan` does: `{"ok": true, "report": [{…}]}`, the lines
+ `sde` prints, or `{"ok": false, "error": {…}}`; all of them messages for
+ `sde_message_text`.
+
+ # Safety
+ `plan` is NULL or from `sde_io_plan`, used once; the rest as for `sde_io_plan`.
+ */
+char *sde_io_run(sde_io_conversion *plan,
+                 bool replace,
+                 sde_io_event_fn event,
+                 void *ctx,
+                 const sde_io_canceller *cancel);
+
+/*
+ Release a plan that was not run. NULL is ignored. Only in a library built with the
+ feature `io`.
+
+ # Safety
+ `plan` is NULL or from `sde_io_plan`, not run and released once.
+ */
+void sde_io_plan_free(sde_io_conversion *plan);
+
+/*
+ The text of a message: `message_json` is a message (`{"code": …, "values": {…},
+ "cause": {…}}`) from an answer or an event of `sde_io_*`. A code this library doesn't
+ know gives its name, anything else that isn't a message an empty string. Only in a
+ library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ `message_json` is NULL or a NUL-terminated string.
+ */
+char *sde_message_text(const char *message_json);
+
+/*
+ Release an answer of `sde_io_plan` or `sde_io_run`, or a text of `sde_message_text`. NULL is
+ ignored. Only in a library built with the feature `io`.
+
+ # Safety
+ `answer` is NULL or such an answer, released once.
+ */
+void sde_io_free(char *answer);
+
+/*
+ A new canceller, for one call or several: release it with `sde_io_canceller_free`.
+ Only in a library built with the feature `io`.
+ */
+sde_io_canceller *sde_io_canceller_new(void);
+
+/*
+ Stop the calls that were given `cancel`, now and later ones; their answer has
+ the error code `run.cancelled`. From any thread. NULL is ignored. Only in a library
+ built with the feature `io`.
+
+ # Safety
+ `cancel` is NULL or from `sde_io_canceller_new`, not yet released.
+ */
+void sde_io_cancel(const sde_io_canceller *cancel);
+
+/*
+ Release a canceller once no call uses it. NULL is ignored. Only in a library built with
+ the feature `io`.
+
+ # Safety
+ `cancel` is NULL or from `sde_io_canceller_new`, released once.
+ */
+void sde_io_canceller_free(sde_io_canceller *cancel);
+
+/*
+ The settings `sde` and a user interface share (`~/.sderc`), and changing them.
+ `request_json` may be `{}`; library.md, "Settings", has the fields and the answer. Only in a
+ library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ `request_json` is NULL or a NUL-terminated string.
+ */
+char *sde_io_settings(const char *request_json);
+
+/*
+ Try an audio device: `{"output": NAME}` plays a short tone and returns, `{"input": NAME}`
+ reports the level as events until `cancel` ends it. library.md, "Settings", has more. Only in
+ a library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ As for `sde_io_plan`.
+ */
+char *sde_io_sound_check(const char *request_json,
+                         sde_io_event_fn event,
+                         void *ctx,
+                         const sde_io_canceller *cancel);
+
+/*
+ What could reach a pocket computer right now: for each computer its serial port and its
+ emulator socket, and all serial ports and audio devices. `request_json` may be `{}`;
+ library.md, "Put and Get", has the answer. Quick, but it asks the system: not on the thread
+ of a user interface. Only in a library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ `request_json` is NULL or a NUL-terminated string.
+ */
+char *sde_io_links(const char *request_json);
+
+/*
+ Decide everything about sending one file or receiving one, as `sde put` and `sde get` do it:
+ the computer, the link, the port, and what to do on the pocket computer. Nothing is sent and
+ no port is opened. `request_json` needs `"put"` (the file) or `"get"` (the file or folder to
+ write to); library.md, "Put and Get", has the other fields and the answer.
+
+ On success `*out` is the plan, for `sde_io_transfer_run` or `sde_io_transfer_free`; otherwise
+ NULL, and the answer has `"ok": false` and `"error"`, a message for `sde_message_text`.
+ `event` and `cancel` may be NULL. Only in a library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ As for `sde_io_plan`.
+ */
+char *sde_io_transfer_plan(const char *request_json,
+                           sde_io_event_fn event,
+                           void *ctx,
+                           const sde_io_canceller *cancel,
+                           sde_io_transfer **out);
+
+/*
+ Make the transfer, and wait for its end: a Get waits until the pocket computer sends.
+ Stop it with `cancel`. A Get that fails or is stopped writes nothing. The plan is used up,
+ whatever the answer: don't free it. Only in a library built with the feature `io`.
+
+ Returns JSON as `sde_io_run` does: `{"ok": true, "report": [{…}]}` or `{"ok": false,
+ "error": {…}}`.
+
+ # Safety
+ `transfer` is NULL or from `sde_io_transfer_plan`, used once; the rest as for `sde_io_plan`.
+ */
+char *sde_io_transfer_run(sde_io_transfer *transfer,
+                          sde_io_event_fn event,
+                          void *ctx,
+                          const sde_io_canceller *cancel);
+
+/*
+ Release a transfer that was not run. NULL is ignored. Only in a library built with the
+ feature `io`.
+
+ # Safety
+ `transfer` is NULL or from `sde_io_transfer_plan`, not run and released once.
+ */
+void sde_io_transfer_free(sde_io_transfer *transfer);
+
+/*
+ Give a PC-1403 or PC-1360 the disk drive X: through the Sharp Pocket Interface, as `sde drive`
+ does it, until `cancel` ends it. Every byte passes as it is stored. `request_json` needs
+ `"x"`, a floppy side or a host drive; library.md, "Serving a disk drive", has the other
+ fields and the events. Only in a library built with the feature `io`.
+
+ Stopping it is no error: the answer, `{"ok": true}`, comes once the pocket computer's open
+ files are written, which can take some seconds. If the interface is lost it is `{"ok": false,
+ "error": {…}}`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ As for `sde_io_plan`.
+ */
+char *sde_io_serve(const char *request_json,
+                   sde_io_event_fn event,
+                   void *ctx,
+                   const sde_io_canceller *cancel);
 
 #ifdef __cplusplus
 }  // extern "C"

@@ -1,0 +1,12 @@
+# The gui-linux job of .github/workflows/release.yml in a container (container.sh): Ubuntu 24.04 as on the runners,
+# with its GCC 13 and Qt 6.4. xvfb, to start the finished AppImage.
+FROM docker.io/library/ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential cmake ninja-build patchelf pkg-config libudev-dev libasound2-dev \
+      qt6-base-dev qt6-base-dev-tools qt6-wayland libgl1-mesa-dev qt6-gtk-platformtheme qt6ct \
+      ca-certificates curl file git rsync xvfb x11-utils imagemagick \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+ENV PATH=/root/.cargo/bin:$PATH
+WORKDIR /work

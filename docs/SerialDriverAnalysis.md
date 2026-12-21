@@ -173,8 +173,8 @@ DriverKit dext `com.ftdi.vcp.dext` built from FTDI's "NullDriver" sample.
 
 ## Recommendations for sde
 
-State before this analysis (since changed, see 1 and 6; `crates/sde/src/pocket_device.rs`,
-`crates/sde/src/serial.rs`, `crates/sde/src/sender.rs`): PC-1600 was 9600 8N1;
+State before this analysis (since changed, see 1 and 6; `crates/sharpdx-io/src/pocket_device.rs`,
+`crates/sharpdx-io/src/serial.rs`, `crates/sharpdx-io/src/sender.rs`): PC-1600 was 9600 8N1;
 `--flowcontrol` (opt-in) selected `serialport::FlowControl::Hardware` (`CRTSCTS`), otherwise sends were paced (300 ms header pause, 1 ms per byte, 500 ms tail).
 PC-1600 side per README: `SETCOM "COM1:",9600,8,N,1,N,N` and `RCVSTAT`/`SNDSTAT` `28`.
 
