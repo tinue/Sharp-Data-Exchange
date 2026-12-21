@@ -244,7 +244,7 @@ pub fn plan_convert(
             mon.note(msg::asm_no_entry_on_tape(e));
         }
         for f in &files {
-            warn_short_tape_name(source, f, o, d, mon);
+            warn_short_tape_name(source, &f.path, o.name.as_deref(), d, mon);
         }
         files = files.into_iter().map(|f| tape_image(f, o)).collect::<Result<_>>()?;
     }
@@ -290,9 +290,10 @@ fn tape_image(f: Loadable, o: &AsmOptions) -> Result<Loadable> {
     Ok(Loadable { path: format!("{stem}.{}", filename::TAP_EXT), bytes })
 }
 
-/// An SC61860 computer's tape shortens the name; the file it is made from has none.
-fn warn_short_tape_name(source: &str, f: &Loadable, o: &AsmOptions, device: Device, mon: &mut dyn Monitor) {
-    let wanted = wav_cmd::wanted_tape_name(o.name.as_deref(), &f.path);
+/// An SC61860 computer's tape shortens the name (`name`, else that of the file `path`); the file
+/// it is made from has none. Only for what goes on a tape.
+pub(crate) fn warn_short_tape_name(source: &str, path: &str, name: Option<&str>, device: Device, mon: &mut dyn Monitor) {
+    let wanted = wav_cmd::wanted_tape_name(name, path);
     let name = sharpdx::pc1403::tape_name(Some(&wanted));
     if device.is_sc61860() && name != wanted.to_uppercase() {
         mon.warn(msg::asm_header_warning(source.to_string(), msg::loadable_tape_name(&name)));
@@ -322,7 +323,7 @@ pub fn plan_convert_to_tape(
     let instead = msg::asm_tape_takes_one(source);
     let f = only(source, files, instead)?;
     wav_cmd::check_run_address_fits(device, o.run_address)?;
-    warn_short_tape_name(source, &f, o, device, mon);
+    warn_short_tape_name(source, &f.path, o.name.as_deref(), device, mon);
     let tape = r.tape.options(&Settings::of(config, device));
     let c = wav_cmd::ToTape {
         infile: source,
@@ -375,7 +376,6 @@ pub fn stand_in(source: &str, o: &AsmOptions, mon: &mut dyn Monitor) -> Result<(
     let f = only(source, files, instead)?;
     if let Some(d) = start.device() {
         wav_cmd::check_run_address_fits(d, o.run_address)?;
-        warn_short_tape_name(source, &f, o, d, mon);
     }
     mon.status(msg::asm_in_memory(source, cuasm::VERSION, &f.path, f.bytes.len()));
     Ok((f, start))

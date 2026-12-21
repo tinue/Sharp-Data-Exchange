@@ -162,6 +162,9 @@ pub fn plan(
             let entry = tape_entry(device, &source.bytes, start.entry);
             let mut tape = r.tape.options(&s);
             tape.name = tape.name.or(start.name.clone());
+            if assembled {
+                asm::warn_short_tape_name(&r.input, &source.name, tape.name.as_deref(), device, mon);
+            }
             // A recording is played as a freshly encoded tape, never as recorded: a WAV that
             // doesn't decode is an error that names the damaged place.
             let files = match source.files {
@@ -496,6 +499,49 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join(name), text).unwrap();
         d.join(name).to_string_lossy().into_owned()
+    }
+
+    /// Only a tape shortens the name of an assembled program: over the interface's drive there is
+    /// no warning.
+    #[test]
+    fn a_long_name_is_a_warning_for_the_tape_only() {
+        struct Plugged;
+        impl Probe for Plugged {
+            fn serial_ports(&self) -> Vec<String> {
+                Vec::new()
+            }
+            fn interfaces(&self) -> Vec<String> {
+                vec!["/dev/cu.usbmodem1".into()]
+            }
+            fn exists(&self, _: &str) -> bool {
+                false
+            }
+            fn audio_devices(&self, _: bool) -> Result<Vec<(String, bool)>> {
+                Ok(vec![("Speakers".into(), true)])
+            }
+        }
+        #[derive(Default)]
+        struct Warnings(Vec<Message>);
+        impl Monitor for Warnings {
+            fn event(&mut self, e: Event) {
+                if let Event::Warning(t) = e {
+                    self.0.push(t);
+                }
+            }
+        }
+        let input = file("longername.asm", ".cpu sc61860\n.machine pc1403\n.org 0x8030\nrtn\n");
+        let warned = |link: Link, name: Option<&str>| {
+            let mut log = Warnings::default();
+            let mut r = Request { input: input.clone(), link: Some(link), dry_run: true, ..Request::default() };
+            r.tape.name = name.map(str::to_string);
+            let p = plan(r, &Config::from_text(""), &Plugged, &mut log).unwrap();
+            assert_eq!(p.route.link(), link);
+            assert!(!matches!(p.send, Send::Nothing(_)));
+            log.0.iter().any(|m| m.code() == Code::AsmHeaderWarning)
+        };
+        assert!(warned(Link::Audio, None));
+        assert!(!warned(Link::Audio, Some("SHORT")));
+        assert!(!warned(Link::Interface, None));
     }
 
     /// The plan names computer, link and what to type; a dry run sends nothing.
