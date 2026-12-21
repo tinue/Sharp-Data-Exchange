@@ -90,17 +90,11 @@ impl<'a> Settings<'a> {
     }
 }
 
-/// The file `convert` writes for machine code of an SC61860 computer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MachineFile {
-    /// The `CSAVE M` tape image: all that a computer without a drive loads, no run address.
-    Tap,
-    /// The disk file of `SAVE M`, run address included.
-    Ce140f,
-}
-
-/// Which [`MachineFile`] a computer gets: `-f tap` or `-f binary`, else the setting
-/// `machine-file`, else what the computer itself can load.
+/// Which file `convert` writes for machine code of an SC61860 computer: the `CSAVE M` tape
+/// image, all that a computer without a drive loads, or the CE-140F disk file of `SAVE M`,
+/// which keeps the run address. `-f binary` asks for the disk file, else the setting
+/// `machine-file` decides, else what the computer itself can load. (`-f tap` makes a tape of
+/// any input and never asks.)
 #[derive(Clone, Copy)]
 pub struct MachineFiles<'a> {
     pub config: &'a Config,
@@ -108,23 +102,16 @@ pub struct MachineFiles<'a> {
 }
 
 impl MachineFiles<'_> {
-    /// `None` for a computer whose machine code has one kind of file only.
-    pub fn of(&self, device: Device) -> Option<MachineFile> {
-        if !device.is_sc61860() {
-            return None;
-        }
-        Some(match (self.format, Settings::of(self.config, device).get(KEY_MACHINE_FILE)) {
-            (Some(Output::Tap), _) => MachineFile::Tap,
-            (Some(Output::Binary), _) => MachineFile::Ce140f,
-            (_, Some("tap")) => MachineFile::Tap,
-            (_, Some("ce140f")) => MachineFile::Ce140f,
-            _ if device.has_ce140f() => MachineFile::Ce140f,
-            _ => MachineFile::Tap,
-        })
-    }
-
+    /// Whether `device`'s machine code becomes the tape image; false for a computer that is
+    /// not an SC61860 one.
     pub fn is_tap(&self, device: Device) -> bool {
-        self.of(device) == Some(MachineFile::Tap)
+        device.is_sc61860()
+            && self.format != Some(Output::Binary)
+            && match Settings::of(self.config, device).get(KEY_MACHINE_FILE) {
+                Some("tap") => true,
+                Some("ce140f") => false,
+                _ => !device.has_ce140f(),
+            }
     }
 }
 

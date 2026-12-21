@@ -13,7 +13,7 @@ use sharpdx::{bail, msg, Message, Result};
 use crate::monitor::Event;
 use crate::monitor::Monitor;
 use crate::plan::{Plan, Write};
-use crate::settings::{MachineFile, MachineFiles};
+use crate::settings::MachineFiles;
 use sharpdx::detokenize::LineEnding;
 use sharpdx::filename;
 use sharpdx::header;
@@ -227,14 +227,11 @@ pub fn tape_files_from(
     }
     // A CE-140F file (`.ce140f.bin`, a SAVE file) goes on tape as CSAVE M or CSAVE writes
     // it; the run address has no place there.
-    if let Some(series) = sharpdx::pc1403::disk::series(raw) {
+    if sharpdx::pc1403::disk::series(raw).is_some() {
         if start.is_some() {
             bail!(msg::tape_has_header(source_name));
         }
-        let file = sharpdx::pc1403::disk::parse(raw).with_context(|| msg::file_in(source_name))?;
-        let name = opts.name.clone().unwrap_or_else(|| filename::synth_basename(source_name));
-        let name = sharpdx::pc1403::tape_name(Some(&name));
-        let (tap, _) = sharpdx::pc1403::disk::to_tap(&file, &name, series)?;
+        let tap = ce140f_to_tap(raw, source_name, opts.name.as_deref())?;
         return Ok(vec![wav::from_image(&tap, None)?]);
     }
     if device.is_sc61860() {
@@ -274,6 +271,19 @@ pub fn tape_files_from(
     Ok(vec![f])
 }
 
+/// The name for a tape, before a format cuts it: `--name`, else the file's.
+pub(crate) fn wanted_tape_name(name: Option<&str>, source_name: &str) -> String {
+    name.map_or_else(|| filename::synth_basename(source_name), str::to_string)
+}
+
+/// The tape image of a CE-140F file, whose header has no name: it gets [`wanted_tape_name`].
+pub(crate) fn ce140f_to_tap(raw: &[u8], source_name: &str, name: Option<&str>) -> Result<Vec<u8>> {
+    use sharpdx::pc1403::disk;
+    let file = disk::parse(raw).with_context(|| msg::file_in(source_name))?;
+    let series = disk::series(raw).unwrap_or_default();
+    Ok(disk::to_tap(&file, &wanted_tape_name(name, source_name), series)?.0)
+}
+
 /// A PC-1403 or PC-1360 tape file from a listing (tokenized for `device`), bare program
 /// lines (`.img`), or headerless machine code with `start` (`CSAVE M`).
 fn pc1403_tape_file(
@@ -289,10 +299,7 @@ fn pc1403_tape_file(
     if let Some(h) = header::find(raw) {
         bail!(msg::tape_other_header(source_name, h.device.header_name(), computer));
     }
-    let name = opts
-        .name
-        .clone()
-        .unwrap_or_else(|| filename::synth_basename(source_name));
+    let name = wanted_tape_name(opts.name.as_deref(), source_name);
     let content = sharpdx::detect::detect(raw);
     let tap = match start {
         Some(start) => sharpdx::convert::add_machine_header(raw, device, Some(&name), start, run)?,
@@ -416,7 +423,7 @@ fn plan_tape_file(
         }
     };
     let device = f.device_for(o.device);
-    if o.machine_files.and_then(|m| m.of(device)) == Some(MachineFile::Ce140f)
+    if o.machine_files.is_some_and(|m| !m.is_tap(device))
         && f.kind == wav::TapeKind::Machine
         && f.format == wav::TapeFormat::Pc1403Ce126p
     {
@@ -547,9 +554,9 @@ pub fn plan_convert_to_tap(c: &ToTape, mon: &mut dyn Monitor) -> Result<Plan> {
 /// `--run-address` there is an error that says to add the CE-140F header with `convert`.
 pub fn check_run_address_fits(device: Device, run_address: Option<u32>) -> Result<()> {
     if run_address.is_some() && device.is_sc61860() {
-        let c = sharpdx::decide::computer_name(sharpdx::decide::base_computer(device));
-        let key = sharpdx::decide::computer_key(sharpdx::decide::base_computer(device));
-        bail!(msg::tape_run_address_no_place(c, key));
+        use sharpdx::decide::{base_computer, computer_key, computer_name};
+        let d = base_computer(device);
+        bail!(msg::tape_run_address_no_place(computer_name(d), computer_key(d)));
     }
     Ok(())
 }

@@ -816,9 +816,9 @@ fn assemble_for_disk(
         name: None,
         start_address: o.start_address,
         run_address: o.run_address,
-        target: None,
+        target: o.device,
     };
-    let (bytes, device) = crate::asm::for_drive(input, &options, o.device, mon)?;
+    let (bytes, device) = crate::asm::for_drive(input, &options, mon)?;
     let computer = sharpdx::decide::computer_name(device);
     let device_why = msg::device_from_source(computer);
     mon.status(msg::decision_route(input, msg::kind_assembly(), device_why, target.clone()));

@@ -623,7 +623,7 @@ private slots:
         QVERIFY(page->source()->chosen().isEmpty());
         QCOMPARE(page->source()->unreadable(), 1);
         QVERIFY(!serve()->isEnabled());   // nothing is plugged in
-        QCOMPARE(command(), "sde drive host:" + shownPath(dir->filePath("in")) + ':');
+        QCOMPARE(command(), "sde drive " + selection::driveArgument(Place::in(dir->filePath("in"), true)));
         QVERIFY2(said().contains("5 files, each as it is stored") && said().contains("1 file with a name that is not 8.3"), qPrintable(said()));
         QVERIFY(named<QLabel>("Sample commands")->text() == "FILES \"X:\"\nLOAD \"X:HELLO\"\nSAVE \"X:HELL2\"");
         // A click selects nothing.
@@ -676,11 +676,11 @@ private slots:
         pick(1, in("Disk.floppy.yaml"));
         settle();
         QVERIFY(named<QPushButton>("Source: Floppy image")->isChecked());
-        QCOMPARE(command(), "sde drive " + selection::shellPath(in("Disk.floppy.yaml") + ":0:"));
+        QCOMPARE(command(), "sde drive " + selection::driveArgument(Place::on(in("Disk.floppy.yaml"), 0)));
         pick(0, dir->filePath("in"));
         settle();
         QVERIFY(named<QPushButton>("Source: Folder")->isChecked());
-        QCOMPARE(command(), "sde drive host:" + shownPath(dir->filePath("in")) + ':');
+        QCOMPARE(command(), "sde drive " + selection::driveArgument(Place::in(dir->filePath("in"), true)));
     }
 
     void aDriveOnAFloppyImage() {
@@ -688,7 +688,7 @@ private slots:
         method("Disk drive X:")->click();
         page->setSourceImage(in("Disk.floppy.yaml"), 1);
         settle();
-        QCOMPARE(command(), "sde drive " + selection::shellPath(in("Disk.floppy.yaml") + ":1:"));
+        QCOMPARE(command(), "sde drive " + selection::driveArgument(Place::on(in("Disk.floppy.yaml"), 1)));
         QVERIFY2(said().startsWith("Disk, side 1 as drive X:, 0 files"), qPrintable(said()));
     }
 

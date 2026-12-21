@@ -287,8 +287,8 @@ fn source(input: &str, onto: bool, r: &Request, config: &Config, mon: &mut dyn M
         }
     };
     x.addresses = start.addresses;
-    // The file is for the first computer with a drive, the tape for the first one.
-    let device = start.drive().or(start.device());
+    // The tape is for the first computer, the file may be for another.
+    let device = start.file_device();
     if let Some(d) = device {
         x.computers = vec![d];
         x.device = Some(d);
@@ -308,7 +308,10 @@ fn source(input: &str, onto: bool, r: &Request, config: &Config, mon: &mut dyn M
     let mut tries = vec![(Conversion::Assemble, None, file)];
     tries.extend(device.and_then(|d| drive_file(d, files, takes(Addresses::LoadAndRun))));
     tries.push((Conversion::Tape, Some(Output::Wav), tape));
-    tries.push((Conversion::TapeImage, Some(Output::Tap), tape));
+    // Where the tape image is the default, it is not planned (and assembled) again.
+    if !device.is_some_and(|d| files.is_tap(d)) {
+        tries.push((Conversion::TapeImage, Some(Output::Tap), tape));
+    }
     Ok((x, tries))
 }
 
@@ -378,7 +381,9 @@ fn file(path: &Path, data: &[u8], onto: bool, r: &Request, config: &Config) -> R
             tries.extend(drive_file(d, files, Addresses::LoadAndRun));
         }
         tries.push((Conversion::Tape, Some(Output::Wav), tape));
-        tries.push((Conversion::TapeImage, Some(Output::Tap), tape));
+        if !(x.bare_bytes && files.is_tap(d)) {
+            tries.push((Conversion::TapeImage, Some(Output::Tap), tape));
+        }
         if kind.content == Content::AsciiBasic {
             tries.push((Conversion::BareLines, Some(Output::Img), Addresses::None));
         }

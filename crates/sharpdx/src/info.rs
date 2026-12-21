@@ -261,7 +261,8 @@ fn analyze_as(data: &[u8], content: Option<Content>) -> Analysis<'_> {
     if data.is_empty() {
         return a;
     }
-    if let Some(f) = pc1403::tape::parse(&pc1403::disk::tape_form(data)) {
+    let tap = a.disk.as_ref().and_then(|(f, series)| pc1403::disk::to_tap(f, "", *series).ok());
+    if let Some(f) = pc1403::tape::parse(tap.as_ref().map_or(data, |(t, _)| t)) {
         analyze_tape(&mut a, f);
         // A tape has no place for the entry address of `SAVE M`.
         if let Some((DiskFile::Machine { entry: Some(entry), .. }, _)) = a.disk {

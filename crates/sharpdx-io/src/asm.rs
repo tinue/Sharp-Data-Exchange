@@ -118,9 +118,9 @@ impl StartInfo {
         self.devices.first().copied()
     }
 
-    /// Whose disk file the program gets: the first computer of `.machine` with a drive.
-    pub fn drive(&self) -> Option<Device> {
-        self.devices.iter().copied().find(|d| d.has_disk_drive())
+    /// Whose file the program gets: the first computer of `.machine` with a drive, else the first.
+    pub fn file_device(&self) -> Option<Device> {
+        self.devices.iter().copied().find(|d| d.has_disk_drive()).or(self.device())
     }
 }
 
@@ -238,13 +238,13 @@ pub fn plan_convert(
 ) -> Result<Plan> {
     use crate::paths::Dest;
     let (mut files, start) = assemble(source, o, msg::asm_nothing_written(), mon)?;
-    if let Some(d) = start.drive().or(start.device()).filter(|&d| machine_files.is_tap(d)) {
+    if let Some(d) = start.file_device().filter(|&d| machine_files.is_tap(d)) {
         wav_cmd::check_run_address_fits(d, o.run_address)?;
         if let Some(e) = start.entry {
             mon.note(msg::asm_no_entry_on_tape(e));
         }
         for f in &files {
-            warn_short_tape_name(source, f, o, Some(d), mon);
+            warn_short_tape_name(source, f, o, d, mon);
         }
         files = files.into_iter().map(|f| tape_image(f, o)).collect::<Result<_>>()?;
     }
@@ -273,7 +273,7 @@ pub fn plan_convert(
     let plan = Plan {
         writes: targets
             .into_iter()
-            .map(|(path, bytes)| Write::new(path.into(), bytes, msg::form_machine(), start.drive().or(start.device())))
+            .map(|(path, bytes)| Write::new(path.into(), bytes, msg::form_machine(), start.file_device()))
             .collect(),
         input: Some(source.into()),
         summary: vec![msg::asm_assembled(source, written)],
@@ -285,23 +285,16 @@ pub fn plan_convert(
 
 /// `f`, a CE-140F file, as the `CSAVE M` tape image `X.tap`, named `--name` or as the file.
 fn tape_image(f: Loadable, o: &AsmOptions) -> Result<Loadable> {
-    use sharpdx::pc1403::{disk, tape_name};
-    let series = disk::series(&f.bytes).unwrap_or_default();
-    let name = tape_name(Some(&wanted_tape_name(&f, o)));
-    let (bytes, _) = disk::to_tap(&disk::parse(&f.bytes)?, &name, series)?;
+    let bytes = wav_cmd::ce140f_to_tap(&f.bytes, &f.path, o.name.as_deref())?;
     let stem = f.path.strip_suffix(&format!(".{}.{}", filename::CE140F_TAG, filename::MACHINE_EXT)).unwrap_or(&f.path);
     Ok(Loadable { path: format!("{stem}.{}", filename::TAP_EXT), bytes })
 }
 
-fn wanted_tape_name(f: &Loadable, o: &AsmOptions) -> String {
-    o.name.clone().unwrap_or_else(|| filename::base_stem(Path::new(&f.path)).to_string()).to_uppercase()
-}
-
 /// An SC61860 computer's tape shortens the name; the file it is made from has none.
-fn warn_short_tape_name(source: &str, f: &Loadable, o: &AsmOptions, device: Option<Device>, mon: &mut dyn Monitor) {
-    let wanted = wanted_tape_name(f, o);
+fn warn_short_tape_name(source: &str, f: &Loadable, o: &AsmOptions, device: Device, mon: &mut dyn Monitor) {
+    let wanted = wav_cmd::wanted_tape_name(o.name.as_deref(), &f.path);
     let name = sharpdx::pc1403::tape_name(Some(&wanted));
-    if device.is_some_and(Device::is_sc61860) && name != wanted {
+    if device.is_sc61860() && name != wanted.to_uppercase() {
         mon.warn(msg::asm_header_warning(source.to_string(), msg::loadable_tape_name(&name)));
     }
 }
@@ -329,7 +322,7 @@ pub fn plan_convert_to_tape(
     let instead = msg::asm_tape_takes_one(source);
     let f = only(source, files, instead)?;
     wav_cmd::check_run_address_fits(device, o.run_address)?;
-    warn_short_tape_name(source, &f, o, Some(device), mon);
+    warn_short_tape_name(source, &f, o, device, mon);
     let tape = r.tape.options(&Settings::of(config, device));
     let c = wav_cmd::ToTape {
         infile: source,
@@ -348,23 +341,20 @@ pub fn plan_convert_to_tape(
 }
 
 /// `sde convert X.asm -f binary` onto a drive: the file as the computer's ROM saves it, and
-/// its computer, which `typed` (`-d`) picks among those of `.machine`.
+/// its computer, which [`AsmOptions::target`] picks among those of `.machine`.
 pub fn for_drive(
     source: &str,
     o: &AsmOptions,
-    typed: Option<Device>,
     mon: &mut dyn Monitor,
 ) -> Result<(Vec<u8>, Device)> {
-    let o = AsmOptions { target: typed, ..o.clone() };
-    let (files, start) = assemble(source, &o, msg::asm_nothing_stored(), mon)?;
-    let device = start.device().expect("a loadable file has a computer");
-    let drive = match typed {
+    let (files, start) = assemble(source, o, msg::asm_nothing_stored(), mon)?;
+    let drive = match o.target {
         Some(t) => *start
             .devices
             .iter()
             .find(|&&d| d == t)
             .ok_or_else(|| msg::asm_not_named(source, computer_name(t)))?,
-        None => start.drive().unwrap_or(device),
+        None => start.file_device().expect("a loadable file has a computer"),
     };
     crate::location::require_drive(drive).with_context(|| msg::file_in(source))?;
     let instead = msg::asm_only_one_for_a_drive();
@@ -385,8 +375,8 @@ pub fn stand_in(source: &str, o: &AsmOptions, mon: &mut dyn Monitor) -> Result<(
     let f = only(source, files, instead)?;
     if let Some(d) = start.device() {
         wav_cmd::check_run_address_fits(d, o.run_address)?;
+        warn_short_tape_name(source, &f, o, d, mon);
     }
-    warn_short_tape_name(source, &f, o, start.device(), mon);
     mon.status(msg::asm_in_memory(source, cuasm::VERSION, &f.path, f.bytes.len()));
     Ok((f, start))
 }

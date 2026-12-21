@@ -14,7 +14,6 @@
 //! - `.machine pc1600` with `.cpu z80` or `z80u`: the PC-1600 file (`X.pc1600.bin`), a
 //!   16-byte header (length, start and run address of 24 bits, the bank in the top byte; no
 //!   name) in front of the unchanged bytes.
-//!
 
 use crate::bail;
 use crate::message::{Message, msg, Result};
@@ -133,11 +132,11 @@ pub fn with_extension(p: &str, ext: &str) -> String {
 }
 
 impl Program<'_> {
-    /// Whose disk file an SC61860 program gets: the first computer with a drive, else the first.
+    /// Whose disk file an SC61860 program gets: the first computer with a drive, else the
+    /// PC-1403's, which the computers without one share.
     fn drive_series(&self) -> Series {
-        let mut d = self.machines.iter().filter_map(|m| crate::decide::computer_of_machine(m));
-        let first = d.clone().next();
-        d.find(|d| d.has_ce140f()).or(first).and_then(Device::tape_series).unwrap_or_default()
+        let mut computers = self.machines.iter().filter_map(|m| crate::decide::computer_of_machine(m));
+        computers.find(|d| d.has_ce140f()).and_then(Device::tape_series).unwrap_or_default()
     }
 
     /// The loadable file of output `output`. `name` is the name for the header (the source's
@@ -174,8 +173,8 @@ impl Program<'_> {
 
 /// The file `SAVE M` writes. A run address of 0 is none there, as the ROM has it.
 fn ce140f(o: &Output, series: Series, run: Option<u32>) -> Result<Built> {
-    let past = |a: u32| msg::address_past(msg::address_start(), a, 0xFFFF_u32);
-    let start = u16::try_from(o.start).map_err(|_| past(o.start))?;
+    let start = u16::try_from(o.start)
+        .map_err(|_| msg::address_past(msg::address_start(), o.start, 0xFFFF_u32))?;
     let bytes = disk::build_machine_for(series, o.bytes, start, run.map(|r| r as u16))?;
     Ok(Built {
         bytes,
