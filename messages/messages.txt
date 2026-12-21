@@ -52,7 +52,8 @@ text   = {address} {a} goes into the header in place of the source's address; th
 
 [asm.no-entry-on-tape]
 values = address:hex4
-text   = The tape has no place for .entry: CALL &{address} starts the program
+text   = The tape has no place for .entry: CALL &{address} starts the program. A file with a CE-140F header keeps it
+sde    = The tape has no place for .entry: CALL &{address} starts the program. -f binary writes a .ce140f.bin, which keeps it
 
 [asm.needs-folder]
 values = source:text, count:int
@@ -410,7 +411,7 @@ text   = Every file on the recording
 text   = Add drive header
 
 [conversion.drive-header-about]
-text   = The machine code of the tape as a file for a floppy drive
+text   = The machine code as a file for a floppy drive, which also keeps the run address
 
 [conversion.host-text]
 text   = Your computer's text
@@ -1761,9 +1762,6 @@ text   = no machine: no loadable file
 values = number:int
 text   = there is no output {number}
 
-[loadable.tape]
-text   = cannot write the PC-1403 tape
-
 [loadable.tape-name]
 values = name:text
 text   = the tape name is `{name}`: a PC-1403 tape name has at most 7 characters
@@ -2267,6 +2265,10 @@ sde    = unknown setting {key} (`sde config list` shows them all)
 values = key:text, computer:text, link:text, has:text
 text   = {key}: the {computer} has no {link} link, only {has}
 
+[setting.no-machine-file]
+values = key:text, computer:text
+text   = {key}: the {computer} has one kind of machine code file only; this setting is for the PC-1401, PC-1403, PC-1421 and PC-1360
+
 [setting.twice]
 values = key:text, word:text
 text   = {key}: {word} is listed twice
@@ -2568,15 +2570,10 @@ text   = skipping {file}: {problem}
 values = file:message, tape:text
 text   = Writing {file} as a {tape} tape image
 
-[tape.run-address-nowhere]
-values = computer:text
-text   = a run address doesn't fit a {computer} tape, and the {computer} has no other file: CALL starts the program there
-sde    = --run-address doesn't fit a {computer} tape, and the {computer} has no other file: CALL starts the program there
-
 [tape.run-address-no-place]
 values = computer:text, key:text
 text   = a run address doesn't fit a {computer} tape: convert the program to a file with a CE-140F header first
-sde    = --run-address doesn't fit a {computer} tape: add the header with sde convert -d {key} first
+sde    = --run-address doesn't fit a {computer} tape: add the header with sde convert -d {key} -f binary first
 
 [tape.playing]
 values = files:list message, tape:text, seconds:dec1, output:text

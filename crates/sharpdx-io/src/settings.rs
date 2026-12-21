@@ -3,7 +3,7 @@
 use sharpdx::{bail, msg, Result};
 
 use crate::wav_cmd::{self, TapeOptions};
-use sharpdx::config::Config;
+use sharpdx::config::{Config, KEY_MACHINE_FILE};
 use sharpdx::decide;
 use sharpdx::detokenize::LineEnding;
 use sharpdx::registry::Device;
@@ -87,6 +87,44 @@ impl<'a> Settings<'a> {
             Some("binary") => Some(Output::Binary),
             _ => None,
         })
+    }
+}
+
+/// The file `convert` writes for machine code of an SC61860 computer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MachineFile {
+    /// The `CSAVE M` tape image: all that a computer without a drive loads, no run address.
+    Tap,
+    /// The disk file of `SAVE M`, run address included.
+    Ce140f,
+}
+
+/// Which [`MachineFile`] a computer gets: `-f tap` or `-f binary`, else the setting
+/// `machine-file`, else what the computer itself can load.
+#[derive(Clone, Copy)]
+pub struct MachineFiles<'a> {
+    pub config: &'a Config,
+    pub format: Option<Output>,
+}
+
+impl MachineFiles<'_> {
+    /// `None` for a computer whose machine code has one kind of file only.
+    pub fn of(&self, device: Device) -> Option<MachineFile> {
+        if !device.is_sc61860() {
+            return None;
+        }
+        Some(match (self.format, Settings::of(self.config, device).get(KEY_MACHINE_FILE)) {
+            (Some(Output::Tap), _) => MachineFile::Tap,
+            (Some(Output::Binary), _) => MachineFile::Ce140f,
+            (_, Some("tap")) => MachineFile::Tap,
+            (_, Some("ce140f")) => MachineFile::Ce140f,
+            _ if device.has_ce140f() => MachineFile::Ce140f,
+            _ => MachineFile::Tap,
+        })
+    }
+
+    pub fn is_tap(&self, device: Device) -> bool {
+        self.of(device) == Some(MachineFile::Tap)
     }
 }
 

@@ -18,7 +18,10 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 - **`.asm` sources:** `--start-address` and `--run-address` change the header, `convert -f wav` and `-f tap` write a tape,
   and `-f binary` assembles onto a floppy side or a host drive.
 - **`put --start-address`** with a file that has a header sends it with the new addresses; it was ignored.
-- **PC-1401, PC-1402 and PC-1421:** `convert` writes their machine code as a `.tap`, no longer as a `.ce140f.bin`.
+- **PC-1401, PC-1402 and PC-1421:** `convert` writes their machine code as a `.tap`; `-f binary` or the setting `machine-file`
+  (`pc1401.machine-file = ce140f`) writes a `.ce140f.bin`, which keeps the run address.
+- **Run address of a `.ce140f.bin`:** `sde_file_info` reports it, and `cuasm_assemble` returns this file, no longer a
+  `.tap`, for a PC-1403, PC-1401, PC-1421 or PC-1360 source, with `.entry` in it.
 - **Errors have codes:** `sde_last_error_code()` names the error (`disk.not-found`); the library's texts no longer name
   `sde`'s options. **Breaking for Rust callers:** errors and notes are `sharpdx::Error` and `Message`, not text.
 

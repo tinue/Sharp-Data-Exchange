@@ -13,7 +13,7 @@ use crate::disk_cmd::{self, StoreFile};
 use crate::monitor::{Event, Monitor};
 use crate::paths::{self, Dest};
 use crate::plan::Write;
-use crate::settings::{Output, TapeRequest};
+use crate::settings::{MachineFiles, Output, TapeRequest};
 use crate::wav_cmd;
 use sharpdx::config::Config;
 use sharpdx::decide::{self, Kind};
@@ -220,7 +220,7 @@ pub fn examine(
         let tries = if onto { Vec::new() } else { off_drive(&kind) };
         (x, tries)
     } else if asm::is_source(input) {
-        source(input, onto, r, mon)?
+        source(input, onto, r, config, mon)?
     } else if is_too_large(path)? {
         (Examined::default(), Vec::new())
     } else {
@@ -273,7 +273,7 @@ fn is_too_large(path: &Path) -> Result<bool> {
     Ok(size > wav_cmd::MAX_IMAGE && !wav_cmd::is_wav_file(path))
 }
 
-fn source(input: &str, onto: bool, r: &Request, mon: &mut dyn Monitor) -> Result<(Examined, Vec<Try>)> {
+fn source(input: &str, onto: bool, r: &Request, config: &Config, mon: &mut dyn Monitor) -> Result<(Examined, Vec<Try>)> {
     let mut x = Examined { kind: Some(msg::kind_assembly()), ..Examined::default() };
     let o = AsmOptions { include_dirs: r.include_dirs.clone(), ..AsmOptions::default() };
     let start: StartInfo = match asm::assemble(input, &o, msg::asm_nothing_written(), mon) {
@@ -295,7 +295,8 @@ fn source(input: &str, onto: bool, r: &Request, mon: &mut dyn Monitor) -> Result
         x.device_why = Some(msg::device_from_source(decide::computer_name(d)));
     }
     let takes = |held| if start.addresses.is_some() { held } else { Addresses::None };
-    let file = takes(device.map_or(Addresses::None, held_by_file));
+    let files = MachineFiles { config, format: None };
+    let file = takes(device.map_or(Addresses::None, |d| held_by_file(d, files)));
     let tape = takes(start.device().map_or(Addresses::None, held_by_tape));
     if onto {
         let tries = vec![
@@ -304,21 +305,21 @@ fn source(input: &str, onto: bool, r: &Request, mon: &mut dyn Monitor) -> Result
         ];
         return Ok((x, tries));
     }
-    let tries = vec![
-        (Conversion::Assemble, None, file),
-        (Conversion::Tape, Some(Output::Wav), tape),
-        (Conversion::TapeImage, Some(Output::Tap), tape),
-    ];
+    let mut tries = vec![(Conversion::Assemble, None, file)];
+    tries.extend(device.and_then(|d| drive_file(d, files, takes(Addresses::LoadAndRun))));
+    tries.push((Conversion::Tape, Some(Output::Wav), tape));
+    tries.push((Conversion::TapeImage, Some(Output::Tap), tape));
     Ok((x, tries))
 }
 
-/// The addresses in the file with a header of `d`; without a drive that file is the tape.
-fn held_by_file(d: Device) -> Addresses {
-    if d.is_sc61860() && !d.has_ce140f() {
-        Addresses::Load
-    } else {
-        Addresses::LoadAndRun
-    }
+/// The addresses in the file with a header of `d`, which may be the tape image.
+fn held_by_file(d: Device, files: MachineFiles) -> Addresses {
+    if files.is_tap(d) { Addresses::Load } else { Addresses::LoadAndRun }
+}
+
+/// The CE-140F file beside the tape image, where that is the default.
+fn drive_file(d: Device, files: MachineFiles, held: Addresses) -> Option<Try> {
+    files.is_tap(d).then_some((Conversion::DriveHeader, Some(Output::Binary), held))
 }
 
 fn held_by_tape(d: Device) -> Addresses {
@@ -364,14 +365,18 @@ fn file(path: &Path, data: &[u8], onto: bool, r: &Request, config: &Config) -> R
             }
             return Ok((x, tries, kind));
         }
+        let files = MachineFiles { config, format: None };
         let (held, tape) = if x.bare_bytes {
-            (held_by_file(d), held_by_tape(d))
+            (held_by_file(d, files), held_by_tape(d))
         } else {
             (Addresses::None, Addresses::None)
         };
         // Text that could also be bytes is text here: the bytes have the copy.
         let either = kind.content == Content::Text && text_form(data) == TextForm::Either;
         tries.push((default_conversion(&kind, data), either.then_some(Output::Ascii), held));
+        if x.bare_bytes {
+            tries.extend(drive_file(d, files, Addresses::LoadAndRun));
+        }
         tries.push((Conversion::Tape, Some(Output::Wav), tape));
         tries.push((Conversion::TapeImage, Some(Output::Tap), tape));
         if kind.content == Content::AsciiBasic {
@@ -384,13 +389,6 @@ fn file(path: &Path, data: &[u8], onto: bool, r: &Request, config: &Config) -> R
 /// The load and run address in the header of a machine code file (not a WAV).
 pub(crate) fn own_addresses(data: &[u8]) -> Option<(u32, Option<u32>)> {
     use sharpdx::info::FileKind;
-    use sharpdx::pc1403::disk::{self, DiskFile};
-    if disk::is_disk_file(data) {
-        return match disk::parse(data) {
-            Ok(DiskFile::Machine { start, entry, .. }) => Some((start.into(), entry.map(u32::from))),
-            _ => None,
-        };
-    }
     let s = sharpdx::info::classify(data);
     matches!(s.kind, FileKind::MlLh5801 | FileKind::MlZ80 | FileKind::MlSc61860)
         .then(|| (s.load_addr, s.autorun.then_some(s.run_addr)))
@@ -713,7 +711,7 @@ mod tests {
         );
         assert_eq!(
             offered(&look(&f, Some(Device::Pc1401))),
-            ["add-header load n.tap", "tape load n.wav", "copy none "]
+            ["add-header load n.tap", "drive-header load-run n.ce140f.bin", "tape load n.wav", "copy none "]
         );
     }
 
@@ -728,6 +726,12 @@ mod tests {
         assert_eq!(
             offered(&x),
             ["assemble load-run a.ce140f.bin", "tape load a.wav", "tape-image load a.tap", "copy none "]
+        );
+        // Without a drive the tape image comes first, and the file with the run address after it.
+        let x = look(&d.file("c.asm", ".cpu sc61860\n.machine pc1401\n.org 0x4030\n.entry go\ngo: rtn\n"), None);
+        assert_eq!(
+            offered(&x),
+            ["assemble load c.tap", "drive-header load-run c.ce140f.bin", "tape load c.wav", "copy none "]
         );
         let x = look(&d.file("b.asm", ".cpu sc61860\n.machine pc1403\n.org 0x8030\nnonsense Y\n"), None);
         assert_eq!(offered(&x), ["copy none "]);

@@ -80,6 +80,10 @@ pub fn expand_home(p: &str) -> PathBuf {
     }
 }
 
+/// The file `convert` writes for machine code of an SC61860 computer: the tape image or the
+/// CE-140F disk file.
+pub const KEY_MACHINE_FILE: &str = "machine-file";
+
 /// Options that are not settings: each belongs to one file.
 pub const NOT_SETTINGS: &[&str] = &["start-address", "run-address", "raw", "force", "name"];
 
@@ -179,6 +183,12 @@ pub const SPECS: &[Spec] = &[
         true,
     ),
     spec(
+        KEY_MACHINE_FILE,
+        ValueType::Choice(&["tap", "ce140f"]),
+        "(PC-1401, PC-1421: tap, PC-1403, PC-1360: ce140f)",
+        true,
+    ),
+    spec(
         "eol",
         ValueType::Choice(&["auto", "lf", "crlf", "cr"]),
         "auto",
@@ -258,6 +268,11 @@ pub fn normalize(key: &str, value: &str) -> Result<String> {
     let (spec, scope) = known_spec(key)?;
     let v = value.trim();
     let lower = v.to_ascii_lowercase();
+    if spec.key == KEY_MACHINE_FILE {
+        if let Some(d) = scope.and_then(computer_from_key).filter(|d| !d.is_sc61860()) {
+            bail!(msg::setting_no_machine_file(key, computer_name(d)));
+        }
+    }
     match spec.ty {
         ValueType::Bool => match lower.as_str() {
             "true" | "yes" | "on" | "1" => Ok("true".into()),
@@ -678,6 +693,15 @@ fn with_key(text: &str, key: &str, value: Option<&str>, legacy: Option<&str>) ->
 mod tests {
     use super::*;
     use crate::Code;
+
+    #[test]
+    fn machine_file_is_for_sc61860_computers() {
+        assert_eq!(normalize("pc1401.machine-file", "CE140F").unwrap(), "ce140f");
+        assert_eq!(normalize("machine-file", "tap").unwrap(), "tap");
+        for key in ["pc1500.machine-file", "pc1600.machine-file"] {
+            assert_eq!(normalize(key, "tap").unwrap_err().code().name(), "setting.no-machine-file");
+        }
+    }
 
     #[test]
     fn keys_and_scopes() {

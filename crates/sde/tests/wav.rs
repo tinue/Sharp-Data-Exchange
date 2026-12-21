@@ -277,7 +277,7 @@ mod cli {
         assert!(success && !err.contains("CALL"), "{err}");
         let e = fails(&d, &[&put[..], &["--run-address", "0x8032"]].concat());
         assert!(
-            e.contains("--run-address doesn't fit a PC-1403 tape: add the header with sde convert -d pc1403 first"),
+            e.contains("--run-address doesn't fit a PC-1403 tape: add the header with sde convert -d pc1403 -f binary first"),
             "{e}"
         );
         for f in ["wav", "tap"] {

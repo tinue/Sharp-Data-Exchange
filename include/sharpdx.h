@@ -491,7 +491,7 @@ typedef struct {
      */
     uint32_t load_addr;
     /*
-     `ml-*`: run address. Else `0`.
+     `ml-*`: run address; `0` for a tape image of `ml-sc61860`, which has none. Else `0`.
      */
     uint32_t run_addr;
     /*
