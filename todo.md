@@ -331,3 +331,22 @@ before that folder is cleaned up.
 - [ ] **`sde config set` can empty `~/.sderc`:** `Config::set` and `Config::unset` (`config.rs`) take a file they cannot
       read for an empty one (`read_to_string(…).unwrap_or_default()`) and then write it with the one key. One byte that is
       not UTF-8 is enough. Found by reading the code. The GUI's `Config::change_file` reports the error instead.
+
+## 12. Ideas for further work (2026-12-21): recorded, not designed
+
+- [ ] **PC-1261 support.** Needs work on its ROM first, and a keyword table in Sharp-BASIC-Ref (`Keyword-Tokens.md` has none
+      for it). The WAV side as such works.
+- [ ] **Use the `CASSETTE` signal of Calc-U-Audio** (the Sharp Pocket Interface's USB sound card) to write perfect WAV files:
+      the event says when the Sharp switches the cassette on and off, so a recording can start and end exactly there. See
+      `Specification.md` §6.5 (event 41) and §7.4 in Sharp-Data-Exchange-Hardware. The event doesn't say whether the Sharp
+      reads or writes.
+- [ ] **A program catalog as another source for Put and Convert** (GUI). If the source folder has a top-level catalog file,
+      the source side switches from the files view to a catalog view: browse the programs, select one, put it to the
+      device, then read its full instructions there.
+      - The catalog lists every program: its purpose, its usage, possibly a screenshot, and the path to its `.bas`, `.bin` or
+        `.asm` file. The instructions may be a Markdown file of their own that the catalog points to and `sde` renders.
+      - First collection to serve: `~/Development/sharp/PC-1600/PC-1600-Material/Basic` (about 250 programs). It has
+        `programs.md` (the packages), one `.md` with a table of programs per package, and full instructions for a few
+        programs (e.g. `atlantis/atlantis.md`). A first catalog could be generated from these.
+      - To decide: the format (YAML, XML or Markdown) and the file's name; how a `.asm` gets assembled (`cuasm`), or whether
+        its `.bin` is listed; whether the CLI gets the catalog too.
