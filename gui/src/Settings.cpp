@@ -28,12 +28,10 @@ namespace {
 
 QString linkName(const QString& link, const QString& computer) {
     if (link == "serial") return computer == "pc1500" ? "Serial (CE-158)" : "Serial";
-    if (link == "emulator") return "Calc-U-1600";
-    if (link == "interface") return "Disk drive (Pocket Interface)";
-    return link == "audio" ? "Tape" : link;
+    return link == "audio" ? "Cassette" : Links::nameOf(link);
 }
 
-QStringList strings(const QJsonValue& list) { return list.toVariant().toStringList(); }
+using library::strings;
 QStringList words(const QString& list) { return list.split(", ", Qt::SkipEmptyParts); }
 
 QLabel* small(const QString& text) {
@@ -150,7 +148,6 @@ QVBoxLayout* pageLayout(QWidget* page) {
 }
 
 constexpr int kPortWidth = 196;
-constexpr const char* kKeys[] = {"pc1500", "pc1600", "pc1403", "pc1360", "pc1401", "pc1421"};
 
 }  // namespace
 
@@ -323,6 +320,12 @@ void SettingsDialog::say(const QString& problem) {
     problem_->setVisible(!problem.isEmpty());
 }
 
+QStringList SettingsDialog::keys() const {
+    QStringList all;
+    for (const QJsonValue& c : now_["computers"].toArray()) all.append(c["key"].toString());
+    return all;
+}
+
 QJsonObject SettingsDialog::computer(const QString& key) const {
     for (const QJsonValue& c : now_["computers"].toArray())
         if (c["key"] == key) return c.toObject();
@@ -346,13 +349,12 @@ void SettingsDialog::change(const QJsonObject& several) {
     showAll();
 }
 
-void SettingsDialog::ownChanged() { showOrigins(); }
-
 void SettingsDialog::ask() {
     const QString text = now_["text"].toString();
     asking_.start([this, text](const Jobs::Task& task) {
         const QJsonObject a = library::links(text);
         task.post([this, a] {
+            if (a == connected_) return;   // a list may be open
             connected_ = a;
             showMachines();
             showDevices();
@@ -400,8 +402,8 @@ QStringList SettingsDialog::pageKeys(Page page) const {
     case General: return {"eol"};
     case Machines: {
         QStringList all{"device", "detect.device", "detect.extension"};
-        for (const char* c : kKeys)
-            for (const char* k : {"link", "port", "no-flowcontrol"}) all.append(QString(c) + '.' + k);
+        for (const QString& c : keys())
+            for (const char* k : {"link", "port", "no-flowcontrol"}) all.append(c + '.' + k);
         return all;
     }
     case Devices: return {"audio.output", "audio.input", "emulator.dir"};
@@ -472,18 +474,18 @@ QWidget* SettingsDialog::generalPage() {
     };
     line("Appearance",
          combo({{"Follow the system", "system"}, {"Light", "light"}, {"Dark", "dark"}}, [this] { return own_.appearance; },
-               [this](const QString& s) { own_.appearance = s; ownChanged(); }),
-         "", ownOrigin([this] { return own_.appearance != OwnSettings().appearance; }, [this] { own_.appearance = OwnSettings().appearance; }));
+               [this](const QString& s) { own_.appearance = s; showOrigins(); }),
+         "", ownOrigin(&OwnSettings::appearance));
     line("At start, open",
          combo({{"The folders of the last session", "last"}, {"The home folder", "home"}},
                [this] { return QString(own_.startHome ? "home" : "last"); },
-               [this](const QString& s) { own_.startHome = s == "home"; ownChanged(); }),
-         "", ownOrigin([this] { return own_.startHome; }, [this] { own_.startHome = false; }));
+               [this](const QString& s) { own_.startHome = s == "home"; showOrigins(); }),
+         "", ownOrigin(&OwnSettings::startHome));
     auto* ask = new QCheckBox("Also for a single file");
     refresh_.append([this, ask] { ask->setChecked(own_.askDelete); });
-    connect(ask, &QCheckBox::clicked, this, [this](bool on) { own_.askDelete = on; ownChanged(); });
+    connect(ask, &QCheckBox::clicked, this, [this](bool on) { own_.askDelete = on; showOrigins(); });
     line("Ask before deleting", ask, "Several files, and files on a floppy image, always ask. Files in a folder go to the trash.",
-         ownOrigin([this] { return own_.askDelete; }, [this] { own_.askDelete = false; }));
+         ownOrigin(&OwnSettings::askDelete));
     line("Line ends of listings",
          combo({{"As on this computer", "auto"}, {"LF", "lf"}, {"CR LF", "crlf"}, {"CR", "cr"}}, [this] { return value("eol"); },
                [this](const QString& s) { change("eol", s); }),
@@ -509,7 +511,7 @@ QWidget* SettingsDialog::machinesPage() {
     o->addWidget(small("When a file fits several machines, the first one still possible wins. Unticked machines are never picked by themselves."));
     order_ = new OrderList;
     order_->setAccessibleName("Machines in order");
-    order_->setFixedHeight(6 * 35 + 4);
+    order_->setFixedHeight(int(keys().size()) * 35 + 4);
     order_->setMinimumWidth(240);
     o->addWidget(order_);
     auto* moves = new QHBoxLayout;
@@ -533,8 +535,7 @@ QWidget* SettingsDialog::machinesPage() {
     e->setContentsMargins(12, 10, 12, 12);
     auto [frame, lines] = table();
     lines->addWidget(tableHead({{"Machine", 62}, {"Links", 0}, {"Serial port", kPortWidth}, {"RTS/CTS", 58}}));
-    for (const char* c : kKeys) {
-        const QString key = c;
+    for (const QString& key : keys()) {
         const QJsonObject m = computer(key);
         const bool serial = strings(m["links"]).contains("serial");
         const QString name = m["name"].toString();
@@ -565,7 +566,7 @@ QWidget* SettingsDialog::machinesPage() {
             });
             h->addWidget(row.port);
         } else {
-            QLabel* none = small("— (tape only)");
+            QLabel* none = small("— (no serial port)");
             none->setFixedWidth(kPortWidth);
             h->addWidget(none);
         }
@@ -648,9 +649,7 @@ void SettingsDialog::showMachines() {
         // The name as the file has it, or the other names this computer goes by.
         if (word != key) note.append("as " + word);
         else if (!also.isEmpty() && key != "pc1500") note.append("also " + QString(also.first()).toUpper().replace("PC", "PC-"));
-        QString picture = key;
-        if (picture.endsWith('k')) picture.chop(1);
-        entries.append({word, name, note.join(", "), picture, on});
+        entries.append({word, name, note.join(", "), key, on});
         listed.append(key);
     };
     for (const QJsonValue& m : now_["order"].toArray()) entry(m["word"].toString(), m["key"].toString(), m["name"].toString(), true);
@@ -749,11 +748,11 @@ QWidget* SettingsDialog::devicesPage() {
     s->setContentsMargins(12, 10, 12, 12);
     auto [frame, lines] = table();
     lines->addWidget(tableHead({{"Port", 0}, {"Belongs to", 200}, {"State", 130}}));
-    ports_ = new QWidget;
-    portLines_ = new QVBoxLayout(ports_);
+    auto* ports = new QWidget;
+    portLines_ = new QVBoxLayout(ports);
     portLines_->setContentsMargins(0, 0, 0, 0);
     portLines_->setSpacing(0);
-    lines->addWidget(ports_);
+    lines->addWidget(ports);
     s->addWidget(frame);
     v->addWidget(serial);
 
@@ -836,18 +835,17 @@ void SettingsDialog::showDevices() {
     fill(output_, "System default", devices("outputs"), value("audio.output"));
     fill(input_, "System default", devices("inputs"), value("audio.input"));
     QStringList own;
-    for (const char* c : kKeys)
+    for (const QString& c : keys())
         for (const char* k : {"audio.output", "audio.input"})
-            if (const QString key = QString(c) + '.' + k; setting(key)["from"] == key)
+            if (const QString key = c + '.' + k; setting(key)["from"] == key)
                 own.append(QString("The %1 has its own %2: %3.").arg(computer(c)["name"].toString(), QString(k).mid(6), value(key)));
     ownDevices_->setText(own.join('\n'));
     ownDevices_->setVisible(!own.isEmpty());
     QStringList running;
     for (const QJsonValue& c : connected_["computers"].toArray())
         if (c["emulator"].toBool()) running.append(c["name"].toString());
-    socket_->setText(QString("<span style='color:%1'>●</span> %2")
-                         .arg((running.isEmpty() ? theme::colours().edge : theme::colours().newDot).name(),
-                              running.isEmpty() ? "No socket found: the emulator is not running" : "Running: " + running.join(", ")));
+    socket_->setText(stateText(!running.isEmpty(), running.isEmpty() ? "No socket found: the emulator is not running"
+                                                                     : "Running: " + running.join(", ")));
 }
 
 // The ports plugged in, and those the settings name.
@@ -859,8 +857,8 @@ void SettingsDialog::showPorts() {
     };
     QList<Port> all;
     for (const QJsonValue& p : connected_["ports"].toArray()) all.append({p["name"].toString(), {}, strings(p["computers"]), true});
-    for (const char* c : kKeys) {
-        const QString key = QString(c) + ".port", name = computer(c)["name"].toString();
+    for (const QString& c : keys()) {
+        const QString key = c + ".port", name = computer(c)["name"].toString();
         if (setting(key)["from"] != key) continue;
         const auto has = [&](const Port& p) { return p.owners.contains(name) || p.name == value(key); };
         if (auto i = std::find_if(all.begin(), all.end(), has); i == all.end()) all.append({value(key), value(key), {name}, false});
@@ -887,8 +885,8 @@ void SettingsDialog::showPorts() {
         owner->setAttribute(Qt::WA_LayoutUsesWidgetRect);
         owner->setAccessibleName(p.name + " belongs to");
         owner->addItem("any machine");
-        for (const char* c : kKeys)
-            if (strings(computer(c)["links"]).contains("serial")) owner->addItem(computer(c)["name"].toString(), QString(c));
+        for (const QString& c : keys())
+            if (strings(computer(c)["links"]).contains("serial")) owner->addItem(computer(c)["name"].toString(), c);
         if (p.owners.size() > 1) {
             owner->insertItem(1, p.owners.join(", "), "several");
             owner->setCurrentIndex(1);
@@ -899,15 +897,13 @@ void SettingsDialog::showPorts() {
             const QString to = owner->currentData().toString();
             if (to == "several") return;
             QJsonObject several;
-            for (const char* c : kKeys)
-                if (p.owners.contains(computer(c)["name"].toString())) several[QString(c) + ".port"] = QJsonValue::Null;
+            for (const QString& c : keys())
+                if (p.owners.contains(computer(c)["name"].toString())) several[c + ".port"] = QJsonValue::Null;
             if (!to.isEmpty()) several[to + ".port"] = p.name;
             QMetaObject::invokeMethod(this, [this, several] { change(several); }, Qt::QueuedConnection);
         });
         h->addWidget(owner);
-        auto* state = new QLabel(QString("<span style='color:%1'>●</span> %2")
-                                     .arg((p.there ? theme::colours().newDot : theme::colours().edge).name(),
-                                          p.there ? "Plugged in" : "Not plugged in"));
+        auto* state = new QLabel(stateText(p.there, p.there ? "Plugged in" : "Not plugged in"));
         state->setFixedWidth(130);
         h->addWidget(state);
         portLines_->addWidget(line);
@@ -920,11 +916,7 @@ void SettingsDialog::showPorts() {
 }
 
 void SettingsDialog::tone() {
-    const QString name = value("audio.output");
-    QJsonObject r{{"output", QJsonValue::Null}};
-    // The setting may be a part of the name.
-    if (!name.isEmpty())
-        r["output"] = output_->currentText().remove(" (system default)").remove(" (not connected)");
+    const QJsonObject r{{"output", setting("audio.output")["value"]}};
     tone_->setEnabled(false);
     sounding_.start([this, r](const Jobs::Task& task) {
         const QJsonObject a = library::soundCheck(r, task.canceller(), {});
@@ -942,9 +934,7 @@ void SettingsDialog::level(bool on) {
     meter_->setValue(0);
     levelText_->setText({});
     if (!on) return;
-    QJsonObject r{{"input", QJsonValue::Null}};
-    if (!value("audio.input").isEmpty())
-        r["input"] = input_->currentText().remove(" (system default)").remove(" (not connected)");
+    const QJsonObject r{{"input", setting("audio.input")["value"]}};
     listening_.start([this, r](const Jobs::Task& task) {
         const QJsonObject a = library::soundCheck(r, task.canceller(), [&](const QJsonObject& e) {
             if (e["event"] != "level") return;
@@ -1016,7 +1006,7 @@ QWidget* SettingsDialog::foldersPage() {
     v->addWidget(drives);
 
     auto* recent = new Panel("Recent folders and floppy images");
-    recent->setCorner(ownOrigin([this] { return own_.recent != OwnSettings().recent; }, [this] { own_.recent = OwnSettings().recent; }));
+    recent->setCorner(ownOrigin(&OwnSettings::recent));
     auto* r = new QVBoxLayout(recent);
     r->setContentsMargins(12, 10, 12, 12);
     recentList_ = new QListWidget;
@@ -1031,7 +1021,7 @@ QWidget* SettingsDialog::foldersPage() {
     for (int n : {5, 10, 20}) keep->addItem(QString::number(n), n);
     keep->setAccessibleName("Places each list keeps");
     refresh_.append([this, keep] { keep->setCurrentIndex(qMax(0, keep->findData(own_.recent))); });
-    connect(keep, &QComboBox::activated, this, [this, keep] { own_.recent = keep->currentData().toInt(); ownChanged(); });
+    connect(keep, &QComboBox::activated, this, [this, keep] { own_.recent = keep->currentData().toInt(); showOrigins(); });
     h->addWidget(keep);
     h->addStretch(1);
     auto* clear = button("Clear lists");
@@ -1064,7 +1054,7 @@ QWidget* SettingsDialog::keyboardPage() {
     auto* page = new QWidget;
     QVBoxLayout* v = pageLayout(page);
     auto* panel = new Panel("Shortcuts");
-    panel->setCorner(ownOrigin([this] { return own_.commander; }, [this] { own_.commander = false; }));
+    panel->setCorner(ownOrigin(&OwnSettings::commander));
     auto* p = new QVBoxLayout(panel);
     p->setContentsMargins(12, 10, 12, 12);
     p->setSpacing(6);
@@ -1085,8 +1075,8 @@ QWidget* SettingsDialog::keyboardPage() {
     p->addWidget(commander);
     under("In addition, with a key bar under the panels: F3 info, F5 convert, F6 rename, F8 delete, F9 settings.");
     refresh_.append([this, platform, commander] { (own_.commander ? commander : platform)->setChecked(true); });
-    connect(platform, &QRadioButton::clicked, this, [this] { own_.commander = false; ownChanged(); });
-    connect(commander, &QRadioButton::clicked, this, [this] { own_.commander = true; ownChanged(); });
+    connect(platform, &QRadioButton::clicked, this, [this] { own_.commander = false; showOrigins(); });
+    connect(commander, &QRadioButton::clicked, this, [this] { own_.commander = true; showOrigins(); });
     v->addWidget(panel);
     v->addStretch(1);
     return page;

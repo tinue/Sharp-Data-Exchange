@@ -186,6 +186,13 @@ std::optional<quint32> parseAddress(const QString& text) {
     return m.captured(1).toUInt(nullptr, 16);
 }
 
+QString addressError(const QString& load, const QString& run) {
+    const auto bad = [](const QString& t) { return !t.trimmed().isEmpty() && !parseAddress(t); };
+    if (bad(load)) return "The load address is not a hexadecimal number.";
+    if (bad(run)) return "The run address is not a hexadecimal number.";
+    return {};
+}
+
 QString formatAddress(quint32 address) { return QString("%1").arg(address, 4, 16, QChar('0')).toUpper(); }
 
 QStringList names(const QList<File>& files, const QString& conversion, const QStringList& typed, const Place& target) {
@@ -277,7 +284,7 @@ QString command(const QList<QJsonObject>& requests, const Place& target, const Q
     QStringList options, inputs;   // in step
     for (qsizetype i = 0; i < requests.size(); ++i) {
         const QJsonObject& r = requests[i];
-        const bool fromFloppy = r["input"].toString().contains(".floppy.yaml:", Qt::CaseInsensitive);
+        const bool fromFloppy = r["input"].toString().contains(QString(kImageSuffix) + ':', Qt::CaseInsensitive);
         const bool copy = r["copy"].toBool();
         if (copy && !target.drive() && !fromFloppy) continue;   // no sde needed
         QString o;

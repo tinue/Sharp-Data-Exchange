@@ -14,6 +14,11 @@ Links::Links(QObject* parent) : QObject(parent) {
     refresh();
 }
 
+QString Links::nameOf(const QString& link) {
+    return link == "serial" ? "Serial cable" : link == "emulator" ? "Calc-U-1600" : link == "audio" ? "Cassette (audio)"
+         : link == "interface" ? "Disk drive X:" : link;
+}
+
 void Links::refresh() {
     asking_.start([this](const Jobs::Task& task) {
         const QJsonObject a = library::links();

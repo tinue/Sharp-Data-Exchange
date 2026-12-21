@@ -5,8 +5,10 @@
 #include <QColor>
 #include <QFont>
 #include <QString>
+#include <QVariant>
 
 class QApplication;
+class QWidget;
 
 namespace theme {
 
@@ -33,6 +35,8 @@ Marker marker(const QString& code);
 QFont body(int px, int weight = QFont::Normal);
 QFont heading(int px);   // upper case, letter-spaced
 QFont mono(int px, int weight = QFont::Normal);
+// Sets a property the style sheet asks for.
+void set(QWidget* widget, const char* property, const QVariant& value);
 QFont keycap(int px);
 
 // Loads the fonts, sets palette and style sheet, and follows the system's light or dark.

@@ -169,7 +169,7 @@ README's table gives examples.
 A QMainWindow: the menu bar (at the top of the screen on macOS, in the window on Windows and Linux), a
 mode toolbar with Convert, Put and Get, the central widget and a status bar. The status bar shows the
 current action and the state of each link: serial port and its machine, emulator, audio device,
-SharpManager. Panels are QGroupBoxes with the title on the frame; file lists are QTreeViews with
+and the Sharp Pocket Interface while one is plugged in. Panels are QGroupBoxes with the title on the frame; file lists are QTreeViews with
 checkboxes and a coloured square as each kind's icon. The design draws only what a Qt style sheet can
 draw: flat colours, gradients, borders and radii, no shadows and no texture (`tokens.css`).
 

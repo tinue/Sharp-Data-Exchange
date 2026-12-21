@@ -418,19 +418,25 @@ pub fn audio_device(
     probe: &dyn Probe,
     inputs: bool,
 ) -> Result<AudioDevice> {
-    let key = if inputs {
-        "audio.input"
-    } else {
-        "audio.output"
-    };
+    choose_audio(Some(d), typed, config, &probe.audio_devices(inputs)?, inputs)
+}
+
+/// As [`audio_device`], among `devices`; without a computer by the settings for all of them.
+fn choose_audio(
+    d: Option<Device>,
+    typed: Option<&str>,
+    config: &Config,
+    devices: &[(String, bool)],
+    inputs: bool,
+) -> Result<AudioDevice> {
+    let key = if inputs { "audio.input" } else { "audio.output" };
     let want = typed
         .map(|t| (t.to_string(), msg::link_given()))
         .or_else(|| {
             config
-                .lookup(key, Some(computer_key(d)))
+                .lookup(key, d.map(computer_key))
                 .map(|(v, s)| (v.to_string(), msg::link_setting(src_key(&s))))
         });
-    let devices = probe.audio_devices(inputs)?;
     let names: Vec<String> = devices.iter().map(|(n, _)| n.clone()).collect();
     let device = if inputs { msg::audio_input() } else { msg::audio_output() };
     match want {
@@ -467,6 +473,9 @@ pub struct Connected {
     pub inputs: Result<Vec<(String, bool)>>,
     /// The ports of the Sharp Pocket Interfaces.
     pub interfaces: Vec<String>,
+    /// The audio output and input in use for a computer without its own; `None`: not there.
+    pub output: Option<String>,
+    pub input: Option<String>,
 }
 
 /// How one computer can be reached.
@@ -478,11 +487,19 @@ pub struct Reach {
     pub socket: Option<(String, bool)>,
     /// Whether the settings use RTS/CTS for it; `None`: its link has no such lines.
     pub flow_control: Option<bool>,
+    /// The audio output and input a tape would use now; `None`: not there.
+    pub output: Option<String>,
+    pub input: Option<String>,
 }
 
 /// What is connected, by the settings and the probe.
 pub fn connected(config: &Config, probe: &dyn Probe) -> Connected {
     let plugged = probe.serial_ports();
+    let (outputs, inputs) = (probe.audio_devices(false), probe.audio_devices(true));
+    let audio = |d: Option<Device>, input: bool| {
+        let devices = if input { &inputs } else { &outputs };
+        choose_audio(d, None, config, devices.as_deref().ok()?, input).ok()?.name
+    };
     let reach = |d: Device| Reach {
         device: d,
         serial: match d.links().available.contains(&Link::Serial) {
@@ -494,13 +511,17 @@ pub fn connected(config: &Config, probe: &dyn Probe) -> Connected {
             (s, there)
         }),
         flow_control: has_flow_control(d).then(|| !config.flag("no-flowcontrol", Some(computer_key(d)))),
+        output: audio(Some(d), false),
+        input: audio(Some(d), true),
     };
     Connected {
         computers: COMPUTERS.iter().copied().map(reach).collect(),
         ports: plugged.iter().map(|p| (p.clone(), assigned_to(p, config, &plugged))).collect(),
-        outputs: probe.audio_devices(false),
-        inputs: probe.audio_devices(true),
         interfaces: probe.interfaces(),
+        output: audio(None, false),
+        input: audio(None, true),
+        outputs,
+        inputs,
     }
 }
 
@@ -555,34 +576,28 @@ pub fn get_route(
 /// The ports are listed once per probe (one command asks several times).
 #[derive(Default)]
 pub struct RealProbe {
-    ports: std::cell::OnceCell<Vec<String>>,
-    interfaces: std::cell::OnceCell<Vec<String>>,
+    /// The serial ports, and those of the Sharp Pocket Interfaces.
+    ports: std::cell::OnceCell<(Vec<String>, Vec<String>)>,
+}
+
+impl RealProbe {
+    fn ports(&self) -> &(Vec<String>, Vec<String>) {
+        self.ports.get_or_init(|| {
+            #[cfg(feature = "serial")]
+            return crate::serial::usb_ports().unwrap_or_default();
+            #[cfg(not(feature = "serial"))]
+            return Default::default();
+        })
+    }
 }
 
 impl Probe for RealProbe {
     fn serial_ports(&self) -> Vec<String> {
-        self.ports
-            .get_or_init(|| {
-                #[cfg(feature = "serial")]
-                {
-                    crate::serial::usb_serial_ports().unwrap_or_default()
-                }
-                #[cfg(not(feature = "serial"))]
-                {
-                    Vec::new()
-                }
-            })
-            .clone()
+        self.ports().0.clone()
     }
 
     fn interfaces(&self) -> Vec<String> {
-        let list = || {
-            #[cfg(feature = "serial")]
-            return crate::serial::interface_ports().unwrap_or_default();
-            #[cfg(not(feature = "serial"))]
-            return Vec::new();
-        };
-        self.interfaces.get_or_init(list).clone()
+        self.ports().1.clone()
     }
 
     fn exists(&self, path: &str) -> bool {

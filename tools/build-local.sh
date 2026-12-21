@@ -22,4 +22,5 @@ cp Cargo.lock target/train-local/Cargo.lock.saved
 trap 'cp target/train-local/Cargo.lock.saved Cargo.lock' EXIT
 echo "build-local: cuasm from $(sed -n 's/^cuasm = { path = "\(.*\)\/crates\/cuasm" }/\1/p' "$patch")"
 cargo update --quiet --offline --config "$patch" -p cuasm
-cargo "$@" --config "$patch"
+command=$1; shift
+cargo "$command" --config "$patch" "$@"   # before a `--` of the arguments

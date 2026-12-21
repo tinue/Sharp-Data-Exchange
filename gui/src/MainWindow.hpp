@@ -8,7 +8,6 @@ class ConvertPage;
 class Links;
 class TransferPage;
 class QStackedWidget;
-class QHBoxLayout;
 class QLabel;
 
 class MainWindow : public QMainWindow {
@@ -56,7 +55,7 @@ private:
     QString said_[3];
     bool canConvert_ = false;
     QLabel* goCap_ = nullptr;
-    QLabel *serial_, *emulator_, *audio_;
+    QLabel *serial_, *emulator_, *interface_, *audio_;
     QWidget* keyBar_;
     QLabel* status_;
     QAction* commander_ = nullptr;

@@ -155,7 +155,7 @@ The library gives this rule; the GUI does not hold it (D18).
   ROM saves them") or why the disk targets are off.
 - With host drive rules on, a file already there whose name is not 8.3 is marked **unreadable**,
   with a warning box under the list: the pocket computer cannot see it (D27).
-- "What will happen" shows one decision line per file, in `sde`'s wording, and the
+- "What will happen" ("What happened" after the conversion) shows one decision line per file, in `sde`'s wording, and the
   equivalent `sde convert …` command with a Copy button. The command leaves out refused files.
   "Copy unchanged" has no command.
 - Shortcuts are the platform's own. With Norton Commander keys on, the key bar appears: Space

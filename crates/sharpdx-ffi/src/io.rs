@@ -388,6 +388,13 @@ pub(crate) fn answer(f: impl FnOnce() -> Result<Value>) -> *mut c_char {
     c_string(v).into_raw()
 }
 
+pub(crate) unsafe fn text<'a>(json: *const c_char) -> Result<&'a str> {
+    if json.is_null() {
+        bail!(msg::request_null());
+    }
+    Ok(CStr::from_ptr(json).to_str().map_err(|_| msg::request_not_utf8())?)
+}
+
 /// Plan the conversion of one file, as `sde convert` does it. Nothing is written.
 /// `request_json` needs `"input"` and one of `"dir"`, `"file"` and `"drive"`; library.md, "Converting
 /// files", has the other fields and the answer: the files that would be written and
@@ -414,10 +421,10 @@ pub unsafe extern "C" fn sde_io_plan(
         *out = std::ptr::null_mut();
     }
     answer(|| {
-        if request_json.is_null() || out.is_null() {
+        if out.is_null() {
             bail!(msg::request_null());
         }
-        let request = CStr::from_ptr(request_json).to_str().map_err(|_| msg::request_not_utf8())?;
+        let request = text(request_json)?;
         let mut mon = CMonitor { event, ctx, cancel: cancel.as_ref() };
         let p = plan(request, &mut mon)?;
         let v = describe(&p)?;
@@ -444,10 +451,7 @@ pub unsafe extern "C" fn sde_io_examine(
     cancel: *const sde_io_canceller,
 ) -> *mut c_char {
     answer(|| {
-        if request_json.is_null() {
-            bail!(msg::request_null());
-        }
-        let request = CStr::from_ptr(request_json).to_str().map_err(|_| msg::request_not_utf8())?;
+        let request = text(request_json)?;
         let mut mon = CMonitor { event, ctx, cancel: cancel.as_ref() };
         let mut r = parse(request)?;
         let brief = r.brief;
@@ -468,12 +472,7 @@ pub unsafe extern "C" fn sde_io_examine(
 /// `request_json` is NULL or a NUL-terminated string.
 #[no_mangle]
 pub unsafe extern "C" fn sde_io_drive(request_json: *const c_char) -> *mut c_char {
-    answer(|| {
-        if request_json.is_null() {
-            bail!(msg::request_null());
-        }
-        drive(CStr::from_ptr(request_json).to_str().map_err(|_| msg::request_not_utf8())?)
-    })
+    answer(|| drive(text(request_json)?))
 }
 
 /// Write what `plan` holds. Without `replace`, a file that is there by now is an error and

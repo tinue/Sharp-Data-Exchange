@@ -37,6 +37,7 @@ struct Result {
     FileRow::State state = FileRow::New;
     QString tip;
     QString input;       // as in FileRow
+    bool operator==(const Result&) const = default;
 };
 
 class FileModel : public QAbstractTableModel {
@@ -72,6 +73,8 @@ public:
     const Place& place() const { return place_; }
     void setPlace(const Place& place);
     void reload();                        // what changed there
+    // Off, on a page that isn't shown: files aren't looked into, and changes wait until it is on again.
+    void setActive(bool on);
     int unreadable() const;
     qint64 freeBytes() const { return free_; }       // of a floppy side, else -1
     const QString& trouble() const { return trouble_; }   // why there is no list
@@ -114,6 +117,7 @@ private:
     QList<FileRow> lastChosen_;
     QStringList kept_;           // selected before choosing went off
     bool settling_ = false;
+    bool active_ = true, stale_ = false;
     bool late_ = false;          // the rows have changed while a name was edited
     QFileSystemWatcher watcher_;
     QTimer soon_;

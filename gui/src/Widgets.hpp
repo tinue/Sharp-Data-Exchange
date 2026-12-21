@@ -2,6 +2,7 @@
 // conversion card, the faceplates.
 #pragma once
 
+#include <QComboBox>
 #include <QGroupBox>
 #include <QListWidget>
 #include <QProgressBar>
@@ -57,7 +58,6 @@ public:
     void show(const QString& state, bool there, const QString& detail, const QString& about);
     const QString& state() const { return state_; }
     const QString& detail() const { return detail_; }
-    void setBadge(const QString& badge);   // "v2"
     QSize sizeHint() const override { return {170, 32}; }
     QSize minimumSizeHint() const override { return {130, 32}; }
 
@@ -66,7 +66,7 @@ protected:
     bool hitButton(const QPoint& p) const override { return rect().contains(p); }
 
 private:
-    QString state_, detail_, badge_;
+    QString state_, detail_;
     bool there_ = false;
 };
 
@@ -131,7 +131,6 @@ public:
     explicit Origin(QWidget* parent = nullptr);
     void show(Kind kind, const QString& text, bool resettable);
     const QString& text() const { return text_; }
-    QPushButton* resetButton() const { return reset_; }
     QSize sizeHint() const override;
 
 signals:
@@ -154,12 +153,14 @@ class Chips : public QWidget {
 public:
     explicit Chips(QWidget* parent = nullptr);
     void show(const QStringList& words, bool own);   // own: set for this computer
-    const QStringList& words() const { return words_; }
 
 protected:
     void paintEvent(QPaintEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
 
 private:
+    QList<QRect> frames() const;   // one per word
+    void fit();                    // as high as the lines need
     QStringList words_;
     bool own_ = false;
 };
@@ -188,6 +189,19 @@ protected:
     void keyPressEvent(QKeyEvent* e) override;
 };
 
+// A list of folders and images. One that is too long loses its beginning: the end tells them apart.
+class PlaceBox : public QComboBox {
+    Q_OBJECT
+public:
+    explicit PlaceBox(const QString& name, QWidget* parent = nullptr);
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+};
+
+// A dot for whether something is there, and its state, as rich text.
+QString stateText(bool there, const QString& text);
+QPixmap faceplate(const QString& computer);
 // A button of the design: "plain", "primary", or "left" and "right" of a pair.
 QPushButton* button(const QString& text, const char* look = "plain");
 // A label of a named style ("lcd", "small", "pill", "warning") that wraps.

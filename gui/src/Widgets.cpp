@@ -12,6 +12,7 @@
 #include <QPainterPath>
 #include <QMouseEvent>
 #include <QStyledItemDelegate>
+#include <QStylePainter>
 
 #include "Theme.hpp"
 
@@ -130,11 +131,6 @@ LinkCard::LinkCard(const QString& title, QWidget* parent) : QRadioButton(title, 
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 }
 
-void LinkCard::setBadge(const QString& badge) {
-    badge_ = badge;
-    update();
-}
-
 void LinkCard::show(const QString& state, bool there, const QString& detail, const QString& about) {
     state_ = state;
     there_ = there;
@@ -154,18 +150,7 @@ void LinkCard::paintEvent(QPaintEvent*) {
     p.setPen(Qt::NoPen);
     p.setBrush(there_ ? c.newDot : c.edge);
     p.drawEllipse(QRectF(10, middle - 4, 8, 8));
-    QRect in = rect().adjusted(26, 0, -10, 0);
-    if (!badge_.isEmpty()) {
-        const QFont f = theme::body(10, QFont::Bold);
-        const int w = QFontMetrics(f).horizontalAdvance(badge_) + 9;
-        const QRectF r(in.right() - w + 0.5, middle - 7.5, w, 15);
-        p.setPen(c.legend);
-        p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(r, 3, 3);
-        p.setFont(f);
-        p.drawText(r, Qt::AlignCenter, badge_);
-        in.setRight(in.right() - w - 4);
-    }
+    const QRect in = rect().adjusted(26, 0, -10, 0);
     const QFont f = theme::body(12, QFont::DemiBold);
     p.setFont(f);
     p.setPen(c.fg);
@@ -273,10 +258,7 @@ void Faceplates::show(const QList<Plate>& plates) {
     for (const Plate& p : plates) {
         names.append(p.name);
         if (plates_.size() == 3) continue;
-        // The PC-1360K has the PC-1360's.
-        QString key = p.key;
-        if (key.endsWith('k')) key.chop(1);
-        plates_.append({p, QPixmap(":/faceplates/" + key + ".jpg")});
+        plates_.append({p, faceplate(p.key)});
     }
     setAccessibleName(names.join(", "));
     update();
@@ -359,8 +341,31 @@ void Chips::show(const QStringList& words, bool own) {
     words_ = words;
     own_ = own;
     setAccessibleName(words.join(", "));
-    setFixedHeight(words.size() > 2 ? 44 : 22);
+    fit();
     update();
+}
+
+void Chips::fit() {
+    const QList<QRect> all = frames();
+    setFixedHeight(all.isEmpty() ? 22 : all.last().bottom() + 3);
+}
+
+void Chips::resizeEvent(QResizeEvent*) { fit(); }
+
+QList<QRect> Chips::frames() const {
+    const QFontMetrics m(theme::body(11, QFont::DemiBold));
+    QList<QRect> all;
+    int x = 0, y = 2;
+    for (const QString& w : words_) {
+        const int wide = m.horizontalAdvance(w) + 15;
+        if (x > 0 && x + wide > width()) {
+            x = 0;
+            y += 22;
+        }
+        all.append({x, y, wide, 18});
+        x += wide + 4;
+    }
+    return all;
 }
 
 void Chips::paintEvent(QPaintEvent*) {
@@ -369,22 +374,16 @@ void Chips::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     const QFont f = theme::body(11, QFont::DemiBold);
     p.setFont(f);
-    int x = 0, y = words_.size() > 2 ? 2 : (height() - 18) / 2;
     QColor tint = c.accent;
     tint.setAlphaF(0.2f);
-    for (const QString& w : words_) {
-        const int wide = QFontMetrics(f).horizontalAdvance(w) + 15;
-        if (x > 0 && x + wide > width()) {
-            x = 0;
-            y += 22;
-        }
-        const QRectF r(x + 0.5, y + 0.5, wide - 1, 17);
+    const QList<QRect> all = frames();
+    for (qsizetype i = 0; i < all.size(); ++i) {
+        const QRectF r = QRectF(all[i]).adjusted(0.5, 0.5, -0.5, -0.5);
         p.setPen(own_ ? c.accent : c.hair);
         p.setBrush(own_ ? tint : c.altRow);
         p.drawRoundedRect(r, 3, 3);
         p.setPen(c.fg);
-        p.drawText(r, Qt::AlignCenter, w);
-        x += wide + 4;
+        p.drawText(r, Qt::AlignCenter, words_[i]);
     }
 }
 
@@ -433,7 +432,7 @@ public:
         };
         text(theme::mono(12), c.fg3, QString::number(i.row() + 1) + '.', 22, Qt::AlignLeft);
         if (const QString key = i.data(PictureRole).toString(); !key.isEmpty()) {
-            const QPixmap plate(":/faceplates/" + key + ".jpg");
+            const QPixmap plate = faceplate(key);
             const QSize s = plate.size().scaled(54, r.height() - 6, Qt::KeepAspectRatio);
             const QRect at(x + (54 - s.width()) / 2, r.center().y() - s.height() / 2, s.width(), s.height());
             const qreal dpr = o.widget ? o.widget->devicePixelRatioF() : 1;
@@ -527,6 +526,32 @@ void OrderList::move(int by) {
 void OrderList::dropEvent(QDropEvent* e) {
     QListWidget::dropEvent(e);
     QMetaObject::invokeMethod(this, &OrderList::edited, Qt::QueuedConnection);
+}
+
+PlaceBox::PlaceBox(const QString& name, QWidget* parent) : QComboBox(parent) {
+    setAccessibleName(name);
+    setFont(theme::mono(12));
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+}
+
+void PlaceBox::paintEvent(QPaintEvent*) {
+    QStylePainter p(this);
+    QStyleOptionComboBox o;
+    initStyleOption(&o);
+    p.drawComplexControl(QStyle::CC_ComboBox, o);
+    const int room = style()->subControlRect(QStyle::CC_ComboBox, &o, QStyle::SC_ComboBoxEditField, this).width() - 8;
+    o.currentText = fontMetrics().elidedText(o.currentText, Qt::ElideLeft, room);
+    p.drawControl(QStyle::CE_ComboBoxLabel, o);
+}
+
+QString stateText(bool there, const QString& text) {
+    const auto& c = theme::colours();
+    return QString("<span style='color:%1'>●</span> %2").arg((there ? c.newDot : c.edge).name(), text.toHtmlEscaped());
+}
+
+QPixmap faceplate(const QString& computer) {
+    // The PC-1360K has the PC-1360's.
+    return QPixmap(":/faceplates/" + (computer.endsWith('k') ? computer.chopped(1) : computer) + ".jpg");
 }
 
 QPushButton* button(const QString& text, const char* look) {

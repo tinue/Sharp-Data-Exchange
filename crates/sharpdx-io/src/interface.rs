@@ -40,11 +40,13 @@ const REPLY: u8 = 0x80;
 /// `LISTEN`: what the pocket computer prints.
 const LISTEN_PRINTER: u8 = 0x01;
 
+/// Public for the tests of the C library, which play the interface.
+#[doc(hidden)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Frame {
-    kind: u8,
-    id: u16,
-    body: Vec<u8>,
+pub struct Frame {
+    pub kind: u8,
+    pub id: u16,
+    pub body: Vec<u8>,
 }
 
 /// CRC-16/CCITT-FALSE.
@@ -56,7 +58,7 @@ fn crc16(data: &[u8]) -> u16 {
 
 impl Frame {
     /// The frame as it is sent: COBS, then a 00.
-    fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Vec<u8> {
         let mut raw = vec![self.kind];
         raw.extend(self.id.to_le_bytes());
         raw.extend(&self.body);
@@ -80,7 +82,7 @@ impl Frame {
     }
 
     /// `None` for a damaged one. `wire`: without the 00.
-    fn decode(wire: &[u8]) -> Option<Frame> {
+    pub fn decode(wire: &[u8]) -> Option<Frame> {
         let mut raw = Vec::with_capacity(wire.len());
         let mut rest = wire;
         while let Some((&code, after)) = rest.split_first() {
@@ -476,6 +478,15 @@ mod tests {
             count += 1;
         }
         assert!(count >= 12);
+    }
+
+    /// The copy here against the original, where both repositories are checked out.
+    #[test]
+    fn the_frames_are_those_of_the_hardware_repository() {
+        let original = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../Sharp-Data-Exchange-Hardware/protocol/frames.txt");
+        let Ok(original) = std::fs::read_to_string(original) else { return };
+        let same = original.lines().eq(include_str!("../tests/fixtures/interface-frames.txt").lines());
+        assert!(same, "copy protocol/frames.txt to tests/fixtures/interface-frames.txt");
     }
 
     #[test]

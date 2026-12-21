@@ -5,7 +5,7 @@
 // The C names of the types.
 #![allow(non_camel_case_types)]
 
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::{c_char, c_void};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -24,7 +24,7 @@ use sharpdx_io::settings::Output;
 use sharpdx_io::{Event, Monitor};
 
 use crate::io::{
-    answer, config_of, device_of, eol_of, format_key, format_of, sde_io_canceller, sde_io_event_fn, tape_of, CMonitor,
+    answer, config_of, device_of, eol_of, format_key, format_of, sde_io_canceller, sde_io_event_fn, tape_of, CMonitor, text,
 };
 use crate::message_json::to_json;
 
@@ -258,13 +258,6 @@ impl Monitor for Reporting<'_> {
     }
 }
 
-pub(crate) unsafe fn text<'a>(json: *const c_char) -> Result<&'a str> {
-    if json.is_null() {
-        bail!(msg::request_null());
-    }
-    Ok(CStr::from_ptr(json).to_str().map_err(|_| msg::request_not_utf8())?)
-}
-
 fn plan(request: &str, mon: &mut dyn Monitor) -> Result<(Plan, Config)> {
     let r: Request = serde_json::from_str(request).map_err(msg::request_not_json)?;
     let config = config_of(r.settings.as_deref())?;
@@ -410,6 +403,8 @@ fn describe_links(c: &link::Connected, config: &Config) -> Value {
                 "socket": r.socket.as_ref().map(|s| &s.0),
                 "emulator": r.socket.as_ref().is_some_and(|s| s.1),
                 "cassette": has(Link::Audio).then(|| cassette_interface(d)),
+                "audio_output": r.output,
+                "audio_input": r.input,
             })
         })
         .collect();
@@ -429,12 +424,14 @@ fn describe_links(c: &link::Connected, config: &Config) -> Value {
         c.interfaces.iter().map(|p| json!({"port": p, "name": link::port_basename(p)})).collect();
     json!({"ok": true, "computers": computers, "ports": ports, "outputs": devices(&c.outputs),
            "inputs": devices(&c.inputs), "interfaces": interfaces,
-           "output": config.get("audio.output"), "input": config.get("audio.input")})
+           "output": config.get("audio.output"), "input": config.get("audio.input"),
+           "output_name": c.output, "input_name": c.input})
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::CStr;
     use crate::io::{c_string, tests::{scratch, take}};
 
     fn plan_of(request: Value) -> (Value, *mut sde_io_transfer) {
@@ -470,6 +467,8 @@ mod tests {
         assert_eq!((&c["links"], &c["baud"], &c["cassette"]), (&json!(["interface", "audio"]), &json!(null), &json!("CE-126P")));
         assert_eq!((&c["usual"], &v["interfaces"]), (&json!("audio"), &json!([])));
         assert_eq!(v["ports"][0]["computers"], json!(["PC-1600"]));
+        assert_eq!((&c["audio_output"], &c["audio_input"]), (&json!("Line"), &json!(null)));
+        assert_eq!((&v["output_name"], &v["input_name"]), (&json!("Line"), &json!(null)));
         assert_eq!((&v["output"], &v["outputs"][0]), (&json!("Line"), &json!({"name": "Speakers", "default": true})));
     }
 

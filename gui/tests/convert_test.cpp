@@ -108,6 +108,7 @@ class ConvertTest : public QObject {
     }
     void shot(const QString& name) {
         const QString to = qEnvironmentVariable("SDE_GUI_SHOTS");
+        if (!to.isEmpty()) QTest::qWait(50);   // a changed text is laid out later
         if (!to.isEmpty()) window->grab().save(to + '/' + name + ".png");
     }
 
@@ -390,6 +391,8 @@ private slots:
     }
 
     void anUnreadableFileGetsAProposal() {
+        // The window of the pictures isn't shown, so it can't be the active one.
+        if (qEnvironmentVariableIsSet("SDE_GUI_SHOTS")) QSKIP("not while taking pictures");
         write(out("39chars.pc1600.bin"), "x");
         page->target()->reload();
         checkBox("Host drive rules")->click();

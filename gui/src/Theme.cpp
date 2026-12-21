@@ -4,6 +4,7 @@
 #include <QDirIterator>
 #include <QFontDatabase>
 #include <QPalette>
+#include <QStyle>
 #include <QStyleHints>
 #include <QWidget>
 
@@ -59,6 +60,7 @@ QToolBar#modes QToolButton:disabled { color: rgba(236,235,231,0.40); }
 QPushButton[look="plain"], QPushButton[look="primary"], QPushButton[look="left"], QPushButton[look="right"] {
     color: %fg; border: 1px solid %edge; border-radius: 5px; padding: 0 12px; min-height: 26px;
     background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 %button1, stop:1 %button2); }
+QPushButton[compact="true"] { padding: 0 8px; min-height: 20px; }
 QPushButton[look="plain"]:pressed { background: %button2; }
 QPushButton[look="plain"]:focus, QPushButton[look="left"]:focus, QPushButton[look="right"]:focus { border: 1px solid %accent; }
 QPushButton[look="primary"] { color: %onAccent; border-color: %accentDeep; min-height: 34px;
@@ -89,6 +91,7 @@ QLabel#step { color: %fg; }
 QLabel#cap { background: %band; color: %bandInk; border-radius: 4px; }
 QScrollArea#steps, QScrollArea#steps > QWidget > QWidget { background: transparent; border: 0; }
 QLabel#small { color: %fg3; }
+QLabel#small[alarm="true"] { color: %legend; }
 QDialog#settings { background: %ground; }
 QListWidget#pages { background: %statusBar; border: 0; padding: 10px 6px 0 6px; border-right: 1px solid %hair; outline: 0; }
 QListWidget#pages::item { color: %fg; border-left: 3px solid transparent; border-radius: 5px; padding-left: 7px; }
@@ -169,6 +172,13 @@ QFont mono(int px, int weight) {
     f.setPixelSize(px);
     f.setWeight(QFont::Weight(weight));
     return f;
+}
+
+void set(QWidget* w, const char* property, const QVariant& value) {
+    if (w->property(property) == value) return;
+    w->setProperty(property, value);
+    w->style()->unpolish(w);
+    w->style()->polish(w);
 }
 
 QFont keycap(int px) {

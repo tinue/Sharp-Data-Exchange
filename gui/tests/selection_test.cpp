@@ -43,7 +43,7 @@ private slots:
         QCOMPARE(computers({any}, "pc9").wanted, QStringList{""});
         // A file whose computer is fixed decides for the others.
         const File source = file("s.asm", ".cpu sc61860\n.machine pc1403\n.org 0x8030\nrtn\n");
-        QVERIFY(source.fixed());
+        QCOMPARE(source.devices().size(), 1);
         c = computers({any, source}, "pc1500");
         QVERIFY(!c.canChoose());
         QCOMPARE(c.wanted, (QStringList{"pc1403", ""}));

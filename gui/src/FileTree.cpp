@@ -249,10 +249,11 @@ FileTree::FileTree(Role role, QWidget* parent) : QTreeView(parent), role_(role),
     soon_.setSingleShot(true);
     soon_.setInterval(300);
     connect(&watcher_, &QFileSystemWatcher::directoryChanged, &soon_, qOverload<>(&QTimer::start));
-    connect(&soon_, &QTimer::timeout, this, &FileTree::reload);
+    const auto changed = [this] { active_ ? reload() : void(stale_ = true); };
+    connect(&soon_, &QTimer::timeout, this, changed);
     // Editing a file in place doesn't change its folder.
     connect(qApp, &QGuiApplication::applicationStateChanged, this,
-            [this](Qt::ApplicationState s) { if (s == Qt::ApplicationActive) reload(); });
+            [changed](Qt::ApplicationState s) { if (s == Qt::ApplicationActive) changed(); });
     connect(selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] { if (!settling_) noteChosen(); });
 }
 
@@ -364,6 +365,14 @@ void FileTree::setPlace(const Place& place) {
     reload();
 }
 
+void FileTree::setActive(bool on) {
+    active_ = on;
+    if (!on || !stale_) return;
+    stale_ = false;
+    reload();
+    look();
+}
+
 int FileTree::unreadable() const {
     return int(std::count_if(files_.begin(), files_.end(), [](const FileRow& r) { return r.unreadable; }));
 }
@@ -424,15 +433,16 @@ void FileTree::reload() {
         return;
     }
     // What was found out about an unchanged file stays.
-    for (FileRow& r : found)
-        for (const FileRow& old : std::as_const(files_))
-            if (r.path == old.path && r.size == old.size && r.modified == old.modified) {
-                const FileRow now = r;
-                r = old;
-                r.unreadable = now.unreadable;
-                r.proposal = now.proposal;
-                break;
-            }
+    QHash<QString, const FileRow*> before;
+    for (const FileRow& old : std::as_const(files_)) before.insert(old.path, &old);
+    for (FileRow& r : found) {
+        const FileRow* old = before.value(r.path);
+        if (!old || r.size != old->size || r.modified != old->modified) continue;
+        const FileRow now = r;
+        r = *old;
+        r.unreadable = now.unreadable;
+        r.proposal = now.proposal;
+    }
     files_ = found;
     showRows();
     look();
@@ -442,6 +452,10 @@ void FileTree::reload() {
 
 // Looks into the files that are new, one after the other.
 void FileTree::look() {
+    if (!active_) {
+        stale_ = true;
+        return;
+    }
     QStringList paths;
     for (const FileRow& r : std::as_const(files_))
         if (r.holds.isEmpty()) paths.append(r.path);
@@ -480,6 +494,7 @@ void FileTree::look() {
 }
 
 void FileTree::setResults(const QList<Result>& results) {
+    if (results == results_) return;
     results_ = results;
     showRows();
 }
@@ -535,8 +550,9 @@ void FileTree::showRows() {
 
 void FileTree::choose(const QStringList& names) {
     QItemSelection s;
+    const QSet<QString> wanted(names.begin(), names.end());
     for (int i = 0; i < model_->rows.size(); ++i)
-        if (names.contains(model_->rows[i].name)) s.select(model_->index(i, 0), model_->index(i, FileModel::Columns - 1));
+        if (wanted.contains(model_->rows[i].name)) s.select(model_->index(i, 0), model_->index(i, FileModel::Columns - 1));
     selectionModel()->select(s, QItemSelectionModel::ClearAndSelect);
 }
 

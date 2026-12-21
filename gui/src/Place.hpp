@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 struct Place {
     QString folder;      // of a floppy image: the folder it is in
@@ -22,3 +23,6 @@ struct Place {
 };
 
 QString shownPath(const QString& path);          // with ~ for the home folder
+// Puts a place first in a list of recent ones, which keeps `keep`.
+void remember(QStringList& recent, const QString& path, int keep);
+inline constexpr char kImageSuffix[] = ".floppy.yaml";

@@ -29,7 +29,7 @@ pub(crate) fn load(image: &Path) -> Result<FloppyImage> {
 }
 
 pub(crate) fn save(image: &Path, img: &FloppyImage) -> Result<()> {
-    floppy_image::write_path_atomic(image, &floppy_image::format(img)?)
+    floppy_image::write_path_atomic(image, floppy_image::format(img)?.as_bytes())
 }
 
 /// How a drive is named in messages: `floppy P.floppy.yaml:0:`, `host drive ~/s3:` (as

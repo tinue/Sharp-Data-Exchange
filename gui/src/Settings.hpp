@@ -10,7 +10,6 @@
 #include "Widgets.hpp"
 
 class Links;
-class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -55,10 +54,6 @@ private:
         QComboBox* port = nullptr;
         QCheckBox* flow = nullptr;
     };
-    struct PortRow {
-        QString name;
-        QComboBox* owner;
-    };
 
     QWidget* generalPage();
     QWidget* machinesPage();
@@ -69,7 +64,6 @@ private:
 
     void change(const QString& key, const QJsonValue& value);   // null: the default
     void change(const QJsonObject& several);
-    void ownChanged();
     void ask();                  // what is connected, with the settings as they are here
     void showAll();
     void showMachines();
@@ -86,10 +80,15 @@ private:
 
     QJsonObject setting(const QString& key) const { return now_["settings"][key].toObject(); }
     QString value(const QString& key) const { return setting(key)["value"].toString(); }
+    QStringList keys() const;                    // of the computers, in the library's order
     QJsonObject computer(const QString& key) const;
     QStringList pageKeys(Page page) const;
     Origin* origin(const QString& key);          // shows where `key` comes from
     Origin* ownOrigin(std::function<bool()> changed, std::function<void()> reset);
+    template <class T> Origin* ownOrigin(T OwnSettings::*field) {
+        return ownOrigin([this, field] { return own_.*field != OwnSettings().*field; },
+                         [this, field] { own_.*field = OwnSettings().*field; });
+    }
 
     OwnSettings own_;
     QStringList recent_;
@@ -108,7 +107,6 @@ private:
     OrderList* order_ = nullptr;
     QList<Row> rows_;
     QPushButton* editLinks_ = nullptr;
-    QWidget* ports_ = nullptr;
     QVBoxLayout* portLines_ = nullptr;
     QComboBox *output_ = nullptr, *input_ = nullptr;
     QLabel* ownDevices_ = nullptr;

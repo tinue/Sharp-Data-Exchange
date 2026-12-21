@@ -36,6 +36,16 @@ using selection::File;
 
 namespace {
 
+// A row of the target from what a plan says it writes.
+Result resultOf(const QJsonValue& write, FileRow::State state) {
+    Result r;
+    r.name = write["name"].toString();
+    r.holds = library::sentence(write["what"]);
+    r.holdsCode = write["what"]["code"].toString();
+    r.size = qint64(write["size"].toDouble());
+    r.state = state;
+    return r;
+}
 
 QString plural(qsizetype n, const char* one, const char* many) { return QString("%1 %2").arg(n).arg(QLatin1String(n == 1 ? one : many)); }
 
@@ -148,10 +158,7 @@ QWidget* ConvertPage::location(Side& side, const QString& what) {
         kind->addWidget(b);
     }
     h->addLayout(kind);
-    side.recent = new QComboBox;
-    side.recent->setAccessibleName(what + " location");
-    side.recent->setFont(theme::mono(12));
-    side.recent->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    side.recent = new PlaceBox(what + " location");
     side.recent->setMinimumWidth(90);
     h->addWidget(side.recent, 1);
     QPushButton* browse = side.browse = button("…");
@@ -209,7 +216,7 @@ Panel* ConvertPage::converterPanel() {
     p->setMinimumWidth(310);
     p->setMaximumWidth(420);
     QPushButton* sw = swap_ = button("⇄ Swap");
-    sw->setStyleSheet("min-height: 20px; padding: 0 8px;");
+    sw->setProperty("compact", true);
     sw->setToolTip("Swap source and target");
     connect(sw, &QPushButton::clicked, this, &ConvertPage::swap);
     p->setCorner(sw);
@@ -340,7 +347,10 @@ Panel* ConvertPage::converterPanel() {
     v->addLayout(grid);
 
     replace_ = new QCheckBox("Replace existing files");
-    connect(replace_, &QCheckBox::toggled, this, &ConvertPage::plan);
+    connect(replace_, &QCheckBox::toggled, this, [this] {
+        // The plans don't depend on it, only what becomes of them.
+        ready_ && !previews_.isEmpty() ? showPreview(previews_) : plan();
+    });
     v->addWidget(replace_);
     go_ = button("Convert", "primary");
     connect(go_, &QPushButton::clicked, this, &ConvertPage::convert);
@@ -418,7 +428,7 @@ Panel* ConvertPage::paperPanel() {
     paperPanel_ = new Panel("Printer");
     QPushButton* clear = button("Clear");
     clear->setAccessibleName("Clear the printer's paper");
-    clear->setStyleSheet("min-height: 20px; padding: 0 8px;");
+    clear->setProperty("compact", true);
     paperPanel_->setCorner(clear);
     auto* v = new QVBoxLayout(paperPanel_);
     v->setContentsMargins(10, 14, 10, 10);
@@ -444,10 +454,9 @@ Panel* ConvertPage::paperPanel() {
 
 // ── Locations ─────────────────────────────────────────────────────────────
 
-static void remember(QStringList& recent, const QString& path, int keep) {
-    recent.removeAll(path);
-    recent.prepend(path);
-    while (recent.size() > keep) recent.removeLast();
+static bool isHostDrive(const QString& folder) {
+    const QJsonArray drives = library::drive({{"host-drives", true}}).value("host_drives").toArray();
+    return std::any_of(drives.begin(), drives.end(), [&](const QJsonValue& d) { return QFileInfo(d["folder"].toString()) == QFileInfo(folder); });
 }
 
 void ConvertPage::setFolder(Side& side, const QString& folder) {
@@ -456,10 +465,7 @@ void ConvertPage::setFolder(Side& side, const QString& folder) {
     side.onFloppy = false;
     if (&side == &to_) {
         // The folder the settings name as a host drive has its rules (D26).
-        side.host = false;
-        const QJsonArray drives = library::drive({{"host-drives", true}}).value("host_drives").toArray();
-        for (const QJsonValue& d : drives)
-            if (QFileInfo(d["folder"].toString()) == QFileInfo(path)) side.host = true;
+        side.host = isHostDrive(path);
     }
     showPlace(side);
 }
@@ -537,7 +543,7 @@ void ConvertPage::showRules() {
     const int n = target_->unreadable();
     QString warn = target_->trouble();
     if (!warn.isEmpty()) warn += '.';
-    else if (n) warn = plural(n, "file has a name", "files have names") + " the pocket computer can’t read (not 8.3). File, Rename gives " + (n == 1 ? "it" : "them") + " another.";
+    else if (n) warn = plural(n, "file has a name", "files have names") + " the pocket computer can’t read (not 8.3). Give " + (n == 1 ? "it" : "them") + " another with Rename, in the File menu.";
     warning_->setText(warn);
     warning_->setVisible(!warn.isEmpty());
 }
@@ -583,7 +589,7 @@ void ConvertPage::chooseTarget() { if (!driving_) chooseEither(to_, "Target"); }
 
 void ConvertPage::newImage() {
     if (serving()) return;
-    const QString suffix = ".floppy.yaml";
+    const QString suffix = kImageSuffix;
     const Place& near = driving_ ? source_->place() : target_->place();
     QString f = QFileDialog::getSaveFileName(this, "New floppy image", QDir(near.folder).filePath("Disk" + suffix),
                                              "Floppy images (*.floppy.yaml)", nullptr, QFileDialog::DontConfirmOverwrite);
@@ -613,9 +619,10 @@ void ConvertPage::setRecent(int keep, bool forget) {
     for (Side* side : {&from_, &to_}) {
         // The first one is in use.
         const auto trim = [](QStringList& l, qsizetype n) { l = l.first(qMin(l.size(), n)); };
+        const qsizetype had = side->folders.size() + side->images.size();
         trim(side->folders, forget ? 1 : keep);
         trim(side->images, !forget ? keep : side->onFloppy ? 1 : 0);
-        showPlace(*side);
+        if (side->folders.size() + side->images.size() < had) showPlace(*side);
     }
 }
 
@@ -631,10 +638,8 @@ void ConvertPage::restore(const QSettings& s) {
         if (side->folders.isEmpty()) side->folders.append(QDir::homePath());
         side->images = s.value(key + "Images").toStringList();
         side->images.removeIf([](const QString& f) { return !QFile::exists(f); });
-        const int disk = s.value(key + "Side", 0).toInt();
-        setFolder(*side, side->folders.first());
-        side->disk = disk;
-        if (side == &to_) side->host = s.value("convert/host", side->host).toBool();
+        side->disk = s.value(key + "Side", 0).toInt();
+        if (side == &to_) side->host = s.value("convert/host", isHostDrive(side->folders.first())).toBool();
         side->onFloppy = s.value(key + "OnFloppy").toBool() && !side->images.isEmpty();
         showPlace(*side);
     }
@@ -726,10 +731,9 @@ void ConvertPage::look() {
             if (driveless != driveless_) {
                 driveless_ = driveless;
                 // The files were examined for the place they fall back to, or come back to.
-                const bool was = settling_;
                 settling_ = true;
                 showPlace(to_);
-                settling_ = was;
+                settling_ = false;
             }
             showChoices();
         });
@@ -821,9 +825,7 @@ void ConvertPage::showMachine() {
 }
 
 void ConvertPage::showAddresses() {
-    addresses_ = selection::addresses(files_, conversion_);
-    if (const QAbstractButton* b = cardGroup_->checkedButton())
-        addresses_ = selection::addresses(files_, b->property("conversion").toString());
+    addresses_ = selection::addresses(files_, choice().conversion);
     const selection::Addresses& a = addresses_;
     // What was typed stays while the same file is selected.
     const QString of = a.load ? a.name + '\n' + a.loadDefault + '\n' + a.runDefault : QString();
@@ -855,9 +857,8 @@ selection::Choice ConvertPage::choice() const {
 
 // What is wrong with the address fields.
 QString ConvertPage::addressError() const {
-    const auto bad = [](const QLineEdit* f) { return !f->text().trimmed().isEmpty() && !selection::parseAddress(f->text()); };
-    if (addresses_.load && bad(load_)) return "The load address is not a hexadecimal number.";
-    if (addresses_.run && bad(run_)) return "The run address is not a hexadecimal number.";
+    const QString bad = selection::addressError(addresses_.load ? load_->text() : QString(), addresses_.run ? run_->text() : QString());
+    if (!bad.isEmpty()) return bad;
     if (addresses_.required && load_->text().trimmed().isEmpty()) return addresses_.name + " has no header: give its load address.";
     return {};
 }
@@ -887,8 +888,7 @@ void ConvertPage::plan() {
     } else {
         addressNote_->setText(a.why.isEmpty() && !a.load ? "" : a.load ? "Bytes without a header." + (a.run ? QString() : " " + a.why + '.') : a.why + '.');
     }
-    const bool alarm = overridden || (!error.isEmpty());
-    addressNote_->setStyleSheet(alarm ? "color: " + theme::colours().legend.name() : QString());
+    theme::set(addressNote_, "alarm", overridden || !error.isEmpty());
 
     formatTo_->setText(cardGroup_->checkedButton() ? cardGroup_->checkedButton()->property("what").toString() : "—");
     if (files_.isEmpty() || ch.conversion.isEmpty() || !error.isEmpty() || target_->place().isNull()) {
@@ -916,8 +916,21 @@ void ConvertPage::plan() {
     });
 }
 
+// Why a file can't be written as the others will be; empty if it can.
+ConvertPage::Conflict ConvertPage::conflict(const QJsonArray& writes, const QHash<QString, QString>& claimed, bool full) const {
+    for (const QJsonValue& w : writes) {
+        const QString name = w["name"].toString();
+        // File names differ by more than case, as macOS and Windows want it.
+        if (const QString by = claimed.value(name.toCaseFolded()); !by.isEmpty()) return {by + " already makes " + name};
+        if (w["replaces"].toBool() && !replace_->isChecked()) return {name + " exists", true};
+    }
+    // Each file alone fits on the side: all of them together may not.
+    return {full ? "no space left on the disk" : QString()};
+}
+
 void ConvertPage::showPreview(const QList<Preview>& previews) {
     previews_ = previews;
+    plan_->setTitle("What will happen");
     QList<Result> results;
     QStringList lines;
     QList<QJsonObject> accepted;
@@ -946,35 +959,17 @@ void ConvertPage::showPreview(const QList<Preview>& previews) {
             continue;
         }
         const QJsonArray writes = p.answer.value("writes").toArray();
-        QString why;
-        bool exists = false, replaces = false;
-        for (const QJsonValue& w : writes) {
-            const QString name = w["name"].toString();
-            replaces = replaces || w["replaces"].toBool();
-            // File names differ by more than case, as macOS and Windows want it.
-            if (const QString by = claimed.value(name.toCaseFolded()); !by.isEmpty()) why = by + " already makes " + name;
-            else if (w["replaces"].toBool() && !replace_->isChecked()) {
-                why = name + " exists";
-                exists = true;
-            }
-            if (!why.isEmpty()) break;
-        }
-        // Each file alone fits on the side: all of them together may not.
+        const bool replaces = std::any_of(writes.begin(), writes.end(), [](const QJsonValue& w) { return w["replaces"].toBool(); });
         const qint64 takes = qint64(p.answer.value("takes").toDouble());
-        if (why.isEmpty() && free >= 0 && takes > free) why = "no space left on the disk";
+        const auto [why, exists] = conflict(writes, claimed, free >= 0 && takes > free);
         p.refused = !why.isEmpty();
         QStringList names;
         for (const QJsonValue& w : writes) {
-            Result r;
-            r.name = w["name"].toString();
-            r.holds = library::sentence(w["what"]);
-            r.holdsCode = w["what"]["code"].toString();
+            Result r = resultOf(w, p.refused ? FileRow::Refused : w["replaces"].toBool() ? FileRow::Replaces : FileRow::New);
             if (p.request.value("copy").toBool()) {
                 r.holds = f.kind();
                 r.holdsCode = f.examined["kind"]["code"].toString();
             }
-            r.size = qint64(w["size"].toDouble());
-            r.state = p.refused ? FileRow::Refused : w["replaces"].toBool() ? FileRow::Replaces : FileRow::New;
             if (p.refused) r.tip = "Not written: " + why + (exists ? ". Turn on “Replace existing files” to replace it, or give another name." : ".");
             if (writes.size() == 1) r.input = f.path;
             names.append(r.name);
@@ -1025,8 +1020,8 @@ QString ConvertPage::goText() const {
 void ConvertPage::showButton() {
     for (QPushButton* b : {byFiles_, byDrive_}) b->setEnabled(!running_.busy() && !serving());
     if (driving_) {
-        serve_->setText(stopping_ ? "Stopping…" : goText());
-        const bool can = serving() ? !stopping_ : driveProblem().isEmpty();
+        serve_->setText(stopping() ? "Stopping…" : goText());
+        const bool can = serving() ? !stopping() : driveProblem().isEmpty();
         serve_->setEnabled(can);
         emit canConvert(can);
         return;
@@ -1075,18 +1070,15 @@ void ConvertPage::convert() {
     const bool replace = replace_->isChecked();
     running_.start([this, requests, replace](const Jobs::Task& task) {
         struct Outcome {
-            QJsonObject plan, answer;
+            library::Done done;
             QStringList log;
         };
         QList<Outcome> outcomes;
         for (const QJsonObject& r : requests) {
             if (task.cancelled()) return;
             library::Log log;
-            Outcome o;
-            o.plan = library::plan(r, task.canceller());
-            o.answer = library::convert(r, replace, task.canceller(), &log);
-            o.log = log.lines;
-            outcomes.append(o);
+            const library::Done done = library::convert(r, replace, task.canceller(), &log);
+            outcomes.append({done, log.lines});
         }
         task.post([this, outcomes] {
             QStringList lines;
@@ -1094,25 +1086,18 @@ void ConvertPage::convert() {
             QString space;   // each file says how much is left: the last one counts
             int failed = 0;
             for (const Outcome& o : outcomes) {
-                const bool ok = o.answer.value("ok").toBool();
+                const QJsonObject& answer = o.done.answer();
+                const bool ok = answer.value("ok").toBool();
                 if (ok)
-                    for (const QJsonValue& m : o.answer.value("report").toArray())
+                    for (const QJsonValue& m : answer.value("report").toArray())
                         (m["code"].toString() == "drive.free" ? space : lines.emplace_back()) = brief(library::text(m));
                 else {
-                    lines.append("Failed: " + brief(library::text(o.answer.value("error"))));
+                    lines.append("Failed: " + brief(library::text(answer.value("error"))));
                     ++failed;
                 }
                 for (const QString& l : o.log) lines.append("    " + brief(l));
                 if (!ok) continue;
-                for (const QJsonValue& w : o.plan.value("writes").toArray()) {
-                    Result r;
-                    r.name = w["name"].toString();
-                    r.holds = library::sentence(w["what"]);
-                    r.holdsCode = w["what"]["code"].toString();
-                    r.size = qint64(w["size"].toDouble());
-                    r.state = FileRow::Written;
-                    written.append(r);
-                }
+                for (const QJsonValue& w : o.done.plan.value("writes").toArray()) written.append(resultOf(w, FileRow::Written));
             }
             if (!space.isEmpty()) lines.append(space);
             // The report stays until something is selected or chosen: no preview over it.
@@ -1122,6 +1107,7 @@ void ConvertPage::convert() {
             target_->reload();
             source_->reload();
             if (!looking_.busy()) {
+                plan_->setTitle("What happened");
                 lcd_->setPlainText(lines.join('\n'));
                 emit status(failed ? plural(failed, "file", "files") + " failed"
                                    : plural(written.size(), "file", "files") + " written to " + target_->place().shown());
@@ -1135,7 +1121,14 @@ void ConvertPage::convert() {
 }
 
 void ConvertPage::copyCommand() {
-    if (!command_->text().isEmpty()) QApplication::clipboard()->setText(command_->text());
+    if (command_->text().isEmpty()) return;
+    QApplication::clipboard()->setText(command_->text());
+    emit status("The command was copied");
+}
+
+void ConvertPage::setActive(bool on) {
+    source_->setActive(on);
+    target_->setActive(on);
 }
 
 void ConvertPage::showPlan(bool on) { below_->setVisible(on); }
@@ -1253,9 +1246,10 @@ QString ConvertPage::driveProblem() const {
 void ConvertPage::showDrive() {
     const Place& p = source_->place();
     const bool plugged = !drivePort_->currentData().toString().isEmpty();
+    plan_->setTitle(report_ ? "What happened" : "What will happen");
     drivePort_->setEnabled(!serving() && drivePort_->count() > 1);
     fromPlace_->setEnabled(!serving());
-    driveState_->setText(stopping_ ? "stopping" : serving() ? "serving" : plugged ? "plugged in" : "not plugged in");
+    driveState_->setText(stopping() ? "stopping" : serving() ? "serving" : plugged ? "plugged in" : "not plugged in");
     // How the last one ended stays until something is changed.
     if (!report_) {
         const QString problem = driveProblem();
@@ -1264,7 +1258,7 @@ void ConvertPage::showDrive() {
     }
     const int n = source_->unreadable();
     fromWarning_->setText(plural(n, "file has a name", "files have names") + " the pocket computer can’t read (not 8.3): "
-                          + (n == 1 ? "it stays" : "they stay") + " invisible on drive X:. File, Rename gives " + (n == 1 ? "it" : "them") + " another.");
+                          + (n == 1 ? "it stays" : "they stay") + " invisible on drive X:. Give " + (n == 1 ? "it" : "them") + " another with Rename, in the File menu.");
     fromWarning_->setVisible(n > 0);
 
     // Examples: a file it can load, and a new name to save under.
@@ -1296,7 +1290,7 @@ void ConvertPage::showDrive() {
     command_->setCursorPosition(0);
     copy_->setEnabled(!command.isEmpty());
     showButton();
-    if (!report_) emit status("Ready to serve " + p.shown() + " as drive X:");
+    if (!report_) emit status(driveProblem().isEmpty() ? "Ready to serve " + p.shown() + " as drive X:" : "Not ready to serve drive X:");
 }
 
 void ConvertPage::serve() {
@@ -1316,8 +1310,7 @@ void ConvertPage::serve() {
 }
 
 void ConvertPage::stopServing() {
-    if (!serving() || stopping_) return;
-    stopping_ = true;
+    if (!serving() || stopping()) return;
     stop_->cancel();
     showDrive();
     emit status("Stopping drive X:…");
@@ -1331,7 +1324,6 @@ void ConvertPage::heard(const QJsonObject& e) {
 
 void ConvertPage::served(const QJsonObject& a) {
     stop_.reset();
-    stopping_ = false;
     const bool ok = a["ok"].toBool();
     const QString end = ok ? "Drive X: is no longer served" : library::sentence(a["error"]);
     lcd_->appendPlainText(end);
@@ -1440,37 +1432,26 @@ void ConvertPage::remove() {
     QStringList failed;
     const QList<FileRow> files = tree->chosen();
     if (files.isEmpty()) return;
-    if (tree->place().floppy()) {
-        // A disk has no trash (D11).
-        const QString what = files.size() == 1 ? files[0].name : plural(files.size(), "file", "files");
-        QMessageBox ask(QMessageBox::Question, "Delete", "Delete " + what + " from " + tree->place().shown() + '?', QMessageBox::Cancel, this);
-        ask.setInformativeText("A floppy image has no trash: this can’t be undone.");
-        QPushButton* yes = ask.addButton("Delete", QMessageBox::DestructiveRole);
-        ask.setDefaultButton(QMessageBox::Cancel);
-        ask.exec();
-        if (ask.clickedButton() != yes) return;
-        for (const FileRow& f : files)
-            if (!library::drive({{"delete", f.path}}).value("ok").toBool()) failed.append(f.name);
-        tree->reload();
-        if (!failed.isEmpty()) QMessageBox::warning(this, "Delete", "Not deleted: " + failed.join(", "));
-        else emit status(plural(files.size(), "file", "files") + " deleted from " + tree->place().shown());
-        return;
-    }
+    // A disk has no trash (D11).
+    const bool floppy = tree->place().floppy();
+    const QString count = plural(files.size(), "file", "files"), where = tree->place().shown();
     // Files stay selected until they are clicked again: not all may be in sight.
-    if (files.size() > 1 || askDelete_) {
+    if (floppy || files.size() > 1 || askDelete_) {
         QStringList names;
         for (const FileRow& f : files.first(qMin(files.size(), qsizetype(10)))) names.append(f.name);
         if (files.size() > names.size()) names.append("…");
-        QMessageBox ask(QMessageBox::Question, "Delete", "Move " + plural(files.size(), "file", "files") + " to the trash?", QMessageBox::Cancel, this);
+        if (floppy) names.append("\nA floppy image has no trash: this can’t be undone.");
+        QMessageBox ask(QMessageBox::Question, "Delete",
+                        floppy ? "Delete " + count + " from " + where + '?' : "Move " + count + " to the trash?", QMessageBox::Cancel, this);
         ask.setInformativeText(names.join('\n'));
-        QPushButton* yes = ask.addButton("Move to Trash", QMessageBox::DestructiveRole);
+        QPushButton* yes = ask.addButton(floppy ? "Delete" : "Move to Trash", QMessageBox::DestructiveRole);
         ask.setDefaultButton(QMessageBox::Cancel);
         ask.exec();
         if (ask.clickedButton() != yes) return;
     }
     for (const FileRow& f : files)
-        if (!QFile::moveToTrash(f.path)) failed.append(f.name);
+        if (!(floppy ? library::drive({{"delete", f.path}}).value("ok").toBool() : QFile::moveToTrash(f.path))) failed.append(f.name);
     tree->reload();
-    if (!failed.isEmpty()) QMessageBox::warning(this, "Delete", "Not moved to the trash: " + failed.join(", "));
-    else if (!files.isEmpty()) emit status(plural(files.size(), "file", "files") + " moved to the trash");
+    if (!failed.isEmpty()) QMessageBox::warning(this, "Delete", (floppy ? "Not deleted: " : "Not moved to the trash: ") + failed.join(", "));
+    else emit status(count + (floppy ? " deleted from " + where : " moved to the trash"));
 }

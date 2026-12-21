@@ -34,6 +34,7 @@ public:
     void setSourceImage(const QString& image, int side);
     void setTargetImage(const QString& image, int side);
     void settingsChanged() { look(); }         // those shared with `sde`
+    void setActive(bool on);                   // whether the page is in front
     void setAskDelete(bool on) { askDelete_ = on; }   // also before a single file
     void setRecent(int keep, bool forget);     // how many places the lists keep
     QStringList recent() const;
@@ -118,8 +119,14 @@ private:
     void showAddresses();
     void plan();       // plans the chosen conversion for each of them
     void showPreview(const QList<Preview>& previews);
+    struct Conflict {
+        QString why;
+        bool exists = false;   // it is only the file there that is in the way
+    };
+    Conflict conflict(const QJsonArray& writes, const QHash<QString, QString>& claimed, bool full) const;
     void showButton();
     void showCounts();
+    bool stopping() const { return stop_ && stop_->cancelled(); }
     QString driveProblem() const;      // why there is nothing to serve
     void showDrive();
     void showPorts();
@@ -161,7 +168,7 @@ private:
     QPushButton* copy_ = nullptr;
 
     Links* links_;
-    bool driving_ = false, stopping_ = false;
+    bool driving_ = false;
     bool report_ = false;                // the text is about a drive that is or was served
     QByteArray fileRows_;                // the splitter as the other method has it
     QWidget* fromPlace_ = nullptr;

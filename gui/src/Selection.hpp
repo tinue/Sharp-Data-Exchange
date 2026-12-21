@@ -27,7 +27,6 @@ struct File {
     QJsonObject examined;
 
     QList<Device> devices() const;
-    bool fixed() const { return devices().size() == 1; }
     bool isSource() const;   // an assembly source: it names its computer itself
     bool bareBytes() const { return examined["bare_bytes"].toBool(); }
     QString kind() const;    // "BASIC listing"
@@ -73,6 +72,8 @@ Addresses addresses(const QList<File>& files, const QString& conversion);
 // An address as typed: hex, with or without `&`, `0x` or `$`.
 std::optional<quint32> parseAddress(const QString& text);
 QString formatAddress(quint32 address);
+// What is wrong with addresses as typed; empty ones are none.
+QString addressError(const QString& load, const QString& run);
 
 // What the user chose.
 struct Choice {

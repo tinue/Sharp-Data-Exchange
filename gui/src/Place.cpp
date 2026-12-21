@@ -15,7 +15,7 @@ QString Place::path(const QString& name) const { return floppy() ? address() + n
 QString Place::shown() const {
     if (!floppy()) return shownPath(folder);
     QString n = QFileInfo(image).fileName();
-    n.remove(".floppy.yaml", Qt::CaseInsensitive);
+    n.remove(kImageSuffix, Qt::CaseInsensitive);
     return QString("%1, side %2").arg(n).arg(side);
 }
 
@@ -23,4 +23,10 @@ QString shownPath(const QString& path) {
     const QString home = QDir::homePath();
     if (path == home) return "~";
     return path.startsWith(home + '/') ? "~" + path.mid(home.size()) : QDir::toNativeSeparators(path);
+}
+
+void remember(QStringList& recent, const QString& path, int keep) {
+    recent.removeAll(path);
+    recent.prepend(path);
+    while (recent.size() > keep) recent.removeLast();
 }

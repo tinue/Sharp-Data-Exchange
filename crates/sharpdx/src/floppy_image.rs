@@ -628,9 +628,9 @@ pub(crate) fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (y, m, d)
 }
 
-/// Replace `path` with `text` atomically: write a temporary file next to it, then rename
-/// over the original, so a failure never leaves a half-written image.
-pub fn write_path_atomic(path: &Path, text: &str) -> Result<()> {
+/// Replace `path` with `bytes` atomically: write a temporary file next to it, then rename
+/// over the original, so a failure never leaves a half-written file.
+pub fn write_path_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
     let dir = path
         .parent()
@@ -641,7 +641,7 @@ pub fn write_path_atomic(path: &Path, text: &str) -> Result<()> {
     let result = (|| -> Result<()> {
         let mut f = std::fs::File::create(&tmp)
             .map_err(|e| msg::file_create(&tmp, e))?;
-        f.write_all(text.as_bytes()).map_err(|e| msg::file_write(&tmp, e))?;
+        f.write_all(bytes).map_err(|e| msg::file_write(&tmp, e))?;
         f.sync_all().map_err(|e| msg::file_write(&tmp, e))?;
         drop(f);
         std::fs::rename(&tmp, path).map_err(|e| msg::file_replace(path, e).into())
@@ -858,7 +858,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("x.floppy.yaml");
         std::fs::write(&p, "old").unwrap();
-        write_path_atomic(&p, "new").unwrap();
+        write_path_atomic(&p, b"new").unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "new");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).ok();

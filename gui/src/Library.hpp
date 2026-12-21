@@ -25,9 +25,12 @@ struct Log {
 QJsonObject examine(QJsonObject request, const sde_io_canceller* cancel = nullptr, Log* log = nullptr);
 // `sde_io_plan`: what a conversion would write.
 QJsonObject plan(QJsonObject request, const sde_io_canceller* cancel = nullptr, Log* log = nullptr);
-// `sde_io_plan` and `sde_io_run`: from the file as it is now. The answer of the one that
-// failed, or of the run.
-QJsonObject convert(QJsonObject request, bool replace, const sde_io_canceller* cancel = nullptr, Log* log = nullptr);
+struct Done {
+    QJsonObject plan, run;   // `run` is empty if the plan failed, or wasn't run
+    const QJsonObject& answer() const { return run.isEmpty() ? plan : run; }   // of the last step
+};
+// `sde_io_plan` and `sde_io_run`: from the file as it is now.
+Done convert(QJsonObject request, bool replace, const sde_io_canceller* cancel = nullptr, Log* log = nullptr);
 
 // `sde_io_drive`: the files on a drive, and deleting, renaming and creating. Quick: it reads no
 // more than one image.
@@ -45,12 +48,9 @@ QJsonObject storeSettings(const QJsonObject& changes);
 
 // Gets each event of a transfer, on the thread of the call.
 using Events = std::function<void(const QJsonObject& event)>;
-struct Transfer {
-    QJsonObject plan, run;   // `run` is empty if the plan failed, or wasn't run
-};
 // `sde_io_transfer_plan`, and unless `planOnly` `sde_io_transfer_run`: one Put or Get. The
 // events of planning go to `planning`, those of the transfer to `running`.
-Transfer transfer(QJsonObject request, bool planOnly, const sde_io_canceller* cancel, const Events& planning,
+Done transfer(QJsonObject request, bool planOnly, const sde_io_canceller* cancel, const Events& planning,
                   const Events& running = {});
 
 // `sde_io_serve`: gives the pocket computer the drive X: until cancelled; then it still writes the
@@ -63,5 +63,8 @@ QJsonObject soundCheck(const QJsonObject& device, const sde_io_canceller* cancel
 // The text of a message, and the same with a capital first letter.
 QString text(const QJsonValue& message);
 QString sentence(const QJsonValue& message);
+// What an event says: the assembler's own lines, or its message.
+QStringList lines(const QJsonObject& event);
+QStringList strings(const QJsonValue& list);
 
 }  // namespace library

@@ -41,7 +41,8 @@ public:
     void setFolder(const QString& folder);   // of the files to send, or to save to
     const QString& folder() const { return folder_; }
     FileTree* files() const { return tree_; }
-    void settingsChanged() { look(); }        // those shared with `sde`
+    void setActive(bool on);                  // whether the page is in front: only then it plans
+    void settingsChanged();                   // those shared with `sde`
     void setRecent(int keep, bool forget);    // how many folders the list keeps
     const QStringList& recent() const { return recent_; }
     void restore(const QSettings& s);
@@ -114,12 +115,13 @@ private:
     QString computerName() const { return nameOf(plan_["device"].toString()); }
     QString link() const;                 // the channel in use
     QString command() const;
-    QString brief(const QJsonValue& message) const;   // without the folders, which are shown
+    QString brief(QString text) const;   // without the folders, which are shown
 
     const Direction direction_;
     Links* links_;
     State state_ = Idle;
     bool ready_ = false;
+    bool active_ = true, stale_ = false;
 
     QString file_, folder_;
     int keep_ = 10;

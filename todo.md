@@ -325,6 +325,9 @@ before that folder is cleaned up.
       bytes is unknown. In the manual's troubleshooting table.
 - [ ] **Wish, not specified:** the GUI's source list grays out files that are no Sharp files at all. Today a PDF is
       "Binary data, no header" that "needs address", like machine code without a header.
+- [ ] **Messages name a computer as the code does:** "Converted hello.bas -> hello.bbas (tokenized, Pc1500)", which should
+      be PC-1500. `paths.rs`, `get_cmd.rs` and `convert.rs` pass `format!("{:?}", device)` instead of `computer_name`. The
+      manual (four examples) and `docs/formats.md` show the old form. The GUI shows it too.
 - [ ] **`sde config set` can empty `~/.sderc`:** `Config::set` and `Config::unset` (`config.rs`) take a file they cannot
       read for an empty one (`read_to_string(…).unwrap_or_default()`) and then write it with the one key. One byte that is
       not UTF-8 is enough. Found by reading the code. The GUI's `Config::change_file` reports the error instead.

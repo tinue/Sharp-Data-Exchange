@@ -13,11 +13,11 @@ use serde_json::{json, Value};
 use sharpdx::config::{self, Config, Source, ValueType};
 use sharpdx::decide::{computer_from_key, computer_key, computer_name, COMPUTERS};
 use sharpdx::{bail, msg, Result};
-use sharpdx_io::{link, location, sound_check};
+use sharpdx_io::link::{self, Probe};
+use sharpdx_io::{location, sound_check};
 
-use crate::io::{answer, sde_io_canceller, sde_io_event_fn, CMonitor};
+use crate::io::{answer, sde_io_canceller, sde_io_event_fn, text, CMonitor};
 use crate::message_json::to_json;
-use crate::transfer::text;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -141,9 +141,15 @@ pub unsafe extern "C" fn sde_io_sound_check(
     answer(|| {
         let r: SoundRequest = serde_json::from_str(text(request_json)?).map_err(msg::request_not_json)?;
         let mut mon = CMonitor { event, ctx, cancel: cancel.as_ref() };
+        // As the settings name one: by a part of its name, too. One that isn't there is the error below.
+        let full = |name: Option<String>, inputs| {
+            let there = link::RealProbe::default().audio_devices(inputs).unwrap_or_default();
+            let names: Vec<String> = there.into_iter().map(|(n, _)| n).collect();
+            name.map(|n| link::match_name(&n, &names).cloned().unwrap_or(n))
+        };
         match (r.output, r.input) {
-            (Some(name), None) => sound_check::play_tone(name.as_deref(), &mut mon)?,
-            (None, Some(name)) => sound_check::watch_level(name.as_deref(), &mut mon)?,
+            (Some(name), None) => sound_check::play_tone(full(name, false).as_deref(), &mut mon)?,
+            (None, Some(name)) => sound_check::watch_level(full(name, true).as_deref(), &mut mon)?,
             _ => bail!(msg::request_output_or_input()),
         }
         Ok(json!({"ok": true}))

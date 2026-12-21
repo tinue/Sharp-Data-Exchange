@@ -354,33 +354,28 @@ pub fn open_transport(
 /// cable's serial number), not `ttyUSB0`, whose number depends on the order of plugging in.
 /// Without the Sharp Pocket Interfaces: no pocket computer is on their serial port.
 pub fn usb_serial_ports() -> Result<Vec<String>> {
-    ports(false)
+    Ok(usb_ports()?.0)
 }
 
 /// The serial ports of the Sharp Pocket Interfaces plugged in, named as by
 /// [`usb_serial_ports`].
 pub fn interface_ports() -> Result<Vec<String>> {
-    ports(true)
+    Ok(usb_ports()?.1)
 }
 
-fn ports(interfaces: bool) -> Result<Vec<String>> {
+/// [`usb_serial_ports`] and [`interface_ports`], from one look at the system.
+pub fn usb_ports() -> Result<(Vec<String>, Vec<String>)> {
     let ports = serialport::available_ports().map_err(msg::port_list)?;
-    let ports: Vec<String> = ports
+    let (interfaces, serial): (Vec<_>, Vec<_>) = ports
         .into_iter()
-        .filter(|p| {
-            is_usb_serial(
-                &p.port_name,
-                matches!(p.port_type, serialport::SerialPortType::UsbPort(_)),
-                OS,
-            ) && is_interface(&p.port_type) == interfaces
-        })
-        .map(|p| p.port_name)
-        .collect();
-    Ok(if OS == "linux" {
-        by_id_names(ports, &by_id_links(BY_ID_DIR))
-    } else {
-        ports
-    })
+        .filter(|p| is_usb_serial(&p.port_name, matches!(p.port_type, serialport::SerialPortType::UsbPort(_)), OS))
+        .partition(|p| is_interface(&p.port_type));
+    let links = if OS == "linux" { by_id_links(BY_ID_DIR) } else { Vec::new() };
+    let names = |ports: Vec<serialport::SerialPortInfo>| {
+        let names = ports.into_iter().map(|p| p.port_name).collect();
+        if OS == "linux" { by_id_names(names, &links) } else { names }
+    };
+    Ok((names(serial), names(interfaces)))
 }
 
 /// Where Linux (udev) keeps a stable name for each serial device.

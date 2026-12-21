@@ -13,8 +13,8 @@ use sharpdx_io::serial::PtySerial;
 use sharpdx_io::serial::{RealSerial, Transport};
 use sharpdx_io::serve::Disk;
 
-use crate::io::{answer, config_of, sde_io_canceller, sde_io_event_fn, CMonitor};
-use crate::transfer::{probe, text, Pretend};
+use crate::io::{answer, config_of, sde_io_canceller, sde_io_event_fn, text, CMonitor};
+use crate::transfer::{probe, Pretend};
 
 /// The request of `sde_io_serve`; library.md describes the fields.
 #[derive(Deserialize)]
@@ -117,20 +117,7 @@ mod tests {
     const HELLO: (u8, &[u8]) = (0x01, &[0, 1, 0, 2, 2, 1, 1, 1, 2, 3, 4, 5, 6, 7, 8]);
 
     fn frame(kind: u8, id: [u8; 2], body: &[u8]) -> Vec<u8> {
-        let mut raw = [&[kind], &id[..], body].concat();
-        let crc = raw.iter().fold(0xFFFFu16, |crc, &b| {
-            (0..8).fold(crc ^ u16::from(b) << 8, |c, _| if c & 0x8000 != 0 { c << 1 ^ 0x1021 } else { c << 1 })
-        });
-        raw.extend(crc.to_le_bytes());
-        // COBS: these are shorter than a block.
-        raw.push(0);
-        let mut out = Vec::new();
-        for block in raw.split_inclusive(|&b| b == 0) {
-            out.push(block.len() as u8);
-            out.extend(&block[..block.len() - 1]);
-        }
-        out.push(0);
-        out
+        interface::Frame { kind, id: u16::from_le_bytes(id), body: body.to_vec() }.encode()
     }
 
     #[test]
@@ -154,15 +141,8 @@ mod tests {
                 if wire.is_empty() {
                     continue;
                 }
-                let mut raw = Vec::new();
-                let mut at = 0;
-                while at < wire.len() {
-                    let end = at + usize::from(wire[at]);
-                    raw.extend(&wire[at + 1..end]);
-                    raw.push(0);
-                    at = end;
-                }
-                let (kind, id, body) = (raw[0], [raw[1], raw[2]], raw[3..].to_vec());
+                let f = interface::Frame::decode(&wire).unwrap();
+                let (kind, id, body) = (f.kind, f.id.to_le_bytes(), f.body);
                 let mut tell = |f: Vec<u8>| far.write_all(&f).unwrap();
                 match kind {
                     0x01 => tell(frame(HELLO.0 | 0x80, id, HELLO.1)),

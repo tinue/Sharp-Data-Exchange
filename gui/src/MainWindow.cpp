@@ -20,9 +20,11 @@
 #include <QVBoxLayout>
 
 #include "ConvertPage.hpp"
+#include "Library.hpp"
 #include "Links.hpp"
 #include "Theme.hpp"
 #include "TransferPage.hpp"
+#include "Widgets.hpp"
 
 MainWindow::MainWindow() {
     setWindowTitle("Sharp-Data-Exchange");
@@ -62,7 +64,7 @@ MainWindow::MainWindow() {
     connect(convert_, &ConvertPage::status, this, hear(Convert));
     connect(put_, &TransferPage::status, this, hear(Put));
     connect(get_, &TransferPage::status, this, hear(Get));
-    for (QLabel** l : {&serial_, &emulator_, &audio_}) {
+    for (QLabel** l : {&serial_, &emulator_, &interface_, &audio_}) {
         *l = new QLabel;
         (*l)->setFont(theme::body(12));
         (*l)->setTextFormat(Qt::RichText);
@@ -90,6 +92,9 @@ void MainWindow::setMode(Mode mode) {
     mode_ = mode;
     pages_->setCurrentIndex(mode);
     modes_[mode]->setChecked(true);
+    convert_->setActive(mode == Convert);
+    put_->setActive(mode == Put);
+    get_->setActive(mode == Get);
     status_->setText(said_[mode]);
     setWindowTitle(QStringList{"Sharp-Data-Exchange — Convert", "Sharp-Data-Exchange — Put", "Sharp-Data-Exchange — Get"}[mode]);
     showActions();
@@ -116,14 +121,10 @@ void MainWindow::showActions() {
 // The state of each link (D25): a dot, and what it is.
 void MainWindow::showLinks() {
     const QJsonObject& now = links_->now();
-    const auto show = [](QLabel* l, bool there, const QString& text) {
-        const auto& c = theme::colours();
-        l->setText(QString("<span style='color:%1'>●</span> %2").arg((there ? c.newDot : c.edge).name(), text.toHtmlEscaped()));
-    };
+    const auto show = [](QLabel* l, bool there, const QString& text) { l->setText(stateText(there, text)); };
     QStringList ports, running;
     for (const QJsonValue& p : now["ports"].toArray()) {
-        QStringList of;
-        for (const QJsonValue& c : p["computers"].toArray()) of.append(c.toString());
+        const QStringList of = library::strings(p["computers"]);
         ports.append(p["name"].toString() + (of.isEmpty() ? "" : " → " + of.join(", ")));
     }
     for (const QJsonValue& c : now["computers"].toArray())
@@ -132,11 +133,13 @@ void MainWindow::showLinks() {
     show(serial_, !ports.isEmpty(), "Serial: " + (ports.isEmpty() ? "not plugged in" : ports.size() == 1 ? ports.first() : QString("%1 ports").arg(ports.size())));
     serial_->setToolTip(ports.join('\n'));
     show(emulator_, !running.isEmpty(), "Emulator: " + (running.isEmpty() ? "not running" : running.join(", ")));
+    // Only few have one: nothing is said without it.
+    const QJsonArray interfaces = now["interfaces"].toArray();
+    interface_->setVisible(!interfaces.isEmpty());
+    show(interface_, true, interfaces.size() > 1 ? QString("Pocket Interface: %1").arg(interfaces.size()) : "Pocket Interface: plugged in");
+    interface_->setToolTip("Sharp Pocket Interface, the disk drive X: and printer of a PC-1403 or PC-1360");
     const bool in = mode_ == Get;
-    const QString set = now[in ? "input" : "output"].toString();
-    QString device;
-    for (const QJsonValue& d : now[in ? "inputs" : "outputs"].toArray())
-        if (set.isEmpty() ? d["default"].toBool() : d["name"].toString().contains(set, Qt::CaseInsensitive)) device = d["name"].toString();
+    const QString device = now[in ? "input_name" : "output_name"].toString();
     show(audio_, !device.isEmpty(), QString(in ? "Audio in: " : "Audio: ") + (device.isEmpty() ? "not connected" : device));
 }
 
@@ -168,37 +171,32 @@ void MainWindow::buildActions() {
                             const QKeySequence& commander = {}, const QString& cap = {}, const QString& label = {},
                             const char* colour = "grey") {
         QAction* a = menu->addAction(text);
-        connect(a, &QAction::triggered, convert_, slot);
+        connect(a, &QAction::triggered, this, slot);
         keys_.append({a, keys, commander, cap, label, colour});
-        convertOnly_.append(a);
         return a;
     };
     QMenu* file = menuBar()->addMenu("&File");
-    // An action of every mode: `convert` is what it does in Convert, `t` in Put and Get.
-    const auto shared = [this](QAction* a, auto convert, auto t) {
-        convertOnly_.removeAll(a);
-        a->disconnect(convert_);
-        connect(a, &QAction::triggered, this, [=, this] {
+    // What an action does in Convert, and in Put and Get if it is for them too.
+    const auto of = [this](void (ConvertPage::*slot)()) { return [this, slot] { (convert_->*slot)(); }; };
+    const auto either = [this](void (ConvertPage::*convert)(), void (TransferPage::*t)()) {
+        return [=, this] {
             if (TransferPage* page = transfer()) (page->*t)();
             else (convert_->*convert)();
-        });
-        return a;
+        };
     };
-    open_ = shared(add(file, "Choose &Source…", &ConvertPage::chooseSource, {QKeySequence::Open}),
-                   &ConvertPage::chooseSource, &TransferPage::choose);
-    target_ = add(file, "Choose &Target…", &ConvertPage::chooseTarget, {QKeySequence("Ctrl+Shift+O")});
-    add(file, "&New Floppy Image…", &ConvertPage::newImage);
+    open_ = add(file, "Choose &Source…", either(&ConvertPage::chooseSource, &TransferPage::choose), {QKeySequence::Open});
+    target_ = add(file, "Choose &Target…", of(&ConvertPage::chooseTarget), {QKeySequence("Ctrl+Shift+O")});
+    QAction* image = add(file, "&New Floppy Image…", of(&ConvertPage::newImage));
     file->addSeparator();
-    QAction* info = add(file, "&Info", &ConvertPage::info, {QKeySequence("Ctrl+I")}, QKeySequence("F3"), "F3", "Info");
-    QAction* rename = add(file, "&Rename…", &ConvertPage::rename, {QKeySequence("F2")}, QKeySequence("F6"), "F6", "Rename");
+    QAction* info = add(file, "&Info", of(&ConvertPage::info), {QKeySequence("Ctrl+I")}, QKeySequence("F3"), "F3", "Info");
+    QAction* rename = add(file, "&Rename…", of(&ConvertPage::rename), {QKeySequence("F2")}, QKeySequence("F6"), "F6", "Rename");
 #ifdef Q_OS_MACOS
     const QKeySequence trash("Ctrl+Backspace");
 #else
     const QKeySequence trash(QKeySequence::Delete);
 #endif
-    QAction* remove = add(file, "&Delete", &ConvertPage::remove, {trash}, QKeySequence("F8"), "F8", "Delete", "black");
+    QAction* remove = add(file, "&Delete", of(&ConvertPage::remove), {trash}, QKeySequence("F8"), "F8", "Delete", "black");
     QAction* show = file->addAction("Open &Folder");
-    convertOnly_.append(show);
     connect(show, &QAction::triggered, this,
             [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(convert_->active()->place().folder)); });
     for (FileTree* t : {convert_->source(), convert_->target()}) t->addActions({info, rename, remove, show});
@@ -212,10 +210,8 @@ void MainWindow::buildActions() {
     // Ctrl+A in the file list is Qt's own; the menu works from everywhere.
     QAction* all = edit->addAction("Select &All Source Files");
     connect(all, &QAction::triggered, convert_, &ConvertPage::selectAll);
-    convertOnly_.append(all);
-    add(edit, "Select &No Source Files", &ConvertPage::selectNone, {QKeySequence("Ctrl+Shift+A")});
-    shared(add(edit, "Copy &Command", &ConvertPage::copyCommand, {QKeySequence("Ctrl+Shift+C")}),
-           &ConvertPage::copyCommand, &TransferPage::showCommand);
+    QAction* none = add(edit, "Select &No Source Files", of(&ConvertPage::selectNone), {QKeySequence("Ctrl+Shift+A")});
+    add(edit, "Copy &Command", either(&ConvertPage::copyCommand, &TransferPage::showCommand), {QKeySequence("Ctrl+Shift+C")});
 
     edit->addSeparator();
     settings_ = edit->addAction("&Settings…");
@@ -230,27 +226,25 @@ void MainWindow::buildActions() {
     plan_->setCheckable(true);
     plan_->setChecked(true);
     connect(plan_, &QAction::toggled, convert_, &ConvertPage::showPlan);
-    convertOnly_.append(plan_);
+    convertOnly_ = {image, info, rename, remove, show, all, none, plan_};
     commander_ = view->addAction("&Norton Commander Keys");
     commander_->setCheckable(true);
     connect(commander_, &QAction::toggled, this, &MainWindow::setCommanderKeys);
 
     QMenu* transfer = menuBar()->addMenu("&Transfer");
-    go_ = add(transfer, "&Convert", &ConvertPage::convert, {QKeySequence("Ctrl+Return"), QKeySequence("Ctrl+Enter")},
-              QKeySequence("F5"), "F5", "Convert", "orange");
-    convertOnly_.removeAll(go_);
-    go_->disconnect(convert_);
-    connect(go_, &QAction::triggered, this, [this] {
+    const auto start = [this] {
         TransferPage* t = this->transfer();
         if (!t) convert_->convert();
         else if (t->running()) t->cancel();
         else t->start();
-    });
+    };
+    go_ = add(transfer, "&Convert", start, {QKeySequence("Ctrl+Return"), QKeySequence("Ctrl+Enter")},
+              QKeySequence("F5"), "F5", "Convert", "orange");
     connect(convert_, &ConvertPage::canConvert, this, [this](bool yes) {
         canConvert_ = yes;
         showActions();
     });
-    swap_ = add(transfer, "&Swap Source and Target", &ConvertPage::swap, {QKeySequence("Ctrl+U")}, QKeySequence("Ctrl+U"), "Ctrl U", "Swap");
+    swap_ = add(transfer, "&Swap Source and Target", of(&ConvertPage::swap), {QKeySequence("Ctrl+U")}, QKeySequence("Ctrl+U"), "Ctrl U", "Swap");
 
     QMenu* help = menuBar()->addMenu("&Help");
     QAction* about = help->addAction("&About Sharp-Data-Exchange");

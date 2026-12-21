@@ -39,11 +39,7 @@ void onEvent(void* ctx, const char* event) {
     auto* log = static_cast<Log*>(ctx);
     const QJsonObject e = QJsonDocument::fromJson(event).object();
     const QString name = e["event"].toString();
-    if (name == "diagnostics") {
-        log->lines += e["text"].toString().trimmed().split('\n');
-    } else if (name == "warning") {
-        log->lines += sentence(e["message"]);
-    }
+    if (name == "diagnostics" || name == "warning") log->lines += lines(e);
 }
 
 sde_io_event_fn handler(Log* log) { return log ? &onEvent : nullptr; }
@@ -86,8 +82,8 @@ QJsonObject serve(QJsonObject r, const sde_io_canceller* cancel, const Events& e
     return take(sde_io_serve(linkRequest(std::move(r)).constData(), &forward, const_cast<Events*>(&events), cancel));
 }
 
-Transfer transfer(QJsonObject r, bool planOnly, const sde_io_canceller* cancel, const Events& planning, const Events& running) {
-    Transfer t;
+Done transfer(QJsonObject r, bool planOnly, const sde_io_canceller* cancel, const Events& planning, const Events& running) {
+    Done t;
     sde_io_transfer* p = nullptr;
     t.plan = take(sde_io_transfer_plan(linkRequest(std::move(r)).constData(), &forward, const_cast<Events*>(&planning), cancel, &p));
     if (p && !planOnly) t.run = take(sde_io_transfer_run(p, &forward, const_cast<Events*>(&running), cancel));
@@ -106,11 +102,11 @@ QJsonObject plan(QJsonObject r, const sde_io_canceller* cancel, Log* log) {
     return a;
 }
 
-QJsonObject convert(QJsonObject r, bool replace, const sde_io_canceller* cancel, Log* log) {
+Done convert(QJsonObject r, bool replace, const sde_io_canceller* cancel, Log* log) {
     sde_io_conversion* p = nullptr;
     const QJsonObject a = take(sde_io_plan(request(std::move(r)).constData(), handler(log), log, cancel, &p));
-    if (!p) return a;
-    return take(sde_io_run(p, replace, handler(log), log, cancel));
+    if (!p) return {a, {}};
+    return {a, take(sde_io_run(p, replace, handler(log), log, cancel))};
 }
 
 QJsonObject drive(QJsonObject r) { return take(sde_io_drive(request(std::move(r)).constData())); }
@@ -128,5 +124,12 @@ QString sentence(const QJsonValue& message) {
     if (!s.isEmpty()) s[0] = s[0].toUpper();
     return s;
 }
+
+QStringList lines(const QJsonObject& e) {
+    if (e["event"] == "diagnostics") return e["text"].toString().trimmed().split('\n');
+    return e.contains("message") ? QStringList(sentence(e["message"])) : QStringList();
+}
+
+QStringList strings(const QJsonValue& list) { return list.toVariant().toStringList(); }
 
 }  // namespace library

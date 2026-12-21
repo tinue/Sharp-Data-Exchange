@@ -166,7 +166,7 @@ impl Disk {
                 files.borrow_mut().insert(name.raw(), Stored { bytes: bytes.to_vec(), protected: false });
                 Ok(())
             }
-            Place::Folder(dir) => replace_file(&disk_cmd::host_disk_path(dir, name, true)?, bytes),
+            Place::Folder(dir) => sharpdx::floppy_image::write_path_atomic(&disk_cmd::host_disk_path(dir, name, true)?, bytes),
         }
     }
 
@@ -271,17 +271,6 @@ fn set_readonly(path: &Path, on: bool) -> std::io::Result<()> {
     #[cfg(not(unix))]
     p.set_readonly(on);
     std::fs::set_permissions(path, p)
-}
-
-/// The old file stays until the new one is complete.
-fn replace_file(path: &Path, bytes: &[u8]) -> Result<()> {
-    let file = path.file_name().unwrap_or_default().to_string_lossy();
-    let new = path.with_file_name(format!(".{file}.sde-{}.tmp", std::process::id()));
-    let written = std::fs::write(&new, bytes).and_then(|()| std::fs::rename(&new, path));
-    written.map_err(|e| {
-        let _ = std::fs::remove_file(&new);
-        msg::file_write(path, e).into()
-    })
 }
 
 enum File {

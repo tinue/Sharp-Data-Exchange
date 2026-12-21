@@ -46,7 +46,7 @@ Qt 6 Widgets, C++20, its own CMake project; [development.md](../development.md#t
 - The Sharp Pocket Interface has SharpManager's place as the fourth channel of Put and Get ("Disk drive X:").
 - **Convert's second method, "Disk drive X:"** (D29), serves the source through `sde_io_serve`, as `sde drive` does, until
   Stop. Stop waits until the pocket computer's open files are written, and so does closing the window. Meanwhile the modes, the
-  settings and the source are locked. "What will happen" becomes the log: what is read, written and not found; what the
+  settings and the source are locked. "What will happen" becomes "What happened", the log: what is read, written and not found; what the
   pocket computer prints is in a panel of its own beside it.
   Every byte passes as it is stored: "Convert on the fly" (D30, O19) isn't built. Other than drawn, there is no column
   "Served as", and one drive only; `sde drive` also has `Y:` and changes the disk while it runs.

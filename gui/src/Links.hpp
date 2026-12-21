@@ -12,6 +12,7 @@ public:
     explicit Links(QObject* parent = nullptr);
     const QJsonObject& now() const { return now_; }   // the answer of library::links; empty at first
     QJsonObject computer(const QString& key) const;
+    static QString nameOf(const QString& link);   // for the user: "Serial cable"
     void refresh();
     void pause(bool on);   // during a transfer
 

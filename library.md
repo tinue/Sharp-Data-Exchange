@@ -748,14 +748,15 @@ void  sde_io_transfer_free(sde_io_transfer *transfer);   /* one that was not run
 Answers, messages, events and cancelling work as for conversions.
 
 - **What is connected** (`sde_io_links`, request `{}`): `{"ok": true, "computers", "ports", "outputs", "inputs", "interfaces",
-  "output", "input"}`. A computer is `{"key", "name", "links", "usual", "port", "port_name", "port_why", "port_problem", "baud",
-  "flow_control", "socket", "emulator", "cassette"}`: `links` are the links it has (`"serial"`, `"emulator"`, `"audio"`, `"interface"`),
+  "output", "input", "output_name", "input_name"}`. A computer is `{"key", "name", "links", "usual", "port", "port_name", "port_why", "port_problem", "baud",
+  "flow_control", "socket", "emulator", "cassette", "audio_output", "audio_input"}`: `links` are the links it has (`"serial"`, `"emulator"`, `"audio"`, `"interface"`),
   `usual` the first one used; `port` is the serial port it would use now, `port_problem` the message why none can be
   chosen; `flow_control` says whether the settings use RTS/CTS, `null` without such lines; `emulator` whether its `socket`
-  is there; `cassette` is its cassette interface. `ports` are the USB serial ports (`{"port", "name", "computers"}`, the
+  is there; `cassette` is its cassette interface; `audio_output` and `audio_input` are the audio devices a tape
+  would use now, `null` if the one of the settings isn't there. `ports` are the USB serial ports (`{"port", "name", "computers"}`, the
   computers they are assigned to), `interfaces` the Sharp Pocket Interfaces (`{"port", "name"}`),
   `outputs` and `inputs` the audio devices (`{"name", "default"}`), `output` and `input`
-  the settings that name one, or `null`.
+  the settings that name one, or `null`, `output_name` and `input_name` the devices in use by them.
 - **The request of a transfer** has `put`, the file to send, or `get`, the file or folder to write to. Further keys:
   `device`, `link` (without it the first link that is there), `port` (the serial port, the socket or the audio device),
   `flow_control` (`true`, `false`), `dry_run`, `settings`, and as for a conversion `format`, `eol`, `start_address`,
