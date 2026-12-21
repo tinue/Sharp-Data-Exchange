@@ -997,6 +997,7 @@ sde printer [-p <name>]
 Shows what the pocket computer prints with `LPRINT`, `LLIST` and `LFILES`, line by line, until you press **Ctrl-C**. It needs
 the [Sharp Pocket Interface](https://github.com/tinue/Sharp-Data-Exchange-Hardware), a device between the 11-pin port
 of a PC-1403, PC-1401 or PC-1402 and a USB port, which is a CE-126P to the pocket computer. That device is a prototype.
+From firmware 0.4.0 on, it also takes what a PC-1245 to PC-1262 prints; of these, only the PC-1261 has been tried.
 
 The printed lines go to stdout, everything else to stderr, so `sde printer > listing.txt` writes them to a file. The
 characters are the CE-126P's as Unicode; one that has no Unicode character is shown as `�`. Spaces at the end of a line
@@ -1039,6 +1040,9 @@ second location there is a drive `Y:` too.
   pocket computer shows `ERROR 8`, as for every error of the drive.
 - While `sde drive` runs, the interface's LED is lit from an access to the disk until three seconds after the last one,
   like the CE-140F's busy lamp.
+- From firmware 0.6.0 on, the interface can have an SD card. The card is drive `X:` only while `sde` serves no disk:
+  `sde drive`, `put` and `get` take `X:` over and give it back when they end. See
+  [Without `sde`: the SD card](https://github.com/tinue/Sharp-Data-Exchange-Hardware/blob/main/Specification.md#51-without-sde-the-sd-card).
 - `INIT` is refused. `-v` names each file that is read, written, renamed or deleted.
 
 ### 19 `sde put`

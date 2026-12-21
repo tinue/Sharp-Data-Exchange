@@ -7,7 +7,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [Unreleased]
 
 ## [1.2.0] - WIP
-- **`sde printer`** shows what a PC-1403, PC-1401 or PC-1402 prints, through the Sharp Pocket Interface (a prototype).
+- **`sde printer`** shows what a PC-1403, PC-1401, PC-1402 or PC-1245 to PC-1262 prints, through the Sharp Pocket Interface
+  (a prototype).
 - **Disk drive of the Sharp Pocket Interface:** `put` and `get` use it for a PC-1403 or PC-1360 while it is plugged in
   (`LOAD "X:SUM"`, `SAVE "X:FILE"`), and **`sde drive`** serves a host drive or a floppy image as `X:`, as does Convert in
   the desktop application (`sde_io_serve` in the C library).

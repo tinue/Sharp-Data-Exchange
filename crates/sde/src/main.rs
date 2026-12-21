@@ -119,8 +119,8 @@ enum Command {
         verbosity: VerbosityArgs,
     },
 
-    /// Show what a PC-1403, PC-1401 or PC-1402 prints, through the Sharp Pocket Interface,
-    /// until Ctrl-C. `sde printer > file` writes it to a file.
+    /// Show what a PC-1403, PC-1401, PC-1402 or PC-1245 to PC-1262 prints, through the Sharp
+    /// Pocket Interface, until Ctrl-C. `sde printer > file` writes it to a file.
     Printer {
         /// The interface's serial port or a part of its name; only with several plugged in.
         #[arg(short, long)]
