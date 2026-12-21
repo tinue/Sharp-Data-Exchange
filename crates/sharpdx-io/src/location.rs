@@ -361,6 +361,7 @@ mod tests {
         assert_eq!(default_host_to_read(None, &c).unwrap(), dir);
         let missing = cfg(&[(KEY_HOST_CE1600F, "/no/such/dir")]);
         let e = default_host_for(Device::Pc1600, &missing).unwrap_err();
+        // windows: ok, the setting as it was typed
         assert_eq!(*e.message(), msg::drive_setting_folder_none(KEY_HOST_CE1600F, "/no/such/dir"));
         assert!(default_host_for(Device::Pc1500, &none).is_err());
     }

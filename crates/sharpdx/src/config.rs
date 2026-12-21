@@ -855,6 +855,7 @@ mod tests {
             "# mine\neol = lf\n# PC-1600\npc1600emul.port = /x\nyes = true\n"
         );
         assert_eq!(
+            // windows: ok, the setting as it was typed
             with_key(text, "emulator.dir", Some("/y"), Some("pc1600emul.port")),
             "# mine\neol = crlf   \n# PC-1600\nemulator.dir = /y\nyes = true\n"
         );

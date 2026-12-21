@@ -603,6 +603,7 @@ private slots:
         QVERIFY(read(out("hello.bbas")).contains("A LONGER PROGRAM"));
         page->swap();
         settle();
+        // windows: ok, Qt's paths have / everywhere
         QVERIFY(page->source()->place().folder.endsWith("/out"));
         QVERIFY(page->source()->chosen().isEmpty());
         choose({"hello.bbas"});

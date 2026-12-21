@@ -212,6 +212,7 @@ fn links_and_outputs() {
         ],
     );
     assert!(
+        // windows: ok, the emulator's link is always joined with /
         err.contains("→ PC-1600 (-d) → emulator /nowhere/calcu1600-rs232c.serial"),
         "{err}"
     );

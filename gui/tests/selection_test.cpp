@@ -128,6 +128,7 @@ private slots:
         const QString blank = "\"host:\\o x:\"";
 #endif
         const auto native = [](const char* path) { return QDir::toNativeSeparators(path); };
+        // windows: ok, there is no command
         QCOMPARE(command({QJsonObject{{"input", "/p/a"}, {"copy", true}}}, Place::in("/o")), QString());
 
         // Onto a drive and off a floppy side, and what is told only there.

@@ -467,6 +467,7 @@ mod tests {
         std::fs::write(d.join("x.inc"), "X = 0x41\n").unwrap();
         std::fs::write(d.join("p.asm"), PC1403).unwrap();
         let (file, start) = stand_in(&s(&d.join("p.asm")), &AsmOptions::default(), &mut Silent).unwrap();
+        // windows: ok, cuasm's paths have / everywhere
         assert!(file.path.ends_with("/p.tap"), "{}", file.path);
         assert_eq!(
             start,
