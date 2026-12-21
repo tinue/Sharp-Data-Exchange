@@ -13,6 +13,7 @@ use sharpdx::{bail, msg, Message, Result};
 use crate::monitor::Event;
 use crate::monitor::Monitor;
 use crate::plan::{Plan, Write};
+use crate::settings::{MachineFile, MachineFiles};
 use sharpdx::detokenize::LineEnding;
 use sharpdx::filename;
 use sharpdx::header;
@@ -346,10 +347,10 @@ pub fn plan_tape(
 
 // ── get / convert from a WAV ──────────────────────────────────────────────
 
-pub struct WavGetOptions {
-    /// `convert`: PC-1403 and PC-1360 machine code becomes a `.ce140f.bin`, unless `device`
-    /// is a computer without a drive; `get` keeps the tape image (`.tap`).
-    pub machine_as_ce140f: bool,
+pub struct WavGetOptions<'a> {
+    /// `convert`: which file SC61860 machine code becomes; `None` for `get`, which keeps the
+    /// tape image (`.tap`).
+    pub machine_files: Option<MachineFiles<'a>>,
     /// `-d`: the computer the files are for, among those that could have written them.
     pub device: Option<Device>,
     pub format: Option<Format>,
@@ -415,8 +416,7 @@ fn plan_tape_file(
         }
     };
     let device = f.device_for(o.device);
-    if o.machine_as_ce140f
-        && device.has_ce140f()
+    if o.machine_files.and_then(|m| m.of(device)) == Some(MachineFile::Ce140f)
         && f.kind == wav::TapeKind::Machine
         && f.format == wav::TapeFormat::Pc1403Ce126p
     {
@@ -543,14 +543,11 @@ pub fn plan_convert_to_tap(c: &ToTape, mon: &mut dyn Monitor) -> Result<Plan> {
 
 // ── put -f wav: play through the audio output ─────────────────────────────
 
-/// A run address on a tape: the PC-1403's and PC-1360's tape has no place for one, so
+/// A run address on a tape: an SC61860 computer's tape has no place for one, so
 /// `--run-address` there is an error that says to add the CE-140F header with `convert`.
 pub fn check_run_address_fits(device: Device, run_address: Option<u32>) -> Result<()> {
     if run_address.is_some() && device.is_sc61860() {
         let c = sharpdx::decide::computer_name(sharpdx::decide::base_computer(device));
-        if !device.has_disk_drive() {
-            bail!(msg::tape_run_address_nowhere(c));
-        }
         let key = sharpdx::decide::computer_key(sharpdx::decide::base_computer(device));
         bail!(msg::tape_run_address_no_place(c, key));
     }
@@ -631,7 +628,7 @@ pub struct AudioGetOptions {
     /// The audio input's name; `None` for the system default.
     pub input: Option<String>,
     pub output: Option<String>,
-    pub get: WavGetOptions,
+    pub get: WavGetOptions<'static>,
     pub dry_run: bool,
     /// `-f wav`: write a cleanly re-encoded tape instead.
     pub tape: Option<TapeOptions>,

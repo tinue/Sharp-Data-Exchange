@@ -160,7 +160,8 @@ pub fn plan(
             }
             wav_cmd::check_run_address_fits(device, r.run_address)?;
             let entry = tape_entry(device, &source.bytes, start.entry);
-            let tape = r.tape.options(&s);
+            let mut tape = r.tape.options(&s);
+            tape.name = tape.name.or(start.name.clone());
             // A recording is played as a freshly encoded tape, never as recorded: a WAV that
             // doesn't decode is an error that names the damaged place.
             let files = match source.files {
@@ -357,6 +358,7 @@ fn read_source(r: &mut Request, mon: &mut dyn Monitor) -> Result<(Source, StartI
             // They are in the file's header then.
             start_address: r.start_address.take(),
             run_address: r.run_address.take(),
+            target: None,
         };
         let (file, start) = asm::stand_in(&r.input, &o, mon)?;
         let source = Source {

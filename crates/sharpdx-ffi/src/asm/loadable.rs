@@ -112,7 +112,7 @@ fn push_diagnostic(a: &mut Value, error: bool, message: String, then: &str) {
 }
 
 /// What the debug info records of an output's loadable file: (extension, format, header length).
-type Record = (&'static str, &'static str, Option<usize>);
+type Record = (&'static str, &'static str, usize);
 
 /// Adds the loadable files to the answer; false when there are none (the answer is cuasm's).
 fn add_loadables(

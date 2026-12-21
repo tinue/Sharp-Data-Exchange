@@ -235,7 +235,7 @@ fn plan_audio(
             input: route.address().map(str::to_string),
             output: r.output,
             get: WavGetOptions {
-                machine_as_ce140f: false,
+                machine_files: None,
                 device: Some(d),
                 format: g.format.and_then(Output::file_format),
                 skip_header: g.skip_header,

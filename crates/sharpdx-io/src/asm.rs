@@ -1,7 +1,7 @@
 //! Assembly sources (`.asm`) for `convert` and `put`: assembled by the cuasm library, whose
 //! plain bytes sharpdx wraps into the loadable file of the source's `.machine`
-//! ([`sharpdx::loadable`]: the `.tap` of the PC-1403, the CE-158 file of the PC-1500, the
-//! PC-1600 file; the bytes `cuasm -f load` wrote before cuasm 0.9.0). Only `-I` reaches the
+//! ([`sharpdx::loadable`]: the CE-140F file of the PC-1403, the CE-158 file of the PC-1500, the
+//! PC-1600 file; a tape is made from it). Only `-I` reaches the
 //! assembler, and `--name` the header; listings, debug info and every other option stay with
 //! the `cuasm` program.
 //!
@@ -14,7 +14,7 @@ use sharpdx::message::Context as _;
 use sharpdx::{bail, msg, Message, Result};
 use crate::monitor::{Event, Monitor};
 use crate::plan::{Plan, Write};
-use crate::settings::{Output, Settings};
+use crate::settings::{MachineFiles, Output, Settings};
 use crate::wav_cmd;
 use cuasm::{FileOptions, FilesError, Options, Resolver, SourceText, Span};
 use sharpdx::config::Config;
@@ -34,6 +34,8 @@ pub struct AsmOptions {
     /// code is not assembled for them. Only for a source with one output.
     pub start_address: Option<u32>,
     pub run_address: Option<u32>,
+    /// `-d`: whose file, among the computers of `.machine`.
+    pub target: Option<Device>,
 }
 
 /// One loadable file: where it is written (beside the source, the plain file's name with the
@@ -42,8 +44,6 @@ pub struct AsmOptions {
 pub struct Loadable {
     pub path: String,
     pub bytes: Vec<u8>,
-    /// The run address, when it is in this output.
-    run: Option<u32>,
 }
 
 /// Whether `path` names an assembly source: the extension `.asm`, in any case.
@@ -98,6 +98,8 @@ fn place(asm: &cuasm::Assembly, span: Option<Span>, source: &str) -> String {
 /// What a source says about starting its program, for the hint after a `put`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StartInfo {
+    /// `--name`, for a tape made from a file whose header has no name.
+    pub name: Option<String>,
     /// `.entry`, or `--run-address` (on a PC-1403 only the start for the hint: its tape has
     /// no run address).
     pub entry: Option<u32>,
@@ -167,8 +169,13 @@ pub fn assemble(
         mon.note(msg::asm_address_replaced(address, a));
     }
     let bank = |a: u32| banked.then_some(i64::from(a >> 16));
+    let is_target = |m: &str| o.target.is_some() && sharpdx::decide::computer_of_machine(m) == o.target;
+    let mut machines: Vec<&str> = asm.machines.iter().map(String::as_str).collect();
+    if machines.iter().any(|m| is_target(m)) {
+        machines.retain(|m| is_target(m));
+    }
     let program = sharpdx::loadable::Program {
-        machines: asm.machines.iter().map(String::as_str).collect(),
+        machines,
         cpu,
         entry: o.run_address.map(|a| a & 0xFFFF).or(entry),
         entry_bank: o.run_address.map_or(asm.entry_bank, bank),
@@ -196,9 +203,6 @@ pub fn assemble(
         files.push(Loadable {
             path: sharpdx::loadable::with_extension(&file.path, l.extension),
             bytes: l.bytes,
-            run: o.run_address.or(entry.filter(|&e| {
-                e.checked_sub(out.start).is_some_and(|at| (at as usize) < out.bytes.len())
-            })),
         });
     }
     let with_bank = |a: u32, bank: Option<i64>| a | bank.map_or(0, |b| (b as u32 & 0xFF) << 16);
@@ -210,6 +214,7 @@ pub fn assemble(
         _ => None,
     };
     let start = StartInfo {
+        name: o.name.clone(),
         addresses,
         entry: o.run_address.or(entry),
         usage: asm.usage.into_iter().map(|(l, _)| l).collect(),
@@ -228,20 +233,21 @@ pub fn plan_convert(
     source: &str,
     dest: &crate::paths::Dest,
     o: &AsmOptions,
+    machine_files: MachineFiles,
     mon: &mut dyn Monitor,
 ) -> Result<Plan> {
     use crate::paths::Dest;
-    let (files, start) = assemble(source, o, msg::asm_nothing_written(), mon)?;
-    if let (Some(d), None) = (start.device(), start.drive()) {
+    let (mut files, start) = assemble(source, o, msg::asm_nothing_written(), mon)?;
+    if let Some(d) = start.drive().or(start.device()).filter(|&d| machine_files.is_tap(d)) {
         wav_cmd::check_run_address_fits(d, o.run_address)?;
-        if let (true, Some(e)) = (d.is_sc61860(), start.entry) {
+        if let Some(e) = start.entry {
             mon.note(msg::asm_no_entry_on_tape(e));
         }
+        for f in &files {
+            warn_short_tape_name(source, f, o, Some(d), mon);
+        }
+        files = files.into_iter().map(|f| tape_image(f, o)).collect::<Result<_>>()?;
     }
-    let files: Vec<Loadable> = files
-        .into_iter()
-        .map(|f| ce140f_file(f, start.drive()))
-        .collect::<Result<_>>()?;
     let n = files.len();
     let targets: Vec<(String, Vec<u8>)> = match dest {
         Dest::File(out) if n == 1 => files
@@ -277,26 +283,27 @@ pub fn plan_convert(
     Ok(plan)
 }
 
-/// A PC-1403's or PC-1360's loadable file, the `CSAVE M` tape image `X.tap`, as the file
-/// `convert` writes: `X.ce140f.bin`, the CE-140F header of `SAVE M`, with `.entry` as the run
-/// address when it lies in the code. Other files stay as they are, and so does the tape of a
-/// source that is only for computers without a drive (`drive`: [`StartInfo::drive`]). (`put`
-/// plays the tape.)
-fn ce140f_file(f: Loadable, drive: Option<Device>) -> Result<Loadable> {
-    let (Some(stem), Some(series)) = (f.path.strip_suffix(".tap"), drive.and_then(Device::tape_series))
-    else {
-        return Ok(f);
-    };
-    let tape = sharpdx::pc1403::tape::read(&f.bytes)?;
-    let start = tape.machine.map_or(0, |h| h.start);
-    let entry = f.run.map(|e| e as u16);
-    // A CSAVE M tape is the same on both computers; the `.machine` names whose file it is.
-    let bytes = sharpdx::pc1403::disk::build_machine_for(series, &tape.payload, start, entry)?;
-    Ok(Loadable {
-        path: format!("{stem}.{}.{}", filename::CE140F_TAG, filename::MACHINE_EXT),
-        bytes,
-        run: f.run,
-    })
+/// `f`, a CE-140F file, as the `CSAVE M` tape image `X.tap`, named `--name` or as the file.
+fn tape_image(f: Loadable, o: &AsmOptions) -> Result<Loadable> {
+    use sharpdx::pc1403::{disk, tape_name};
+    let series = disk::series(&f.bytes).unwrap_or_default();
+    let name = tape_name(Some(&wanted_tape_name(&f, o)));
+    let (bytes, _) = disk::to_tap(&disk::parse(&f.bytes)?, &name, series)?;
+    let stem = f.path.strip_suffix(&format!(".{}.{}", filename::CE140F_TAG, filename::MACHINE_EXT)).unwrap_or(&f.path);
+    Ok(Loadable { path: format!("{stem}.{}", filename::TAP_EXT), bytes })
+}
+
+fn wanted_tape_name(f: &Loadable, o: &AsmOptions) -> String {
+    o.name.clone().unwrap_or_else(|| filename::base_stem(Path::new(&f.path)).to_string()).to_uppercase()
+}
+
+/// An SC61860 computer's tape shortens the name; the file it is made from has none.
+fn warn_short_tape_name(source: &str, f: &Loadable, o: &AsmOptions, device: Option<Device>, mon: &mut dyn Monitor) {
+    let wanted = wanted_tape_name(f, o);
+    let name = sharpdx::pc1403::tape_name(Some(&wanted));
+    if device.is_some_and(Device::is_sc61860) && name != wanted {
+        mon.warn(msg::asm_header_warning(source.to_string(), msg::loadable_tape_name(&name)));
+    }
 }
 
 /// The only file of `files`; `instead` says what to do about several.
@@ -322,6 +329,7 @@ pub fn plan_convert_to_tape(
     let instead = msg::asm_tape_takes_one(source);
     let f = only(source, files, instead)?;
     wav_cmd::check_run_address_fits(device, o.run_address)?;
+    warn_short_tape_name(source, &f, o, Some(device), mon);
     let tape = r.tape.options(&Settings::of(config, device));
     let c = wav_cmd::ToTape {
         infile: source,
@@ -347,7 +355,8 @@ pub fn for_drive(
     typed: Option<Device>,
     mon: &mut dyn Monitor,
 ) -> Result<(Vec<u8>, Device)> {
-    let (files, start) = assemble(source, o, msg::asm_nothing_stored(), mon)?;
+    let o = AsmOptions { target: typed, ..o.clone() };
+    let (files, start) = assemble(source, &o, msg::asm_nothing_stored(), mon)?;
     let device = start.device().expect("a loadable file has a computer");
     let drive = match typed {
         Some(t) => *start
@@ -359,7 +368,7 @@ pub fn for_drive(
     };
     crate::location::require_drive(drive).with_context(|| msg::file_in(source))?;
     let instead = msg::asm_only_one_for_a_drive();
-    let f = ce140f_file(only(source, files, instead)?, Some(drive))?;
+    let f = only(source, files, instead)?;
     if sharpdx::header::find(&f.bytes).is_some_and(|h| h.device == Device::Pc1500) {
         bail!(msg::asm_not_from_disk(source));
     }
@@ -377,6 +386,7 @@ pub fn stand_in(source: &str, o: &AsmOptions, mon: &mut dyn Monitor) -> Result<(
     if let Some(d) = start.device() {
         wav_cmd::check_run_address_fits(d, o.run_address)?;
     }
+    warn_short_tape_name(source, &f, o, start.device(), mon);
     mon.status(msg::asm_in_memory(source, cuasm::VERSION, &f.path, f.bytes.len()));
     Ok((f, start))
 }
@@ -388,7 +398,8 @@ mod tests {
     use crate::monitor::Silent;
 
     fn run_convert(source: &str, dest: &crate::paths::Dest, o: &AsmOptions, mon: &mut dyn Monitor) -> Result<Vec<Message>> {
-        plan_convert(source, dest, o, mon)?.run(true, mon)
+        let config = Config::from_text("");
+        plan_convert(source, dest, o, MachineFiles { config: &config, format: None }, mon)?.run(true, mon)
     }
 
     fn dir(name: &str) -> std::path::PathBuf {
@@ -412,7 +423,7 @@ mod tests {
     }
 
     #[test]
-    fn convert_writes_the_tape_to_the_folder() {
+    fn convert_writes_the_file_to_the_folder() {
         let d = dir("tap");
         std::fs::create_dir_all(d.join("inc")).unwrap();
         std::fs::write(d.join("inc/x.inc"), "X = 0x41\n").unwrap();
@@ -468,7 +479,7 @@ mod tests {
         std::fs::write(d.join("p.asm"), PC1403).unwrap();
         let (file, start) = stand_in(&s(&d.join("p.asm")), &AsmOptions::default(), &mut Silent).unwrap();
         // windows: ok, cuasm's paths have / everywhere
-        assert!(file.path.ends_with("/p.tap"), "{}", file.path);
+        assert!(file.path.ends_with("/p.ce140f.bin"), "{}", file.path);
         assert_eq!(
             start,
             StartInfo {
@@ -479,8 +490,8 @@ mod tests {
         );
         assert!(!Path::new(&file.path).exists(), "nothing written");
         assert_eq!(
-            sharpdx::pc1403::tape::parse(&file.bytes).unwrap().payload,
-            [0x02, 0x41, 0x37]
+            sharpdx::pc1403::disk::parse(&file.bytes).unwrap(),
+            sharpdx::pc1403::disk::DiskFile::Machine { code: vec![0x02, 0x41, 0x37], start: 0x8030, entry: None }
         );
 
         // `.entry` and `.usage` come back with the path (here a CE-158 file's run address).
@@ -492,6 +503,7 @@ mod tests {
         assert_eq!(
             start,
             StartInfo {
+                name: None,
                 entry: Some(0x40C6),
                 usage: vec!["CALL &40C6".into()],
                 devices: vec![Device::Pc1500],

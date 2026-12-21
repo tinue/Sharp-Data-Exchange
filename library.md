@@ -186,7 +186,7 @@ be added:
 | `basic-pc1360` | tokenized PC-1360 BASIC in a tape image (`.tap`, `CSAVE`, ID 72 or 73) |
 | `ml-lh5801` | machine code behind a CE-158 header |
 | `ml-z80` | machine code behind a PC-1600 header |
-| `ml-sc61860` | SC61860 machine code in a PC-1403 tape image (`.tap`, `CSAVE M`; the PC-1360 writes the same) |
+| `ml-sc61860` | SC61860 machine code in a PC-1403 tape image (`.tap`, `CSAVE M`; the PC-1360 writes the same) or behind a CE-140F header (`.ce140f.bin`, `SAVE M`) |
 | `data-pc1403` | variables saved by `PRINT#` in a PC-1403 tape image (`.tap`) |
 | `raw-lh5801` / `raw-z80` | headerless binary whose code looks like that CPU's (a **heuristic guess**) |
 | `raw` | headerless binary, CPU not recognized |
@@ -211,8 +211,8 @@ headerless binary the CPU is guessed from the code (see [`sde info`](docs/manual
 | `problems` | `SDE_PROBLEM_*` bits |
 | `payload_offset` | first payload byte in `in`: after the header, `0` if headerless; `0` for a WAV or a PC-1403 tape image (below) |
 | `payload_len` | payload bytes present in `in` (never past its end, even when truncated); for a WAV or a PC-1403 tape image the decoded payload's length (`data-pc1403`: `0`) |
-| `load_addr`, `run_addr` | `ml-*` only: load and run address (PC-1600: bank in bits 16–23); else `0`. `ml-sc61860` has a load address only (`run_addr` `0`, `autorun` `0`) |
-| `autorun` | `ml-*` only: `1` if `run_addr` really starts the program (its low 16 bits are not `FFFF`) |
+| `load_addr`, `run_addr` | `ml-*` only: load and run address (PC-1600: bank in bits 16–23); else `0`. A tape image of `ml-sc61860` has a load address only (`run_addr` `0`, `autorun` `0`); a file with a CE-140F header has both |
+| `autorun` | `ml-*` only: `1` if `run_addr` really starts the program (its low 16 bits are not `FFFF`; with a CE-140F header, not `0000`) |
 | `name` | CE-158 header filename, PC-1403 tape name or the SDAR/SDAV name; UTF-8, NUL-terminated, `""` if none |
 
 | `SDE_PROBLEM_*` | value | meaning |
@@ -362,8 +362,8 @@ The disk modules are plain Rust too: `sharpdx::floppy_image` reads and writes
 `extract`, `classify_disk_file`).
 
 `sharpdx::loadable` makes the file a machine loads from an assembled program's plain
-bytes (cuasm's outputs, `.machine`, `.cpu`, `.entry`): the PC-1403 `.tap`, the CE-158
-file, the PC-1600 file.
+bytes (cuasm's outputs, `.machine`, `.cpu`, `.entry`): the CE-140F file of the PC-1403 family,
+the CE-158 file, the PC-1600 file.
 
 `sharpdx::VERSION` is the crate version string. The C ABI is the crate `sharpdx-ffi`
 (`crates/sharpdx-ffi`), which is built on `sharpdx`.
@@ -649,9 +649,10 @@ void  cuasm_free(char *answer);
   "references", "includes"}`.
   A `NULL` request, one that is not UTF-8, or a panic caught at the boundary answer
   `"exit": 2` with `"error"` set (`request: NULL`, `request: not UTF-8`).
-- With `.machine pc1401` … `pc1421` the loadable file is the `CSAVE M` tape image (`.tap`), with
+- With `.machine pc1401` … `pc1421` the loadable file is the CE-140F file (`.ce140f.bin`), with
   `pc1500`, `pc1500a` (and `pc1600` with `.cpu lh5801` or `lh5803`) the CE-158 file (`.ce158.bin`), with `pc1600`
-  and the Z80 the PC-1600 file (`.pc1600.bin`): the same bytes as `sde convert X.asm`. It comes first among an
+  and the Z80 the PC-1600 file (`.pc1600.bin`): the same bytes as `sde convert X.asm -f binary`,
+  `.entry` in the header as the run address. It comes first among an
   output's files, and the debug info's `outputs[]` name it (`"loadable": {"file",
   "format", "header_len"}`). Several `.machine` names must all load the same file. The answer's `program` keeps
   cuasm's `machines` and `mem` (the `.mem`, `.mem1`, `.mem2` modules) for the caller.

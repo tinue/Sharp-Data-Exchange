@@ -816,6 +816,7 @@ fn assemble_for_disk(
         name: None,
         start_address: o.start_address,
         run_address: o.run_address,
+        target: None,
     };
     let (bytes, device) = crate::asm::for_drive(input, &options, o.device, mon)?;
     let computer = sharpdx::decide::computer_name(device);

@@ -397,7 +397,8 @@ fn a_source_onto_a_drive() {
     assert!(e.contains("the PC-1500 has no disk drive"), "{e}");
 }
 
-/// The PC-1401, PC-1402 and PC-1421 have no drive: their machine code is a tape image.
+/// The PC-1401, PC-1402 and PC-1421 have no drive: their machine code is a tape image, unless
+/// `-f binary` or the setting asks for the file that keeps the run address.
 #[test]
 fn computers_without_a_drive_get_a_tape_image() {
     let dir = scratch("nodrive");
@@ -412,7 +413,7 @@ fn computers_without_a_drive_get_a_tape_image() {
         assert_eq!(std::fs::read(dir.join("n.tap")).unwrap(), tap, "{m}");
         for input in [&["n.asm"][..], &["n.pure.bin", "-d", m, "--start-address", "4030"]] {
             let e = bad(&dir, &[&["convert", "--run-address", "4031"], input].concat());
-            assert!(e.contains("has no other file: CALL starts the program there"), "{e}");
+            assert!(e.contains("-f binary first"), "{e}");
         }
     }
     assert!(!dir.join("n.ce140f.bin").exists());
@@ -424,4 +425,44 @@ fn computers_without_a_drive_get_a_tape_image() {
     // A source that is also for a computer with a drive.
     source(&dir, "b.asm", "pc1401, pc1403", "sc61860", "0x8030");
     assert!(good(&dir, &["convert", "b.asm"]).contains("-> b.ce140f.bin "));
+
+    // The file with both addresses, from the source and from bytes.
+    let addressed = |path: &str| {
+        let bytes = std::fs::read(dir.join(path)).unwrap();
+        std::fs::remove_file(dir.join(path)).unwrap();
+        let s = sharpdx::info::classify(&bytes);
+        (s.load_addr, s.autorun.then_some(s.run_addr))
+    };
+    let set = ["--set", "pc1401.machine-file=ce140f"];
+    source(&dir, "n.asm", "pc1401", "sc61860", "0x4030");
+    let run = ["--run-address", "4031"];
+    for how in [&["-f", "binary"][..], &set] {
+        good(&dir, &[&["convert", "n.asm"], how, &run].concat());
+        assert_eq!(addressed("n.ce140f.bin"), (0x4030, Some(0x4031)));
+        good(&dir, &[&["convert", "n.pure.bin", "-d", "pc1401", "--start-address", "4030"], how, &run].concat());
+        assert_eq!(addressed("n.ce140f.bin"), (0x4030, Some(0x4031)));
+        good(&dir, &[&["convert", "-d", "pc1401", "N.tap"], how].concat());
+        assert_eq!(addressed("N.ce140f.bin"), (0x4030, None));
+    }
+    good(&dir, &[&["convert", "-d", "pc1401", "n.wav"][..], &set].concat());
+    assert_eq!(addressed("N.ce140f.bin"), (0x4030, None));
+    // The setting works the other way round, too; -f goes before it.
+    let tap = ["--set", "machine-file=tap"];
+    assert!(good(&dir, &[&["convert", "b.asm"][..], &tap].concat()).contains("-> b.tap "));
+    assert!(good(&dir, &[&["convert", "b.asm", "-f", "binary"][..], &tap].concat()).contains("-> b.ce140f.bin "));
+}
+
+/// A tape has 7 characters for the name; the file it is made from has none.
+#[test]
+fn a_long_name_is_cut_on_the_tape_only() {
+    let dir = scratch("longname");
+    source(&dir, "toolongname.asm", "pc1403", "sc61860", "0x8030");
+    let warns = |args: &[&str]| {
+        let (ok, out, err) = sde(&dir, args);
+        assert!(ok, "{args:?}: {err}");
+        format!("{out}{err}").contains("7 characters")
+    };
+    assert!(!warns(&["convert", "toolongname.asm"]));
+    assert!(warns(&["convert", "toolongname.asm", "-f", "tap"]));
+    assert!(!warns(&["convert", "toolongname.asm", "-f", "tap", "--name", "SHORT"]));
 }

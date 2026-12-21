@@ -615,7 +615,9 @@ For the PC-1600 the address has 24 bits, with the bank in the top byte: `--start
 in bank 1. The PC-1403 and the PC-1360 have no serial header, so their file gets the header their ROM writes to a
 CE-140F floppy with `SAVE M`, run address included. The same `prog.ce140f.bin` loads with `LOAD M` from a floppy
 image or a host drive, where `LOAD M` starts it at the run address, and `sde put` plays it as a tape. The PC-1401,
-the PC-1402 and the PC-1421 have no drive: their file is the tape image `prog.tap`, which has no run address.
+the PC-1402 and the PC-1421 have no drive and load tapes only: their file is the tape image `prog.tap`, which has no
+run address. `-f binary` writes `prog.ce140f.bin` for them too, which keeps the run address, for Calc-U-1403 for
+example. The setting [`machine-file`](#262-all-settings) changes which of the two files `convert` writes.
 
 **Send it.** Send the file with its header, and type the load command before you press Enter: `CLOADM` on the
 PC-1500, `BLOAD "COM1:"` on the PC-1600, `CLOAD M` on the PC-1403 and the PC-1360:
@@ -634,8 +636,8 @@ sde put program.bin --start-address 38C5 --run-address 38C5
 ```
 
 `--run-address` is an error for the PC-1403 and the PC-1360 here, and with `-f tap` or `-f wav`, because their
-tape has no place for it. Add the header with `convert` first. For the PC-1401, the PC-1402 and the PC-1421 it is
-always an error.
+tape has no place for it. Add the header with `convert` first; for the PC-1401, the PC-1402 and the PC-1421 that
+takes `-f binary`.
 
 **Strip the header.** Convert a file with a header to get the bare bytes; the addresses are printed, because the
 new file no longer holds them:
@@ -1210,9 +1212,9 @@ Between files on your computer, `convert` turns each input into its other form:
 | a BASIC listing, with `-f img` | the bare program lines without a header, `.img` |
 | any program or a cassette WAV, with `-f tap` | a tape image `.tap` for each file, for the machine Sharp-Data-Exchange decides on |
 | tokenized BASIC with a header, a `.tap` with BASIC, a PC-1403 or PC-1360 disk file, bare lines (`.img`) | the listing, `.bas` |
-| a `.tap` with machine code | the machine code with its header: `.bin` (PC-1500, PC-1600), `.ce140f.bin` (PC-1403, PC-1360, no run address); with `-d pc1401`, `pc1402` or `pc1421` the bare bytes, `NAME.pure.bin` |
+| a `.tap` with machine code | the machine code with its header: `.bin` (PC-1500, PC-1600), `.ce140f.bin` (PC-1403, PC-1360, no run address); with `-d pc1401`, `pc1402` or `pc1421` the bare bytes, `NAME.pure.bin`, or with `-f binary` `.ce140f.bin` |
 | machine code with a header | the bare bytes, `NAME.pure.bin`; the load and run addresses are printed |
-| bytes without a header, with `--start-address` | machine code with a header: `NAME.ce158.bin`, `NAME.pc1600.bin` or, for the PC-1403 and the PC-1360, `NAME.ce140f.bin`; for the PC-1401, the PC-1402 and the PC-1421, and with `-f tap`: `NAME.tap` |
+| bytes without a header, with `--start-address` | machine code with a header: `NAME.ce158.bin`, `NAME.pc1600.bin` or, for the PC-1403 and the PC-1360, `NAME.ce140f.bin`; for the PC-1401, the PC-1402 and the PC-1421, and with `-f tap`: `NAME.tap`; `-f binary` writes `NAME.ce140f.bin` for them too |
 | text in the Sharp form (CR LF, a final `1A`) | text in your computer's form: its own line ends, no `1A`; the name kept |
 | a cassette WAV | every file on the tape, as `get` writes a received file, except PC-1403 and PC-1360 machine code: `.ce140f.bin`, no run address (with `-d pc1401`, `pc1402` or `pc1421`: `.tap`) |
 | an assembly source (`.asm`) | its loadable file ([Assembly sources](#215-assembly-sources)) |
@@ -1293,7 +1295,7 @@ writes the program's bytes, and make the loadable file of its `.machine` from th
 | `.machine` | Loadable file |
 |---|---|
 | `pc1403`, `pc1403h` | `X.ce140f.bin`, the PC-1403's CE-140F header and code, `.entry` as the run address |
-| `pc1401`, `pc1402`, `pc1421` | `X.tap`, a `CSAVE M` tape image, no run address; `X.ce140f.bin` if the source also names a machine with a drive |
+| `pc1401`, `pc1402`, `pc1421` | `X.tap`, a `CSAVE M` tape image, no run address; `X.ce140f.bin` with `-f binary`, or if the source also names a machine with a drive |
 | `pc1360`, `pc1360k`, `pc1365`, `pc1365k` | `X.ce140f.bin`, the PC-1360's CE-140F header and code, `.entry` as the run address |
 | `pc1500`, `pc1500a`; `pc1600` with `.cpu lh5801` or `lh5803` | `X.ce158.bin`, CE-158 header and code |
 | `pc1600` with `.cpu z80` or `z80u` | `X.pc1600.bin`, PC-1600 header and code |
@@ -1567,7 +1569,8 @@ write-protected one; `del` deletes a write-protected file. Default: off. Not a s
   WAV its recorded bytes, of anything else the bytes `-f wav` would record; `img` tokenizes a listing into bare
   program lines without a header. Onto a floppy side or a host drive, `binary` (the default) tokenizes a listing
   and `ascii` stores it as text, as `SAVE …,A` writes it. Off one, `ascii` (the default) writes a program as a
-  listing and `binary` keeps it as stored. For a file that could be text or bytes without a header, `ascii` reads
+  listing and `binary` keeps it as stored. For machine code of the PC-1403, the PC-1360, the PC-1401, the PC-1402 and
+  the PC-1421, `tap` writes the tape image and `binary` the `.ce140f.bin`. For a file that could be text or bytes without a header, `ascii` reads
   it as text and `binary` as bytes.
 
 Setting: `format`, with `ascii` or `binary`. Its built-in value is `binary` for `put` and `ascii` for `get`, so
@@ -1633,8 +1636,8 @@ loading, written into the header. `0x` is optional; on the PC-1600 it has 24 bit
 Default: no start (`FFFF`; on the PC-1600 in the bank of the load address, as `BSAVE` writes it; `0000` in a CE-140F
 header). For the PC-1403 and the PC-1360 it goes into the CE-140F header that `convert` writes (`.ce140f.bin`, or a
 file on a floppy side or a host drive), where `LOAD M` starts the program; `put` to these machines, `-f tap` and
-`-f wav` refuse it, because their tape has no place for it. The PC-1401, the PC-1402 and the PC-1421 have only the
-tape, so it is always an error there. Not a setting.
+`-f wav` refuse it, because their tape has no place for it. For the PC-1401, the PC-1402 and the PC-1421 `convert`
+writes a tape image, so it takes `-f binary` there, or the setting `machine-file = ce140f`. Not a setting.
 
 #### 25.14 `--sample-rate`
 
@@ -1700,6 +1703,7 @@ error that names `pc1401.leader`.
 | `audio.output` | an output name, or a part of one | the system default | yes |
 | `audio.input` | an input name, or a part of one | the system default | yes |
 | `format` | `ascii`, `binary` | `put`: `binary`, `get`: `ascii` | yes |
+| `machine-file` | `tap`, `ce140f` | PC-1401, PC-1402, PC-1421: `tap`, PC-1403, PC-1360: `ce140f` | yes |
 | `eol` | `auto`, `lf`, `crlf`, `cr` | `auto` | yes |
 | `no-flowcontrol` | `true`, `false` | `false` | yes |
 | `skip-header` | `true`, `false` | `false` | yes |
@@ -1717,6 +1721,9 @@ error that names `pc1401.leader`.
 - `link` is the order of links for a machine. The built-in order is `serial, emulator` for the PC-1500 and the
   PC-1600, `interface, audio` for the PC-1403 and the PC-1360, and `audio` for every other machine. A setting for one machine takes only the links it has
   ([Which link and which port](#274-which-link-and-which-port)).
+- `machine-file` is the file `convert` writes for machine code: the tape image `.tap`, which has no run address, or
+  the `.ce140f.bin`, which keeps it. `-f tap` and `-f binary` go before it. The PC-1500 and the PC-1600 have one kind of
+  file only, so it does nothing for them, and `pc1500.machine-file` is refused.
 - `true` and `false` may also be written `yes`/`no`, `on`/`off` or `1`/`0`. Words are stored in lower case, and lists
   as `a, b, c`.
 - These options are not settings: `--start-address`, `--run-address`, `--raw`, `--force`, `--name`, `-I`
@@ -1734,6 +1741,7 @@ Put the machine's name in front of a key marked "per machine". The most useful o
 | `pc1600.link = emulator, serial` | prefer the emulator when it is running |
 | `pc1403.link = audio` | always use tapes, also while a Sharp Pocket Interface is plugged in |
 | `pc1403.leader = rom` | the long lead-in tone of the ROM, for the PC-1403 only |
+| `pc1401.machine-file = ce140f` | machine code for the PC-1401 and the PC-1402 becomes a `.ce140f.bin`, with its run address |
 | `pc1600.no-flowcontrol = true` | the PC-1600 cable has no handshake lines |
 | `pc1600.format = ascii` | send PC-1600 listings as text |
 
@@ -2307,7 +2315,7 @@ line on every machine.
 
 - **Machines.** The PC-1500, PC-1500A, PC-1600, PC-1403, PC-1403H, PC-1401, PC-1402, PC-1421, PC-1360, PC-1365
   and their kanji models PC-1360K and PC-1365K. The PC-1401, PC-1402 and PC-1421 have no disk drive; their machine
-  code is a `CSAVE M` tape image (`.tap`), without a run address. The PC-1360's 15-pin serial port is
+  code is a `CSAVE M` tape image (`.tap`), without a run address, unless you ask for a `.ce140f.bin`. The PC-1360's 15-pin serial port is
   not used.
 - **Windows.** Only the COM ports of USB serial devices are found automatically. For another COM port, give `--port`
   or the setting `port`. Sharp-Data-Exchange expands `*` and `?` in file names itself, because the command prompt
@@ -2472,7 +2480,7 @@ that the files it writes say what they hold. It can't make the files you bring d
 | `several pocket computers fit (…), and the setting device (…) names none of them` | Nothing in the file tells the machines apart: give `-d`, or add the machines to `device` ([Which pocket computer](#273-which-pocket-computer)). |
 | The program went to the wrong machine | The file fits several machines and `device` preferred another: give `-d`, or change `device`. `-v` shows what each clue ruled out. |
 | A listing goes to the PC-1403 with `(setting device)` | No serial cable or emulator is there, so only the audio link is left, which the PC-1403 and the PC-1360 share: plug in the cable, start the emulator, or give `-d`. |
-| `--run-address doesn't fit a PC-1403 tape: add the header with sde convert -d pc1403 first` | A tape of the PC-1403 or the PC-1360 has no run address: write a `.ce140f.bin` with `convert` ([Move machine code](#10-move-machine-code)), then put that. |
+| `--run-address doesn't fit a PC-1403 tape: add the header with sde convert -d pc1403 -f binary first` | A tape of the PC-1403, the PC-1360 or the PC-1401 has no run address: write a `.ce140f.bin` with `convert` ([Move machine code](#10-move-machine-code)), then put that. |
 | `the file is for the PC-1500 (…), but -d says PC-1600` | `-d` contradicts the header: leave `-d` out, or convert the listing for the other machine. |
 | `no pocket computer fits: …` | The clues rule out every machine, for example a PC-1403 character in a PC-1600 program: give `-d`, or fix the listing. |
 | `the audio output "…" (setting audio.output) is not connected. Connected: …` | The chosen output is unplugged: connect it, or choose again with `sde config pick audio.output`. |
@@ -2508,7 +2516,6 @@ that the files it writes say what they hold. It can't make the files you bring d
 | ``the source has no `.machine`, so there is no loadable file to write; nothing written`` | Add `.machine` to the source, or assemble it with `cuasm` and add a header with `sde convert --start-address`. |
 | `-d does not apply to an assembly source (its .machine decides)` | Remove the option; change the source instead. |
 | `an assembly source is stored as text; add -f binary to assemble it` | `--start-address` and `--run-address` change the program's header: on a floppy side or a host drive they need `-f binary`. |
-| `--run-address doesn't fit a PC-1401 tape, and the PC-1401 has no other file: …` | The PC-1401, the PC-1402 and the PC-1421 can't store a run address: leave it out and start the program with `CALL`. |
 | `` `sde config` asks questions and needs a terminal `` | The setup can't run in a script: use `sde config set`. |
 | `host.ce1600f: ~/pc1600/s3 doesn't exist` | The default host drive in the setting isn't there: mount the disk it is on, create the folder, or change the setting with `sde config set host.ce1600f <folder>` ([The default host drive](#298-the-default-host-drive)). |
 | `-y/--yes is gone: --no-hints sends at once, …` | Use `--no-hints`, or `sde config set hints false` for good. |

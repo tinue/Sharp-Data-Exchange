@@ -4,9 +4,10 @@
 //!
 //! The source names one machine or several (`.machine pc1500, pc1500a`); they all load the same file.
 //!
-//! - `.machine pc1401`, `pc1402`, `pc1403`, `pc1403h`, `pc1421`: a `CSAVE M` tape image (`X.tap`), which
-//!   carries a name (7 characters) and the start address, and no run address (`.entry` is metadata only
-//!   there).
+//! - `.machine pc1360` to `pc1421` (`.cpu sc61860`): the CE-140F disk file of `SAVE M` (`X.ce140f.bin`), a
+//!   16-byte header (length, start, run address from `.entry` or `0000`; no name) in front of the
+//!   unchanged bytes. The computers without a drive have it too: it keeps the run address, which the
+//!   `CSAVE M` tape made from it for them has no place for.
 //! - `.machine pc1500`, `pc1500a`, and `pc1600` with `.cpu lh5801` or `lh5803`: the CE-158 file (`X.ce158.bin`), a
 //!   27-byte header (name of 16 characters, start, length, run address from `.entry` or
 //!   `0xFFFF`) in front of the unchanged bytes.
@@ -14,11 +15,11 @@
 //!   16-byte header (length, start and run address of 24 bits, the bank in the top byte; no
 //!   name) in front of the unchanged bytes.
 //!
-//! The bytes are those cuasm wrote with `-f load` before 0.9.0.
 
 use crate::bail;
-use crate::message::{Context, Message, msg, Result};
+use crate::message::{Message, msg, Result};
 use crate::header::{build_header, BuildHeader, FileType, CE158_LEN, PC1600_LEN};
+use crate::pc1403::{disk, tape::Series};
 use crate::registry::Device;
 
 /// One output of an assembled program.
@@ -49,14 +50,13 @@ pub struct Program<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Loadable {
     pub bytes: Vec<u8>,
-    /// The file name's extension, without the dot: `tap`, `ce158.bin`, `pc1600.bin`.
+    /// The file name's extension, without the dot: `ce140f.bin`, `ce158.bin`, `pc1600.bin`.
     pub extension: &'static str,
-    /// The format's name in cuasm's debug info: `pc1403-tap`, `ce158`, `pc1600`.
+    /// The format's name in cuasm's debug info: `ce140f`, `ce158`, `pc1600`.
     pub format: &'static str,
-    /// The length of a header in front of the unchanged payload, or None when the payload is
-    /// not kept whole (the tape interleaves checksums).
-    pub header_len: Option<usize>,
-    /// The name written into the file (empty for the PC-1600 file, whose header has none).
+    /// The length of the header in front of the unchanged payload.
+    pub header_len: usize,
+    /// The name written into the file (empty where the header has none: all but the CE-158's).
     pub name: String,
     /// Set when the name had to be shortened.
     pub name_warning: Option<Message>,
@@ -65,7 +65,7 @@ pub struct Loadable {
 /// The loadable formats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Format {
-    Pc1403Tap,
+    Ce140f,
     Ce158,
     Pc1600,
 }
@@ -75,7 +75,7 @@ impl Format {
     fn of(machine: &str, cpu: &str) -> Option<Format> {
         use Device::{Pc1500, Pc1600};
         match (crate::decide::computer_of_machine(machine)?, cpu) {
-            (d, "sc61860") if d.is_sc61860() => Some(Format::Pc1403Tap),
+            (d, "sc61860") if d.is_sc61860() => Some(Format::Ce140f),
             (Pc1500 | Pc1600, "lh5801") | (Pc1600, "lh5803") => Some(Format::Ce158),
             (Pc1600, "z80" | "z80u") => Some(Format::Pc1600),
             _ => None,
@@ -98,7 +98,7 @@ impl Format {
 
     fn extension(self) -> &'static str {
         match self {
-            Format::Pc1403Tap => "tap",
+            Format::Ce140f => "ce140f.bin",
             Format::Ce158 => "ce158.bin",
             Format::Pc1600 => "pc1600.bin",
         }
@@ -106,7 +106,7 @@ impl Format {
 
     fn name(self) -> &'static str {
         match self {
-            Format::Pc1403Tap => "pc1403-tap",
+            Format::Ce140f => "ce140f",
             Format::Ce158 => "ce158",
             Format::Pc1600 => "pc1600",
         }
@@ -116,7 +116,7 @@ impl Format {
 /// What a format's builder makes: the fields of [`Loadable`] but its extension and format.
 struct Built {
     bytes: Vec<u8>,
-    header_len: Option<usize>,
+    header_len: usize,
     name: String,
     name_warning: Option<Message>,
 }
@@ -133,6 +133,13 @@ pub fn with_extension(p: &str, ext: &str) -> String {
 }
 
 impl Program<'_> {
+    /// Whose disk file an SC61860 program gets: the first computer with a drive, else the first.
+    fn drive_series(&self) -> Series {
+        let mut d = self.machines.iter().filter_map(|m| crate::decide::computer_of_machine(m));
+        let first = d.clone().next();
+        d.find(|d| d.has_ce140f()).or(first).and_then(Device::tape_series).unwrap_or_default()
+    }
+
     /// The loadable file of output `output`. `name` is the name for the header (the source's
     /// stem, say); it is written in upper case and cut to the format's length. The run
     /// address (`.entry`) goes into the only output, or else into the output that holds it
@@ -150,7 +157,7 @@ impl Program<'_> {
         };
         let run = self.entry.filter(|&a| self.outputs.len() == 1 || holds(a));
         let b = match format {
-            Format::Pc1403Tap => pc1403_tape(o, name)?,
+            Format::Ce140f => ce140f(o, self.drive_series(), run)?,
             Format::Ce158 => ce158(o, name, run)?,
             Format::Pc1600 => pc1600(o, run, self.entry_bank)?,
         };
@@ -165,18 +172,16 @@ impl Program<'_> {
     }
 }
 
-fn pc1403_tape(o: &Output, wanted: &str) -> Result<Built> {
-    let header_name = crate::pc1403::tape_name(Some(wanted));
-    let bytes = crate::pc1403::machine_tape(o.bytes, Some(&header_name), o.start, None)
-        .with_context(msg::loadable_tape)?;
-    let name_warning = (header_name != wanted.to_uppercase()).then(|| {
-        msg::loadable_tape_name(&header_name)
-    });
+/// The file `SAVE M` writes. A run address of 0 is none there, as the ROM has it.
+fn ce140f(o: &Output, series: Series, run: Option<u32>) -> Result<Built> {
+    let past = |a: u32| msg::address_past(msg::address_start(), a, 0xFFFF_u32);
+    let start = u16::try_from(o.start).map_err(|_| past(o.start))?;
+    let bytes = disk::build_machine_for(series, o.bytes, start, run.map(|r| r as u16))?;
     Ok(Built {
         bytes,
-        header_len: None,
-        name: header_name,
-        name_warning,
+        header_len: disk::HEADER_LEN,
+        name: String::new(),
+        name_warning: None,
     })
 }
 
@@ -221,7 +226,7 @@ fn ce158(o: &Output, wanted: &str, run: Option<u32>) -> Result<Built> {
         .then(|| msg::loadable_file_name(&header_name, NAME_LEN));
     Ok(Built {
         bytes,
-        header_len: Some(CE158_LEN),
+        header_len: CE158_LEN,
         name: header_name,
         name_warning,
     })
@@ -257,7 +262,7 @@ fn pc1600(o: &Output, run: Option<u32>, entry_bank: Option<i64>) -> Result<Built
     bytes.extend_from_slice(o.bytes);
     Ok(Built {
         bytes,
-        header_len: Some(PC1600_LEN),
+        header_len: PC1600_LEN,
         name: String::new(),
         name_warning: None,
     })
@@ -278,31 +283,32 @@ mod tests {
         }
     }
 
+    /// Every SC61860 computer gets the file of `SAVE M`, with the run address of `.entry`; its
+    /// header is the PC-1360's or the PC-1403's, by the first computer that has a drive.
     #[test]
-    fn pc1403_tape_round_trip() {
+    fn ce140f_header_and_entry() {
         let code = [0x02, 0x41, 0x37];
-        let p = program(
-            "pc1403",
-            "sc61860",
-            vec![Output {
-                start: 0x8030,
-                number: None,
-                bytes: &code,
-            }],
-        );
-        let l = p.loadable(0, "count").unwrap();
-        assert_eq!(
-            (l.extension, l.format, l.name.as_str(), l.header_len),
-            ("tap", "pc1403-tap", "COUNT", None)
-        );
-        let t = crate::pc1403::tape::read(&l.bytes).unwrap();
-        assert_eq!(
-            (t.name.as_str(), t.machine.unwrap().start),
-            ("COUNT", 0x8030)
-        );
-        let l = p.loadable(0, "toolongname").unwrap();
-        assert_eq!(l.name, "TOOLONG");
-        assert_eq!(l.name_warning.unwrap().code(), Code::LoadableTapeName);
+        let out = Output { start: 0x8030, number: None, bytes: &code };
+        for (machines, id) in [
+            ("pc1401", 0x20),
+            ("pc1402", 0x20),
+            ("pc1421", 0x20),
+            ("pc1403", 0x20),
+            ("pc1403h", 0x20),
+            ("pc1360", 0x30),
+            ("pc1401, pc1360", 0x30),
+            ("pc1403, pc1360", 0x20),
+        ] {
+            let mut p = program(machines, "sc61860", vec![out]);
+            for (entry, low, high) in [(None, 0, 0), (Some(0x8031), 0x31, 0x80)] {
+                p.entry = entry;
+                let l = p.loadable(0, "toolongname").unwrap();
+                assert_eq!((l.extension, l.format, l.name.as_str(), l.header_len), ("ce140f.bin", "ce140f", "", 16));
+                assert_eq!(l.name_warning, None);
+                let header = [0xFF, id, 0, 0, 0x10, 3, 0, 0, 0x30, 0x80, 0, low, high, 0, 0, 0x0F];
+                assert_eq!(l.bytes, [&header[..], &code[..]].concat(), "{machines}");
+            }
+        }
     }
 
     #[test]
@@ -320,7 +326,7 @@ mod tests {
         let l = p.loadable(0, "demo").unwrap();
         assert_eq!(
             (l.extension, l.format, l.header_len),
-            ("ce158.bin", "ce158", Some(27))
+            ("ce158.bin", "ce158", 27)
         );
         assert_eq!(&l.bytes[27..], code);
         let h = crate::header::find(&l.bytes).unwrap();
@@ -358,7 +364,7 @@ mod tests {
             .loadable(0, "x")
             .map(|l| l.format)
         };
-        assert_eq!(one("pc1401, pc1402, pc1403h", "sc61860"), Ok("pc1403-tap"));
+        assert_eq!(one("pc1401, pc1402, pc1403h", "sc61860"), Ok("ce140f"));
         assert_eq!(
             one("pc1500, pc1403", "lh5801"),
             Err(msg::loadable_none_for("pc1403", "lh5801").into())
@@ -399,7 +405,7 @@ mod tests {
         assert_eq!((h.start_addr, h.run_addr), (0x2_C000, 0x2_C000));
         assert_eq!(
             (bank.extension, bank.header_len, &bank.bytes[16..]),
-            ("pc1600.bin", Some(16), &b[..])
+            ("pc1600.bin", 16, &b[..])
         );
     }
 

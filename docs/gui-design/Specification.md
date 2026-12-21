@@ -119,17 +119,16 @@ drive, where the default stays text. "Copy unchanged" shows no command.
 |---|---|---|
 | PC-1500, PC-1600 | load and run | load and run |
 | PC-1403, PC-1360 | load only | load and run |
-| PC-1401, PC-1402, PC-1421 | load only | none (D19) |
+| PC-1401, PC-1402, PC-1421 | load only | load and run, not the default (D19) |
 
 The GUI asks the library and holds no such rule. The design as drawn (no tape holds one) is wrong for the
 PC-1500 and PC-1600.
 
-### D19. No file with a full header for the PC-1401, PC-1402 and PC-1421 (was O14)
+### D19. The file with a full header is not the default for the PC-1401, PC-1402 and PC-1421 (was O14)
 
-These machines have no drive and no serial link, so a real one can never load such a file. `sde` 1.2.0 writes a
-`.ce140f.bin` for them, from an `.asm` source and with `--start-address`; this changes in `sde` itself, not only
-in the GUI. Dropping the `.asm` file on an emulator still works: the library's loadable file for it is
-already a `.tap`.
+These machines have no drive and no serial link, so a real one can never load such a file: the default is the tape
+image (D21). An emulator loads the `.ce140f.bin` and takes the run address from it, so Convert offers it as well, and
+the library's loadable file for an `.asm` source, which an emulator gets when one is dropped on it, is this file.
 
 ### D20. Screens to draw: Settings and the transfer states (was O9)
 
@@ -143,8 +142,9 @@ Drawn on 2026-12-19, light only (dark follows once the design is settled): `scre
 ### D21. `sde` writes a `.tap` for the PC-1401 family (was O15)
 
 For the PC-1401, PC-1402 and PC-1421, `sde convert` writes a `.tap` from an `.asm` source and from bytes with
-`--start-address`; `--run-address` is an error that gives the reason. A source that also names a machine with a
-drive (`.machine pc1401, pc1403`) keeps the `.ce140f.bin`. Machine code decoded from a tape stays
+`--start-address`; `--run-address` is an error that names `-f binary`, which writes the `.ce140f.bin` with the run
+address. The setting `machine-file` changes the default. Convert offers both files for these computers. A source that
+also names a machine with a drive (`.machine pc1401, pc1403`) keeps the `.ce140f.bin`. Machine code decoded from a tape stays
 `.ce140f.bin`, as the tape does not say which machine it is for, unless `-d` names one of the three: then a WAV
 gives the `.tap`, and a `.tap`, which is already their file, gives the bare bytes (`.pure.bin`).
 

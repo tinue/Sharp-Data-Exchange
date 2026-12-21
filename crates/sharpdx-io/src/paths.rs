@@ -8,6 +8,7 @@ use sharpdx::{bail, msg, Message, Result};
 
 use crate::monitor::Monitor;
 use crate::plan::{Plan, Write};
+use crate::settings::MachineFiles;
 use sharpdx::detect::Content;
 use sharpdx::detokenize::LineEnding;
 use sharpdx::header;
@@ -20,7 +21,7 @@ use sharpdx::filename::{
 };
 
 /// Options for [`plan_convert`].
-pub struct ConvertOptions {
+pub struct ConvertOptions<'a> {
     /// Keyword table + header flavor when tokenizing or adding a machine header.
     pub device: Device,
     /// `-d`, as given.
@@ -40,6 +41,8 @@ pub struct ConvertOptions {
     /// What step ① of the decision chain found the input to be (with `device` from step
     /// ②). `None`: decided from the content alone.
     pub kind: Option<sharpdx::decide::Kind>,
+    /// Which file SC61860 machine code becomes.
+    pub machine_files: MachineFiles<'a>,
 }
 
 /// One `convert`: read `infile`, convert, and plan the derived (or given) output file.
@@ -276,8 +279,7 @@ fn add_header(
 
     let device = opts.device;
     let name = base_stem(in_path).to_ascii_uppercase();
-    if device.is_sc61860() && !device.has_ce140f() {
-        // No drive: the only file these computers have is the tape's.
+    if opts.machine_files.is_tap(device) {
         crate::wav_cmd::check_run_address_fits(device, opts.run_address)?;
         let bytes = sharpdx::convert::add_machine_header(raw, device, Some(&name), start, None)?;
         let computer = sharpdx::decide::computer_name(device);
@@ -286,8 +288,8 @@ fn add_header(
             converted(in_path, &out_path, msg::how_tape_image(computer, load(start, 4))));
     }
     if let Some(series) = device.tape_series() {
-        // The PC-1403 and the PC-1360 have no serial header: their machine code gets the
-        // header their ROM writes to a CE-140F floppy with SAVE M, run address included.
+        // These computers have no serial header: their machine code gets the header the
+        // PC-1403's or PC-1360's ROM writes to a CE-140F floppy with SAVE M, run address included.
         let start16 = u16::try_from(start)
             .map_err(|_| msg::address_past(msg::address_start(), start, 0xFFFF_u32))?;
         let run16 = opts
@@ -373,18 +375,18 @@ fn strip_tape(
     if f.trailing > 0 {
         mon.note(msg::convert_trailing_tape(f.trailing));
     }
-    // For a computer without a drive the tape image is the file with a header: what is left
-    // is to strip it.
-    if let Some(d) = opts.typed.filter(|d| d.is_sc61860() && !d.has_ce140f()) {
+    // A CSAVE M tape doesn't say which computer it is for: `-d` does, else it is for the one
+    // with a drive. Where the tape image is the file with a header, what is left is to strip it.
+    let series = opts.device.tape_series().unwrap_or_default();
+    let d = opts.typed.filter(|d| d.is_sc61860()).unwrap_or(series.device());
+    if opts.machine_files.is_tap(d) {
         let out_path = derive_machine_output(dest, in_path, PURE_TAG)?;
         return one_file(in_path, &out_path, f.payload, msg::form_header_stripped(), Some(d),
             converted(in_path, &out_path, msg::how_unpacked(load(h.start.into(), 4))));
     }
-    // A CSAVE M tape is the same on both computers: the one of step ② gets the file.
-    let series = opts.device.tape_series().unwrap_or_default();
     let bytes = disk::from_tap(raw, series)?;
     let out_path = derive_machine_output(dest, in_path, CE140F_TAG)?;
-    one_file(in_path, &out_path, bytes, msg::form_header_added("CE-140F"), Some(series.device()),
+    one_file(in_path, &out_path, bytes, msg::form_header_added("CE-140F"), Some(d),
         converted(in_path, &out_path, msg::how_header_added("CE-140F", load(h.start.into(), 4))))
 }
 
@@ -572,7 +574,8 @@ mod tests {
         assert!(given("out.bbas").is_err());
     }
 
-    fn opts(start_address: Option<u32>) -> ConvertOptions {
+    fn opts(start_address: Option<u32>) -> ConvertOptions<'static> {
+        let config = Box::leak(Box::new(sharpdx::config::Config::from_text("")));
         ConvertOptions {
             device: Device::Pc1500,
             typed: None,
@@ -582,6 +585,7 @@ mod tests {
             bare: false,
             text_or_bytes: None,
             kind: None,
+            machine_files: MachineFiles { config, format: None },
         }
     }
 

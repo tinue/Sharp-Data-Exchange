@@ -9,7 +9,7 @@ use crate::asm::{self, AsmOptions};
 use crate::monitor::Monitor;
 use crate::paths::{self, Dest};
 use crate::plan::{Decision, Plan, Write};
-use crate::settings::{first_computer, Output, Settings, TapeRequest};
+use crate::settings::{first_computer, MachineFiles, Output, Settings, TapeRequest};
 use crate::wav_cmd::{self, WavGetOptions};
 use sharpdx::config::Config;
 use sharpdx::decide;
@@ -61,11 +61,12 @@ pub fn plan(
             name: r.tape.name.clone(),
             start_address: r.start_address,
             run_address: r.run_address,
+            target: None,
         };
         if matches!(r.format, Some(Output::Wav | Output::Tap)) {
             return asm::plan_convert_to_tape(input, dest, &o, r, config, mon);
         }
-        return asm::plan_convert(input, dest, &o, mon);
+        return asm::plan_convert(input, dest, &o, MachineFiles { config, format: r.format }, mon);
     }
     if !r.include_dirs.is_empty() {
         bail!(msg::convert_includes_only_source());
@@ -167,13 +168,14 @@ fn plan_decided(
             wav_cmd::plan_convert_to_wav(&c, mon)
         };
     }
+    let machine_files = MachineFiles { config, format: r.format };
     // A cassette WAV converts to the files on it (`tape.wav:NAME`: that one).
     if let Some(src) = wav_cmd::tape_source(input) {
         if r.start_address.is_some() {
             bail!(msg::tape_no_start_address());
         }
         let o = WavGetOptions {
-            machine_as_ce140f: true,
+            machine_files: Some(machine_files),
             device: r.device,
             format: None,
             skip_header: false,
@@ -191,6 +193,7 @@ fn plan_decided(
         bare,
         text_or_bytes: r.format.and_then(Output::file_format),
         kind: decision.map(|d| d.kind.clone()),
+        machine_files,
     };
     paths::plan_convert(input, dest, &opts, mon)
 }

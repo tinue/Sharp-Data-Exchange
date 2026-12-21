@@ -12,7 +12,8 @@ use crate::message::{Message, msg, Result, Value};
 use crate::cpu_guess::{self, Cpu, CpuGuess};
 use crate::detect::{self, Content};
 use crate::header::{self, FileType, ParsedHeader};
-use crate::pc1403::tape::{TapeFile as Pc1403Tape, TapeProblem};
+use crate::pc1403::disk::DiskFile;
+use crate::pc1403::tape::{Series, TapeFile as Pc1403Tape, TapeProblem};
 use crate::registry::{Device, Registry};
 use crate::scanner::SegmentMarker;
 use crate::wav::{self, DecodeReport, TapeFile, TapeFormat, TapeIssue};
@@ -218,8 +219,10 @@ struct Analysis<'a> {
     payload: &'a [u8],
     guess: Option<CpuGuess>,
     decoded: Decoded,
-    /// A PC-1403 tape image.
+    /// A PC-1403 tape image, or the tape form of `disk`.
     tape: Option<Pc1403Tape>,
+    /// A CE-140F disk file (`SAVE`, `SAVE M`) and whose it is.
+    disk: Option<(DiskFile, Series)>,
 }
 
 enum Decoded {
@@ -253,12 +256,18 @@ fn analyze_as(data: &[u8], content: Option<Content>) -> Analysis<'_> {
         guess: None,
         decoded: Decoded::Nothing,
         tape: None,
+        disk: pc1403::disk::parse(data).ok().zip(pc1403::disk::series(data)),
     };
     if data.is_empty() {
         return a;
     }
     if let Some(f) = pc1403::tape::parse(&pc1403::disk::tape_form(data)) {
         analyze_tape(&mut a, f);
+        // A tape has no place for the entry address of `SAVE M`.
+        if let Some((DiskFile::Machine { entry: Some(entry), .. }, _)) = a.disk {
+            a.summary.run_addr = entry.into();
+            a.summary.autorun = true;
+        }
         return a;
     }
     let content = content.unwrap_or_else(|| detect::detect_from_header(a.header.as_ref(), data));
@@ -575,26 +584,26 @@ fn describe_as(data: &[u8], content: Option<Content>) -> FileInfo {
             unreachable!("handled by describe_wav")
         }
     };
-    if let (Ok(file), Some(series)) = (pc1403::disk::parse(data), pc1403::disk::series(data)) {
+    if let Some((file, series)) = &a.disk {
         let computer = series.computer();
         info.summary = match file {
-            pc1403::disk::DiskFile::Basic(_) => {
+            DiskFile::Basic(_) => {
                 format!("{computer} tokenized BASIC program, disk file (SAVE)")
             }
-            pc1403::disk::DiskFile::Machine { .. } => {
+            DiskFile::Machine { .. } => {
                 format!("SC61860 machine code, {computer} disk file (SAVE M)")
             }
         };
         info.detail("header", format!("{computer} disk header, 16 bytes"));
         match file {
-            pc1403::disk::DiskFile::Basic(lines) => {
+            DiskFile::Basic(lines) => {
                 info.detail("payload", format!("{} bytes", lines.len()))
             }
-            pc1403::disk::DiskFile::Machine { code, start, entry } => {
+            DiskFile::Machine { code, start, entry } => {
                 info.detail("load address", format!("0x{start:04X}"));
                 info.detail(
                     "end address",
-                    format!("0x{:04X}", start as usize + code.len() - 1),
+                    format!("0x{:04X}", *start as usize + code.len() - 1),
                 );
                 info.detail("payload", format!("{} bytes", code.len()));
                 let entry = entry.map_or("none".to_string(), |e| {
@@ -780,8 +789,11 @@ fn machine_details(info: &mut FileInfo, h: &ParsedHeader) {
 }
 
 /// Which header's magic `data` starts with (after `00` noise), for a file
-/// [`header::find`] could not parse.
+/// [`header::find`] could not parse. A CE-140F header is one the data behind it is too short for.
 fn header_magic(data: &[u8]) -> Option<&'static str> {
+    if pc1403::disk::is_disk_file(data) {
+        return Some("CE-140F");
+    }
     let data = &data[data.iter().position(|&b| b != 0)?..];
     if data.first() == Some(&0x01) && data.get(2..5) == Some(b"COM") {
         Some(Device::Pc1500.header_name())
@@ -1323,6 +1335,20 @@ mod tests {
             (raw.payload_offset, raw.payload_len, raw.load_addr),
             (0, 40, 0)
         );
+    }
+
+    /// The file of `SAVE M` keeps its entry address; one the data is too short for is no code.
+    #[test]
+    fn classify_disk_file() {
+        let file = |entry| pc1403::disk::build_machine_for(Series::Pc1360, &[1, 2, 3], 0x8030, entry).unwrap();
+        for (entry, run, autorun) in [(Some(0x8031), 0x8031, true), (None, 0, false)] {
+            let s = classify(&file(entry));
+            assert_eq!((s.kind, s.problems), (FileKind::MlSc61860, 0));
+            assert_eq!((s.load_addr, s.run_addr, s.autorun, s.payload_len), (0x8030, run, autorun, 3));
+        }
+        let saved = file(Some(0x8031));
+        let cut = classify(&saved[..saved.len() - 1]);
+        assert_eq!((cut.kind, cut.problems), (FileKind::Raw, problem::HEADER_CUT));
     }
 
     #[test]
