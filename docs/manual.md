@@ -458,7 +458,15 @@ PC-1402 and PC-1421 have no lines for a disk drive in their port, so their progr
 
 2. On the pocket computer, type the `LOAD` command. `sde` ends once the program is loaded.
 
-To send a tape all the same, add `-f wav`. To give the pocket computer a whole folder or floppy image as its drive, use
+For tapes the interface is a sound card, "Calc-U Audio", and needs no audio cable. Choose it once for each computer
+(`pc1401` also stands for the PC-1402):
+
+```sh
+sde config set pc1401.audio.output "Calc-U Audio"
+sde config set pc1401.audio.input "Calc-U Audio"
+```
+
+To send a tape where the drive would be used, add `-f wav`. To give the pocket computer a whole folder or floppy image as its drive, use
 [`sde drive`](#182-sde-drive).
 
 Both machines also read and write floppy disks with the CE-140F. In the Calc-U-1403 emulator those are floppy

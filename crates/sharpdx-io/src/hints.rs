@@ -153,11 +153,11 @@ fn on_drive(device: Device, typed: String, text: &str) -> Steps {
 fn connect(device: Device, link: Link, put: bool, flow_control: bool) -> Vec<Step> {
     let plug = |text| Step { action: Action::Connect, text, typed: Vec::new() };
     if link == Link::Audio {
-        let interface = cassette_interface(device);
+        // The Sharp Pocket Interface is a sound card of its own and needs no cable: hence the condition.
         return vec![plug(if put {
-            format!("the audio output to the {interface}'s tape input (the plug for the recorder's EAR socket); volume high")
+            "with a Sharp cassette interface, the audio output to its tape input (the plug for the recorder's EAR socket); volume high".into()
         } else {
-            format!("the {interface}'s tape output (the plug for the recorder's MIC socket) to the audio input; input volume at maximum")
+            "with a Sharp cassette interface, its tape output (the plug for the recorder's MIC socket) to the audio input; input volume at maximum".into()
         })];
     }
     let typed = serial_setup(device, link, put, flow_control);
@@ -363,18 +363,16 @@ mod tests {
     fn tapes() {
         let p = text(&put(Device::Pc1403, Link::Audio, What::Machine, false));
         assert!(
-            p.contains("CE-126P's tape input") && p.ends_with("Type: CLOAD M"),
+            p.contains("with a Sharp cassette interface, the audio output to its tape input") && p.ends_with("Type: CLOAD M"),
             "{p}"
         );
         assert!(!p.contains("Set up"), "{p}");
-        assert!(text(&put(Device::Pc1500, Link::Audio, What::Basic, false)).contains("CE-150"));
-        assert!(text(&put(Device::Pc1600, Link::Audio, What::Data, false)).contains("CE-1600P"));
         assert!(text(&put(Device::Pc1600, Link::Audio, What::Data, false))
             .ends_with("Type: INPUT# with the variables to load"));
         assert!(!text(&put(Device::Pc1403, Link::Audio, What::Other, false)).contains("Type:"));
         let g = text(&get(Device::Pc1403, Link::Audio, false));
         assert!(
-            g.contains("CE-126P's tape output") && g.contains("Then type: CSAVE (CSAVE M"),
+            g.contains("with a Sharp cassette interface, its tape output") && g.contains("Then type: CSAVE (CSAVE M"),
             "{g}"
         );
     }

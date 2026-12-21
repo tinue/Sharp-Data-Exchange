@@ -503,7 +503,7 @@ mod cli {
         };
         let err = both(&["put", "depreciation.bas", "-f", "wav", "--dry-run"]);
         assert!(
-            err.contains("CE-150's tape input") && err.contains("Type: CLOAD"),
+            err.contains("with a Sharp cassette interface") && err.contains("Type: CLOAD"),
             "{err}"
         );
         assert!(!both(&[
