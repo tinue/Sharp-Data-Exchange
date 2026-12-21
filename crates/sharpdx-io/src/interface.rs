@@ -370,7 +370,8 @@ pub fn drive(
     serve(RealSerial::open_interface(&port)?, &port, [Some(x), y], change, line, mon)
 }
 
-fn serve<T: Transport>(
+/// [`drive`] through an open connection to the interface on `port`.
+pub fn serve<T: Transport>(
     transport: T,
     port: &str,
     disks: [Option<Disk>; 2],

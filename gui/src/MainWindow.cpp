@@ -34,8 +34,8 @@ MainWindow::MainWindow() {
     auto* v = new QVBoxLayout(middle);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
-    convert_ = new ConvertPage;
     links_ = new Links(this);
+    convert_ = new ConvertPage(links_);
     put_ = new TransferPage(TransferPage::Put, links_);
     get_ = new TransferPage(TransferPage::Get, links_);
     pages_ = new QStackedWidget;
@@ -69,6 +69,11 @@ MainWindow::MainWindow() {
         statusBar()->addPermanentWidget(*l);
     }
     connect(links_, &Links::changed, this, &MainWindow::showLinks);
+    connect(convert_, &ConvertPage::servingChanged, this, [this](bool on) {
+        links_->pause(on);
+        if (!on) links_->refresh();
+        showActions();
+    });
 
     buildActions();
     buildKeyBar();
@@ -81,7 +86,7 @@ MainWindow::MainWindow() {
 TransferPage* MainWindow::transfer() const { return mode_ == Put ? put_ : mode_ == Get ? get_ : nullptr; }
 
 void MainWindow::setMode(Mode mode) {
-    if (transfer() && transfer()->running()) return;
+    if (busy()) return;
     mode_ = mode;
     pages_->setCurrentIndex(mode);
     modes_[mode]->setChecked(true);
@@ -91,16 +96,20 @@ void MainWindow::setMode(Mode mode) {
     showLinks();
 }
 
+bool MainWindow::busy() const { return transfer() ? transfer()->running() : convert_->serving(); }
+
 void MainWindow::showActions() {
     const TransferPage* t = transfer();
-    const bool busy = t && t->running();
+    const bool busy = this->busy();
     settings_->setEnabled(!busy);
     for (int i = 0; i < modes_.size(); ++i) modes_[i]->setEnabled(!busy || i == mode_);
     for (QAction* a : std::as_const(convertOnly_)) a->setEnabled(!t);
     open_->setText(mode_ == Convert ? "Choose &Source…" : mode_ == Put ? "Choose &File to Send…" : "Choose &Folder to Save to…");
     open_->setEnabled(!busy);
-    go_->setText(!t ? "&Convert" : busy ? "&Cancel" : t->startText());
+    go_->setText(!t ? convert_->goText() : busy ? "&Cancel" : t->startText());
     go_->setEnabled(t ? busy || t->canStart() : canConvert_);
+    swap_->setEnabled(!t && !convert_->driving());
+    target_->setEnabled(!t && !convert_->driving());
     if (goCap_) goCap_->setText(go_->text().remove('&'));
 }
 
@@ -177,7 +186,7 @@ void MainWindow::buildActions() {
     };
     open_ = shared(add(file, "Choose &Source…", &ConvertPage::chooseSource, {QKeySequence::Open}),
                    &ConvertPage::chooseSource, &TransferPage::choose);
-    add(file, "Choose &Target…", &ConvertPage::chooseTarget, {QKeySequence("Ctrl+Shift+O")});
+    target_ = add(file, "Choose &Target…", &ConvertPage::chooseTarget, {QKeySequence("Ctrl+Shift+O")});
     add(file, "&New Floppy Image…", &ConvertPage::newImage);
     file->addSeparator();
     QAction* info = add(file, "&Info", &ConvertPage::info, {QKeySequence("Ctrl+I")}, QKeySequence("F3"), "F3", "Info");
@@ -241,7 +250,7 @@ void MainWindow::buildActions() {
         canConvert_ = yes;
         showActions();
     });
-    add(transfer, "&Swap Source and Target", &ConvertPage::swap, {QKeySequence("Ctrl+U")}, QKeySequence("Ctrl+U"), "Ctrl U", "Swap");
+    swap_ = add(transfer, "&Swap Source and Target", &ConvertPage::swap, {QKeySequence("Ctrl+U")}, QKeySequence("Ctrl+U"), "Ctrl U", "Swap");
 
     QMenu* help = menuBar()->addMenu("&Help");
     QAction* about = help->addAction("&About Sharp-Data-Exchange");
@@ -299,7 +308,7 @@ void MainWindow::setCommanderKeys(bool on) {
 }
 
 void MainWindow::openSettings() {
-    if (transfer() && transfer()->running()) return;
+    if (busy()) return;
     QStringList recent = convert_->recent() + put_->recent() + get_->recent();
     SettingsDialog d(own_, recent, links_, this);
     if (d.exec() != QDialog::Accepted) return;
@@ -344,14 +353,16 @@ void MainWindow::restore() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* e) {
-    if (TransferPage* t = transfer(); t && t->running()) {
-        QMessageBox ask(QMessageBox::Question, "Sharp-Data-Exchange", "A transfer is running. Stop it and quit?",
+    if (busy()) {
+        TransferPage* t = transfer();
+        QMessageBox ask(QMessageBox::Question, "Sharp-Data-Exchange",
+                        t ? "A transfer is running. Stop it and quit?" : "Drive X: is being served. Stop it and quit?",
                         QMessageBox::NoButton, this);
         QAbstractButton* stop = ask.addButton("Stop and Quit", QMessageBox::DestructiveRole);
         ask.setDefaultButton(ask.addButton("Continue", QMessageBox::RejectRole));
         ask.exec();
         if (ask.clickedButton() != stop) return e->ignore();
-        t->cancel();
+        t ? t->cancel() : convert_->stopServing();
     }
     QSettings s;
     s.setValue("window/geometry", saveGeometry());

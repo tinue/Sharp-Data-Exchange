@@ -92,6 +92,7 @@ QJsonObject request(const File& file, const QString& wanted, const Choice& choic
 // if there is none (a copy between folders). `force`: the requests that replace a file on a
 // drive, which sde does only when told.
 QString command(const QList<QJsonObject>& requests, const Place& target, const QList<bool>& force = {});
+QString driveArgument(const Place& drive);   // a floppy side or a host drive, as sde takes it
 QString shellPath(const QString& path);      // a path, also with a side and a name after it
 
 }  // namespace selection

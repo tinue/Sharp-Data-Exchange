@@ -71,9 +71,11 @@ QPushButton[look="left"]:checked, QPushButton[look="right"]:checked { background
 QPushButton[side="source"]:checked { background: %band; color: %bandInk; }
 QLabel#state { background: %panel; color: %fg3; padding: 0 4px; }
 QPushButton[look]:disabled { color: %fg3; background: %disabled; border-color: %hair; }
+QPushButton[look="left"]:checked:disabled, QPushButton[look="right"]:checked:disabled { background: %edge; color: %field; }
 QTreeView#files { background: %field; border: 1px solid %hair; outline: 0; }
 QTreeView#files QHeaderView { background: %band; }
 QTreeView#files QHeaderView::section { background: %band; color: %bandInk; border: 0; padding: 4px 8px 4px 4px; }
+QPlainTextEdit#paper { background: #f6f3ea; color: #2a2a30; border: 1px solid %edge; border-radius: 3px; padding: 3px 6px; }
 QPlainTextEdit#lcd, QLabel#lcd { background: %lcd; color: %lcdInk; border: 4px solid %lcdFrame; border-radius: 6px;
     padding: 3px 6px; selection-background-color: %lcdInk; selection-color: %lcd; }
 QLabel#pill { background: %well; color: %fg; border: 1px solid %hair; border-radius: 4px; padding: 4px 6px; }

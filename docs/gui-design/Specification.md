@@ -175,7 +175,8 @@ draw: flat colours, gradients, borders and radii, no shadows and no texture (`to
 
 ### D26. A location is a folder or a floppy image; host drive rules are a checkbox
 
-Source and target each choose Folder or Floppy image. A target folder has the checkbox "Host drive
+Source and target each choose Folder or Floppy image. "…" takes either, whichever is active: on the Mac in
+one dialog, elsewhere after a menu with both. A target folder has the checkbox "Host drive
 rules": files are stored as the pocket computer saves them (8.3 names, tokenized `NAME.BAS`, text with
 CR LF and `1A`), and the command uses `host:<folder>:`. Picking the folder named in `host.ce1600f` or
 `host.ce140f` ticks it; it can be unticked. A floppy image always uses these rules, so the checkbox shows

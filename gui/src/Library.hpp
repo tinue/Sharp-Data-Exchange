@@ -53,6 +53,10 @@ struct Transfer {
 Transfer transfer(QJsonObject request, bool planOnly, const sde_io_canceller* cancel, const Events& planning,
                   const Events& running = {});
 
+// `sde_io_serve`: gives the pocket computer the drive X: until cancelled; then it still writes the
+// open files, and answers.
+QJsonObject serve(QJsonObject request, const sde_io_canceller* cancel, const Events& events);
+
 // `sde_io_sound_check`: a tone on {"output": name}, the level of {"input": name} until cancelled.
 QJsonObject soundCheck(const QJsonObject& device, const sde_io_canceller* cancel, const Events& events);
 

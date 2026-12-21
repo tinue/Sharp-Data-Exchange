@@ -82,6 +82,10 @@ QJsonObject soundCheck(const QJsonObject& device, const sde_io_canceller* cancel
     return take(sde_io_sound_check(json(device).constData(), &forward, const_cast<Events*>(&events), cancel));
 }
 
+QJsonObject serve(QJsonObject r, const sde_io_canceller* cancel, const Events& events) {
+    return take(sde_io_serve(linkRequest(std::move(r)).constData(), &forward, const_cast<Events*>(&events), cancel));
+}
+
 Transfer transfer(QJsonObject r, bool planOnly, const sde_io_canceller* cancel, const Events& planning, const Events& running) {
     Transfer t;
     sde_io_transfer* p = nullptr;

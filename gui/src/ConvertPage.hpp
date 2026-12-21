@@ -10,6 +10,7 @@
 #include "Selection.hpp"
 
 class Faceplates;
+class Links;
 class Panel;
 class QButtonGroup;
 class QCheckBox;
@@ -19,12 +20,14 @@ class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QSplitter;
+class QStackedWidget;
 class QVBoxLayout;
 
 class ConvertPage : public QWidget {
     Q_OBJECT
 public:
-    explicit ConvertPage(QWidget* parent = nullptr);
+    explicit ConvertPage(Links* links, QWidget* parent = nullptr);
+    ~ConvertPage() override;
 
     void setSource(const QString& folder);
     void setTarget(const QString& folder);
@@ -44,8 +47,15 @@ public:
     // For the tests: nothing is being looked at, planned or written.
     bool idle() const { return !looking_.busy() && !planning_.busy() && !running_.busy() && !typing_.isActive(); }
 
+    // The other method: the source is the pocket computer's drive X:, as it is, until it is stopped (D29).
+    void setDriving(bool on);
+    bool driving() const { return driving_; }
+    bool serving() const { return stop_ != nullptr; }
+    void stopServing();        // it goes on until the open files are written
+    QString goText() const;    // what convert() does now
+
 public slots:
-    void convert();
+    void convert();            // or starts and stops the drive
     void swap();
     void copyCommand();
     void chooseSource();
@@ -61,6 +71,10 @@ public slots:
 signals:
     void status(const QString& text);
     void canConvert(bool yes);
+    void servingChanged(bool on);
+
+protected:
+    void resizeEvent(QResizeEvent* e) override;
 
 private:
     // One selected file's outcome, as planned.
@@ -73,7 +87,7 @@ private:
     };
     struct Side {
         FileTree* tree = nullptr;
-        QPushButton *folder = nullptr, *floppy = nullptr;
+        QPushButton *folder = nullptr, *floppy = nullptr, *browse = nullptr;
         QComboBox* recent = nullptr;
         QLabel* count = nullptr;
         QStringList folders, images;   // recent ones, the last one first
@@ -86,10 +100,14 @@ private:
     Panel* converterPanel();
     Panel* targetPanel();
     Panel* planPanel();
+    Panel* paperPanel();
+    QWidget* drivePage();
+    QWidget* driveTarget();
     QWidget* location(Side& side, const QString& what);
     void setFolder(Side& side, const QString& folder);
     void setImage(Side& side, const QString& image, int disk);
     void choose(Side& side, const QString& what, bool floppy);
+    void chooseEither(Side& side, const QString& what);
     Place wanted(const Side& side) const;
     void showPlace(Side& side);        // after the choice, or what the files allow, has changed
     void showRules();                  // of the target
@@ -102,6 +120,12 @@ private:
     void showPreview(const QList<Preview>& previews);
     void showButton();
     void showCounts();
+    QString driveProblem() const;      // why there is nothing to serve
+    void showDrive();
+    void showPorts();
+    void serve();
+    void heard(const QJsonObject& event);
+    void served(const QJsonObject& answer);
     selection::Choice choice() const;
     std::optional<FileRow> oneFile() const;
     QString nameKey(const QString& input) const;
@@ -115,7 +139,9 @@ private:
     FileTree* target_ = nullptr;
     QSplitter* columns_ = nullptr;
     QSplitter* rows_ = nullptr;
-    Panel* plan_ = nullptr;
+    QSplitter* below_ = nullptr;
+    Panel *plan_ = nullptr, *paperPanel_ = nullptr;   // the printer only beside the drive's log
+    QPlainTextEdit* paper_ = nullptr;
     QCheckBox* host_ = nullptr;
     QLabel *rules_ = nullptr, *warning_ = nullptr;
     QString driveless_;                  // the files' computer, if it has no disk drive
@@ -134,6 +160,18 @@ private:
     QLineEdit* command_ = nullptr;
     QPushButton* copy_ = nullptr;
 
+    Links* links_;
+    bool driving_ = false, stopping_ = false;
+    bool report_ = false;                // the text is about a drive that is or was served
+    QByteArray fileRows_;                // the splitter as the other method has it
+    QWidget* fromPlace_ = nullptr;
+    QLabel *fromRule_ = nullptr, *fromWarning_ = nullptr;
+    QPushButton *swap_ = nullptr, *byFiles_ = nullptr, *byDrive_ = nullptr, *serve_ = nullptr;
+    QStackedWidget *converters_ = nullptr, *targets_ = nullptr;
+    QLabel *driveState_ = nullptr, *driveNote_ = nullptr, *driveTyped_ = nullptr;
+    QComboBox* drivePort_ = nullptr;
+    std::shared_ptr<Canceller> stop_;    // of the drive; not the Jobs' own, which would drop its answer
+
     QList<selection::File> files_;       // the selected files, examined
     selection::Computers computers_;
     selection::Addresses addresses_;
@@ -149,5 +187,5 @@ private:
     bool ready_ = false;                 // the preview is that of the choices shown
 
     QTimer typing_;
-    Jobs looking_, planning_, running_;
+    Jobs looking_, planning_, running_, serving_;
 };

@@ -46,7 +46,7 @@ const _: () = {
 /// What is connected, in place of the computer's own devices: for tests.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Pretend {
+pub(crate) struct Pretend {
     #[serde(default)]
     ports: Vec<String>,
     #[serde(default)]
@@ -76,7 +76,7 @@ impl Probe for Pretend {
     }
 }
 
-fn probe(connected: Option<Pretend>) -> Box<dyn Probe> {
+pub(crate) fn probe(connected: Option<Pretend>) -> Box<dyn Probe> {
     match connected {
         Some(p) => Box::new(p),
         None => Box::new(RealProbe::default()),

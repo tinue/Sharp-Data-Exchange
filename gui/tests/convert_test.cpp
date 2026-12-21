@@ -11,12 +11,20 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QFileDialog>
 #include <QInputDialog>
+#include <QJsonArray>
+#include <QAbstractTextDocumentLayout>
 #include <QTest>
+#include <QTextBlock>
+#include <QLineEdit>
+#include <QMenu>
 #include <QTimer>
 
 #include "ConvertPage.hpp"
+#include "FakeInterface.hpp"
 #include "Library.hpp"
+#include "Links.hpp"
 #include "MainWindow.hpp"
 #include "Theme.hpp"
 #include "Widgets.hpp"
@@ -65,7 +73,7 @@ class ConvertTest : public QObject {
     }
     QPushButton* go() const {
         for (auto* b : page->findChildren<QPushButton*>())
-            if (b->property("look") == "primary") return b;
+            if (b->property("look") == "primary" && b != serve()) return b;
         return nullptr;
     }
     QString said() const { return page->findChild<QPlainTextEdit*>("lcd")->toPlainText(); }
@@ -103,6 +111,14 @@ class ConvertTest : public QObject {
         if (!to.isEmpty()) window->grab().save(to + '/' + name + ".png");
     }
 
+    void plugged(const QStringList& interfaces) {
+        library::pretendConnected({{"interfaces", QJsonArray::fromStringList(interfaces)}});
+        window->links()->refresh();
+        QTRY_COMPARE(window->links()->now()["interfaces"].toArray().size(), interfaces.size());
+    }
+    QPushButton* method(const QString& text) const { return named<QPushButton>("Method: " + text); }
+    QPushButton* serve() const { return page->findChild<QPushButton*>("serve"); }
+
 private slots:
     void initTestCase() {
         library::useSettings("");
@@ -128,7 +144,10 @@ private slots:
         window->show();
         settle();
     }
-    void cleanup() { window.reset(); }
+    void cleanup() {
+        window.reset();
+        library::pretendConnected({});
+    }
 
     void nothingSelected() {
         QVERIFY(offered().isEmpty());
@@ -586,6 +605,166 @@ private slots:
         QCOMPARE(offered().first(), QString("list"));
         QCOMPARE(states(), QStringList{"hello.bas refused"});
     }
+
+    // The source as drive X:. What there is to see before it is served.
+    void theDriveBeforeItIsServed() {
+        choose({"hello.bas"});
+        write(in("a long name.bas"), "10 CLS\n");
+        page->source()->reload();
+        settle();
+        method("Disk drive X:")->click();
+        settle();
+        QVERIFY(page->driving() && !page->serving());
+        QVERIFY(page->source()->chosen().isEmpty());
+        QCOMPARE(page->source()->unreadable(), 1);
+        QVERIFY(!serve()->isEnabled());   // nothing is plugged in
+        QCOMPARE(command(), "sde drive host:" + dir->filePath("in") + ':');
+        QVERIFY2(said().contains("5 files, each as it is stored") && said().contains("1 file with a name that is not 8.3"), qPrintable(said()));
+        QVERIFY(named<QLabel>("Sample commands")->text() == "FILES \"X:\"\nLOAD \"X:HELLO\"\nSAVE \"X:HELL2\"");
+        // A click selects nothing.
+        FileTree* t = page->source();
+        QTest::mouseClick(t->viewport(), Qt::LeftButton, {}, t->visualRect(t->model()->index(1, FileModel::Name)).center());
+        QVERIFY(t->chosen().isEmpty());
+        QVERIFY(t->current());
+        shot("drive-unplugged");
+        window->resize(1060, 660);
+        QCoreApplication::processEvents();
+        shot("drive-small");
+        plugged({"/dev/cu.usbmodem1"});
+        QVERIFY(serve()->isEnabled());
+        plugged({"/dev/cu.usbmodem1", "/dev/cu.usbmodem2"});
+        QVERIFY2(command().startsWith("sde drive -p cu.usbmodem1 host:"), qPrintable(command()));
+        // An interface that can't be opened.
+        serve()->click();
+        QTRY_VERIFY(!page->serving());
+        QVERIFY2(said().contains("/dev/cu.usbmodem1"), qPrintable(said()));
+        QVERIFY(serve()->isEnabled());
+        // Back: the same files are selected.
+        method("Convert files")->click();
+        settle();
+        QCOMPARE(page->source()->chosen().size(), 1);
+        QCOMPARE(page->source()->unreadable(), 0);
+        QVERIFY(go()->isEnabled());
+        QCOMPARE(go()->text(), "Convert 1 file →");
+    }
+
+    // "…" gives a folder or an image, whichever the source is now. (The Mac's own dialog, which
+    // offers both at once, isn't there offscreen; the menu is.)
+    void aFolderOrAnImageFromOneButton() {
+        QVERIFY(library::drive({{"create", in("Disk.floppy.yaml")}})["ok"].toBool());
+        method("Disk drive X:")->click();
+        const auto pick = [&](int entry, const QString& path) {
+            QTimer::singleShot(0, this, [=, this] {
+                auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                QVERIFY(menu);
+                QTimer::singleShot(200, this, [=] {
+                    auto* d = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(d);
+                    d->findChild<QLineEdit*>()->setText(path);
+                    QMetaObject::invokeMethod(d, "accept");
+                });
+                menu->setActiveAction(menu->actions().at(entry));
+                QTest::keyClick(menu, Qt::Key_Return);
+            });
+            named<QPushButton>("Choose the source")->click();
+        };
+        pick(1, in("Disk.floppy.yaml"));
+        settle();
+        QVERIFY(named<QPushButton>("Source: Floppy image")->isChecked());
+        QCOMPARE(command(), "sde drive " + in("Disk.floppy.yaml") + ":0:");
+        pick(0, dir->filePath("in"));
+        settle();
+        QVERIFY(named<QPushButton>("Source: Folder")->isChecked());
+        QCOMPARE(command(), "sde drive host:" + dir->filePath("in") + ':');
+    }
+
+    void aDriveOnAFloppyImage() {
+        QVERIFY(library::drive({{"create", in("Disk.floppy.yaml")}})["ok"].toBool());
+        method("Disk drive X:")->click();
+        page->setSourceImage(in("Disk.floppy.yaml"), 1);
+        settle();
+        QCOMPARE(command(), "sde drive " + in("Disk.floppy.yaml") + ":1:");
+        QVERIFY2(said().startsWith("Disk, side 1 as drive X:, 0 files"), qPrintable(said()));
+    }
+
+#ifdef Q_OS_UNIX
+    void theDriveIsServed() {
+        FakeInterface device;
+        method("Disk drive X:")->click();
+        plugged({device.port()});
+        serve()->click();
+        QVERIFY(page->serving());
+        QCOMPARE(serve()->text(), "Stop Serving Drive X:");
+        QTRY_VERIFY2(said().contains("Written: SAVED.BAS (9 bytes)"), qPrintable(said()));
+        auto* paper = page->findChild<QPlainTextEdit*>("paper");
+        QCOMPARE(paper->toPlainText(), QString::fromUtf8("HI\n\nｱ年\nEND"));
+        // The katakana and the kanji come from another font, but no line is higher or off its baseline.
+        const auto height = [&](int n) { return paper->document()->documentLayout()->blockBoundingRect(paper->document()->findBlockByNumber(n)).height(); };
+        const auto baseline = [&](int n) {
+            const QTextLine l = paper->document()->findBlockByNumber(n).layout()->lineAt(0);
+            return l.y() + l.ascent();
+        };
+        for (int n : {1, 2, 3}) {
+            QCOMPARE(height(n), height(0));
+            QCOMPARE(baseline(n), baseline(0));
+        }
+        QVERIFY2(!said().contains("HI"), qPrintable(said()));
+        QCOMPARE(read(in("SAVED.BAS")), "10 CLS\r\n\x1A");
+        const auto listed = [&] {
+            const auto* m = page->source()->model();
+            for (int i = 0; i < m->rowCount(); ++i)
+                if (m->index(i, FileModel::Name).data() == "SAVED.BAS") return true;
+            return false;
+        };
+        QTRY_VERIFY(listed());
+        shot("drive-serving");
+        // Nothing else uses the interface, or changes the source, meanwhile.
+        window->setMode(MainWindow::Put);
+        QVERIFY(page->isVisible());
+        method("Convert files")->click();
+        QVERIFY(page->driving() && !method("Convert files")->isEnabled());
+        QVERIFY(!named<QComboBox>("Source location")->isEnabled());
+        // The file still open is written before it ends.
+        QVERIFY(!QFile::exists(in("D.TXT")));
+        serve()->click();
+        QTRY_VERIFY(!page->serving());
+        QCOMPARE(read(in("D.TXT")), "1\r\n\x1A");
+        QVERIFY2(said().endsWith("Drive X: is no longer served"), qPrintable(said()));
+        QCOMPARE(serve()->text(), "Serve as Drive X:");
+        QVERIFY(serve()->isEnabled() && named<QComboBox>("Source location")->isEnabled());
+        named<QPushButton>("Clear the printer's paper")->click();
+        QVERIFY(paper->toPlainText().isEmpty());
+        method("Convert files")->click();
+        QVERIFY(!page->driving());
+    }
+
+    // It is unplugged: said, and what the open file has is kept.
+    void theInterfaceIsLost() {
+        FakeInterface device;
+        method("Disk drive X:")->click();
+        plugged({device.port()});
+        serve()->click();
+        QTRY_VERIFY2(said().contains("Written: SAVED.BAS"), qPrintable(said()));
+        QTest::qWait(100);
+        device.unplug();
+        QTRY_VERIFY_WITH_TIMEOUT(!page->serving(), 15000);
+        QVERIFY2(!said().endsWith("Drive X: is no longer served"), qPrintable(said()));
+        QCOMPARE(read(in("D.TXT")), "1\r\n\x1A");
+        shot("drive-lost");
+    }
+
+    // The window closes while it serves: the open file is written.
+    void closingEndsTheDrive() {
+        FakeInterface device;
+        method("Disk drive X:")->click();
+        plugged({device.port()});
+        serve()->click();
+        QTRY_VERIFY2(said().contains("Written: SAVED.BAS"), qPrintable(said()));
+        QTest::qWait(100);
+        window.reset();
+        QCOMPARE(read(in("D.TXT")), "1\r\n\x1A");
+    }
+#endif
 
     void darkAndKeyBar() {
         choose({"hello.bas", "mon.asm"});

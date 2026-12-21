@@ -13,14 +13,22 @@
 #include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSplitter>
+#include <QStackedWidget>
+#include <QTextBlock>
 #include <QVBoxLayout>
+#include <cmath>
 
+#ifdef Q_OS_MACOS
+#include "FolderOrImage.hpp"
+#endif
 #include "Library.hpp"
+#include "Links.hpp"
 #include "Theme.hpp"
 #include "Widgets.hpp"
 
@@ -31,11 +39,28 @@ namespace {
 
 QString plural(qsizetype n, const char* one, const char* many) { return QString("%1 %2").arg(n).arg(QLatin1String(n == 1 ? one : many)); }
 
+// Lines of one height with their characters on one baseline. Some characters, such as katakana,
+// come from another font, whose lines are higher.
+class PaperLayout : public QPlainTextDocumentLayout {
+public:
+    using QPlainTextDocumentLayout::QPlainTextDocumentLayout;
+    QRectF blockBoundingRect(const QTextBlock& block) const override {
+        QRectF r = QPlainTextDocumentLayout::blockBoundingRect(block);   // lays it out
+        if (!block.isValid() || !block.layout()->lineCount()) return r;
+        const QFontMetricsF m(document()->defaultFont());
+        QTextLine line = block.layout()->lineAt(0);
+        line.setPosition({line.position().x(), m.ascent() - line.ascent()});
+        r.setTop(0);
+        r.setHeight(std::ceil(m.height()));
+        return r;
+    }
+};
+
 }  // namespace
 
 // ── The four panels ───────────────────────────────────────────────────────
 
-ConvertPage::ConvertPage(QWidget* parent) : QWidget(parent) {
+ConvertPage::ConvertPage(Links* links, QWidget* parent) : QWidget(parent), links_(links) {
     setObjectName("central");
     setAttribute(Qt::WA_StyledBackground);
 
@@ -54,7 +79,14 @@ ConvertPage::ConvertPage(QWidget* parent) : QWidget(parent) {
     rows_->setHandleWidth(10);
     rows_->setChildrenCollapsible(false);
     rows_->addWidget(columns_);
-    rows_->addWidget(planPanel());
+    below_ = new QSplitter(Qt::Horizontal);
+    below_->setHandleWidth(12);
+    below_->setChildrenCollapsible(false);
+    below_->addWidget(planPanel());
+    below_->addWidget(paperPanel());
+    below_->setStretchFactor(0, 1);
+    below_->setStretchFactor(1, 0);
+    rows_->addWidget(below_);
     rows_->setStretchFactor(0, 1);
     rows_->setStretchFactor(1, 0);
     rows_->setSizes({640, 118});
@@ -67,14 +99,32 @@ ConvertPage::ConvertPage(QWidget* parent) : QWidget(parent) {
     typing_.setInterval(250);
     connect(&typing_, &QTimer::timeout, this, &ConvertPage::plan);
     connect(source_, &FileTree::chosenChanged, this, &ConvertPage::look);
-    connect(source_, &FileTree::filesChanged, this, &ConvertPage::showCounts);
+    connect(source_, &FileTree::filesChanged, this, [this] {
+        showCounts();
+        if (driving_) showDrive();
+    });
+    connect(links_, &Links::changed, this, [this] {
+        showPorts();
+        if (driving_) showDrive();
+    });
     connect(target_, &FileTree::filesChanged, this, [this] {
         showRules();
         showCounts();
         // A file that came or went there changes what is new; not the files just written.
         if (ready_) plan();
     });
+    showPorts();
     look();
+}
+
+// In a low window the picture gives its room to the fields.
+void ConvertPage::resizeEvent(QResizeEvent* e) {
+    plates_->setVisible(height() >= 680);
+    QWidget::resizeEvent(e);
+}
+
+ConvertPage::~ConvertPage() {
+    if (stop_) stop_->cancel();   // serving_ then waits for the open files
 }
 
 // A location: Folder or Floppy image, the recent folders, and a button to choose another.
@@ -104,7 +154,7 @@ QWidget* ConvertPage::location(Side& side, const QString& what) {
     side.recent->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     side.recent->setMinimumWidth(90);
     h->addWidget(side.recent, 1);
-    QPushButton* browse = button("…");
+    QPushButton* browse = side.browse = button("…");
     browse->setAccessibleName("Choose the " + what.toLower());
     browse->setToolTip(browse->accessibleName());
     browse->setFixedWidth(34);
@@ -137,16 +187,19 @@ Panel* ConvertPage::sourcePanel() {
     auto* v = new QVBoxLayout(p);
     v->setContentsMargins(10, 12, 10, 8);
     v->setSpacing(8);
-    v->addWidget(location(from_, "Source"));
+    v->addWidget(fromPlace_ = location(from_, "Source"));
     source_ = from_.tree = new FileTree(FileTree::Source);
     v->addWidget(source_, 1);
+    fromWarning_ = label("warning", theme::body(12));
+    fromWarning_->hide();
+    v->addWidget(fromWarning_);
     auto* foot = new QHBoxLayout;
     from_.count = label("small", theme::body(12));
-    QLabel* rule = label("small", theme::body(12));
-    rule->setText("Read by their content");
-    rule->setWordWrap(false);
+    fromRule_ = label("small", theme::body(12));
+    fromRule_->setText("Read by their content");
+    fromRule_->setWordWrap(false);
     foot->addWidget(from_.count, 1);
-    foot->addWidget(rule);
+    foot->addWidget(fromRule_);
     v->addLayout(foot);
     return p;
 }
@@ -155,14 +208,37 @@ Panel* ConvertPage::converterPanel() {
     auto* p = new Panel("Converter");
     p->setMinimumWidth(310);
     p->setMaximumWidth(420);
-    QPushButton* sw = button("⇄ Swap");
+    QPushButton* sw = swap_ = button("⇄ Swap");
     sw->setStyleSheet("min-height: 20px; padding: 0 8px;");
     sw->setToolTip("Swap source and target");
     connect(sw, &QPushButton::clicked, this, &ConvertPage::swap);
     p->setCorner(sw);
 
-    auto* v = new QVBoxLayout(p);
-    v->setContentsMargins(10, 14, 10, 10);
+    auto* all = new QVBoxLayout(p);
+    all->setContentsMargins(10, 14, 10, 10);
+    all->setSpacing(8);
+    auto* methods = new QHBoxLayout;
+    methods->setSpacing(0);
+    byFiles_ = button("Convert files", "left");
+    byDrive_ = button("Disk drive X:", "right");
+    byDrive_->setToolTip("Give a PC-1403 or PC-1360 the source as its disk drive, through the Sharp Pocket Interface");
+    for (QPushButton* b : {byFiles_, byDrive_}) {
+        b->setCheckable(true);
+        b->setAutoExclusive(true);
+        b->setAccessibleName("Method: " + b->text());
+        b->setFont(theme::body(12, QFont::DemiBold));
+        methods->addWidget(b, 1);
+        connect(b, &QPushButton::clicked, this, [this, b] { setDriving(b == byDrive_); });
+    }
+    byFiles_->setChecked(true);
+    all->addLayout(methods);
+    converters_ = new QStackedWidget;
+    all->addWidget(converters_, 1);
+    auto* files = new QWidget;
+    converters_->addWidget(files);
+    converters_->addWidget(drivePage());
+    auto* v = new QVBoxLayout(files);
+    v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(8);
 
     auto* formats = new QHBoxLayout;
@@ -275,8 +351,15 @@ Panel* ConvertPage::converterPanel() {
 Panel* ConvertPage::targetPanel() {
     auto* p = new Panel("Target", Panel::Target);
     p->setMinimumWidth(330);
-    auto* v = new QVBoxLayout(p);
-    v->setContentsMargins(10, 12, 10, 8);
+    auto* all = new QVBoxLayout(p);
+    all->setContentsMargins(10, 12, 10, 8);
+    targets_ = new QStackedWidget;
+    all->addWidget(targets_);
+    auto* files = new QWidget;
+    targets_->addWidget(files);
+    targets_->addWidget(driveTarget());
+    auto* v = new QVBoxLayout(files);
+    v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(8);
     v->addWidget(location(to_, "Target"));
     host_ = new QCheckBox("Host drive rules");
@@ -328,6 +411,35 @@ Panel* ConvertPage::planPanel() {
     h->addWidget(copy_);
     v->addLayout(h);
     return plan_;
+}
+
+// What the pocket computer prints while its drive is served, and nothing else.
+Panel* ConvertPage::paperPanel() {
+    paperPanel_ = new Panel("Printer");
+    QPushButton* clear = button("Clear");
+    clear->setAccessibleName("Clear the printer's paper");
+    clear->setStyleSheet("min-height: 20px; padding: 0 8px;");
+    paperPanel_->setCorner(clear);
+    auto* v = new QVBoxLayout(paperPanel_);
+    v->setContentsMargins(10, 14, 10, 10);
+    paper_ = new QPlainTextEdit;
+    auto* text = new QTextDocument(paper_);
+    text->setDocumentLayout(new PaperLayout(text));
+    paper_->setDocument(text);
+    paper_->setObjectName("paper");
+    paper_->setAccessibleName("Printer");
+    paper_->setReadOnly(true);
+    paper_->setTabChangesFocus(true);
+    paper_->setFont(theme::mono(12));
+    paper_->setLineWrapMode(QPlainTextEdit::NoWrap);
+    paper_->setMaximumBlockCount(5000);
+    paper_->setMinimumHeight(50);
+    // The CE-126P's 24 characters, the frame and a scroll bar.
+    paper_->setMinimumWidth(QFontMetrics(theme::mono(12)).horizontalAdvance(QString(24, '0')) + 44);
+    v->addWidget(paper_);
+    connect(clear, &QPushButton::clicked, paper_, &QPlainTextEdit::clear);
+    paperPanel_->hide();
+    return paperPanel_;
 }
 
 // ── Locations ─────────────────────────────────────────────────────────────
@@ -393,6 +505,7 @@ void ConvertPage::showPlace(Side& side) {
     }
     side.recent->setToolTip(p.floppy() ? p.image : p.folder);
     const bool another = p != side.tree->place();
+    if (!target && another) report_ = false;
     const bool otherDrive = p.address() != side.tree->place().address();
     side.tree->setPlace(p);
     if (target) {
@@ -402,6 +515,7 @@ void ConvertPage::showPlace(Side& side) {
         else if (another) plan();
     }
     showCounts();
+    if (!target && driving_) showDrive();
 }
 
 // What the target does to the files, and what is wrong there.
@@ -444,12 +558,34 @@ void ConvertPage::choose(Side& side, const QString& what, bool floppy) {
     }
 }
 
-void ConvertPage::chooseSource() { choose(from_, "Source", source_->place().floppy()); }
-void ConvertPage::chooseTarget() { choose(to_, "Target", target_->place().floppy()); }
+// A folder or a floppy image; which of them it is now doesn't matter.
+void ConvertPage::chooseEither(Side& side, const QString& what) {
+    if (!side.floppy->isEnabled()) return choose(side, what, false);   // the files are for a computer without a drive
+#ifdef Q_OS_MACOS
+    if (QGuiApplication::platformName() == "cocoa") {
+        const QString now = side.onFloppy ? QFileInfo(side.images.value(0)).path() : side.folders.value(0);
+        const QString chosen = chooseFolderOrImage(what + ": choose a folder or a floppy image (.floppy.yaml)", now);
+        if (chosen.isEmpty()) return;
+        QFileInfo(chosen).isDir() ? setFolder(side, chosen) : setImage(side, chosen, 0);
+        return;
+    }
+#endif
+    // The dialogs of the other systems offer one or the other.
+    QMenu menu(this);
+    const QAction* folder = menu.addAction("Folder…");
+    const QAction* image = menu.addAction("Floppy image…");
+    const QAction* kind = menu.exec(side.browse->mapToGlobal(QPoint(0, side.browse->height())));
+    if (kind == folder || kind == image) choose(side, what, kind == image);
+}
+
+void ConvertPage::chooseSource() { if (!serving()) chooseEither(from_, "Source"); }
+void ConvertPage::chooseTarget() { if (!driving_) chooseEither(to_, "Target"); }
 
 void ConvertPage::newImage() {
+    if (serving()) return;
     const QString suffix = ".floppy.yaml";
-    QString f = QFileDialog::getSaveFileName(this, "New floppy image", QDir(target_->place().folder).filePath("Disk" + suffix),
+    const Place& near = driving_ ? source_->place() : target_->place();
+    QString f = QFileDialog::getSaveFileName(this, "New floppy image", QDir(near.folder).filePath("Disk" + suffix),
                                              "Floppy images (*.floppy.yaml)", nullptr, QFileDialog::DontConfirmOverwrite);
     if (f.isEmpty()) return;
     if (!f.endsWith(suffix, Qt::CaseInsensitive)) {
@@ -461,11 +597,11 @@ void ConvertPage::newImage() {
         QMessageBox::warning(this, "New floppy image", library::sentence(a.value("error")) + '.');
         return;
     }
-    setTargetImage(f, 0);
+    driving_ ? setSourceImage(f, 0) : setTargetImage(f, 0);
 }
 
 void ConvertPage::swap() {
-    if (running_.busy()) return;
+    if (running_.busy() || driving_) return;
     const Place a = source_->place(), b = target_->place();
     const auto put = [this](Side& s, const Place& p) { p.floppy() ? setImage(s, p.image, p.side) : setFolder(s, p.folder); };
     put(from_, b);
@@ -516,7 +652,7 @@ void ConvertPage::save(QSettings& s) const {
     }
     s.setValue("convert/host", to_.host);
     s.setValue("convert/columns", columns_->saveState());
-    s.setValue("convert/rows", rows_->saveState());
+    s.setValue("convert/rows", driving_ ? fileRows_ : rows_->saveState());
 }
 
 // A message without the folders and images, which the lists show.
@@ -534,7 +670,7 @@ QString ConvertPage::brief(QString text) const {
 // ── From the selection to the preview ─────────────────────────────────────
 
 void ConvertPage::look() {
-    if (settling_) return;
+    if (settling_ || driving_) return;
     ready_ = false;
     planning_.cancel();
     typing_.stop();
@@ -727,7 +863,7 @@ QString ConvertPage::addressError() const {
 }
 
 void ConvertPage::plan() {
-    if (settling_) return;
+    if (settling_ || driving_) return;
     ready_ = false;
     typing_.stop();
     planning_.cancel();
@@ -882,7 +1018,19 @@ void ConvertPage::showPreview(const QList<Preview>& previews) {
                                  : QString("%1 selected · %2 → %3").arg(files_.size()).arg(title, target_->place().shown()));
 }
 
+QString ConvertPage::goText() const {
+    return !driving_ ? "Convert" : serving() ? "Stop Serving Drive X:" : "Serve as Drive X:";
+}
+
 void ConvertPage::showButton() {
+    for (QPushButton* b : {byFiles_, byDrive_}) b->setEnabled(!running_.busy() && !serving());
+    if (driving_) {
+        serve_->setText(stopping_ ? "Stopping…" : goText());
+        const bool can = serving() ? !stopping_ : driveProblem().isEmpty();
+        serve_->setEnabled(can);
+        emit canConvert(can);
+        return;
+    }
     qsizetype n = 0;
     for (const Preview& p : std::as_const(previews_)) n += !p.refused;
     const bool copy = choice().conversion == "copy";
@@ -894,6 +1042,13 @@ void ConvertPage::showButton() {
 }
 
 void ConvertPage::showCounts() {
+    if (driving_) {
+        QString t = plural(source_->fileCount() - source_->unreadable(), "file", "files") + " on drive X:";
+        if (const int u = source_->unreadable()) t += QString(" · %1 unreadable").arg(u);
+        if (source_->freeBytes() >= 0) t += " · " + FileTree::sizeText(source_->freeBytes()) + " free";
+        from_.count->setText(t);
+        return;
+    }
     from_.count->setText(QString("%1 of %2 selected").arg(source_->chosen().size()).arg(source_->fileCount()));
     qsizetype n = 0, refused = 0;
     if (ready_)
@@ -910,6 +1065,7 @@ void ConvertPage::showCounts() {
 // ── Converting ────────────────────────────────────────────────────────────
 
 void ConvertPage::convert() {
+    if (driving_) return serving() ? stopServing() : serve();
     // The name being edited counts: the preview shows it first.
     if (target_->finishEditing() || !ready_ || running_.busy()) return;
     QList<QJsonObject> requests;
@@ -982,13 +1138,216 @@ void ConvertPage::copyCommand() {
     if (!command_->text().isEmpty()) QApplication::clipboard()->setText(command_->text());
 }
 
-void ConvertPage::showPlan(bool on) { plan_->setVisible(on); }
+void ConvertPage::showPlan(bool on) { below_->setVisible(on); }
+
+// ── The source as the pocket computer's disk drive ────────────────────────
+
+QWidget* ConvertPage::drivePage() {
+    auto* w = new QWidget;
+    auto* v = new QVBoxLayout(w);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(10);
+    auto* device = new Panel("Sharp Pocket Interface", Panel::Nested);
+    driveState_ = new QLabel;
+    driveState_->setFont(theme::body(11));
+    driveState_->setObjectName("state");
+    device->setCorner(driveState_);
+    auto* d = new QVBoxLayout(device);
+    d->setContentsMargins(8, 12, 8, 8);
+    drivePort_ = new QComboBox;
+    drivePort_->setAccessibleName("Interface");
+    drivePort_->setFont(theme::mono(12));
+    connect(drivePort_, &QComboBox::activated, this, [this] { showDrive(); });
+    d->addWidget(drivePort_);
+    v->addSpacing(4);
+    v->addWidget(device);
+    QLabel* about = label("small", theme::body(12));
+    about->setText("The source becomes drive X: of a PC-1403 or PC-1360 for as long as it is served. Nothing is converted: "
+                   "it reads the files as they are stored, and what it saves is stored in the source.");
+    v->addWidget(about);
+    driveNote_ = label("warning", theme::body(12));
+    driveNote_->hide();
+    v->addWidget(driveNote_);
+    v->addStretch(1);
+    serve_ = button("Serve as Drive X:", "primary");
+    serve_->setObjectName("serve");
+    connect(serve_, &QPushButton::clicked, this, &ConvertPage::convert);
+    v->addWidget(serve_);
+    return w;
+}
+
+QWidget* ConvertPage::driveTarget() {
+    auto* w = new QWidget;
+    auto* v = new QVBoxLayout(w);
+    v->setContentsMargins(6, 6, 6, 6);
+    v->setSpacing(12);
+    v->addStretch(1);
+    auto* plate = new Faceplates;
+    plate->setFixedHeight(150);
+    plate->show({{"pc1403", "PC-1403"}});
+    v->addWidget(plate);
+    auto* title = new QLabel("Drive X:");
+    title->setFont(theme::heading(14));
+    title->setAlignment(Qt::AlignCenter);
+    v->addWidget(title);
+    driveTyped_ = label("lcd", theme::mono(13));
+    driveTyped_->setWordWrap(false);
+    driveTyped_->setAccessibleName("Sample commands");
+    driveTyped_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    v->addWidget(driveTyped_, 0, Qt::AlignHCenter);
+    QLabel* hint = label("small", theme::body(12));
+    hint->setText("Sample commands for the pocket computer while the drive is served.");
+    hint->setAlignment(Qt::AlignCenter);
+    v->addWidget(hint);
+    v->addStretch(2);
+    return w;
+}
+
+void ConvertPage::setDriving(bool on) {
+    if (on != driving_ && !running_.busy() && !serving()) {
+        driving_ = on;
+        looking_.cancel();
+        planning_.cancel();
+        typing_.stop();
+        ready_ = report_ = false;
+        previews_.clear();
+        target_->setResults({});
+        converters_->setCurrentIndex(on);
+        targets_->setCurrentIndex(on);
+        swap_->setEnabled(!on);
+        // What it does is told line by line: more room for that.
+        if (on) {
+            fileRows_ = rows_->saveState();
+            const int all = rows_->height(), log = qMax(190, rows_->sizes().value(1));
+            rows_->setSizes({all - log, log});
+        } else {
+            rows_->restoreState(fileRows_);
+        }
+        fromRule_->setText(on ? "Served as they are" : "Read by their content");
+        lcd_->setMaximumBlockCount(on ? 5000 : 0);
+        paperPanel_->setVisible(on);
+        fromWarning_->hide();
+        from_.host = on;   // the pocket computer sees only names in 8.3
+        source_->setChoosing(!on);
+        showPlace(from_);
+        if (!on) look();
+    }
+    (driving_ ? byDrive_ : byFiles_)->setChecked(true);
+}
+
+void ConvertPage::showPorts() {
+    const QString was = drivePort_->currentData().toString();
+    const QJsonArray all = links_->now()["interfaces"].toArray();
+    drivePort_->clear();
+    for (const QJsonValue& i : all) drivePort_->addItem(i["name"].toString(), i["port"].toString());
+    if (all.isEmpty()) drivePort_->addItem("Not plugged in");
+    drivePort_->setCurrentIndex(qMax(0, drivePort_->findData(was)));
+}
+
+QString ConvertPage::driveProblem() const {
+    if (drivePort_->currentData().toString().isEmpty()) return "Plug in the Sharp Pocket Interface, and connect it to the 11-pin port.";
+    if (source_->place().isNull()) return "Choose a source.";
+    return source_->trouble().isEmpty() ? QString() : source_->trouble() + '.';
+}
+
+void ConvertPage::showDrive() {
+    const Place& p = source_->place();
+    const bool plugged = !drivePort_->currentData().toString().isEmpty();
+    drivePort_->setEnabled(!serving() && drivePort_->count() > 1);
+    fromPlace_->setEnabled(!serving());
+    driveState_->setText(stopping_ ? "stopping" : serving() ? "serving" : plugged ? "plugged in" : "not plugged in");
+    // How the last one ended stays until something is changed.
+    if (!report_) {
+        const QString problem = driveProblem();
+        driveNote_->setText(problem);
+        driveNote_->setVisible(!problem.isEmpty());
+    }
+    const int n = source_->unreadable();
+    fromWarning_->setText(plural(n, "file has a name", "files have names") + " the pocket computer can’t read (not 8.3): "
+                          + (n == 1 ? "it stays" : "they stay") + " invisible on drive X:. File, Rename gives " + (n == 1 ? "it" : "them") + " another.");
+    fromWarning_->setVisible(n > 0);
+
+    // Examples: a file it can load, and a new name to save under.
+    QString name = "NAME";
+    QStringList taken;
+    const QAbstractItemModel* m = source_->model();
+    for (int i = 0; i < m->rowCount(); ++i) {
+        const QString f = m->index(i, FileModel::Name).data().toString().toUpper();
+        taken.append(f);
+        if (name == "NAME" && f.endsWith(".BAS") && m->index(i, FileModel::Last).data().toString() != "unreadable") name = f.chopped(4);
+    }
+    QString other;
+    for (int n = 2; other.isEmpty() || taken.contains(other + ".BAS"); ++n) other = name.left(4) + QString::number(n);
+    driveTyped_->setText("FILES \"X:\"\nLOAD \"X:" + name + "\"\nSAVE \"X:" + other + '"');
+
+    if (!report_) {
+        const int files = source_->fileCount() - n;
+        QString t = p.shown() + " as drive X:, " + plural(files, "file", "files") + ", each as it is stored";
+        if (n) t += "\n" + plural(n, "file", "files") + " with a name that is not 8.3: not on the drive";
+        lcd_->setPlainText(t);
+    }
+    QString command;
+    if (!p.isNull()) {
+        command = "sde drive ";
+        if (drivePort_->count() > 1) command += "-p " + selection::shellPath(drivePort_->currentText()) + ' ';
+        command += selection::driveArgument(p);
+    }
+    command_->setText(command);
+    command_->setCursorPosition(0);
+    copy_->setEnabled(!command.isEmpty());
+    showButton();
+    if (!report_) emit status("Ready to serve " + p.shown() + " as drive X:");
+}
+
+void ConvertPage::serve() {
+    if (serving() || !driveProblem().isEmpty()) return;
+    stop_ = std::make_shared<Canceller>();
+    report_ = true;
+    driveNote_->hide();
+    lcd_->clear();
+    const QJsonObject r{{"x", source_->place().address()}, {"port", drivePort_->currentData().toString()}};
+    serving_.start([this, r, stop = stop_](const Jobs::Task& task) {
+        const QJsonObject a = library::serve(r, stop->get(), [&](const QJsonObject& e) { task.post([this, e] { heard(e); }); });
+        task.post([this, a] { served(a); });
+    });
+    showDrive();
+    emit servingChanged(true);
+    emit status("Serving " + source_->place().shown() + " as drive X:");
+}
+
+void ConvertPage::stopServing() {
+    if (!serving() || stopping_) return;
+    stopping_ = true;
+    stop_->cancel();
+    showDrive();
+    emit status("Stopping drive X:…");
+}
+
+void ConvertPage::heard(const QJsonObject& e) {
+    const QString kind = e["event"].toString();
+    if (kind == "printed") paper_->appendPlainText(e["text"].toString());
+    else if (kind == "status" || kind == "note" || kind == "warning") lcd_->appendPlainText(library::sentence(e["message"]));
+}
+
+void ConvertPage::served(const QJsonObject& a) {
+    stop_.reset();
+    stopping_ = false;
+    const bool ok = a["ok"].toBool();
+    const QString end = ok ? "Drive X: is no longer served" : library::sentence(a["error"]);
+    lcd_->appendPlainText(end);
+    driveNote_->setText(end + ". Drive X: is no longer served.");
+    driveNote_->setVisible(!ok);
+    source_->reload();
+    showDrive();
+    emit servingChanged(false);
+    emit status(end);
+}
 
 // ── Files ─────────────────────────────────────────────────────────────────
 
 FileTree* ConvertPage::active() const { return target_->hasFocus() ? target_ : source_; }
 
-void ConvertPage::selectAll() { source_->selectAll(); }
+void ConvertPage::selectAll() { if (!driving_) source_->selectAll(); }
 void ConvertPage::selectNone() { source_->clearSelection(); }
 
 // Info and Rename are for one file: the one clicked last, whatever else is selected.
@@ -1038,6 +1397,8 @@ void ConvertPage::nameEdited(const FileRow& row, const QString& name) {
 
 void ConvertPage::rename() {
     FileTree* tree = active();
+    // Both would write the image.
+    if (serving() && tree->place().floppy()) return emit status("Stop serving the floppy image to rename its files");
     if (tree == target_ && target_->editName()) return;
     const auto f = oneFile();
     if (!f) return;
@@ -1056,7 +1417,7 @@ void ConvertPage::renameFile(FileTree* tree, const FileRow& file, const QString&
             return;
         }
         tree->reload();
-        tree->choose({name.toUpper()});
+        if (!driving_) tree->choose({name.toUpper()});
         return;
     }
     const QDir dir(place.folder);
@@ -1071,7 +1432,7 @@ void ConvertPage::renameFile(FileTree* tree, const FileRow& file, const QString&
         return;
     }
     tree->reload();
-    tree->choose({name});
+    if (!driving_) tree->choose({name});
 }
 
 void ConvertPage::remove() {

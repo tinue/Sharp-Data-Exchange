@@ -41,6 +41,8 @@ mod settings;
 #[cfg(feature = "io")]
 mod transfer;
 #[cfg(feature = "io")]
+mod serve;
+#[cfg(feature = "io")]
 mod message_json;
 #[cfg(feature = "io")]
 pub use io::*;

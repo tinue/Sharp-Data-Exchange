@@ -34,6 +34,7 @@ private:
     void apply(const OwnSettings& own, bool forgetRecent);
     void showActions();   // those of the mode, and whether a transfer runs
     void showLinks();
+    bool busy() const;   // a transfer runs, or the drive is served
     TransferPage* transfer() const;   // the page in front, unless it is Convert
 
     struct Key {
@@ -51,7 +52,7 @@ private:
     ConvertPage* convert_;
     TransferPage *put_, *get_;
     QList<QAction*> modes_, convertOnly_;
-    QAction *open_ = nullptr, *go_ = nullptr;
+    QAction *open_ = nullptr, *go_ = nullptr, *swap_ = nullptr, *target_ = nullptr;
     QString said_[3];
     bool canConvert_ = false;
     QLabel* goCap_ = nullptr;

@@ -57,7 +57,7 @@ pub(crate) struct CMonitor<'a> {
 }
 
 impl CMonitor<'_> {
-    fn send(&self, f: unsafe extern "C" fn(*mut c_void, *const c_char), event: Value) {
+    pub(crate) fn send(&self, f: unsafe extern "C" fn(*mut c_void, *const c_char), event: Value) {
         let text = c_string(event);
         // SAFETY: the caller's contract (sde_io_event_fn).
         unsafe { f(self.ctx, text.as_ptr()) }

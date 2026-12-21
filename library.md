@@ -783,6 +783,25 @@ Answers, messages, events and cancelling work as for conversions.
 - **For tests,** `"connected": {"ports": [], "outputs": [], "inputs": [], "interfaces": []}` in either request takes the place of the devices
   that are plugged in.
 
+### Serving a disk drive
+
+```c
+char *sde_io_serve(const char *request_json, sde_io_event_fn event, void *ctx,
+                   const sde_io_canceller *cancel);
+```
+
+Gives a PC-1403 or PC-1360 the disk drive `X:` through the Sharp Pocket Interface, as `sde drive` does, and blocks until
+`cancel` ends it. Every byte passes as it is stored.
+
+- **The request** has `x`, a host drive (`"host:<folder>:"`) or a floppy side (`"<image>.floppy.yaml:<side>:"`), and can have
+  `y`, the disk in a second drive, `port`, needed only with several interfaces plugged in, and `settings`.
+- **Events:** `status`, `note` and `warning` say what is served, read, written, deleted and not found.
+  `{"event": "printed", "text"}` is a line the pocket computer has printed meanwhile.
+- **Its end:** after a cancel the answer is `{"ok": true}`, once the files the pocket computer has open are written. That can
+  take some seconds, so wait for it. If the interface is unplugged, the answer is an error; data files keep what was
+  written until then, and an unfinished `SAVE` is dropped.
+- **For tests,** `connected` is as for a transfer. The interface's port is then a pseudo-terminal (not on Windows).
+
 ### Settings
 
 ```c

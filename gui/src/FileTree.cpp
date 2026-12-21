@@ -60,7 +60,7 @@ public:
             case FileModel::Mark: {
                 if (current) p->fillRect(QRect(o.rect.left(), o.rect.top(), 3, o.rect.height()), c.accent);
                 const QPointF m(o.rect.left() + 16, o.rect.center().y() + 0.5);
-                if (target_) {
+                if (target_ || !model_->choosing) {
                     const QColor dot = r.state == FileRow::There      ? (r.unreadable ? c.errDot : c.hair)
                                      : r.state == FileRow::Replaces   ? c.replDot
                                      : r.state == FileRow::Arriving   ? c.accent
@@ -104,8 +104,9 @@ public:
                 QColor col = sel ? c.bandInk : c.fg2;
                 if (!sel && target_)
                     col = r.state == FileRow::Refused || (r.state == FileRow::There && r.unreadable) ? c.errInk : r.state == FileRow::Replaces || r.state == FileRow::Arriving ? c.replInk : c.okInk;
-                else if (!sel && r.needsAddress) col = c.legend;
-                text(p, in, s, theme::body(12, target_ || r.needsAddress ? QFont::DemiBold : QFont::Normal), col);
+                else if (!sel && r.unreadable) col = c.errInk;
+                else if (!sel && r.needsAddress && model_->choosing) col = c.legend;
+                text(p, in, s, theme::body(12, target_ || r.unreadable || (r.needsAddress && model_->choosing) ? QFont::DemiBold : QFont::Normal), col);
                 break;
             }
             default: break;
@@ -176,7 +177,8 @@ QVariant FileModel::data(const QModelIndex& i, int role) const {
         case Holds: return r.holds;
         case Size: return FileTree::sizeText(r.size);
         case Last:
-            if (!target_) return r.needsAddress ? QString("needs address") : r.computers;
+            if (!target_ && r.unreadable) return "unreadable";
+            if (!target_) return r.needsAddress && choosing ? QString("needs address") : r.computers;
             switch (r.state) {
                 case FileRow::New: return "new";
                 case FileRow::Replaces: return "replaces";
@@ -265,7 +267,7 @@ QRect FileTree::pencil(const QRect& cell) { return QRect(cell.right() - 16, cell
 
 void FileTree::mousePressEvent(QMouseEvent* e) {
     const QModelIndex from = currentIndex(), to = indexAt(e->position().toPoint());
-    if (role_ == Source && e->button() == Qt::LeftButton && (e->modifiers() & Qt::ShiftModifier) && from.isValid() && to.isValid()) {
+    if (role_ == Source && model_->choosing && e->button() == Qt::LeftButton && (e->modifiers() & Qt::ShiftModifier) && from.isValid() && to.isValid()) {
         // From the file clicked last to this one, added to what is selected.
         const int a = std::min(from.row(), to.row()), b = std::max(from.row(), to.row());
         selectionModel()->select({model_->index(a, 0), model_->index(b, FileModel::Columns - 1)}, QItemSelectionModel::Select);
@@ -323,6 +325,7 @@ QItemSelectionModel::SelectionFlags FileTree::selectionCommand(const QModelIndex
     if (role_ != Source) return QTreeView::selectionCommand(i, e);
     const QItemSelectionModel::SelectionFlags none = QItemSelectionModel::NoUpdate;
     if (!e || !i.isValid()) return none;
+    if (!model_->choosing) return QItemSelectionModel::Rows;
     const bool key = e->type() == QEvent::KeyPress;
     if (!key && e->type() != QEvent::MouseButtonPress) return none;
     if (key && static_cast<const QKeyEvent*>(e)->key() == Qt::Key_Space)
@@ -335,6 +338,19 @@ QItemSelectionModel::SelectionFlags FileTree::selectionCommand(const QModelIndex
     // The context menu is for the file clicked, too.
     const bool left = static_cast<const QMouseEvent*>(e)->button() == Qt::LeftButton;
     return (left ? QItemSelectionModel::Toggle : QItemSelectionModel::Select) | QItemSelectionModel::Rows;
+}
+
+void FileTree::setChoosing(bool on) {
+    if (on == model_->choosing) return;
+    if (!on) {
+        kept_.clear();
+        for (const FileRow& r : chosen()) kept_.append(r.name);
+        clearSelection();
+    }
+    model_->choosing = on;
+    setSelectionMode(on ? ExtendedSelection : NoSelection);
+    if (on) choose(kept_);
+    viewport()->update();
 }
 
 void FileTree::setPlace(const Place& place) {

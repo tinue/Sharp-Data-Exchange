@@ -271,6 +271,8 @@ static QString destination(const Place& target, const QString& name) {
 #endif
 }
 
+QString driveArgument(const Place& drive) { return destination(drive, {}); }
+
 QString command(const QList<QJsonObject>& requests, const Place& target, const QList<bool>& force) {
     QStringList options, inputs;   // in step
     for (qsizetype i = 0; i < requests.size(); ++i) {

@@ -23,6 +23,10 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(APPLE)
+  enable_language(OBJCXX)
+  set(CMAKE_OBJCXX_STANDARD 20)
+endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(SDE_GUI_TESTS "Build the tests" ON)
@@ -95,6 +99,11 @@ add_library(sde_gui STATIC
   src/TransferPage.cpp    src/TransferPage.hpp    # Put and Get
   src/Settings.cpp        src/Settings.hpp        # the dialog
   src/MainWindow.cpp      src/MainWindow.hpp)
+if(APPLE)
+  target_sources(sde_gui PRIVATE src/FolderOrImage.mm src/FolderOrImage.hpp)   # the Mac's dialog for both
+  set_source_files_properties(src/FolderOrImage.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+  target_link_libraries(sde_gui PUBLIC "-framework AppKit")
+endif()
 target_include_directories(sde_gui PUBLIC src)
 target_compile_definitions(sde_gui PUBLIC SDE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(sde_gui PUBLIC Qt6::Widgets sharpdx)

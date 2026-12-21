@@ -9,7 +9,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [1.2.0] - WIP
 - **`sde printer`** shows what a PC-1403, PC-1401 or PC-1402 prints, through the Sharp Pocket Interface (a prototype).
 - **Disk drive of the Sharp Pocket Interface:** `put` and `get` use it for a PC-1403 or PC-1360 while it is plugged in
-  (`LOAD "X:SUM"`, `SAVE "X:FILE"`), and **`sde drive`** serves a host drive or a floppy image as `X:`.
+  (`LOAD "X:SUM"`, `SAVE "X:FILE"`), and **`sde drive`** serves a host drive or a floppy image as `X:`, as does Convert in
+  the desktop application (`sde_io_serve` in the C library).
 - **Desktop application** for macOS, Windows and Linux: Convert, Put and Get in a window, with the settings of `sde`.
 - **`convert --dry-run`** names every file it would write and which it would replace.
 - **`.asm` sources:** `--start-address` and `--run-address` change the header, `convert -f wav` and `-f tap` write a tape,

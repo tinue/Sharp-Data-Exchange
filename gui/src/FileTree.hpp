@@ -54,6 +54,7 @@ public:
     void reset(QList<FileRow> r);
     void rowChanged(int row) { emit dataChanged(index(row, 0), index(row, Columns - 1)); }
     QList<FileRow> rows;
+    bool choosing = true;   // as in FileTree
 
 signals:
     void nameEdited(const FileRow& row, const QString& name);
@@ -76,6 +77,8 @@ public:
     const QString& trouble() const { return trouble_; }   // why there is no list
     QList<FileRow> chosen() const;        // the selected files that exist
     void choose(const QStringList& names);
+    // Off: the whole source is meant, not some of its files. The selection comes back with it.
+    void setChoosing(bool on);
     void setResults(const QList<Result>& results);
     // The name of the current target row is edited in place, if it is planned.
     bool editName();
@@ -109,6 +112,7 @@ private:
     QList<FileRow> files_;       // what is there
     QList<Result> results_;
     QList<FileRow> lastChosen_;
+    QStringList kept_;           // selected before choosing went off
     bool settling_ = false;
     bool late_ = false;          // the rows have changed while a name was edited
     QFileSystemWatcher watcher_;

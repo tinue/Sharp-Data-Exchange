@@ -1207,6 +1207,26 @@ char *sde_io_transfer_run(sde_io_transfer *transfer,
  */
 void sde_io_transfer_free(sde_io_transfer *transfer);
 
+/*
+ Give a PC-1403 or PC-1360 the disk drive X: through the Sharp Pocket Interface, as `sde drive`
+ does it, until `cancel` ends it. Every byte passes as it is stored. `request_json` needs
+ `"x"`, a floppy side or a host drive; library.md, "Serving a disk drive", has the other
+ fields and the events. Only in a library built with the feature `io`.
+
+ Stopping it is no error: the answer, `{"ok": true}`, comes once the pocket computer's open
+ files are written, which can take some seconds. If the interface is lost it is `{"ok": false,
+ "error": {…}}`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ As for `sde_io_plan`.
+ */
+char *sde_io_serve(const char *request_json,
+                   sde_io_event_fn event,
+                   void *ctx,
+                   const sde_io_canceller *cancel);
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif  // __cplusplus
