@@ -6,7 +6,7 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [Unreleased]
 
-## [1.2.0] - WIP
+## [1.2.0] - 2026-12-21
 - **`sde printer`** shows what a PC-1403, PC-1401, PC-1402 or PC-1245 to PC-1262 prints, through the Sharp Pocket Interface
   (a prototype).
 - **Disk drive of the Sharp Pocket Interface:** `put` and `get` use it for a PC-1403 or PC-1360 while it is plugged in
