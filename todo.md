@@ -350,3 +350,5 @@ before that folder is cleaned up.
         programs (e.g. `atlantis/atlantis.md`). A first catalog could be generated from these.
       - To decide: the format (YAML, XML or Markdown) and the file's name; how a `.asm` gets assembled (`cuasm`), or whether
         its `.bin` is listed; whether the CLI gets the catalog too.
+      - Parked on 2026-12-22 until the GUI has its single Transfer page:
+        [Catalog-Handover.md](docs/gui-design/Catalog-Handover.md) has the findings and the design prompt.
