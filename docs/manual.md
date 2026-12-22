@@ -809,7 +809,7 @@ sde config set host.ce1600f ~/pc1600/s3
 sde convert globe.bas hello.bas host:
 ```
 
-`host.ce1600f` is the host drive of the PC-1600, and `host.ce140f` that of the PC-1403 and the PC-1360, so each
+`host.ce1600f` is the host drive of the PC-1600, and `host.ce140f` that of the PC-1403, the PC-1460 and the PC-1360, so each
 machine's files land in its own emulator's folder. Think of it as the large floppy disk your computer holds for
 that drive.
 
@@ -1020,7 +1020,7 @@ use the interface. What is printed during a `put` or `get` stays in it for the n
 sde drive [-p <name>] [-v] [<location> [<location>]]
 ```
 
-Gives a PC-1403 or PC-1360 the disk drive `X:`, through the Sharp Pocket Interface, until you press **Ctrl-C**. With a
+Gives a PC-1403, PC-1460 or PC-1360 the disk drive `X:`, through the Sharp Pocket Interface, until you press **Ctrl-C**. With a
 second location there is a drive `Y:` too.
 
 | Location | The disk |
@@ -1131,7 +1131,7 @@ the system's default input. It decodes the tape while it plays:
 - A checksum that fails, or a signal that stops inside the file, stops it at once with the position. Nothing is
   written.
 
-**From the Sharp Pocket Interface:** with `-d` for a PC-1403 or PC-1360 while the interface is plugged in, or without `-d`
+**From the Sharp Pocket Interface:** with `-d` for a PC-1403, PC-1460 or PC-1360 while the interface is plugged in, or without `-d`
 when no USB serial port is. `get` puts an empty temporary disk into drive `X:` and waits until the pocket computer has
 saved a file there, under any name. The file is then converted as [`convert`](#213-floppy-images-and-host-drives) takes it
 off a floppy side, so machine code becomes `.bin` with its CE-140F header. `--skip-header` doesn't apply.
@@ -1214,7 +1214,7 @@ Between files on your computer, `convert` turns each input into its other form:
 | a BASIC listing | the tokenized program for the machine Sharp-Data-Exchange decides on: `.bbas` with a CE-158 or PC-1600 header, or a PC-1403 or PC-1360 tape image `.tap` |
 | a BASIC listing, with `-f img` | the bare program lines without a header, `.img` |
 | any program or a cassette WAV, with `-f tap` | a tape image `.tap` for each file, for the machine Sharp-Data-Exchange decides on |
-| tokenized BASIC with a header, a `.tap` with BASIC, a PC-1403 or PC-1360 disk file, bare lines (`.img`) | the listing, `.bas` |
+| tokenized BASIC with a header, a `.tap` with BASIC, a PC-1403, PC-1460 or PC-1360 disk file, bare lines (`.img`) | the listing, `.bas` |
 | a `.tap` with machine code | the machine code with its header: `.bin` (PC-1500, PC-1600), `.ce140f.bin` (PC-1403, PC-1460, PC-1360, no run address); with `-d pc1401`, `pc1421` or `pc1261` the bare bytes, `NAME.pure.bin`, or with `-f binary` `.ce140f.bin` |
 | machine code with a header | the bare bytes, `NAME.pure.bin`; the load and run addresses are printed |
 | bytes without a header, with `--start-address` | machine code with a header: `NAME.ce158.bin`, `NAME.pc1600.bin` or, for the PC-1403, the PC-1460 and the PC-1360, `NAME.ce140f.bin`; for the PC-1401, the PC-1421 and the PC-1261, and with `-f tap`: `NAME.tap`; `-f binary` writes `NAME.ce140f.bin` for them too |
@@ -1260,9 +1260,9 @@ disk drive):
 | a BASIC listing | `NAME.BAS`, tokenized, as `SAVE` writes it; `-f ascii`: the listing, as `SAVE …,A` writes it |
 | text (`.ASM`, `.DAT`, …) | in the Sharp character set, CR LF line ends and a final `1A`; the name kept |
 | a file with a PC-1600 header | unchanged |
-| machine code without a header | with a header from `--start-address` and `--run-address`, as `SAVE M` (PC-1403, PC-1360) or `BSAVE` (PC-1600) writes it |
-| machine code with a CE-140F header (`.ce140f.bin`) | unchanged, for the machine its header names |
-| a tape image, a file on a cassette WAV | the matching disk file (PC-1600, PC-1403, PC-1360) |
+| machine code without a header | with a header from `--start-address` and `--run-address`, as `SAVE M` (PC-1403, PC-1460, PC-1360) or `BSAVE` (PC-1600) writes it |
+| machine code with a CE-140F header (`.ce140f.bin`) | unchanged, for the machine its header names; the PC-1403 and the PC-1460 have the same header |
+| a tape image, a file on a cassette WAV | the matching disk file (PC-1600, PC-1403, PC-1460, PC-1360) |
 | a PC-1500 file, Reserve Area, Variables | an error; `--raw` stores the bytes anyway |
 | an `.asm` source | text; `-f binary`: the assembled program, `NAME.BIN`, as `SAVE M` or `BSAVE` writes it |
 
@@ -2067,7 +2067,7 @@ optional run address ([Headers](#292-headers)).
 | a file on a host drive | `NAME.BAS`, `NAME.BIN`, else the input's | — | — | as the ROM saves it |
 
 On a floppy side or a host drive, names are 8.3 and upper case, and BASIC is `NAME.BAS` in both forms, because that
-is how the PC-1600, the PC-1403 and the PC-1360 save it. Machine code is `NAME.BIN`, and any other file keeps the
+is how the PC-1600, the PC-1403, the PC-1460 and the PC-1360 save it. Machine code is `NAME.BIN`, and any other file keeps the
 extension of its input. A file you take off a disk keeps its name; only a program that becomes a listing gets
 `.bas`.
 
@@ -2087,7 +2087,7 @@ up when a `#SEGMENT` line restarts them.
 
 #### 29.2 Headers
 
-A program the PC-1500 or PC-1600 sends over serial, and a file on a PC-1600, PC-1403 or PC-1360 disk, starts with a
+A program the PC-1500 or PC-1600 sends over serial, and a file on a PC-1600, PC-1403, PC-1460 or PC-1360 disk, starts with a
 header. The PC-1403 and the PC-1360 have no serial header; the header of their machine code is the one their ROM
 writes to a floppy:
 
@@ -2261,7 +2261,7 @@ Sharp's.
 | Setting | Drive | Machines |
 |---|---|---|
 | `host.ce1600f` | CE-1600F | PC-1600 |
-| `host.ce140f` | CE-140F | PC-1403, PC-1360 |
+| `host.ce140f` | CE-140F | PC-1403, PC-1460, PC-1360 |
 
 - **Which of the two.** When `convert` writes to `host:`, the machine of each file decides, as on the decision
   line. When it reads from `host:`, and for `dir` and `del`, `-d` decides; without it, the only one of the two
@@ -2595,7 +2595,7 @@ after `REM`. `sde convert -f wav` takes the place of `bin2wav`, and
 |---|---|
 | bare program lines | tokenized BASIC lines without a header, as the PC-1403 or PC-1360 stores them in memory (`.img`) |
 | CE-126P | the printer and cassette interface of the PC-1403 and the PC-1360 |
-| CE-140F | the floppy drive of the PC-1403 and the PC-1360; in Calc-U-1403 it uses floppy images |
+| CE-140F | the floppy drive of the PC-1403, the PC-1460 and the PC-1360; in Calc-U-1403 it uses floppy images |
 | CE-150 | the PC-1500's printer and cassette interface |
 | CE-158, CE-158X | the PC-1500's serial interface; the CE-158X is a modern one with a USB port |
 | CE-1600F | the PC-1600's floppy drive; in Calc-U-1600 it uses floppy images |

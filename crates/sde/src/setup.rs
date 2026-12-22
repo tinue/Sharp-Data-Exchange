@@ -109,6 +109,18 @@ struct Setup<'a> {
     asked_emulator_dir: bool,
 }
 
+/// The computers to choose from, each with those that are never told apart from it (its aliases).
+const COMPUTER_LABELS: [(&str, &str); 8] = [
+    ("pc1500", "PC-1500 / PC-1500A"),
+    ("pc1600", "PC-1600 (also Calc-U-1600)"),
+    ("pc1403", "PC-1403 / PC-1403H / EL-5500III"),
+    ("pc1360", "PC-1360 / PC-1365 (K)"),
+    ("pc1401", "PC-1401 / PC-1402 / EL-5500II"),
+    ("pc1460", "PC-1460"),
+    ("pc1261", "PC-1260 / PC-1261 / PC-1262"),
+    ("pc1421", "PC-1421 / EL-5510"),
+];
+
 impl Setup<'_> {
     /// The value of `key` for `device` (scoped key, else the plain key), if one is set.
     fn current(&self, key: &str, device: Option<&str>) -> Option<String> {
@@ -202,20 +214,8 @@ impl Setup<'_> {
     /// ① The computers, most used first: the setting `device`.
     fn computers(&mut self) -> Result<Vec<Device>> {
         self.heading("Pocket computers")?;
-        let options: Vec<(String, String)> = [
-            // The two are never told apart (`pc1500a` is an alias).
-            ("pc1500", "PC-1500 / PC-1500A"),
-            ("pc1600", "PC-1600 (also Calc-U-1600)"),
-            ("pc1403", "PC-1403 / PC-1403H"),
-            ("pc1360", "PC-1360 / PC-1365 (K)"),
-            ("pc1401", "PC-1401 / PC-1402"),
-            ("pc1460", "PC-1460"),
-            ("pc1261", "PC-1260 / PC-1261 / PC-1262"),
-            ("pc1421", "PC-1421 / EL-5510"),
-        ]
-        .iter()
-        .map(|(k, n)| (k.to_string(), n.to_string()))
-        .collect();
+        let options: Vec<(String, String)> =
+            COMPUTER_LABELS.iter().map(|(k, n)| (k.to_string(), n.to_string())).collect();
         let builtin = spec_default("device");
         let current = self.current("device", None);
         let shown = current.clone().unwrap_or_else(|| builtin.to_string());
@@ -648,6 +648,19 @@ mod tests {
             r.unwrap(),
             vec![change("device", None), change("audio.output", None)]
         );
+    }
+
+    /// Every computer is offered, and its label names all its aliases.
+    #[test]
+    fn every_computer_and_alias_is_offered() {
+        use sharpdx::{config::ALIASES, decide};
+        assert_eq!(COMPUTER_LABELS.map(|(k, _)| k), decide::COMPUTERS.map(decide::computer_key));
+        for (alias, _) in ALIASES {
+            let d = decide::base_computer(computer_from_key(alias).unwrap());
+            let (_, label) = COMPUTER_LABELS.iter().find(|(k, _)| *k == decide::computer_key(d)).unwrap();
+            let names: String = label.to_lowercase().chars().filter(char::is_ascii_alphanumeric).collect();
+            assert!(names.contains(alias), "{label} lacks {alias}");
+        }
     }
 
     #[test]

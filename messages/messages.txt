@@ -865,7 +865,7 @@ values = name:text, clusters:int, length:int
 text   = {name}: {clusters} clusters for {length} bytes
 
 [diskfile.no-header]
-text   = not a PC-1403 or PC-1360 disk file (no FF 20 or FF 30 header)
+text   = not a PC-1403, PC-1460 or PC-1360 disk file (no FF 20 or FF 30 header)
 
 [diskfile.length]
 values = length:int, left:int

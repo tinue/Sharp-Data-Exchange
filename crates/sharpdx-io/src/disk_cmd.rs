@@ -334,10 +334,13 @@ pub struct DiskGetOptions {
     pub eol: LineEnding,
 }
 
-/// The computer a disk file is for, when its bytes say so.
-fn disk_file_device(stored: &[u8]) -> Option<Device> {
-    sharpdx::pc1403::disk::series(stored)
-        .map(|s| s.device())
+/// The computer a disk file is for, when its bytes say so; of several (the PC-1403 and the
+/// PC-1460 write the same files) the `wanted` one.
+fn disk_file_device(stored: &[u8], wanted: Option<Device>) -> Option<Device> {
+    let fits = sharpdx::decide::ce140f_computers(stored);
+    wanted
+        .filter(|d| fits.contains(d))
+        .or(fits.first().copied())
         .or_else(|| header::find(stored).filter(|h| h.offset == 0).map(|h| h.device))
 }
 
@@ -351,7 +354,7 @@ pub fn plan_off(
 ) -> Result<Plan> {
     let name = &file.name;
     let stored = &file.bytes[..];
-    let stored_device = disk_file_device(stored);
+    let stored_device = disk_file_device(stored, o.device);
     let device = stored_device.or(o.device);
     if let Some(tape) = &o.tape {
         let device = device.unwrap_or(Device::Pc1600);
@@ -370,7 +373,7 @@ pub fn plan_off(
             skip_header: false,
             eol: o.eol,
         };
-        let x = transfer::extract(stored, &spec).with_context(|| msg::file_in(name.to_string()))?;
+        let x = transfer::extract_for(stored, &spec, stored_device).with_context(|| msg::file_in(name.to_string()))?;
         for note in &x.notes {
             mon.warn(msg::file_about(name.to_string(), note.clone()));
         }
@@ -386,7 +389,7 @@ pub fn plan_off(
     })
 }
 
-/// A PC-1403 or PC-1360 text file (`SAVE …,A`, `PRINT#`) in host characters; `-f binary`
+/// A PC-1403, PC-1460 or PC-1360 text file (`SAVE …,A`, `PRINT#`) in host characters; `-f binary`
 /// keeps it.
 fn pc1403_text(
     name: &FileName,
@@ -713,7 +716,7 @@ fn prepare_store(
                     input: label,
                     name,
                     proposed: false,
-                    device: disk_file_device(&f.bytes),
+                    device: disk_file_device(&f.bytes, o.device),
                     what: describe_put(PutKind::AsIs),
                     bytes: f.bytes,
                 }
@@ -1115,6 +1118,28 @@ mod tests {
         config: &Config,
     ) -> Result<Vec<Message>> {
         plan_store(inputs, arg, addr, o, config, &mut Silent)?.run(force, false)
+    }
+
+    /// A CE-140F file is the PC-1403's or the PC-1460's: `-d` says whose, unless its words do.
+    #[test]
+    fn whose_disk_file() {
+        use sharpdx::pc1403::{disk::build_basic_for, tape::Series};
+        let file = |token: u8| build_basic_for(Series::New, &[0, 10, 2, token, 13]);
+        let common = file(0xD8);
+        assert_eq!(disk_file_device(&common, None), Some(Device::Pc1403));
+        assert_eq!(disk_file_device(&common, Some(Device::Pc1460)), Some(Device::Pc1460));
+        assert_eq!(disk_file_device(&common, Some(Device::Pc1600)), Some(Device::Pc1403));
+        // TEXT is a word of the PC-1460 alone.
+        assert_eq!(disk_file_device(&file(0xED), Some(Device::Pc1403)), Some(Device::Pc1460));
+        assert_eq!(disk_file_device(b"text", Some(Device::Pc1460)), None);
+
+        let plan = |device| {
+            let f = DiskFile { name: FileName::parse("P.BAS").unwrap(), bytes: common.clone() };
+            let o = DiskGetOptions { device, format: None, tape: None, raw: false, eol: LineEnding::Lf };
+            plan_off(&f, &Dest::Dir("out".into()), &o, &mut Silent).unwrap().writes[0].device
+        };
+        assert_eq!(plan(None), Some(Device::Pc1403));
+        assert_eq!(plan(Some(Device::Pc1460)), Some(Device::Pc1460));
     }
 
     #[test]

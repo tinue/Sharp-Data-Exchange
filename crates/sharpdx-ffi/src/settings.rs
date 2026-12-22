@@ -178,7 +178,7 @@ mod tests {
         assert_eq!((&pc1600["key"], &pc1600["used"]), (&json!("pc1600"), &json!(["audio"])));
         assert_eq!(pc1600["links"], json!(["serial", "emulator", "audio"]));
         assert_eq!(pc1600["drive"], "host.ce1600f");
-        assert_eq!((&pc1600["flow_control"], v["order"].as_array().unwrap().len()), (&json!(true), 6));
+        assert_eq!((&pc1600["flow_control"], v["order"].as_array().unwrap().len()), (&json!(true), sharpdx::decide::COMPUTERS.len()));
         let v2 = ask(json!({"settings": "device = pc1402\n"}));
         assert_eq!(v2["order"], json!([{"word": "pc1402", "key": "pc1401", "name": "PC-1401"}]));
         assert_eq!(v["problems"][0]["code"], "setting.ignored");

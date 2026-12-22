@@ -236,6 +236,11 @@ fn disk_files_of_the_pc1403_family() {
     let certain = |data: &[u8]| kind("X.BAS", data).certain_devices(data);
     assert_eq!(certain(&file(&[0xD8])), [Device::Pc1403, Device::Pc1460]);
     assert_eq!(certain(&file(&[0xED])), [Device::Pc1460]);
+    // Machine code (`SAVE M`) names no BASIC; the PC-1360 has a header of its own.
+    let code = |series| crate::pc1403::disk::build_machine_for(series, &[0x37], 0x8000, None).unwrap();
+    assert_eq!(ce140f_computers(&code(Series::New)), [Device::Pc1403, Device::Pc1460]);
+    assert_eq!(ce140f_computers(&code(Series::Pc1360)), [Device::Pc1360]);
+    assert!(ce140f_computers(b"10 CLS").is_empty());
     let c = cfg("");
     let data = file(&[0xD8]);
     let k = kind_of(None, &data, &c);

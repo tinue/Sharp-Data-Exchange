@@ -799,7 +799,7 @@ char *sde_io_serve(const char *request_json, sde_io_event_fn event, void *ctx,
                    const sde_io_canceller *cancel);
 ```
 
-Gives a PC-1403 or PC-1360 the disk drive `X:` through the Sharp Pocket Interface, as `sde drive` does, and blocks until
+Gives a PC-1403, PC-1460 or PC-1360 the disk drive `X:` through the Sharp Pocket Interface, as `sde drive` does, and blocks until
 `cancel` ends it. Every byte passes as it is stored.
 
 - **The request** has `x`, a host drive (`"host:<folder>:"`) or a floppy side (`"<image>.floppy.yaml:<side>:"`), and can have

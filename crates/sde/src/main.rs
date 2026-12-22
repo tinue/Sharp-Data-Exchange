@@ -76,8 +76,8 @@ enum Command {
         verbosity: VerbosityArgs,
     },
 
-    /// Receive one file from the Pocket Computer over serial or, for the PC-1403 and PC-1360
-    /// (`-d pc1403`), through the audio input (the tape is decoded while it plays), and
+    /// Receive one file from the Pocket Computer over serial or, for the PC-1403, its
+    /// relatives and the PC-1360 (`-d pc1403`), through the audio input (the tape is decoded while it plays), and
     /// write it. To take files off a floppy image, a host drive or a cassette WAV, use
     /// `convert`.
     Get(GetArgs),
@@ -127,7 +127,7 @@ enum Command {
         port: Option<String>,
     },
 
-    /// Give a PC-1403 or PC-1360 the disk drive X: through the Sharp Pocket Interface, until
+    /// Give a PC-1403, PC-1460 or PC-1360 the disk drive X: through the Sharp Pocket Interface, until
     /// Ctrl-C: `sde drive host:<folder>:`, `sde drive <image>.floppy.yaml:<side>:`. Files pass
     /// as they are stored; `convert` brings them onto such a drive and off it. What the pocket
     /// computer prints meanwhile is shown.

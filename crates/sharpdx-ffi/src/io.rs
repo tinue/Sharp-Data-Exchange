@@ -736,7 +736,7 @@ pub(crate) mod tests {
         std::fs::create_dir(d.join("to")).unwrap();
         let base = json!({"input": d.join("p.bas"), "device": "pc1500", "settings": ""});
         let x = examine_c(&base);
-        assert_eq!(x["devices"].as_array().unwrap().len(), 6, "{x}");
+        assert_eq!(x["devices"].as_array().unwrap().len(), sharpdx::decide::COMPUTERS.len(), "{x}");
         assert_eq!(x["devices"][0], json!({"key": "pc1500", "name": "PC-1500", "drive": false}));
         assert_eq!(x["kind"]["code"], "kind.listing");
         assert_eq!(text(&x["offers"][0]["title"]), "Tokenize");

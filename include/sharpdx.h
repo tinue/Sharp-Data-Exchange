@@ -1217,7 +1217,7 @@ char *sde_io_transfer_run(sde_io_transfer *transfer,
 void sde_io_transfer_free(sde_io_transfer *transfer);
 
 /*
- Give a PC-1403 or PC-1360 the disk drive X: through the Sharp Pocket Interface, as `sde drive`
+ Give a PC-1403, PC-1460 or PC-1360 the disk drive X: through the Sharp Pocket Interface, as `sde drive`
  does it, until `cancel` ends it. Every byte passes as it is stored. `request_json` needs
  `"x"`, a floppy side or a host drive; library.md, "Serving a disk drive", has the other
  fields and the events. Only in a library built with the feature `io`.

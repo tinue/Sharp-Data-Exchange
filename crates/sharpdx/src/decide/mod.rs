@@ -99,6 +99,26 @@ pub fn shared_tape() -> Vec<Device> {
     COMPUTERS.into_iter().filter(|d| d.is_sc61860()).collect()
 }
 
+/// The computers a binary file of a CE-140F drive is for: those with a drive whose header it
+/// has, for a PC-1403 BASIC file those of them that have its tokens
+/// ([`new_series_basic_devices`]). The first is the one to take without another reason; none
+/// for any other file.
+pub fn ce140f_computers(data: &[u8]) -> Vec<Device> {
+    use crate::pc1403::disk::{self, DiskFile};
+    let Some(series) = disk::series(data) else {
+        return Vec::new();
+    };
+    let mut fits = match disk::parse(data) {
+        Ok(DiskFile::Basic(lines)) if series == Series::New => new_series_basic_devices(&lines),
+        _ => COMPUTERS.into_iter().filter(|d| d.tape_series() == Some(series)).collect(),
+    };
+    fits.retain(|d| d.has_ce140f());
+    if fits.is_empty() {
+        fits.push(series.device());
+    }
+    fits
+}
+
 /// The computers whose BASIC stores these program lines of a PC-1403-format tape (IDs 70,
 /// 71): of the PC-1403 family, those whose keywords and characters
 /// read them and give the same bytes back (lower case outside a string is the PC-1421's
@@ -270,7 +290,7 @@ impl Kind {
     /// those whose tokens it has ([`new_series_basic_devices`]), for a PC-1403 BASIC disk
     /// file those of them with a drive.
     pub fn certain_devices(&self, data: &[u8]) -> Vec<Device> {
-        use crate::pc1403::{disk, tape};
+        use crate::pc1403::tape;
         let on_tape = || tape::looks_like_tape(data);
         match self.content {
             Content::Pc1403Machine | Content::Pc1403Data if on_tape() => shared_tape(),
@@ -279,19 +299,10 @@ impl Kind {
                 .into_iter()
                 .filter(|d| d.tape_series() == Some(Series::New))
                 .collect(),
-            Content::Pc1403Basic => {
-                let mut fits = tape::read(&disk::tape_form(data))
-                    .map(|f| new_series_basic_devices(&f.payload))
-                    .unwrap_or_default();
-                if !on_tape() {
-                    fits.retain(|d| d.has_ce140f());
-                }
-                if fits.is_empty() {
-                    vec![Device::Pc1403]
-                } else {
-                    fits
-                }
-            }
+            Content::Pc1403Basic if on_tape() => tape::read(data)
+                .map(|f| new_series_basic_devices(&f.payload))
+                .unwrap_or_else(|_| vec![Device::Pc1403]),
+            Content::Pc1403Basic => ce140f_computers(data),
             _ => self.certain_device().into_iter().collect(),
         }
     }

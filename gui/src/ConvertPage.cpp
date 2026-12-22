@@ -228,7 +228,7 @@ Panel* ConvertPage::converterPanel() {
     methods->setSpacing(0);
     byFiles_ = button("Convert files", "left");
     byDrive_ = button("Disk drive X:", "right");
-    byDrive_->setToolTip("Give a PC-1403 or PC-1360 the source as its disk drive, through the Sharp Pocket Interface");
+    byDrive_->setToolTip("Give a PC-1403, PC-1460 or PC-1360 the source as its disk drive, through the Sharp Pocket Interface");
     for (QPushButton* b : {byFiles_, byDrive_}) {
         b->setCheckable(true);
         b->setAutoExclusive(true);
@@ -1155,7 +1155,7 @@ QWidget* ConvertPage::drivePage() {
     v->addSpacing(4);
     v->addWidget(device);
     QLabel* about = label("small", theme::body(12));
-    about->setText("The source becomes drive X: of a PC-1403 or PC-1360 for as long as it is served. Nothing is converted: "
+    about->setText("The source becomes drive X: of a PC-1403, PC-1460 or PC-1360 for as long as it is served. Nothing is converted: "
                    "it reads the files as they are stored, and what it saves is stored in the source.");
     v->addWidget(about);
     driveNote_ = label("warning", theme::body(12));
