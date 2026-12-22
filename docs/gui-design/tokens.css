@@ -1,5 +1,7 @@
 /* Sharp-Data-Exchange GUI colours, fonts and widget styles, as drawn for Qt 6 Widgets.
-   Taken from the Calc-U-1600 site (calc-u.org/1600), which samples the PC-1600 faceplate.
+   One palette with Calc-U-1600 (app/SharpChrome) and its site (calc-u.org/1600), taken from the
+   faceplates: the PC-1600's legend orange as the accent, the CL key's red for a problem's fill,
+   the PC-1403H's "32KB" badge amber for warnings.
    Everything here can be written as a Qt style sheet: flat colours, qlineargradient,
    borders and radii. No box shadows and no texture, which QSS cannot draw.
    Light is the default; dark swaps only colours, never layout, type or spacing.
@@ -53,7 +55,9 @@
   /* states */
   --new-bg: #c9d3c2;   --new-dot: #3d6b2f;   --ok-ink: #2f5e24;   /* new, saved, connected */
   --repl-bg: #e8cdbd;  --repl-dot: #d4683a;                     /* replaces */
-  --err-bg: #efcdb8;   --err-dot: #8f2a22;                      /* refused, unreadable, warning box */
+  --err-bg: #efcdb8;   --err-dot: #8f2a22;                      /* refused, unreadable */
+  --error: #c5353c;                                             /* a problem's fill, failed: the CL key */
+  --warn: #ee9820;     --warn-bg: #f6e2c0;  --warn-ink: #6b4300; /* warnings: the PC-1403H "32KB" badge */
 
   /* file-kind marker squares in the trees: fill / border */
   --kind-basic: #a6b19e;  --kind-basic-ink: #202818;
@@ -95,12 +99,13 @@
     --new-bg: #2c3a27;   --new-dot: #7fbf6a;   --ok-ink: #8fd07a;
     --repl-bg: #4a2e20;
     --err-bg: #5c2e1e;
+    --warn-bg: #3d2e14;  --warn-ink: #f4c070;
     --kind-tok: #4a4038;    --kind-tok-ink: #e6ddd0;
     --kind-asm: #43354d;    --kind-asm-ink: #e3d3ee;
     --kind-bin: #5c2e1e;    --kind-bin-ink: #f6c4a8;
     --kind-tape: #2f4229;   --kind-tape-ink: #cfe3c3;
     --kind-text: #3a3530;   --kind-text-ink: #d6d0c6;
-    /* band, accent, LCD, basic marker and keycaps stay as in light */
+    /* band, accent, error, warn, LCD, basic marker and keycaps stay as in light */
   }
 }
 
