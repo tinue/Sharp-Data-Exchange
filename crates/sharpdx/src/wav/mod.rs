@@ -184,7 +184,7 @@ impl TapeFile {
                 .first()
                 .and_then(|&id| TapeType::from_id_series(id))
             {
-                Some((TapeType::Machine | TapeType::Data, _)) => crate::decide::SHARED_TAPE.to_vec(),
+                Some((TapeType::Machine | TapeType::Data, _)) => crate::decide::shared_tape(),
                 Some((_, Series::Pc1360)) => vec![Device::Pc1360],
                 _ => match to_image(self).ok().and_then(|i| crate::pc1403::tape::read(&i).ok()) {
                     Some(f) => crate::decide::new_series_basic_devices(&f.payload),

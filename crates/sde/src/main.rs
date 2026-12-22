@@ -396,25 +396,14 @@ impl DeviceArg {
     /// The name of the computer ([`sharpdx::config::DEVICES`]).
     fn scope(self) -> &'static str {
         match self {
-            DeviceArg::Pc1500 | DeviceArg::Pc1500emul => "pc1500",
-            DeviceArg::Pc1500a => "pc1500a",
-            DeviceArg::Pc1600 | DeviceArg::Pc1600emul => "pc1600",
-            DeviceArg::Pc1403 => "pc1403",
-            DeviceArg::Pc1403h => "pc1403h",
-            DeviceArg::El5500iii => "el5500iii",
-            DeviceArg::Pc1401 => "pc1401",
-            DeviceArg::Pc1402 => "pc1402",
-            DeviceArg::El5500ii => "el5500ii",
-            DeviceArg::Pc1421 => "pc1421",
-            DeviceArg::El5510 => "el5510",
-            DeviceArg::Pc1460 => "pc1460",
-            DeviceArg::Pc1261 => "pc1261",
-            DeviceArg::Pc1260 => "pc1260",
-            DeviceArg::Pc1262 => "pc1262",
-            DeviceArg::Pc1360 => "pc1360",
-            DeviceArg::Pc1360k => "pc1360k",
-            DeviceArg::Pc1365 => "pc1365",
-            DeviceArg::Pc1365k => "pc1365k",
+            DeviceArg::Pc1500emul => "pc1500",
+            DeviceArg::Pc1600emul => "pc1600",
+            // The others are spelled as in the settings.
+            _ => {
+                let value = self.to_possible_value().expect("no computer is skipped");
+                let mut names = sharpdx::config::DEVICES.iter().copied();
+                names.find(|n| *n == value.get_name()).expect("a settings name")
+            }
         }
     }
 

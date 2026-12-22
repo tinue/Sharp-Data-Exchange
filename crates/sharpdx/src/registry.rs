@@ -9,6 +9,7 @@
 //! lookup semantics on collisions.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 use crate::keywords::{self, Keyword};
 use crate::pc1403::tape::Series;
@@ -153,13 +154,11 @@ impl Device {
     /// Name of this family's file header: `CE-158`, `PC-1600` or `PC-1403 tape` (its
     /// family writes the same tape files).
     pub fn header_name(self) -> &'static str {
-        match self {
-            Device::Pc1500 => "CE-158",
-            Device::Pc1600 => "PC-1600",
-            Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1460 | Device::Pc1261 => {
-                "PC-1403 tape"
-            }
-            Device::Pc1360 | Device::Pc1360K => "PC-1360 tape",
+        match self.tape_series() {
+            Some(Series::New) => "PC-1403 tape",
+            Some(Series::Pc1360) => "PC-1360 tape",
+            None if self == Device::Pc1600 => "PC-1600",
+            None => "CE-158",
         }
     }
 
@@ -193,17 +192,9 @@ pub struct Registry {
 
 impl Registry {
     pub fn for_device(device: Device) -> &'static Registry {
-        match device {
-            Device::Pc1500 => pc1500(),
-            Device::Pc1600 => pc1600(),
-            Device::Pc1403 => pc1403(),
-            Device::Pc1401 => pc1401(),
-            Device::Pc1421 => pc1421(),
-            Device::Pc1460 => pc1460(),
-            Device::Pc1261 => pc1261(),
-            Device::Pc1360 => pc1360(),
-            Device::Pc1360K => pc1360k(),
-        }
+        static CELLS: [OnceLock<Registry>; Device::Pc1360K as usize + 1] =
+            [const { OnceLock::new() }; Device::Pc1360K as usize + 1];
+        CELLS[device as usize].get_or_init(|| Registry::build(device))
     }
 
     fn build(device: Device) -> Registry {
@@ -302,25 +293,13 @@ fn all_abbreviations(kw: &Keyword) -> Vec<String> {
         .collect()
 }
 
-macro_rules! lazy_registry {
-    ($fn_name:ident, $device:expr) => {
-        pub fn $fn_name() -> &'static Registry {
-            use std::sync::OnceLock;
-            static CELL: OnceLock<Registry> = OnceLock::new();
-            CELL.get_or_init(|| Registry::build($device))
-        }
-    };
+pub fn pc1500() -> &'static Registry {
+    Registry::for_device(Device::Pc1500)
 }
 
-lazy_registry!(pc1500, Device::Pc1500);
-lazy_registry!(pc1600, Device::Pc1600);
-lazy_registry!(pc1403, Device::Pc1403);
-lazy_registry!(pc1401, Device::Pc1401);
-lazy_registry!(pc1421, Device::Pc1421);
-lazy_registry!(pc1460, Device::Pc1460);
-lazy_registry!(pc1261, Device::Pc1261);
-lazy_registry!(pc1360, Device::Pc1360);
-lazy_registry!(pc1360k, Device::Pc1360K);
+pub fn pc1600() -> &'static Registry {
+    Registry::for_device(Device::Pc1600)
+}
 
 #[cfg(test)]
 mod tests {

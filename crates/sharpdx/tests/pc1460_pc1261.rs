@@ -2,6 +2,9 @@
 //! program areas the machines stored in Calc-U's harness after the matching `*.bas` lines were
 //! typed (see `tests/fixtures/pc1460/README.md`). sde must store the same bytes.
 
+mod common;
+
+use common::{assert_same, fixture, ram_lines};
 use sharpdx::config::ALIASES;
 use sharpdx::convert::{convert_with, tokenize_listing};
 use sharpdx::decide::{computer_from_key, computer_of_machine, new_series_basic_devices};
@@ -15,31 +18,8 @@ const MACHINES: [(&str, Dialect, Device); 2] = [
 ];
 const TYPED: [&str; 4] = ["keywords", "abbrev", "quirks", "program"];
 
-fn fixture(name: &str) -> Vec<u8> {
-    std::fs::read(format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
-}
-
 fn listing(name: &str) -> String {
     String::from_utf8(fixture(name)).unwrap()
-}
-
-/// The program lines of a fixture's program area, without the `FF` markers.
-fn ram_lines(machine: &str, stem: &str) -> Vec<u8> {
-    let ram = fixture(&format!("{machine}/{stem}.ram.bin"));
-    assert_eq!((ram[0], ram[ram.len() - 1]), (0xFF, 0xFF), "{machine}/{stem}: markers");
-    ram[1..ram.len() - 1].to_vec()
-}
-
-fn assert_same(what: &str, got: &[u8], want: &[u8]) {
-    if got != want {
-        let at = got.iter().zip(want).position(|(a, b)| a != b).unwrap_or(got.len().min(want.len()));
-        let from = at.saturating_sub(8);
-        panic!(
-            "{what}: sde differs from the ROM at byte {at}\n  sde: {:02X?}\n  ROM: {:02X?}",
-            &got[from..(at + 8).min(got.len())],
-            &want[from..(at + 8).min(want.len())]
-        );
-    }
 }
 
 /// The body of one line.
@@ -169,19 +149,16 @@ fn a_program_survives_the_tape() {
 /// `.machine`.
 #[test]
 fn aliases() {
-    for (alias, name) in [
+    for (name, aliases) in [
         ("pc1261", ["pc1260", "pc1262"].as_slice()),
         ("pc1401", &["pc1402", "el5500ii"]),
         ("pc1403", &["pc1403h", "el5500iii"]),
         ("pc1421", &["el5510"]),
         ("pc1460", &[]),
-    ]
-    .map(|(name, aliases)| (aliases, name))
-    {
-        let of: Vec<&str> = ALIASES.iter().filter(|(_, of)| *of == name).map(|(a, _)| *a).collect();
-        assert_eq!(of.len(), alias.len(), "{name}: {of:?}");
-        for a in alias {
-            assert!(of.contains(a), "{a}");
+    ] {
+        let listed: Vec<&str> = ALIASES.iter().filter(|(_, of)| *of == name).map(|(a, _)| *a).collect();
+        assert_eq!(listed, aliases, "{name}");
+        for a in aliases {
             assert!(computer_from_key(a).is_some());
             assert_eq!(computer_from_key(a), computer_from_key(name), "{a}");
             assert_eq!(computer_of_machine(a), computer_of_machine(name), "{a}");

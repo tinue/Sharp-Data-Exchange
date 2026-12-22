@@ -56,16 +56,8 @@ pub fn computer_name(d: Device) -> &'static str {
 /// [aliases](crate::config::ALIASES) (`pc1500a`).
 pub fn computer_from_key(key: &str) -> Option<Device> {
     match crate::config::alias_of(key).unwrap_or(key) {
-        "pc1500" => Some(Device::Pc1500),
-        "pc1600" | "pc1600emul" => Some(Device::Pc1600),
-        "pc1403" => Some(Device::Pc1403),
-        "pc1401" => Some(Device::Pc1401),
-        "pc1421" => Some(Device::Pc1421),
-        "pc1460" => Some(Device::Pc1460),
-        "pc1261" => Some(Device::Pc1261),
-        "pc1360" => Some(Device::Pc1360),
-        "pc1360k" => Some(Device::Pc1360K),
-        _ => None,
+        "pc1600emul" => Some(Device::Pc1600),
+        name => COMPUTERS.into_iter().chain([Device::Pc1360K]).find(|d| computer_key(*d) == name),
     }
 }
 
@@ -103,14 +95,9 @@ pub fn base_computer(d: Device) -> Device {
 
 /// The computers that read a tape file whose ID is the same on all of them: `CSAVE M`
 /// (76) and `PRINT#` (74) files of the PC-1403 family and the PC-1360.
-pub const SHARED_TAPE: [Device; 6] = [
-    Device::Pc1403,
-    Device::Pc1360,
-    Device::Pc1401,
-    Device::Pc1460,
-    Device::Pc1261,
-    Device::Pc1421,
-];
+pub fn shared_tape() -> Vec<Device> {
+    COMPUTERS.into_iter().filter(|d| d.is_sc61860()).collect()
+}
 
 /// The computers whose BASIC stores these program lines of a PC-1403-format tape (IDs 70,
 /// 71): of the PC-1403 family, those whose keywords and characters
@@ -279,30 +266,31 @@ impl Kind {
     }
 
     /// The computers a header or tape image of `data` names: one, or for a `CSAVE M` or
-    /// `PRINT#` tape image (IDs 76, 74) [`SHARED_TAPE`], for a PC-1403 BASIC tape image
+    /// `PRINT#` tape image (IDs 76, 74) [`shared_tape`], for a PC-1403 BASIC tape image
     /// those whose tokens it has ([`new_series_basic_devices`]), for a PC-1403 BASIC disk
     /// file those of them with a drive.
     pub fn certain_devices(&self, data: &[u8]) -> Vec<Device> {
-        let tape = || crate::pc1403::tape::looks_like_tape(data);
+        use crate::pc1403::{disk, tape};
+        let on_tape = || tape::looks_like_tape(data);
         match self.content {
-            Content::Pc1403Machine | Content::Pc1403Data if tape() => SHARED_TAPE.to_vec(),
+            Content::Pc1403Machine | Content::Pc1403Data if on_tape() => shared_tape(),
             // A `.ce140f.bin` of the PC-1403 plays as the `CSAVE M` tape of its whole family.
-            Content::Pc1403Machine => SHARED_TAPE
+            Content::Pc1403Machine => COMPUTERS
                 .into_iter()
                 .filter(|d| d.tape_series() == Some(Series::New))
                 .collect(),
             Content::Pc1403Basic => {
-                let mut fits = match crate::pc1403::tape::read(&crate::pc1403::disk::tape_form(data)) {
-                    Ok(f) => new_series_basic_devices(&f.payload),
-                    Err(_) => vec![Device::Pc1403],
-                };
-                if !tape() {
+                let mut fits = tape::read(&disk::tape_form(data))
+                    .map(|f| new_series_basic_devices(&f.payload))
+                    .unwrap_or_default();
+                if !on_tape() {
                     fits.retain(|d| d.has_ce140f());
                 }
                 if fits.is_empty() {
-                    fits.push(Device::Pc1403);
+                    vec![Device::Pc1403]
+                } else {
+                    fits
                 }
-                fits
             }
             _ => self.certain_device().into_iter().collect(),
         }

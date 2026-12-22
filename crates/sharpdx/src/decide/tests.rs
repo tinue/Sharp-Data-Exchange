@@ -223,14 +223,16 @@ fn characters_rule_out() {
     assert_eq!(d.how, How::Setting);
 }
 
+/// Program line 10 with these bytes behind its number and length.
+fn line(body: &[u8]) -> Vec<u8> {
+    [&[0, 10, body.len() as u8 + 1][..], body, &[13]].concat()
+}
+
 /// A BASIC disk file (`SAVE`) is for the machines with a drive that have its tokens.
 #[test]
 fn disk_files_of_the_pc1403_family() {
-    let file = |body: &[u8]| {
-        let lines = [&[0, 10, body.len() as u8 + 1][..], body, &[13]].concat();
-        let header = [0xFF, 0x20, 0, 0, 0x21, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0F];
-        [&header[..], &[0xFF], &lines, &[0xFF]].concat()
-    };
+    use crate::pc1403::disk::build_basic_for;
+    let file = |body: &[u8]| build_basic_for(Series::New, &line(body));
     let certain = |data: &[u8]| kind("X.BAS", data).certain_devices(data);
     assert_eq!(certain(&file(&[0xD8])), [Device::Pc1403, Device::Pc1460]);
     assert_eq!(certain(&file(&[0xED])), [Device::Pc1460]);
@@ -267,10 +269,8 @@ fn structure_of_bare_lines() {
     );
     assert!(bare_lines_fit(&img, Device::Pc1460));
     // A word of one machine alone leaves that one.
-    let line = |body: &[u8]| [&[0, 10, body.len() as u8 + 1][..], body, &[13]].concat();
-    for (body, name) in [(&[0xED][..], "PC-1460"), (&[0xDE, 0xBA], "PC-1261")] {
-        let d = device("x.img", &line(body), "").unwrap();
-        assert_eq!(d.device, crate::decide::computer_from_key(&name.to_lowercase().replace('-', "")).unwrap());
+    for (body, want) in [(&[0xED][..], Device::Pc1460), (&[0xDE, 0xBA], Device::Pc1261)] {
+        assert_eq!(device("x.img", &line(body), "").unwrap().device, want);
     }
     // PC-1500 program lines: the payload of a CE-158 BASIC file.
     let bas = fixture("depreciation-tokenized-ce158header.bin");

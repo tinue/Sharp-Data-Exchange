@@ -127,15 +127,12 @@ impl Dialect {
         matches!(self, Dialect::Pc1403 | Dialect::Pc1460)
     }
 
-    /// The token `kw` becomes with the character `next` behind it, which it takes in:
-    /// `OPEN` and `$` on the PC-1460, `MEM` and `#` on the PC-1261.
+    /// The token `kw` becomes with the `$` or `#` in `next` behind it, which it takes in, if the
+    /// table has that longer word: `OPEN` and `$` on the PC-1460, `MEM` and `#` on the PC-1261.
     fn joined(self, kw: &Keyword, next: Option<char>) -> Option<&'static Keyword> {
-        let code = match (self, kw.code, next?) {
-            (Dialect::Pc1460, OPEN, '$') => OPEN_DOLLAR,
-            (Dialect::Pc1261, MEM, '#') => MEM_HASH,
-            _ => return None,
-        };
-        tables(self).main[code as usize]
+        let next = next.filter(|c| matches!(c, '$' | '#'))?;
+        let entries = &tables(self).by_letter[(kw.name.as_bytes()[0] - b'A') as usize];
+        entries.iter().copied().find(|k| k.name.strip_suffix(next) == Some(kw.name))
     }
 
     /// The byte this machine stores for `c`, or `None` if it has no such character.
@@ -171,12 +168,6 @@ pub const EF_PREFIX: u8 = 0xEF;
 pub const END_MARKER: u8 = 0xFF;
 /// The `REM` token: the rest of the line is stored as typed.
 const REM: u8 = 0xD7;
-/// The PC-1460's `OPEN` and `OPEN$`.
-const OPEN: u16 = 0xBB;
-const OPEN_DOLLAR: u16 = 0xEE;
-/// The PC-1261's `MEM` and `MEM#`.
-const MEM: u16 = 0xAF;
-const MEM_HASH: u16 = 0xBA;
 pub(crate) const CR: u8 = 0x0D;
 /// The length byte counts the body and the `0D`.
 const MAX_BODY: usize = 254;
@@ -232,19 +223,9 @@ struct Tables {
 
 fn tables(dialect: Dialect) -> &'static Tables {
     use std::sync::OnceLock;
-    static PC1403: OnceLock<Tables> = OnceLock::new();
-    static PC1401: OnceLock<Tables> = OnceLock::new();
-    static PC1421: OnceLock<Tables> = OnceLock::new();
-    static PC1460: OnceLock<Tables> = OnceLock::new();
-    static PC1261: OnceLock<Tables> = OnceLock::new();
-    let cell = match dialect {
-        Dialect::Pc1403 => &PC1403,
-        Dialect::Pc1401 => &PC1401,
-        Dialect::Pc1421 => &PC1421,
-        Dialect::Pc1460 => &PC1460,
-        Dialect::Pc1261 => &PC1261,
-    };
-    cell.get_or_init(|| {
+    static CELLS: [OnceLock<Tables>; Dialect::Pc1261 as usize + 1] =
+        [const { OnceLock::new() }; Dialect::Pc1261 as usize + 1];
+    CELLS[dialect as usize].get_or_init(|| {
         let mut t = Tables {
             by_letter: Default::default(),
             main: [None; 256],

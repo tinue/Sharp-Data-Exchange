@@ -644,8 +644,9 @@ pub(crate) fn host_disk_path(dir: &Path, name: &FileName, force: bool) -> Result
 }
 
 /// The computers with a disk drive.
-pub const DISK_COMPUTERS: [Device; 4] =
-    [Device::Pc1600, Device::Pc1403, Device::Pc1360, Device::Pc1460];
+pub fn disk_computers() -> Vec<Device> {
+    sharpdx::decide::COMPUTERS.into_iter().filter(|d| d.has_disk_drive()).collect()
+}
 
 /// One input file, converted for a drive.
 pub struct StoreFile {
@@ -679,7 +680,7 @@ impl StoreFile {
 /// Convert every input for a disk (floppy side or host drive) and pick its name there:
 /// the address's if given (one input only), else the host name per [`transfer::disk_ext_for`].
 /// Each file is stored for its own computer (step ②: `-d`, its header, clues, the setting
-/// `device`); only the [`DISK_COMPUTERS`] have a disk drive. The decision
+/// `device`); only the [`disk_computers`] have a disk drive. The decision
 /// line of each is reported. A file off another drive is copied as stored.
 fn prepare_store(
     inputs: Vec<StoreInput>,
@@ -753,7 +754,7 @@ fn convert_for_disk(
     let decision = if o.raw {
         None
     } else {
-        let d = sharpdx::decide::decide_device(&kind, &raw, o.device, &[], &DISK_COMPUTERS, &[], config)
+        let d = sharpdx::decide::decide_device(&kind, &raw, o.device, &[], &disk_computers(), &[], config)
             .map_err(|e| {
                 if kind.certain_device() == Some(Device::Pc1500) {
                     msg::drive_pc1500_file(&input)

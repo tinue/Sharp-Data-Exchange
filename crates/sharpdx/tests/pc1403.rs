@@ -2,43 +2,19 @@
 //! Calc-U-1403 (PC-1403H ROM) stored after the matching `*.bas` lines were typed (see
 //! `tests/fixtures/pc1403/README.md`). sde must store the same bytes.
 
+mod common;
+
+use common::assert_same;
 use sharpdx::keywords::PC1403_SET;
 use sharpdx::pc1403::basic::{detokenize_to_text, tokenize};
 use sharpdx::LineEnding;
 
 fn fixture(name: &str) -> Vec<u8> {
-    std::fs::read(format!(
-        "{}/tests/fixtures/pc1403/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    ))
-    .unwrap()
+    common::fixture(&format!("pc1403/{name}"))
 }
 
-/// The program lines of a fixture's program area, without the `FF` markers.
 fn ram_lines(stem: &str) -> Vec<u8> {
-    let ram = fixture(&format!("{stem}.ram.bin"));
-    assert_eq!(
-        (ram[0], ram[ram.len() - 1]),
-        (0xFF, 0xFF),
-        "{stem}: markers"
-    );
-    ram[1..ram.len() - 1].to_vec()
-}
-
-fn assert_same(stem: &str, got: &[u8], want: &[u8]) {
-    if got != want {
-        let at = got
-            .iter()
-            .zip(want)
-            .position(|(a, b)| a != b)
-            .unwrap_or(got.len().min(want.len()));
-        let from = at.saturating_sub(8);
-        panic!(
-            "{stem}: sde differs from the ROM at byte {at}\n  sde: {:02X?}\n  ROM: {:02X?}",
-            &got[from..(at + 8).min(got.len())],
-            &want[from..(at + 8).min(want.len())]
-        );
-    }
+    common::ram_lines("pc1403", stem)
 }
 
 const TYPED: [&str; 4] = ["keywords", "abbrev", "quirks", "program"];
