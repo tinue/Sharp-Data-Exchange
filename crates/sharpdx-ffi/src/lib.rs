@@ -69,6 +69,11 @@ pub enum SdeDevice {
     Pc1360k = 5,
     /// PC-1421: the PC-1401 with financial BASIC (its keywords, `n` and `i`).
     Pc1421 = 6,
+    /// PC-1460: the PC-1403 with more keywords, in the same tape images and disk files.
+    Pc1460 = 7,
+    /// PC-1260 / PC-1261 / PC-1262: the PC-1403's line rules and tape images, its own
+    /// keywords and characters.
+    Pc1261 = 8,
 }
 
 /// Detected input content kind.
@@ -146,6 +151,8 @@ impl From<SdeDevice> for Device {
             SdeDevice::Pc1360 => Device::Pc1360,
             SdeDevice::Pc1360k => Device::Pc1360K,
             SdeDevice::Pc1421 => Device::Pc1421,
+            SdeDevice::Pc1460 => Device::Pc1460,
+            SdeDevice::Pc1261 => Device::Pc1261,
         }
     }
 }

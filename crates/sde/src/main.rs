@@ -76,8 +76,8 @@ enum Command {
         verbosity: VerbosityArgs,
     },
 
-    /// Receive one file from the Pocket Computer over serial or, for the PC-1403 and PC-1360
-    /// (`-d pc1403`), through the audio input (the tape is decoded while it plays), and
+    /// Receive one file from the Pocket Computer over serial or, for the PC-1403, its
+    /// relatives and the PC-1360 (`-d pc1403`), through the audio input (the tape is decoded while it plays), and
     /// write it. To take files off a floppy image, a host drive or a cassette WAV, use
     /// `convert`.
     Get(GetArgs),
@@ -127,7 +127,7 @@ enum Command {
         port: Option<String>,
     },
 
-    /// Give a PC-1403 or PC-1360 the disk drive X: through the Sharp Pocket Interface, until
+    /// Give a PC-1403, PC-1460 or PC-1360 the disk drive X: through the Sharp Pocket Interface, until
     /// Ctrl-C: `sde drive host:<folder>:`, `sde drive <image>.floppy.yaml:<side>:`. Files pass
     /// as they are stored; `convert` brings them onto such a drive and off it. What the pocket
     /// computer prints meanwhile is shown.
@@ -359,12 +359,29 @@ enum DeviceArg {
     /// PC-1403 / PC-1403H: tapes through the audio output and input (CE-126P), floppy images and host
     /// drives (CE-140F); tape images `.tap`.
     Pc1403,
+    /// PC-1403H: a PC-1403.
+    Pc1403h,
+    /// EL-5500III: a PC-1403.
+    El5500iii,
     /// PC-1401: tapes as the PC-1403 (CE-126P, `.tap`); no disk drive.
     Pc1401,
     /// PC-1402: a PC-1401.
     Pc1402,
+    /// EL-5500II: a PC-1401.
+    El5500ii,
     /// PC-1421: the PC-1401 with financial BASIC (n, i, PMT, DAYSI, …); no disk drive.
     Pc1421,
+    /// EL-5510: a PC-1421.
+    El5510,
+    /// PC-1460: the PC-1403 with more keywords (CE-126P tapes, CE-140F disks, `.tap`); its
+    /// serial port is not used.
+    Pc1460,
+    /// PC-1261: tapes as the PC-1403 (CE-126P, `.tap`); no disk drive.
+    Pc1261,
+    /// PC-1260: a PC-1261.
+    Pc1260,
+    /// PC-1262: a PC-1261.
+    Pc1262,
     /// PC-1360: as the PC-1403 (CE-126P tapes, CE-140F disks, `.tap`).
     Pc1360,
     /// PC-1360K: the PC-1360 whose tokenizer also knows the kanji words (KLEN, KMID, …).
@@ -379,17 +396,14 @@ impl DeviceArg {
     /// The name of the computer ([`sharpdx::config::DEVICES`]).
     fn scope(self) -> &'static str {
         match self {
-            DeviceArg::Pc1500 | DeviceArg::Pc1500emul => "pc1500",
-            DeviceArg::Pc1500a => "pc1500a",
-            DeviceArg::Pc1600 | DeviceArg::Pc1600emul => "pc1600",
-            DeviceArg::Pc1403 => "pc1403",
-            DeviceArg::Pc1401 => "pc1401",
-            DeviceArg::Pc1402 => "pc1402",
-            DeviceArg::Pc1421 => "pc1421",
-            DeviceArg::Pc1360 => "pc1360",
-            DeviceArg::Pc1360k => "pc1360k",
-            DeviceArg::Pc1365 => "pc1365",
-            DeviceArg::Pc1365k => "pc1365k",
+            DeviceArg::Pc1500emul => "pc1500",
+            DeviceArg::Pc1600emul => "pc1600",
+            // The others are spelled as in the settings.
+            _ => {
+                let value = self.to_possible_value().expect("no computer is skipped");
+                let mut names = sharpdx::config::DEVICES.iter().copied();
+                names.find(|n| *n == value.get_name()).expect("a settings name")
+            }
         }
     }
 
@@ -1264,6 +1278,10 @@ mod tests {
     fn device_scopes_are_setting_scopes() {
         for d in DeviceArg::value_variants() {
             assert!(sharpdx::config::DEVICES.contains(&d.scope()));
+        }
+        // `-d` takes every name the setting `device` takes, spelled the same.
+        for name in sharpdx::config::DEVICES {
+            assert_eq!(DeviceArg::from_str(name, false).unwrap().scope(), *name);
         }
     }
 }

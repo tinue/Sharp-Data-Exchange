@@ -397,12 +397,12 @@ fn a_source_onto_a_drive() {
     assert!(e.contains("the PC-1500 has no disk drive"), "{e}");
 }
 
-/// The PC-1401, PC-1402 and PC-1421 have no drive: their machine code is a tape image, unless
+/// The PC-1401, PC-1402, PC-1421 and PC-1261 have no drive: their machine code is a tape image, unless
 /// `-f binary` or the setting asks for the file that keeps the run address.
 #[test]
 fn computers_without_a_drive_get_a_tape_image() {
     let dir = scratch("nodrive");
-    for m in ["pc1401", "pc1402", "pc1421"] {
+    for m in ["pc1401", "pc1402", "pc1421", "pc1261", "pc1260", "pc1262"] {
         source(&dir, "n.asm", m, "sc61860", "0x4030");
         assert!(good(&dir, &["convert", "n.asm"]).contains("-> n.tap "));
         let tap = std::fs::read(dir.join("n.tap")).unwrap();
@@ -422,6 +422,9 @@ fn computers_without_a_drive_get_a_tape_image() {
     std::fs::remove_file(dir.join("n.tap")).unwrap();
     assert!(good(&dir, &["convert", "-d", "pc1401", "n.wav"]).contains("-> N.tap "));
     assert!(good(&dir, &["convert", "n.wav"]).contains("-> N.ce140f.bin "));
+    // The PC-1460 has one.
+    source(&dir, "d.asm", "pc1460", "sc61860", "0x8030");
+    assert!(good(&dir, &["convert", "d.asm"]).contains("-> d.ce140f.bin "));
     // A source that is also for a computer with a drive.
     source(&dir, "b.asm", "pc1401, pc1403", "sc61860", "0x8030");
     assert!(good(&dir, &["convert", "b.asm"]).contains("-> b.ce140f.bin "));

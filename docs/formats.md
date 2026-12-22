@@ -38,7 +38,8 @@ emulators, unless the text says otherwise. The commands that use these formats a
 | PC-1600 | 48-byte header; 2 checksums | 16-byte header; none | the serial file, byte for byte |
 | PC-1500, PC-1500A | 40-byte header; 1 checksum per 80 bytes | 27-byte header; none | no drive exists |
 | PC-1403, PC-1403H | ID, name and address blocks; 1 checksum per 120 bytes | none from BASIC | 16-byte header; none |
-| PC-1401, PC-1402, PC-1421 | as the PC-1403 | none | none: the CE-140F needs a newer port |
+| PC-1460 | as the PC-1403 | not described here | as the PC-1403 |
+| PC-1401, PC-1402, PC-1421, PC-1260, PC-1261, PC-1262 | as the PC-1403 | none | none: no disk commands |
 | PC-1360, PC-1365 | as the PC-1403, its own IDs for BASIC | none used | as the PC-1403, its own second byte |
 
 Three rules hold for every machine:
@@ -59,9 +60,9 @@ flowchart LR
     p16 --> f16["floppy: CE-1600F"]
     p15["PC-1500"] --> t15["tape: CE-150"]
     p15 --> s15["serial: CE-158"]
-    p14["PC-1403"] --> t14["tape: CE-126P"]
+    p14["PC-1403, PC-1460"] --> t14["tape: CE-126P"]
     p14 --> f14["floppy: CE-140F"]
-    p141["PC-1401, PC-1421"] --> t14
+    p141["PC-1401, PC-1421, PC-1261"] --> t14
     p136["PC-1360"] --> t14
     p136 --> f14
 ```
@@ -323,9 +324,9 @@ after the end code.
 the PC-1211's (`80`, `8F`). The full layout is in PC-1403-Ref's
 [Tape-Format.md](https://github.com/tinue/PC-1403-Ref/blob/main/Shared/Tape-Format.md).
 
-The PC-1401, PC-1402 and PC-1421 write the same tape format with their own keyword codes (the PC-1421 also stores
+The PC-1401, PC-1402, PC-1421, PC-1460, PC-1260, PC-1261 and PC-1262 write the same tape format with their own keyword codes (the PC-1421 also stores
 its financial variables `n` and `i` as the bytes `6E` and `69`). Sharp-Data-Exchange tells their BASIC tapes apart by
-the tokens.
+the tokens; if several machines have them all, the setting `device` decides.
 
 #### 5.2 Floppy (CE-140F)
 
@@ -529,9 +530,9 @@ The full list:
 | `.bbas`, `.tap` with BASIC, `.img`, a PC-1403 or PC-1360 disk file | `convert` | a listing `.bas` |
 | a PC-1500 or PC-1600 `.tap` with machine code | `convert` | `.bin` with the machine's header |
 | a PC-1403 or PC-1360 `.tap` with machine code | `convert` | `.ce140f.bin`, without a run address |
-| a PC-1401, PC-1402 or PC-1421 `.tap` with machine code | `convert -d pc1401` (`pc1402`, `pc1421`) | `.pure.bin`; the address is printed. With `-f binary`: `.ce140f.bin` |
+| a PC-1401, PC-1421 or PC-1261 `.tap` with machine code | `convert -d pc1401` (`pc1421`, `pc1261`) | `.pure.bin`; the address is printed. With `-f binary`: `.ce140f.bin` |
 | machine code with a header: `.bin`, a `.ce140f.bin` or another PC-1403 or PC-1360 disk file | `convert` | `.pure.bin`; the addresses are printed |
-| `.pure.bin` | `convert --start-address [--run-address]` | `.ce158.bin`, `.pc1600.bin`, `.ce140f.bin` or, for the PC-1401, PC-1402 and PC-1421, `.tap` (no run address; `.ce140f.bin` with `-f binary`), by `-d` |
+| `.pure.bin` | `convert --start-address [--run-address]` | `.ce158.bin`, `.pc1600.bin`, `.ce140f.bin` or, for the PC-1401, PC-1421 and PC-1261, `.tap` (no run address; `.ce140f.bin` with `-f binary`), by `-d` |
 | `.pure.bin` | `convert -d pc1403 -f tap --start-address` | a PC-1403 `.tap` (no run address) |
 | a cassette `.wav` | `convert` | each file on the tape (below) |
 | any program | `convert -f wav` | a cassette `.wav` |
@@ -544,7 +545,7 @@ The files of a WAV, or of a PC-1500 or PC-1600 tape image, come out as follows:
 | BASIC, any machine | a listing `.bas` |
 | PC-1500 machine code | `.bin` with a CE-158 header |
 | PC-1600 machine code | `.bin` with a PC-1600 header |
-| PC-1403 or PC-1360 machine code | `.ce140f.bin`, without a run address; `.tap` with `-d pc1401`, `pc1402` or `pc1421` |
+| PC-1403 or PC-1360 machine code | `.ce140f.bin`, without a run address; `.tap` with `-d pc1401`, `pc1421` or `pc1261` |
 | PC-1403 or PC-1360 `PRINT#` data | `.tap` |
 | PC-1500 Reserve Area | its text form `.sdar` |
 
@@ -635,7 +636,7 @@ like the PC-1600's. For the PC-1403 the `.tap` is a choice, not a necessity: the
 form the way the PC-1600 file does. For BASIC, Sharp-Data-Exchange writes `.tap` for the PC-1403 by default
 because it also serves the PC-1401 and PC-1402, and because the programs in circulation come as `.tap`. For machine
 code it writes the disk file (`.ce140f.bin`), because only that one keeps the run address. For the same reason it can
-write that file for the PC-1401, PC-1402 and PC-1421 (`-f binary`, or the setting `machine-file`): the real machine
+write that file for the PC-1401, PC-1421 and PC-1261 (`-f binary`, or the setting `machine-file`): the real machine
 cannot load it, but an emulator can, and a tape can be made from it at any time.
 
 The PC-1500 and the PC-1600 each have a file with a header that their own ROM writes: the CE-158 file and the

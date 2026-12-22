@@ -334,8 +334,11 @@ before that folder is cleaned up.
 
 ## 12. Ideas for further work (2026-12-21): recorded, not designed
 
-- [ ] **PC-1261 support.** Needs work on its ROM first, and a keyword table in Sharp-BASIC-Ref (`Keyword-Tokens.md` has none
-      for it). The WAV side as such works.
+- [ ] **PC-1460 and PC-1261 on real hardware.** Checked with their ROMs in Calc-U (keywords, tapes both ways), not yet on
+      the machines, nor the Sharp Pocket Interface with a PC-1460. Whether the PC-1261's `CSAVE` writes its simulation
+      programs (lines starting with `#`) is not known.
+- [ ] **The PC-1460's serial port** (`LOAD` and `SAVE` without a file name, by default `1200,N,8,1,A,C,&1A`) is not a link of
+      `sde`: to be decided.
 - [ ] **Use the `CASSETTE` signal of Calc-U-Audio** (the Sharp Pocket Interface's USB sound card) to write perfect WAV files:
       the event says when the Sharp switches the cassette on and off, so a recording can start and end exactly there. See
       `Specification.md` §6.5 (event 41) and §7.4 in Sharp-Data-Exchange-Hardware. The event doesn't say whether the Sharp
@@ -350,3 +353,5 @@ before that folder is cleaned up.
         programs (e.g. `atlantis/atlantis.md`). A first catalog could be generated from these.
       - To decide: the format (YAML, XML or Markdown) and the file's name; how a `.asm` gets assembled (`cuasm`), or whether
         its `.bin` is listed; whether the CLI gets the catalog too.
+      - Parked on 2026-12-22 until the GUI has its single Transfer page:
+        [Catalog-Handover.md](docs/gui-design/Catalog-Handover.md) has the findings and the design prompt.

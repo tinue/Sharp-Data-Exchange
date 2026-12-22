@@ -12,7 +12,7 @@ publish.workspace = true
 sharpdx.workspace = true
 # `.asm` sources are assembled through the cuasm library (src/asm.rs), which writes the
 # plain bytes; sharpdx adds the header (`sharpdx::loadable`).
-cuasm = { git = "https://github.com/tinue/Calc-U-Asm", rev = "38ac205b3e1f5a8ba447628570fd528888f70a7a", default-features = false } # v1.1.0
+cuasm = { git = "https://github.com/tinue/Calc-U-Asm", rev = "b6c796861ff0a3fbec78bbaa8e566bdb97049857", default-features = false } # v1.2.0
 # The local clock: disk directory time stamps.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serialport = { version = "4", optional = true }

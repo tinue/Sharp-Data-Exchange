@@ -865,7 +865,7 @@ values = name:text, clusters:int, length:int
 text   = {name}: {clusters} clusters for {length} bytes
 
 [diskfile.no-header]
-text   = not a PC-1403 or PC-1360 disk file (no FF 20 or FF 30 header)
+text   = not a PC-1403, PC-1460 or PC-1360 disk file (no FF 20 or FF 30 header)
 
 [diskfile.length]
 values = length:int, left:int
@@ -969,7 +969,7 @@ text   = {address}: the disk side must be 0 or 1, got {side}
 
 [drive.none]
 values = computer:text
-text   = the {computer} has no disk drive: floppy images and host drives are for the PC-1600, the PC-1403 and the PC-1360
+text   = the {computer} has no disk drive: floppy images and host drives are for the PC-1600, the PC-1403, the PC-1460 and the PC-1360
 
 [drive.setting-folder-none]
 values = setting:text, folder:text
@@ -2267,7 +2267,7 @@ text   = {key}: the {computer} has no {link} link, only {has}
 
 [setting.no-machine-file]
 values = key:text, computer:text
-text   = {key}: the {computer} has one kind of machine code file only; this setting is for the PC-1401, PC-1403, PC-1421 and PC-1360
+text   = {key}: the {computer} has one kind of machine code file only; this setting is for the PC-1403 family and the PC-1360
 
 [setting.twice]
 values = key:text, word:text

@@ -136,7 +136,7 @@ int32_t sde_convert(SdeDevice device, const char *name,
 
 * **`sde_tokenize`** — ASCII BASIC → tokenized payload. `with_header != 0`
   prepends the serial header (CE-158 for `SDE_DEVICE_PC1500`, PC-1600 header for
-  `SDE_DEVICE_PC1600`); for `SDE_DEVICE_PC1403`, `SDE_DEVICE_PC1401` and `SDE_DEVICE_PC1421` it writes a
+  `SDE_DEVICE_PC1600`); for `SDE_DEVICE_PC1403`, `PC1401`, `PC1421`, `PC1460` and `PC1261` it writes a
   PC-1403 tape image (see [PC-1403](#pc-1403)), for `SDE_DEVICE_PC1360` and
   `SDE_DEVICE_PC1360K` a PC-1360 one (`CSAVE` ID 72). Fails if the input is not ASCII BASIC. `segment_marker`
   picks how a `#SEGMENT` line is stored: `SDE_SEGMENT_MARKER_WIRE` (`FF 00 00`, what
@@ -145,9 +145,9 @@ int32_t sde_convert(SdeDevice device, const char *name,
 * **`sde_detokenize`** — tokenized bytes → ASCII BASIC (UTF-8). A CE-158 /
   PC-1600 header or a PC-1403 or PC-1360 tape image is detected automatically and the
   device is then taken *from the header* (a PC-1360 program has its own tape IDs, 72 and
-  73; a PC-1403 tape image does not say whether a PC-1403, PC-1401 or PC-1421 wrote it:
-  `SDE_DEVICE_PC1401` reads it with the PC-1401's keywords, `SDE_DEVICE_PC1421` with the
-  PC-1421's, any other device with the PC-1403's); a bare headerless payload is decoded with the `device` argument.
+  73; a PC-1403 tape image does not say which machine of the PC-1403 family wrote it:
+  `SDE_DEVICE_PC1401`, `PC1421`, `PC1460` and `PC1261` read it with their own keywords, any
+  other device with the PC-1403's); a bare headerless payload is decoded with the `device` argument.
 * **`sde_convert`** — content-driven, mirrors the CLI: it inspects the input and
   picks the direction. `out_kind` (may be `NULL`) receives the detected input
   kind. This is the entry point most embedders want.
@@ -167,7 +167,7 @@ int32_t sde_convert(SdeDevice device, const char *name,
 (2), `SDE_DEVICE_PC1401` (3, also the PC-1402), `SDE_DEVICE_PC1360` (4, also the PC-1365) or
 `SDE_DEVICE_PC1360K` (5, the PC-1360K and PC-1365K: their tokenizer also knows the kanji
 keywords) or `SDE_DEVICE_PC1421` (6, the PC-1421: its financial keywords, `n` and `i` as the
-bytes `6E` and `69`). `SdeContent` is `UNKNOWN` / `ASCII_BASIC` / `CE158_BASIC` / `PC1600_BASIC` / `TEXT`
+bytes `6E` and `69`), `SDE_DEVICE_PC1460` (7) or `SDE_DEVICE_PC1261` (8, also the PC-1260 and PC-1262). `SdeContent` is `UNKNOWN` / `ASCII_BASIC` / `CE158_BASIC` / `PC1600_BASIC` / `TEXT`
 (plain text that is not a BASIC listing) / `PC1403_BASIC` (5, a PC-1403 tape image) /
 `PC1360_BASIC` (6, a PC-1360 tape image or disk file).
 
@@ -538,9 +538,16 @@ characters are 20–5F (`5C` is `¥`; `\` is read as `¥` too), √ and π: lowe
 the PC-1403's card suits are refused. The tests compare it with program areas their
 ROM stored (`crates/sharpdx/tests/fixtures/pc1401/`).
 
+### PC-1460 and PC-1261
+
+`SDE_DEVICE_PC1460` is a PC-1403 with 17 more keywords: `OPEN$` is one token (`EE`), and so is `OP.$`. `SDE_DEVICE_PC1261`
+is the PC-1260, PC-1261 and PC-1262: 80 one-byte keywords, `MEM#` (`BA`) among them, no `EF` table, the characters 20–5F
+(`5C` is `¥`), small letters, √ and π. Both write the PC-1403's tape images; disk files are for the PC-1460 only. The
+tests compare them with program areas their ROMs stored (`crates/sharpdx/tests/fixtures/pc1460/` and `pc1261/`).
+
 In Rust: `sharpdx::pc1403::basic` (`tokenize`, `detokenize`, `detokenize_to_text`,
 `is_bare_program`; `tokenize_as` and the other `_as` forms take a `Dialect`) and `sharpdx::pc1403::tape` (`parse`, `build`, `looks_like_tape`), or
-`convert` / `convert_with` / `add_machine_header` with `Device::Pc1403` or `Device::Pc1401`.
+`convert` / `convert_with` / `add_machine_header` with `Device::Pc1403` or another device of the family.
 
 ## Disassembler (feature `asm`)
 
@@ -792,7 +799,7 @@ char *sde_io_serve(const char *request_json, sde_io_event_fn event, void *ctx,
                    const sde_io_canceller *cancel);
 ```
 
-Gives a PC-1403 or PC-1360 the disk drive `X:` through the Sharp Pocket Interface, as `sde drive` does, and blocks until
+Gives a PC-1403, PC-1460 or PC-1360 the disk drive `X:` through the Sharp Pocket Interface, as `sde drive` does, and blocks until
 `cancel` ends it. Every byte passes as it is stored.
 
 - **The request** has `x`, a host drive (`"host:<folder>:"`) or a floppy side (`"<image>.floppy.yaml:<side>:"`), and can have

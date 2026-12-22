@@ -170,8 +170,8 @@ impl TapeFile {
     }
 
     /// The computers that wrote this file. One, except for a PC-1403-format file: `CSAVE M`
-    /// and `PRINT#` files (IDs 76, 74) are the same on the four that write them, a BASIC file
-    /// is the PC-1403's, PC-1401's or PC-1421's by its tokens
+    /// and `PRINT#` files (IDs 76, 74) are the same on all that write them, a BASIC file
+    /// is for those of the PC-1403 family that have its tokens
     /// ([`crate::decide::new_series_basic_devices`]); a PC-1360 BASIC file has its own IDs
     /// (72, 73).
     pub fn devices(&self) -> Vec<Device> {
@@ -184,7 +184,7 @@ impl TapeFile {
                 .first()
                 .and_then(|&id| TapeType::from_id_series(id))
             {
-                Some((TapeType::Machine | TapeType::Data, _)) => crate::decide::SHARED_TAPE.to_vec(),
+                Some((TapeType::Machine | TapeType::Data, _)) => crate::decide::shared_tape(),
                 Some((_, Series::Pc1360)) => vec![Device::Pc1360],
                 _ => match to_image(self).ok().and_then(|i| crate::pc1403::tape::read(&i).ok()) {
                     Some(f) => crate::decide::new_series_basic_devices(&f.payload),

@@ -1,6 +1,7 @@
 //! Device-scoped keyword registry.
 //!
-//! The vocabularies: PC-1500 family, PC-1600 family, PC-1403, PC-1401, PC-1421, PC-1360 and PC-1360K.
+//! The vocabularies: PC-1500 family, PC-1600 family, PC-1403, PC-1401, PC-1421, PC-1460, PC-1261,
+//! PC-1360 and PC-1360K.
 //! Each is built from a static pool (`keywords::PC1500_SET` … `PC1360K_SET`)
 //! already in the
 //! intended lookup order,
@@ -8,6 +9,7 @@
 //! lookup semantics on collisions.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 use crate::keywords::{self, Keyword};
 use crate::pc1403::tape::Series;
@@ -26,6 +28,12 @@ pub enum Device {
     /// PC-1421: the PC-1401 with financial BASIC (`PC1421_SET`, `n` and `i`); its tape files
     /// are the PC-1401's.
     Pc1421,
+    /// PC-1460: a PC-1403 with more keywords (`PC1460_SET`), in the same line, tape and disk
+    /// formats. Its serial port is not used.
+    Pc1460,
+    /// PC-1260 / PC-1261 / PC-1262: the PC-1403's line and tape formats, with its own keywords
+    /// (`PC1261_SET`, no `EF` table) and characters.
+    Pc1261,
     /// PC-1360 / PC-1365 (SC61860): every keyword `FE xx`, compiled line numbers, the
     /// PC-1403's tape format with the IDs 72/73 ([`crate::pc1360`]).
     Pc1360,
@@ -89,23 +97,25 @@ impl Device {
                 built_in: &[Serial, Emulator],
             },
             // The interface counts only while it is plugged in.
-            Device::Pc1403 | Device::Pc1360 | Device::Pc1360K => Links {
+            Device::Pc1403 | Device::Pc1460 | Device::Pc1360 | Device::Pc1360K => Links {
                 available: &[Interface, Audio],
                 built_in: &[Interface, Audio],
             },
-            // Their port has no lines for a disk drive.
-            Device::Pc1401 | Device::Pc1421 => Links {
+            // Their port has no lines for a disk drive (the PC-1261: no commands for one).
+            Device::Pc1401 | Device::Pc1421 | Device::Pc1261 => Links {
                 available: &[Audio],
                 built_in: &[Audio],
             },
         }
     }
 
-    /// The tape series of an SC61860 computer (PC-1403, PC-1401, PC-1360 and their
-    /// variants); `None` for the PC-1500 and PC-1600.
+    /// The tape series of an SC61860 computer (the PC-1403 family, the PC-1360 and its
+    /// variant); `None` for the PC-1500 and PC-1600.
     pub fn tape_series(self) -> Option<Series> {
         match self {
-            Device::Pc1403 | Device::Pc1401 | Device::Pc1421 => Some(Series::New),
+            Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1460 | Device::Pc1261 => {
+                Some(Series::New)
+            }
             Device::Pc1360 | Device::Pc1360K => Some(Series::Pc1360),
             Device::Pc1500 | Device::Pc1600 => None,
         }
@@ -118,7 +128,7 @@ impl Device {
 
     /// Has a CE-140F floppy drive (and Calc-U-1403's host drive, which stands in for it).
     pub fn has_ce140f(self) -> bool {
-        matches!(self, Device::Pc1403 | Device::Pc1360 | Device::Pc1360K)
+        matches!(self, Device::Pc1403 | Device::Pc1460 | Device::Pc1360 | Device::Pc1360K)
     }
 
     /// Has a disk drive: the PC-1600's CE-1600F or a CE-140F.
@@ -134,19 +144,21 @@ impl Device {
             Device::Pc1403 => keywords::PC1403_SET,
             Device::Pc1401 => keywords::PC1401_SET,
             Device::Pc1421 => keywords::PC1421_SET,
+            Device::Pc1460 => keywords::PC1460_SET,
+            Device::Pc1261 => keywords::PC1261_SET,
             Device::Pc1360 => keywords::PC1360_SET,
             Device::Pc1360K => keywords::PC1360K_SET,
         }
     }
 
-    /// Name of this family's file header: `CE-158`, `PC-1600` or `PC-1403 tape` (the
-    /// PC-1401 writes the same tape files).
+    /// Name of this family's file header: `CE-158`, `PC-1600` or `PC-1403 tape` (its
+    /// family writes the same tape files).
     pub fn header_name(self) -> &'static str {
-        match self {
-            Device::Pc1500 => "CE-158",
-            Device::Pc1600 => "PC-1600",
-            Device::Pc1403 | Device::Pc1401 | Device::Pc1421 => "PC-1403 tape",
-            Device::Pc1360 | Device::Pc1360K => "PC-1360 tape",
+        match self.tape_series() {
+            Some(Series::New) => "PC-1403 tape",
+            Some(Series::Pc1360) => "PC-1360 tape",
+            None if self == Device::Pc1600 => "PC-1600",
+            None => "CE-158",
         }
     }
 
@@ -180,15 +192,9 @@ pub struct Registry {
 
 impl Registry {
     pub fn for_device(device: Device) -> &'static Registry {
-        match device {
-            Device::Pc1500 => pc1500(),
-            Device::Pc1600 => pc1600(),
-            Device::Pc1403 => pc1403(),
-            Device::Pc1401 => pc1401(),
-            Device::Pc1421 => pc1421(),
-            Device::Pc1360 => pc1360(),
-            Device::Pc1360K => pc1360k(),
-        }
+        static CELLS: [OnceLock<Registry>; Device::Pc1360K as usize + 1] =
+            [const { OnceLock::new() }; Device::Pc1360K as usize + 1];
+        CELLS[device as usize].get_or_init(|| Registry::build(device))
     }
 
     fn build(device: Device) -> Registry {
@@ -287,23 +293,13 @@ fn all_abbreviations(kw: &Keyword) -> Vec<String> {
         .collect()
 }
 
-macro_rules! lazy_registry {
-    ($fn_name:ident, $device:expr) => {
-        pub fn $fn_name() -> &'static Registry {
-            use std::sync::OnceLock;
-            static CELL: OnceLock<Registry> = OnceLock::new();
-            CELL.get_or_init(|| Registry::build($device))
-        }
-    };
+pub fn pc1500() -> &'static Registry {
+    Registry::for_device(Device::Pc1500)
 }
 
-lazy_registry!(pc1500, Device::Pc1500);
-lazy_registry!(pc1600, Device::Pc1600);
-lazy_registry!(pc1403, Device::Pc1403);
-lazy_registry!(pc1401, Device::Pc1401);
-lazy_registry!(pc1421, Device::Pc1421);
-lazy_registry!(pc1360, Device::Pc1360);
-lazy_registry!(pc1360k, Device::Pc1360K);
+pub fn pc1600() -> &'static Registry {
+    Registry::for_device(Device::Pc1600)
+}
 
 #[cfg(test)]
 mod tests {

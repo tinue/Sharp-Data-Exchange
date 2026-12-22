@@ -127,7 +127,7 @@ private slots:
         open("device = pc1403, pc1402\n");
         dialog->showPage(SettingsDialog::Machines);
         QCOMPARE(order()->ticked(), (QStringList{"pc1403", "pc1402"}));
-        QCOMPARE(order()->count(), 6);
+        QCOMPARE(order()->count(), 8);
         order()->select("pc1402");
         order()->move(-1);
         settle();

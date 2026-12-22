@@ -139,9 +139,24 @@ fn keywords_rule_out() {
     // PSET alone: the PC-1600 and the PC-1360 have it.
     let d = device("x.bas", b"10 PSET (1,2)\n", "").unwrap();
     assert_eq!((d.device, d.how), (Device::Pc1600, How::Setting));
-    let d = device("circle.bas", b"10 CIRCLE (5,5),3\n", "").unwrap();
-    assert_eq!(d.term(), msg::device_clues("PC-1360", [msg::clue_keywords(["CIRCLE"])]));
-    // DECI: the PC-1403, the PC-1401 and the PC-1421 have it; the setting prefers the PC-1403.
+    let d = device("goto.bas", b"10 AUTOGOTO 5\n", "").unwrap();
+    assert_eq!(d.term(), msg::device_clues("PC-1360", [msg::clue_keywords(["AUTOGOTO"])]));
+    // CIRCLE: the PC-1360 and the PC-1460 have it.
+    let circle = b"10 CIRCLE (5,5),3\n";
+    let d = device("circle.bas", circle, "").unwrap();
+    assert_eq!((d.device, d.how), (Device::Pc1360, How::Setting));
+    let d = device("circle.bas", circle, "device = pc1460, pc1360\n").unwrap();
+    assert_eq!((d.device, d.how), (Device::Pc1460, How::Setting));
+    // Words of the PC-1460 and the PC-1261 alone.
+    for (line, name, word) in [
+        ("10 CONVERT\n", "PC-1460", "CONVERT"),
+        ("10 PRINT MEM#\n", "PC-1261", "MEM#"),
+        ("10 EQU# 1\n", "PC-1261", "EQU#"),
+    ] {
+        let d = device("x.bas", line.as_bytes(), "").unwrap();
+        assert_eq!(d.term(), msg::device_clues(name, [msg::clue_keywords([word])]));
+    }
+    // DECI: the PC-1403 family but the PC-1261 has it; the setting prefers the PC-1403.
     let d = device("charset.bas", b"10 DECI\n20 PRINT \"HELLO\"\n", "").unwrap();
     assert_eq!((d.device, d.how), (Device::Pc1403, How::Setting));
     // A financial word leaves the PC-1421.
@@ -184,14 +199,15 @@ fn only_common_keywords_the_setting_decides() {
         Device::Pc1600
     );
     let e = device("hello.bas", b"10 CLS\n", "device = pc1403\n").unwrap_err();
-    assert_eq!(e, msg::device_several(["pc1500", "pc1600", "pc1360"], ["pc1403"]).into());
+    assert_eq!(e, msg::device_several(["pc1500", "pc1600", "pc1360", "pc1261"], ["pc1403"]).into());
 }
 
 #[test]
 fn characters_rule_out() {
     let d = device("x.bas", "10 PRINT \"♥\"\n20 END\n".as_bytes(), "").unwrap();
-    assert_eq!(d.term(), msg::device_clues("PC-1403", [msg::clue_characters("♥")]));
-    // √ leaves the PC-1403 and the PC-1360: the setting decides.
+    // The PC-1403 and the PC-1460 show it.
+    assert_eq!((d.device, d.how), (Device::Pc1403, How::Setting));
+    // √ leaves the PC-1403 family and the PC-1360: the setting decides.
     let d = device("x.bas", "10 PRINT \"√2\"\n20 END\n".as_bytes(), "").unwrap();
     assert_eq!((d.device, d.how), (Device::Pc1403, How::Setting));
     // CP437 but not the PC-1403's: the PC-1600.
@@ -205,6 +221,32 @@ fn characters_rule_out() {
     )
     .unwrap();
     assert_eq!(d.how, How::Setting);
+}
+
+/// Program line 10 with these bytes behind its number and length.
+fn line(body: &[u8]) -> Vec<u8> {
+    [&[0, 10, body.len() as u8 + 1][..], body, &[13]].concat()
+}
+
+/// A BASIC disk file (`SAVE`) is for the machines with a drive that have its tokens.
+#[test]
+fn disk_files_of_the_pc1403_family() {
+    use crate::pc1403::disk::build_basic_for;
+    let file = |body: &[u8]| build_basic_for(Series::New, &line(body));
+    let certain = |data: &[u8]| kind("X.BAS", data).certain_devices(data);
+    assert_eq!(certain(&file(&[0xD8])), [Device::Pc1403, Device::Pc1460]);
+    assert_eq!(certain(&file(&[0xED])), [Device::Pc1460]);
+    // Machine code (`SAVE M`) names no BASIC; the PC-1360 has a header of its own.
+    let code = |series| crate::pc1403::disk::build_machine_for(series, &[0x37], 0x8000, None).unwrap();
+    assert_eq!(ce140f_computers(&code(Series::New)), [Device::Pc1403, Device::Pc1460]);
+    assert_eq!(ce140f_computers(&code(Series::Pc1360)), [Device::Pc1360]);
+    assert!(ce140f_computers(b"10 CLS").is_empty());
+    let c = cfg("");
+    let data = file(&[0xD8]);
+    let k = kind_of(None, &data, &c);
+    let d = |typed| decide_device(&k, &data, Some(typed), &[], &COMPUTERS, &[], &c);
+    assert_eq!(d(Device::Pc1460).unwrap().device, Device::Pc1460);
+    assert_eq!(d(Device::Pc1401).unwrap_err().code(), Code::DeviceMismatch);
 }
 
 #[test]
@@ -227,8 +269,14 @@ fn structure_of_bare_lines() {
     );
     assert_eq!(
         device("CHRONO.img", &img, "").unwrap().term(),
-        msg::device_clues("PC-1403", [msg::clue_structure()])
+        msg::device_setting("PC-1403"),
+        "one-byte tokens of the PC-1403 family: the setting"
     );
+    assert!(bare_lines_fit(&img, Device::Pc1460));
+    // A word of one machine alone leaves that one.
+    for (body, want) in [(&[0xED][..], Device::Pc1460), (&[0xDE, 0xBA], Device::Pc1261)] {
+        assert_eq!(device("x.img", &line(body), "").unwrap().device, want);
+    }
     // PC-1500 program lines: the payload of a CE-158 BASIC file.
     let bas = fixture("depreciation-tokenized-ce158header.bin");
     let lines = &bas[27..];

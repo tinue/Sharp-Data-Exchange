@@ -218,6 +218,15 @@ typedef enum {
      PC-1421: the PC-1401 with financial BASIC (its keywords, `n` and `i`).
      */
     SDE_DEVICE_PC1421 = 6,
+    /*
+     PC-1460: the PC-1403 with more keywords, in the same tape images and disk files.
+     */
+    SDE_DEVICE_PC1460 = 7,
+    /*
+     PC-1260 / PC-1261 / PC-1262: the PC-1403's line rules and tape images, its own
+     keywords and characters.
+     */
+    SDE_DEVICE_PC1261 = 8,
 } SdeDevice;
 
 /*
@@ -1208,7 +1217,7 @@ char *sde_io_transfer_run(sde_io_transfer *transfer,
 void sde_io_transfer_free(sde_io_transfer *transfer);
 
 /*
- Give a PC-1403 or PC-1360 the disk drive X: through the Sharp Pocket Interface, as `sde drive`
+ Give a PC-1403, PC-1460 or PC-1360 the disk drive X: through the Sharp Pocket Interface, as `sde drive`
  does it, until `cancel` ends it. Every byte passes as it is stored. `request_json` needs
  `"x"`, a floppy side or a host drive; library.md, "Serving a disk drive", has the other
  fields and the events. Only in a library built with the feature `io`.

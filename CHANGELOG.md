@@ -6,6 +6,10 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-22
+- **PC-1460 and PC-1260, PC-1261, PC-1262** (`-d pc1460`, `pc1261`): BASIC, machine code and tapes, and disk files for the
+  PC-1460. `-d` also takes `pc1403h`, `el5500ii`, `el5500iii` and `el5510`.
+
 ## [1.2.0] - 2026-12-21
 - **`sde printer`** shows what a PC-1403, PC-1401, PC-1402 or PC-1245 to PC-1262 prints, through the Sharp Pocket Interface
   (a prototype).
@@ -153,7 +157,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [0.1.0] - 2026-09-08
 - First version: `sde convert` tokenizes and de-tokenizes PC-1500 / PC-1600 BASIC; the C library `libsharpdx`.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v0.9.5...v1.0.0

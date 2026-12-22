@@ -2,24 +2,20 @@
 //! Calc-U-1403 (PC-1421 ROM) stored after the matching `*.bas` lines were typed (see
 //! `tests/fixtures/pc1421/README.md`). sde must store the same bytes.
 
+mod common;
+
+use common::assert_same;
 use sharpdx::convert::{convert_with, tokenize_listing};
 use sharpdx::keywords::PC1421_SET;
 use sharpdx::pc1403::basic::{detokenize_to_text_as, tokenize_as, Dialect};
 use sharpdx::{Device, LineEnding, SegmentMarker};
 
 fn fixture(name: &str) -> Vec<u8> {
-    std::fs::read(format!(
-        "{}/tests/fixtures/pc1421/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    ))
-    .unwrap()
+    common::fixture(&format!("pc1421/{name}"))
 }
 
-/// The program lines of a fixture's program area, without the `FF` markers.
 fn ram_lines(stem: &str) -> Vec<u8> {
-    let ram = fixture(&format!("{stem}.ram.bin"));
-    assert_eq!((ram[0], ram[ram.len() - 1]), (0xFF, 0xFF), "{stem}: markers");
-    ram[1..ram.len() - 1].to_vec()
+    common::ram_lines("pc1421", stem)
 }
 
 fn tokenize(src: &str) -> Vec<u8> {
@@ -28,22 +24,6 @@ fn tokenize(src: &str) -> Vec<u8> {
 
 fn detokenize(lines: &[u8]) -> String {
     detokenize_to_text_as(Dialect::Pc1421, lines, LineEnding::Lf).unwrap()
-}
-
-fn assert_same(stem: &str, got: &[u8], want: &[u8]) {
-    if got != want {
-        let at = got
-            .iter()
-            .zip(want)
-            .position(|(a, b)| a != b)
-            .unwrap_or(got.len().min(want.len()));
-        let from = at.saturating_sub(8);
-        panic!(
-            "{stem}: sde differs from the ROM at byte {at}\n  sde: {:02X?}\n  ROM: {:02X?}",
-            &got[from..(at + 8).min(got.len())],
-            &want[from..(at + 8).min(want.len())]
-        );
-    }
 }
 
 const TYPED: [&str; 6] = ["keywords", "abbrev", "quirks", "program", "chars", "financial"];

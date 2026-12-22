@@ -4,7 +4,7 @@
 //!
 //! The source names one machine or several (`.machine pc1500, pc1500a`); they all load the same file.
 //!
-//! - `.machine pc1360` to `pc1421` (`.cpu sc61860`): the CE-140F disk file of `SAVE M` (`X.ce140f.bin`), a
+//! - `.machine pc1260` to `pc1460` (`.cpu sc61860`): the CE-140F disk file of `SAVE M` (`X.ce140f.bin`), a
 //!   16-byte header (length, start, run address from `.entry` or `0000`; no name) in front of the
 //!   unchanged bytes. The computers without a drive have it too: it keeps the run address, which the
 //!   `CSAVE M` tape made from it for them has no place for.
@@ -294,6 +294,12 @@ mod tests {
             ("pc1421", 0x20),
             ("pc1403", 0x20),
             ("pc1403h", 0x20),
+            ("pc1460", 0x20),
+            ("pc1261", 0x20),
+            ("pc1260", 0x20),
+            ("pc1262", 0x20),
+            ("el5500ii", 0x20),
+            ("pc1261, pc1360", 0x30),
             ("pc1360", 0x30),
             ("pc1401, pc1360", 0x30),
             ("pc1403, pc1360", 0x20),

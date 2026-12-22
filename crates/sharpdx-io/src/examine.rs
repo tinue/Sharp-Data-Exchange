@@ -341,8 +341,8 @@ fn file(path: &Path, data: &[u8], onto: bool, r: &Request, config: &Config) -> R
         Err(e) => x.problem = Some(e.message().clone()),
     }
     // A drive rules out the computers without one.
-    let allowed: &[Device] = if onto { &disk_cmd::DISK_COMPUTERS } else { &decide::COMPUTERS };
-    match decide::decide_device(&kind, data, r.device, &[], allowed, &[], config) {
+    let allowed = if onto { disk_cmd::disk_computers() } else { decide::COMPUTERS.to_vec() };
+    match decide::decide_device(&kind, data, r.device, &[], &allowed, &[], config) {
         Ok(d) => {
             x.device = Some(d.device);
             x.device_why = Some(d.term());
@@ -469,13 +469,13 @@ fn recording(
         }
     };
     // One computer for all files, or each file's own.
+    let fits: Vec<Vec<Device>> = files.iter().map(TapeFile::devices).collect();
     x.computers = decide::COMPUTERS
         .into_iter()
-        .filter(|d| files.iter().all(|f| f.devices().contains(d)))
+        .filter(|d| fits.iter().all(|c| c.contains(d)))
         .collect();
     if x.computers.is_empty() {
-        for f in &files {
-            let d = f.device_for(None);
+        for d in fits.iter().map(|c| c[0]) {
             if !x.computers.contains(&d) {
                 x.computers.push(d);
             }

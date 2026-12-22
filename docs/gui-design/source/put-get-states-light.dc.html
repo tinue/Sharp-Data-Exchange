@@ -62,7 +62,7 @@ body{margin:0;background:#7d8288}
 </sc-for>
 </ol>
 <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #2b2f33">Input level
-<span style="flex-grow: 1; height: 10px; border: 1px solid #7f848a; border-radius: 2px; background: linear-gradient(90deg, #3d6b2f 0 62%, #c9a227 62% 80%, #a23a2a 80% 100%); position: relative; overflow: hidden"><span style="position: absolute; top: 0; bottom: 0; left: 58%; right: 0; background: #eef0f2"></span></span>
+<span style="flex-grow: 1; height: 10px; border: 1px solid #7f848a; border-radius: 2px; background: linear-gradient(90deg, #3d6b2f 0 62%, #ee9820 62% 80%, #c5353c 80% 100%); position: relative; overflow: hidden"><span style="position: absolute; top: 0; bottom: 0; left: 58%; right: 0; background: #eef0f2"></span></span>
 <span class="mono">−14 dBFS</span>
 </div>
 </div>
@@ -98,10 +98,10 @@ body{margin:0;background:#7d8288}
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":920}}'>
 class Component extends DCLogic {
 renderVals() {
-const ORANGE = '#d4683a', GREEN = '#3d6b2f', RED = '#a23a2a', AMBER = '#c9a227', GREY = '#9a9ea3';
+const ORANGE = '#d4683a', GREEN = '#3d6b2f', RED = '#c5353c', AMBER = '#ee9820', GREY = '#9a9ea3';
 const btn = (label, kind, off) => ({ label, cls: kind === 'primary' ? 'btn primary' : 'btn', off: !!off, opacity: off ? '.45' : '1', flex: kind === 'primary' ? '1 1 180px' : '0 0 auto' });
 const banner = (kind, title, text, cmd) => {
-const c = { ok: [GREEN, '#dfe8d9', '✓'], warn: [AMBER, '#f2ead0', '!'], error: [RED, '#f1dcd7', '×'] }[kind];
+const c = { ok: [GREEN, '#dfe8d9', '✓'], warn: [AMBER, '#f6e2c0', '!'], error: [RED, '#f1dcd7', '×'] }[kind];
 return { hasBanner: true, bannerBorder: c[0], bannerBg: c[1], bannerIcon: c[2], bannerTitle: title, bannerText: text, hasCmd: !!cmd, cmd: cmd || '' };
 };
 const none = { hasBanner: false, bannerBorder: '', bannerBg: '', bannerIcon: '', bannerTitle: '', bannerText: '', hasCmd: false, cmd: '' };

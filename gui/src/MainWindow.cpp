@@ -137,7 +137,7 @@ void MainWindow::showLinks() {
     const QJsonArray interfaces = now["interfaces"].toArray();
     interface_->setVisible(!interfaces.isEmpty());
     show(interface_, true, interfaces.size() > 1 ? QString("Pocket Interface: %1").arg(interfaces.size()) : "Pocket Interface: plugged in");
-    interface_->setToolTip("Sharp Pocket Interface, the disk drive X: and printer of a PC-1403 or PC-1360");
+    interface_->setToolTip("Sharp Pocket Interface, the disk drive X: and printer of a PC-1403, PC-1460 or PC-1360");
     const bool in = mode_ == Get;
     const QString device = now[in ? "input_name" : "output_name"].toString();
     show(audio_, !device.isEmpty(), QString(in ? "Audio in: " : "Audio: ") + (device.isEmpty() ? "not connected" : device));

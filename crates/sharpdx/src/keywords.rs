@@ -10,10 +10,10 @@
 //!   PC1500_SET = Pc1500 ++ Ce150 ++ Ce158
 //!   PC1600_SET = Ce150 ++ Ce158 ++ Pc1600
 //!
-//! `PC1403_SET`, `PC1401_SET` and `PC1421_SET` come from the one tagged table `Pc140x`
-//! (`Pc140x/1403`, `Pc140x/1401`, `Pc140x/1421` in the Sets table): each is the rows that
-//! carry its machine's tag, in table order, which is that ROM's order (for the PC-1403 the
-//! main table, then the `EF` table). The order decides the abbreviations (see
+//! `PC1403_SET`, `PC1401_SET`, `PC1421_SET`, `PC1460_SET` and `PC1261_SET` come from the one
+//! tagged table `Pc140x` (`Pc140x/1403`, … in the Sets table): each is the rows that carry its
+//! machine's tag, in table order, which is that ROM's order (for the PC-1403 and the PC-1460
+//! the main table, then the `EF` table). The order decides the abbreviations (see
 //! [`crate::pc1403`]). Their keywords all have `Category::Pc140x`.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

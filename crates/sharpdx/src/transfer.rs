@@ -510,8 +510,8 @@ pub fn extract(raw: &[u8], spec: &GetSpec) -> Result<Extracted> {
     extract_for(raw, spec, None)
 }
 
-/// [`extract`] with the computer a PC-1403-format BASIC file is listed for: the PC-1403,
-/// PC-1401 or PC-1421, whose tapes look alike. `None` (or another computer): the first of
+/// [`extract`] with the computer a PC-1403-format BASIC file is listed for: one of
+/// the PC-1403 family, whose tapes look alike. `None` (or another computer): the first of
 /// those whose BASIC fits the tokens ([`crate::decide::new_series_basic_devices`]).
 pub fn extract_for(raw: &[u8], spec: &GetSpec, device: Option<Device>) -> Result<Extracted> {
     let header = header::find(raw);

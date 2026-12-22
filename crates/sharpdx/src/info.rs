@@ -416,7 +416,7 @@ fn analyze_tape(a: &mut Analysis, f: Pc1403Tape) {
                     crate::pc1360::basic::detokenize(&f.payload)
                         .map(|l| l.iter().map(ToString::to_string).collect())
                 } else {
-                    // A PC-1403, PC-1401 or PC-1421 program: listed in the first whose
+                    // A program of the PC-1403 family: listed in the first whose
                     // BASIC fits its tokens.
                     let d = crate::decide::new_series_basic_devices(&f.payload)[0];
                     let dialect = pc1403::basic::Dialect::of(d).expect("a PC-1403-format computer");
@@ -1134,7 +1134,7 @@ mod tests {
         assert_eq!(i.summary, "ASCII BASIC listing");
         assert_eq!(
             get(&i, "tokenizes for"),
-            "PC-1500, PC-1600, PC-1403, PC-1360, PC-1401, PC-1421"
+            "PC-1500, PC-1600, PC-1403, PC-1360, PC-1401, PC-1460, PC-1261, PC-1421"
         );
         let tokenized = describe(&fixture("depreciation-tokenized-ce158header.bin"));
         assert_eq!(get(&i, "lines"), get(&tokenized, "lines"));

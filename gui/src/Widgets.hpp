@@ -201,6 +201,7 @@ protected:
 
 // A dot for whether something is there, and its state, as rich text.
 QString stateText(bool there, const QString& text);
+// Null if there is no picture of it (PC-1460, PC-1261).
 QPixmap faceplate(const QString& computer);
 // A button of the design: "plain", "primary", or "left" and "right" of a pair.
 QPushButton* button(const QString& text, const char* look = "plain");

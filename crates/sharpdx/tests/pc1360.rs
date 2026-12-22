@@ -152,9 +152,9 @@ fn rom_recordings_decode_to_the_rom_bytes() {
         let got: Vec<Vec<u8>> = r.files.iter().map(|f| to_image(f).unwrap()).collect();
         assert_eq!(got, split_taps(&std::fs::read(p.with_extension("tap")).unwrap()), "{p:?}");
         for f in &r.files {
-            let want: &[Device] = match f.header[0] {
-                0x72 | 0x73 => &[Device::Pc1360],
-                _ => &sharpdx::decide::SHARED_TAPE,
+            let want = match f.header[0] {
+                0x72 | 0x73 => vec![Device::Pc1360],
+                _ => sharpdx::decide::shared_tape(),
             };
             assert_eq!(f.devices(), want, "{p:?}");
         }
