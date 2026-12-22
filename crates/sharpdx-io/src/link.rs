@@ -868,7 +868,7 @@ mod tests {
         let clue = ports_clue(None, None, &cfg(""), &fake(&[])).unwrap();
         assert_eq!(
             clue.keeps,
-            [Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
+            [Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1460, Device::Pc1261, Device::Pc1421]
         );
         // One port, unassigned: everyone can be reached.
         assert!(ports_clue(None, None, &cfg(""), &fake(&[A])).is_none());
@@ -876,19 +876,19 @@ mod tests {
         let c = cfg("pc1500.port = D30IUOSH\npc1600.port = FTD4RJIR\n");
         assert_eq!(
             ports_clue(None, None, &c, &fake(&[B])).unwrap().keeps,
-            [Device::Pc1600, Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
+            [Device::Pc1600, Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1460, Device::Pc1261, Device::Pc1421]
         );
         // The emulator's RS-232C socket keeps the PC-1600, its CE-158 the PC-1500.
         let mut p = fake(&[]);
         p.sockets = vec![RS232C];
         assert_eq!(
             ports_clue(None, None, &cfg(""), &p).unwrap().keeps,
-            [Device::Pc1600, Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
+            [Device::Pc1600, Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1460, Device::Pc1261, Device::Pc1421]
         );
         p.sockets = vec![CE158];
         assert_eq!(
             ports_clue(None, None, &cfg(""), &p).unwrap().keeps,
-            [Device::Pc1500, Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421]
+            [Device::Pc1500, Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1460, Device::Pc1261, Device::Pc1421]
         );
         // Both (a PC-1600 with its CE-158 powered): the clue leaves both.
         p.sockets = vec![RS232C, CE158];

@@ -414,7 +414,7 @@ fn pc1403_and_pc1600_files_on_one_floppy() {
         "{err}"
     );
     assert!(
-        err.contains("charset.bas: BASIC listing → PC-1403 (keywords: DECI) → floppy"),
+        err.contains("charset.bas: BASIC listing → PC-1403 (setting device) → floppy"),
         "{err}"
     );
     let img = floppy_image::read_path(&dir.join("formatted.floppy.yaml")).unwrap();
@@ -591,10 +591,10 @@ fn pc1403_files_stored_match_the_rom() {
         std::fs::read(hd.join("AE.BIN")).unwrap(),
         pc1403_fixture("disk/AE.BIN")
     );
-    // A tape image is certain evidence: no -d needed.
+    // The tape's words are the PC-1403's and the PC-1460's: the setting device decides, no -d needed.
     let (_, err) = ok2(&dir, &["convert", "--force", "csave.tap", "host:hd:"]);
     assert!(
-        err.contains("csave.tap: PC-1403 BASIC → PC-1403 → host drive hd:"),
+        err.contains("csave.tap: PC-1403 BASIC → PC-1403 (setting device) → host drive hd:"),
         "{err}"
     );
     let _ = std::fs::remove_dir_all(&dir);

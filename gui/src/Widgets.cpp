@@ -276,6 +276,11 @@ void Faceplates::paintEvent(QPaintEvent*) {
     for (int i = 0; i < n; ++i) {
         const auto& [plate, picture] = plates_[i];
         const QRect room(i * cell + 4, 1, cell - 8, height() - 2 - caption);
+        if (picture.isNull()) {   // no picture of this computer: its name
+            p.setPen(c.fg);
+            p.drawText(room, Qt::AlignCenter, plate.name);
+            continue;
+        }
         const QSize s = picture.size().scaled(room.size(), Qt::KeepAspectRatio);
         const QRect r(room.center().x() - s.width() / 2, room.center().y() - s.height() / 2, s.width(), s.height());
         const qreal dpr = devicePixelRatioF();
@@ -432,11 +437,12 @@ public:
         };
         text(theme::mono(12), c.fg3, QString::number(i.row() + 1) + '.', 22, Qt::AlignLeft);
         if (const QString key = i.data(PictureRole).toString(); !key.isEmpty()) {
-            const QPixmap plate = faceplate(key);
-            const QSize s = plate.size().scaled(54, r.height() - 6, Qt::KeepAspectRatio);
-            const QRect at(x + (54 - s.width()) / 2, r.center().y() - s.height() / 2, s.width(), s.height());
-            const qreal dpr = o.widget ? o.widget->devicePixelRatioF() : 1;
-            p->drawPixmap(at, plate.scaled(s * dpr, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+            if (const QPixmap plate = faceplate(key); !plate.isNull()) {
+                const QSize s = plate.size().scaled(54, r.height() - 6, Qt::KeepAspectRatio);
+                const QRect at(x + (54 - s.width()) / 2, r.center().y() - s.height() / 2, s.width(), s.height());
+                const qreal dpr = o.widget ? o.widget->devicePixelRatioF() : 1;
+                p->drawPixmap(at, plate.scaled(s * dpr, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+            }
             x += 62;
         }
         const QFont f = theme::body(13, QFont::DemiBold);

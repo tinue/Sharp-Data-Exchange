@@ -218,6 +218,15 @@ typedef enum {
      PC-1421: the PC-1401 with financial BASIC (its keywords, `n` and `i`).
      */
     SDE_DEVICE_PC1421 = 6,
+    /*
+     PC-1460: the PC-1403 with more keywords, in the same tape images and disk files.
+     */
+    SDE_DEVICE_PC1460 = 7,
+    /*
+     PC-1260 / PC-1261 / PC-1262: the PC-1403's line rules and tape images, its own
+     keywords and characters.
+     */
+    SDE_DEVICE_PC1261 = 8,
 } SdeDevice;
 
 /*

@@ -18,17 +18,22 @@ use std::path::Path;
 
 use crate::config::Config;
 use crate::detect::{self, Content};
+use crate::pc1403::tape::Series;
 use crate::registry::{Device, Registry};
 
-/// Every pocket computer sde tells apart (the PC-1500A is a PC-1500, the PC-1365 a
-/// PC-1360, the PC-1402 a PC-1401), in the order the built-in setting `device` lists them.
+/// Every pocket computer sde tells apart (the others are [aliases](crate::config::ALIASES)),
+/// in the order the built-in setting `device` lists them. The PC-1421 comes last: it reads the
+/// PC-1261's `CLS` and the PC-1460's `OPEN$` as words of its own (`BGNON`, `PV`), while its own
+/// programs nearly always hold codes that the others lack.
 /// The PC-1360K is a PC-1360 here: only `-d pc1360k` asks for its keywords.
-pub const COMPUTERS: [Device; 6] = [
+pub const COMPUTERS: [Device; 8] = [
     Device::Pc1500,
     Device::Pc1600,
     Device::Pc1403,
     Device::Pc1360,
     Device::Pc1401,
+    Device::Pc1460,
+    Device::Pc1261,
     Device::Pc1421,
 ];
 
@@ -40,6 +45,8 @@ pub fn computer_name(d: Device) -> &'static str {
         Device::Pc1403 => "PC-1403",
         Device::Pc1401 => "PC-1401",
         Device::Pc1421 => "PC-1421",
+        Device::Pc1460 => "PC-1460",
+        Device::Pc1261 => "PC-1261",
         Device::Pc1360 => "PC-1360",
         Device::Pc1360K => "PC-1360K",
     }
@@ -54,6 +61,8 @@ pub fn computer_from_key(key: &str) -> Option<Device> {
         "pc1403" => Some(Device::Pc1403),
         "pc1401" => Some(Device::Pc1401),
         "pc1421" => Some(Device::Pc1421),
+        "pc1460" => Some(Device::Pc1460),
+        "pc1261" => Some(Device::Pc1261),
         "pc1360" => Some(Device::Pc1360),
         "pc1360k" => Some(Device::Pc1360K),
         _ => None,
@@ -68,16 +77,17 @@ pub fn computer_key(d: Device) -> &'static str {
         Device::Pc1403 => "pc1403",
         Device::Pc1401 => "pc1401",
         Device::Pc1421 => "pc1421",
+        Device::Pc1460 => "pc1460",
+        Device::Pc1261 => "pc1261",
         Device::Pc1360 => "pc1360",
         Device::Pc1360K => "pc1360k",
     }
 }
 
-/// The computer a source's `.machine` names ([`crate::loadable`]): the settings names and
-/// `pc1403h`, but no emulator.
+/// The computer a source's `.machine` names ([`crate::loadable`]): the settings names
+/// and their aliases, but no emulator.
 pub fn computer_of_machine(name: &str) -> Option<Device> {
     match name {
-        "pc1403h" => Some(Device::Pc1403),
         "pc1600emul" => None,
         _ => computer_from_key(name),
     }
@@ -92,11 +102,18 @@ pub fn base_computer(d: Device) -> Device {
 }
 
 /// The computers that read a tape file whose ID is the same on all of them: `CSAVE M`
-/// (76) and `PRINT#` (74) files of the PC-1403, the PC-1360, the PC-1401 and the PC-1421.
-pub const SHARED_TAPE: [Device; 4] = [Device::Pc1403, Device::Pc1360, Device::Pc1401, Device::Pc1421];
+/// (76) and `PRINT#` (74) files of the PC-1403 family and the PC-1360.
+pub const SHARED_TAPE: [Device; 6] = [
+    Device::Pc1403,
+    Device::Pc1360,
+    Device::Pc1401,
+    Device::Pc1460,
+    Device::Pc1261,
+    Device::Pc1421,
+];
 
 /// The computers whose BASIC stores these program lines of a PC-1403-format tape (IDs 70,
-/// 71): of the PC-1403, the PC-1401 and the PC-1421, those whose keywords and characters
+/// 71): of the PC-1403 family, those whose keywords and characters
 /// read them and give the same bytes back (lower case outside a string is the PC-1421's
 /// `n` or `i`; the PC-1403 would have stored upper case). Failing that, those that read
 /// them; failing that, the PC-1403, whose reading then says what is wrong.
@@ -262,19 +279,31 @@ impl Kind {
     }
 
     /// The computers a header or tape image of `data` names: one, or for a `CSAVE M` or
-    /// `PRINT#` tape image (IDs 76, 74) the four that write the same, for a PC-1403 BASIC
-    /// tape image those whose tokens it has ([`new_series_basic_devices`]).
+    /// `PRINT#` tape image (IDs 76, 74) [`SHARED_TAPE`], for a PC-1403 BASIC tape image
+    /// those whose tokens it has ([`new_series_basic_devices`]), for a PC-1403 BASIC disk
+    /// file those of them with a drive.
     pub fn certain_devices(&self, data: &[u8]) -> Vec<Device> {
         let tape = || crate::pc1403::tape::looks_like_tape(data);
         match self.content {
             Content::Pc1403Machine | Content::Pc1403Data if tape() => SHARED_TAPE.to_vec(),
-            // A `.ce140f.bin` of the PC-1403 plays as the `CSAVE M` tape of the PC-1401 and
-            // PC-1421 too.
-            Content::Pc1403Machine => vec![Device::Pc1403, Device::Pc1401, Device::Pc1421],
-            Content::Pc1403Basic if tape() => match crate::pc1403::tape::read(data) {
-                Ok(f) => new_series_basic_devices(&f.payload),
-                Err(_) => vec![Device::Pc1403],
-            },
+            // A `.ce140f.bin` of the PC-1403 plays as the `CSAVE M` tape of its whole family.
+            Content::Pc1403Machine => SHARED_TAPE
+                .into_iter()
+                .filter(|d| d.tape_series() == Some(Series::New))
+                .collect(),
+            Content::Pc1403Basic => {
+                let mut fits = match crate::pc1403::tape::read(&crate::pc1403::disk::tape_form(data)) {
+                    Ok(f) => new_series_basic_devices(&f.payload),
+                    Err(_) => vec![Device::Pc1403],
+                };
+                if !tape() {
+                    fits.retain(|d| d.has_ce140f());
+                }
+                if fits.is_empty() {
+                    fits.push(Device::Pc1403);
+                }
+                fits
+            }
             _ => self.certain_device().into_iter().collect(),
         }
     }
@@ -746,14 +775,16 @@ fn structure_clue(data: &[u8]) -> Option<Clue> {
     })
 }
 
-/// Whether bare program lines follow `d`'s token format: one-byte tokens (PC-1403),
+/// Whether bare program lines follow `d`'s token format: one-byte tokens (PC-1403 family),
 /// `FE xx` tokens and compiled line numbers (PC-1360), or two-byte tokens (PC-1500,
 /// PC-1600), everything else printable.
 pub fn bare_lines_fit(data: &[u8], d: Device) -> bool {
-    match d {
-        Device::Pc1403 => return crate::pc1403::basic::detokenize(data).is_ok(),
-        Device::Pc1360 | Device::Pc1360K => return crate::pc1360::basic::detokenize(data).is_ok(),
-        _ => {}
+    use crate::pc1403::basic::{detokenize_as, Dialect};
+    if let Some(dialect) = Dialect::of(d) {
+        return detokenize_as(dialect, data).is_ok();
+    }
+    if matches!(d, Device::Pc1360 | Device::Pc1360K) {
+        return crate::pc1360::basic::detokenize(data).is_ok();
     }
     let reg = Registry::for_device(d);
     let mut pos = 0;

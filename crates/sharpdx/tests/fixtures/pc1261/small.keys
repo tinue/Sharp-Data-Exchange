@@ -1,0 +1,4 @@
+# 10 b=1  (SHIFT 8 is SML: the ROM keeps small letters outside strings, sde stores capitals)
+1 0 shift 8 b eq 1 shift 8
+# 20 print x
+2 0 shift 8 p r i n t x shift 8

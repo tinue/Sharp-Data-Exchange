@@ -209,7 +209,9 @@ impl Setup<'_> {
             ("pc1403", "PC-1403 / PC-1403H"),
             ("pc1360", "PC-1360 / PC-1365 (K)"),
             ("pc1401", "PC-1401 / PC-1402"),
-            ("pc1421", "PC-1421"),
+            ("pc1460", "PC-1460"),
+            ("pc1261", "PC-1260 / PC-1261 / PC-1262"),
+            ("pc1421", "PC-1421 / EL-5510"),
         ]
         .iter()
         .map(|(k, n)| (k.to_string(), n.to_string()))
@@ -635,7 +637,7 @@ mod tests {
         // link, port, RTS; output system default; input; format; verbose; write.
         let (r, out) = setup(
             rc,
-            &["1,2,3,4,5,6", "", "", "", "", "", "", "3", "", "", "", ""],
+            &["1,2,3,4,5,6,7,8", "", "", "", "", "", "", "3", "", "", "", ""],
         );
         assert!(
             out.contains("[pc1403]"),
@@ -651,7 +653,7 @@ mod tests {
     #[test]
     fn wrong_answers_are_asked_again() {
         let (r, out) = setup("", &["9", "1,1", "3", "", "", "", "", "", "", ""]);
-        assert!(out.contains("not a number from 1 to 6"), "{out}");
+        assert!(out.contains("not a number from 1 to 8"), "{out}");
         assert!(out.contains("given twice"), "{out}");
         assert_eq!(r.unwrap(), vec![change("device", Some("pc1403"))]);
     }

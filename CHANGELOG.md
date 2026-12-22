@@ -7,6 +7,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [Unreleased]
 
 ## [1.3.0] - WIP
+- **PC-1460 and PC-1260, PC-1261, PC-1262** (`-d pc1460`, `pc1261`): BASIC, machine code and tapes, and disk files for the
+  PC-1460. `-d` also takes `pc1403h`, `el5500ii`, `el5500iii` and `el5510`.
 
 ## [1.2.0] - 2026-12-21
 - **`sde printer`** shows what a PC-1403, PC-1401, PC-1402 or PC-1245 to PC-1262 prints, through the Sharp Pocket Interface

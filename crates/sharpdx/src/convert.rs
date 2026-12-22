@@ -131,7 +131,7 @@ pub fn convert_with(
             Ok(ConvertOutcome { bytes: listing.into_bytes(), content, device: h.device })
         }
         Content::Pc1403Basic | Content::Pc1360Basic => {
-            // The tape image does not say whether a PC-1403, PC-1401 or PC-1421 (a PC-1360 or a
+            // The tape image does not say which of the PC-1403 family (a PC-1360 or a
             // PC-1360K) wrote it: the caller's device does, within the file's series.
             let series = content.tape_series().expect("a tape image");
             let device = if device.tape_series() == Some(series) { device } else { series.device() };

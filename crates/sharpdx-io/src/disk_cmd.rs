@@ -644,7 +644,8 @@ pub(crate) fn host_disk_path(dir: &Path, name: &FileName, force: bool) -> Result
 }
 
 /// The computers with a disk drive.
-pub const DISK_COMPUTERS: [Device; 3] = [Device::Pc1600, Device::Pc1403, Device::Pc1360];
+pub const DISK_COMPUTERS: [Device; 4] =
+    [Device::Pc1600, Device::Pc1403, Device::Pc1360, Device::Pc1460];
 
 /// One input file, converted for a drive.
 pub struct StoreFile {
@@ -678,7 +679,7 @@ impl StoreFile {
 /// Convert every input for a disk (floppy side or host drive) and pick its name there:
 /// the address's if given (one input only), else the host name per [`transfer::disk_ext_for`].
 /// Each file is stored for its own computer (step ②: `-d`, its header, clues, the setting
-/// `device`); only the PC-1600, the PC-1403 and the PC-1360 have a disk drive. The decision
+/// `device`); only the [`DISK_COMPUTERS`] have a disk drive. The decision
 /// line of each is reported. A file off another drive is copied as stored.
 fn prepare_store(
     inputs: Vec<StoreInput>,

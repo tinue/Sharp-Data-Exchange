@@ -1,0 +1,10 @@
+# 10 A$="Ab"  (SHIFT 8 is SML)
+1 0 a shift r eq shift w a shift 8 b shift w shift 8
+# 20 REMab
+2 0 r e m shift 8 a b shift 8
+# 40 A=√4   (SHIFT and the point)
+4 0 a eq shift dot 4
+# 50 A=π   (SHIFT 0)
+5 0 a eq shift 0
+# 60 A$="√π"
+6 0 a shift r eq shift w shift dot shift 0 shift w
