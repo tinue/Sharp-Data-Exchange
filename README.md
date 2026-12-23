@@ -32,6 +32,7 @@ for Linux.
 - [Formats Manual](docs/formats.md): how each machine writes a program to tape, serial and floppy, with or
   without header and checksums, and how Sharp-Data-Exchange converts between its files.
 - [Library guide](library.md): the C library `libsharpdx`, for embedding the conversions in your own program.
+- [Supported machines](docs/Supported-Machines.md): every Sharp pocket computer, and what the missing ones still need.
 - [Hardware notes](docs/HardwareNotes.md): the cables and adapters, with photos.
 - [Calc-U-Asm](https://github.com/tinue/Calc-U-Asm): the assembler that Sharp-Data-Exchange uses for `.asm`
   sources.
