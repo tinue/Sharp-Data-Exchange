@@ -36,8 +36,8 @@ both steps and installs `sde`; `release train --local` does them for the whole c
 
 ## The GUI
 
-`gui/` is the desktop GUI, Qt 6 Widgets on the C library with its feature `io`. What is built
-and what comes next is in [gui-design/Build-Plan.md](gui-design/Build-Plan.md). It needs Qt 6.4 or later and CMake;
+`gui/` is the desktop GUI, Qt 6 Widgets on the C library with its feature `io`. Its design and
+decisions are in [gui-design/Specification.md](gui-design/Specification.md), what is open in [todo.md](../todo.md). It needs Qt 6.4 or later and CMake;
 Cargo is called by the build, through `tools/build-local.sh`.
 
 ```
@@ -78,8 +78,8 @@ the one difference (sde upper-cases it) and is compared as "don't care"; payload
 `get`/`put`'s serial transport, config file, and pacing/receive logic are unit tested against an in-memory
 transport double (no real hardware needed to run `cargo test`). Manually verified: real serial transfers against a
 real PC-1600 on macOS, and port auto-detection on macOS. Still untested: real PC-1500/CE-158X transfers, and port
-auto-detection on Windows and Linux. `tools/e2e_floppy.sh` checks the floppy support against the PC-1600 ROM in
-Calc-U-1600's headless harness.
+auto-detection on Windows and Linux. The floppy support was checked against files
+the PC-1600 ROM wrote in Calc-U-1600.
 
 ## The keyword table
 
@@ -128,8 +128,7 @@ Rules:
 ## The manual
 
 [`docs/manual.md`](manual.md) is the specification of the CLI's behavior: write it before building a change.
-[`Autodetection-Design.md`](Autodetection-Design.md) records the design of the detection; where it and the manual
-differ, the manual wins. The manual follows the Calc-U documentation style and also builds as a PDF:
+The manual follows the Calc-U documentation style and also builds as a PDF:
 `tools/manual-pdf.sh` (needs pandoc, typst, node and `npm ci` in `tools/manual-pdf/`).
 
 ## Releasing
