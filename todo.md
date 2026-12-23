@@ -350,3 +350,11 @@ Not checked yet, from the GUI's build plan and the design of the detection:
         its `.bin` is listed; whether the CLI gets the catalog too.
       - Parked on 2026-12-22 until the GUI has its single Transfer page:
         [Catalog-Handover.md](docs/gui-design/Catalog-Handover.md) has the findings and the design prompt.
+
+## 13. PC-G850 and PC-E500 tapes are taken for a PC-1600's (2026-12-23)
+
+- [ ] Both families use the PC-1600's tape signal and 48-byte header, with another header block before the program
+      ([Supported-Machines.md](docs/Supported-Machines.md)). `convert` turns a PC-G850 WAV into the useless line `65280`
+      without an error; a PC-E500 WAV stops with "malformed payload", but is named a PC-1600 tape. Recognize both and
+      refuse them by name until they are supported. Seen with sde 1.3.0 and WAVs made by PocketTools' `bin2wav`
+      (`-p G850`, `-p E500`), not with recordings of the machines.
