@@ -19,8 +19,8 @@
 //! `FF`). Like the ROM, sde writes only FAT bytes 0..=122, to both copies; the rest of each
 //! sector holds leftover buffer RAM on real disks and is preserved.
 //!
-//! What a new file gets was checked against files the PC-1600 ROM wrote in Calc-U-1600
-//! (`tools/e2e_floppy.sh`): attribute `20`, reserved bytes zero, seconds stored in the
+//! What a new file gets was checked against files the PC-1600 ROM wrote in Calc-U-1600:
+//! attribute `20`, reserved bytes zero, seconds stored in the
 //! time word, year field 6, first free directory slot (a `KILL`ed one is reused) and
 //! first free clusters.
 

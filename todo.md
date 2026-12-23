@@ -56,8 +56,8 @@ settled ROM facts are in `crates/sharpdx/src/diskfs/` and `PC-1600-Filesystem.md
       banks still needs pinning down. Program modules (`"P"`) and PC-1500 cards have no
       filesystem — fail cleanly.
 - [ ] **Use it in Calc-U-1600**: refresh the vendored libsharpdx and, e.g., let a preset
-      put a `.bas` file straight onto a disk (`sde_disk_put`). Nothing in Calc-U-1600
-      calls the `sde_disk_*` functions yet (also tracked in its `TODO.md`).
+      put a `.bas` file straight onto a disk (`sde_disk_put`). In Calc-U-1600 only the
+      CE-140F calls the `sde_disk_*` functions so far (also tracked in its `TODO.md`).
 - [ ] `#SEGMENT` programs on disk: sde stores the in-memory form (bare `FF`); confirm
       with a ROM `SAVE` of a segmented program.
 - [ ] Machine code in a bank other than 0: sde writes run address `<bank>:FFFF` for "no
@@ -89,17 +89,8 @@ implement correctly; XON/XOFF is broken on macOS for binary data.
       `RCVSTAT "COM1:",28,0` / `SNDSTAT "COM1:",24,0` on macOS and Linux (file larger than the `INIT`
       buffer, binary with 0x11/0x13); `put --no-flowcontrol`; CTS wire disconnected →
       PC-1600 hangs in `LOAD`, sde fails after ~5 s with the cable hint.
-  - [x] 2026-10-10, macOS: `put --device pc1600` (RTS/CTS, unpaced) of a 54603-byte
-        file with `INIT "COM1:",1024` and `RCVSTAT "COM1:",28,0` loaded perfectly.
-        (A first try without `--device pc1600` sent a headerless file as `pc1500`,
-        19200 baud → immediate `ERROR 142`; user error, not flow control.)
-- [x] RTS/CTS is the default for `--device pc1600` again (`--no-flowcontrol` opts out
-      and paces); `--flowcontrol` removed. `pc1600emul` / PC-1500 unchanged.
-- [x] Clear error when CTS never asserts (stall-tolerant write + progress-based drain,
-      `serial::STALL_TIMEOUT`). Optional CTS pre-check via `read_clear_to_send` not done.
-- [x] README: recommended setup `RCVSTAT`/`SNDSTAT "COM1:",28,0` (RCVSTAT is a filter,
-      not flow control; `,0` = no timeout, so no ERROR 142), hang troubleshooting;
-      HardwareNotes advises against FTDI's macOS VCP driver.
+  Done on macOS (2026-10-10): `put` of a 54603-byte file, unpaced.
+- [ ] Optional: check CTS before sending (`read_clear_to_send`).
 
 ## 7. Code-quality follow-ups (skipped by the 2026-10-04 `/simplify` pass)
 
@@ -262,10 +253,6 @@ alone, for the same reasons as §7.
 
 - [ ] `sde put X.tap --run-address …` asks for `--start-address` too, although the tape carries its load address.
 - [ ] The tree is not rustfmt-clean; nothing checks it.
-- [ ] To decide: `docs/Autodetection-Design.md` (a design record: as-is, proposal, decisions 2026-12-02): delete it
-      (Manual.md is the spec; its "Still open" items into this file first), keep it as a record, or rewrite it.
-- [ ] To decide: `tools/e2e_floppy.sh` drives the old `../Calc-U-1600` checkout (`pc1600_cli`): port it to Calc-U's
-      harness or delete it (and reword `diskfs/mod.rs`'s reference).
 - [ ] To decide: compatibility code (`pc1600emul.port`, the `yes` key, `computer_from_key("pc1600emul")`, floppy
       format versions 1–2): drop any in a release? sde is public.
 
@@ -297,8 +284,8 @@ alone, for the same reasons as §7.
 
 ## 11. Found with the GUI (2026-12-19): recorded, not fixed yet
 
-The first two are in `sde` 1.2.0 as of commit 170f2db. The files are in `~/Downloads`; keep copies as fixtures
-before that folder is cleaned up.
+The first two are in `sde` 1.2.0 as of commit 170f2db. The PC-1360 files they name were in `~/Downloads` and are gone
+(2026-12-23): record or make them again.
 
 - [ ] **A PC-1360 cassette WAV is not recognized.** `CHANGER1360-play.wav` (48 kHz, 16-bit, mono, 39.6 s, -16.3 dBFS)
       should be seen as a PC-1360 file; `convert` and `info` both decode 0 files. Cause not looked into.
@@ -320,9 +307,6 @@ before that folder is cleaned up.
       then fails, although only the PC-1600 takes text.
 - [ ] **A listing with `99999` lines sent as text loads only its first program:** the PC-1600 ends the load at `99999`.
       Tokenized, all programs arrive. `put -f ascii` should say so. Seen with `39-ZEICH.BAS` (three programs).
-- [x] **ERROR 112 on a real PC-1600** with `39-ZEICH.BAS` from the GUI, over RTS/CTS. Solved on 2026-12-19 by unplugging
-      the USB/UART adapter and plugging it in again; neither the program nor the GUI was at fault. Why the adapter lost
-      bytes is unknown. In the manual's troubleshooting table.
 - [ ] **Wish, not specified:** the GUI's source list grays out files that are no Sharp files at all. Today a PDF is
       "Binary data, no header" that "needs address", like machine code without a header.
 - [ ] **Messages name a computer as the code does:** "Converted hello.bas -> hello.bbas (tokenized, Pc1500)", which should
@@ -331,6 +315,17 @@ before that folder is cleaned up.
 - [ ] **`sde config set` can empty `~/.sderc`:** `Config::set` and `Config::unset` (`config.rs`) take a file they cannot
       read for an empty one (`read_to_string(…).unwrap_or_default()`) and then write it with the one key. One byte that is
       not UTF-8 is enough. Found by reading the code. The GUI's `Config::change_file` reports the error instead.
+
+Not checked yet, from the GUI's build plan and the design of the detection:
+
+- [ ] **Put and Get in the GUI with real hardware**, over a cable and over audio; the tests use a pseudo-terminal and
+      made-up devices.
+- [ ] **Settings:** the test tone and the input level with a real audio device.
+- [ ] **Installation** on a real Windows and on a Linux desktop, there also with a serial port and sound.
+- [ ] **The icon** is a proposal: to be confirmed.
+- [ ] **Settings and the transfer states** are drawn in light only.
+- [ ] **`CLOAD` on a real PC-1403H** of a WAV recorded by the emulator, through EAR (level and polarity).
+- [ ] **Output levels:** whether the CE-126P, CE-150 and CE-1600P differ (`-v` shows it); it only matters for the warnings.
 
 ## 12. Ideas for further work (2026-12-21): recorded, not designed
 
