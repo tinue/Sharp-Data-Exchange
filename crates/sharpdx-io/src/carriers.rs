@@ -104,6 +104,16 @@ pub fn to_emulator(d: Device, direct: Option<Vec<Offer>>, app: &EmulatorApp, emu
     ]
 }
 
+/// Into Calc-U-1600, whatever it runs, before a file is known.
+pub fn to_any_emulator(app: &EmulatorApp, emulator: &Emulator, config: &Config) -> Vec<Carrier> {
+    let running = emulator.models.first().copied();
+    let mut all = to_emulator(running.unwrap_or(Device::Pc1600), None, app, emulator, config);
+    if running.is_none() {
+        all[1].refused = Some(msg::pair_emulator_cannot_send());
+    }
+    all
+}
+
 /// From the `d` that Calc-U-1600 runs.
 pub fn from_emulator(d: Device, emulator: &Emulator, config: &Config) -> Vec<Carrier> {
     vec![Carrier { by: Carry::Link(Link::Emulator), usual: true, refused: port_problem(d, emulator, config) }]

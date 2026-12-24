@@ -21,7 +21,7 @@ use sharpdx_io::hints::{cassette_interface, Steps};
 use sharpdx_io::link::{self, EmulatorApp, Inbox, Link, Probe, RealProbe, Route};
 use sharpdx_io::load::{self, LoadPlan};
 use sharpdx_io::monitor::Silent;
-use sharpdx_io::pairs::Place;
+use sharpdx_io::pairs::{self, Place};
 use sharpdx_io::pocket_device::PocketDevice;
 use sharpdx_io::put::{self, PutPlan, Same};
 use sharpdx_io::send_as::{self, Form, Offer};
@@ -413,6 +413,7 @@ fn describe(plan: &Plan) -> Value {
         Plan::Put(p) => {
             o.insert("kind".into(), to_json(&p.decision.kind.term()));
             o.insert("start".into(), json!(p.start));
+            o.insert("next".into(), json!(p.next.as_ref().map(to_json)));
             o.insert("form".into(), json!(p.form.key()));
             o.insert("forms".into(), p.forms.iter().map(describe_form).collect());
             o.insert("load".into(), json!(p.addresses.map(|a| a.0)));
@@ -482,6 +483,9 @@ fn describe_links(c: &link::Connected, config: &Config) -> Value {
                 "socket": r.socket.as_ref().map(|s| &s.0),
                 "emulator": r.socket.as_ref().is_some_and(|s| s.1),
                 "cassette": has(Link::Audio).then(|| cassette_interface(d)),
+                "emulated": pairs::is_emulated(d),
+                "send": describe_carriers(&carriers::to_pocket(d, |_| None, config, !c.interfaces.is_empty())),
+                "receive": describe_carriers(&carriers::from_pocket(d, config)),
                 "audio_output": r.output,
                 "audio_input": r.input,
             })
@@ -506,9 +510,11 @@ fn describe_links(c: &link::Connected, config: &Config) -> Value {
         EmulatorApp::NotRunning => Some(msg::pair_emulator_not_running()),
         EmulatorApp::Running(_) => None,
     };
+    let load = carriers::to_any_emulator(&c.emulator_app, &c.emulator, config);
     let models: Vec<&str> = c.emulator.models.iter().map(|d| computer_key(*d)).collect();
     json!({"ok": true, "computers": computers, "ports": ports, "outputs": devices(&c.outputs),
-           "emulator": {"running": c.emulator.running, "models": models, "direct": direct.as_ref().map(to_json)},
+           "emulator": {"running": c.emulator.running, "models": models, "direct": direct.as_ref().map(to_json),
+                        "send": describe_carriers(&load)},
            "inputs": devices(&c.inputs), "interfaces": interfaces,
            "output": config.get("audio.output"), "input": config.get("audio.input"),
            "output_name": c.output, "input_name": c.input})
@@ -645,14 +651,19 @@ mod tests {
         let (_, t) = plan_of(r);
         let (v, _) = run(t, std::ptr::null());
         assert_eq!(v["report"][0]["code"], "load.handed", "{v}");
-        assert!(inbox.join("p.bas").exists());
-
+        std::fs::remove_file(inbox.join("p.bas")).unwrap();
+        let r = json!({"put": f, "place": "emulator", "dry_run": true, "settings": settings, "connected": {"emulator": inbox}});
+        let (v, _) = run(plan_of(r).1, std::ptr::null());
+        assert_eq!(v["report"][0]["code"], "load.would-hand", "{v}");
+        assert!(!inbox.join("p.bas").exists());
         let (v, t) = plan_of(json!({"get": d, "place": "emulator", "settings": settings, "connected": {}}));
         unsafe { sde_io_transfer_free(t) };
         assert_eq!((&v["device"], &v["link"], &v["forms"][1]["format"]), (&json!("pc1600"), &json!("emulator"), &json!("binary")));
         assert_eq!(plan_of(json!({"get": d, "place": "moon"})).0["error"]["code"], "request.unknown-place");
         let v = take(unsafe { sde_io_links(c_string(json!({"settings": settings, "connected": {}})).as_ptr()) });
         assert_eq!(v["emulator"]["models"], json!(["pc1600"]));
+        assert_eq!(v["emulator"]["send"][1]["link"], "emulator");
+        assert_eq!(v["computers"][0]["send"].as_array().unwrap().len(), 3);
         assert_eq!(v["emulator"]["direct"]["code"], "pair.emulator-not-running");
     }
 

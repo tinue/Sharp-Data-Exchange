@@ -1,6 +1,6 @@
 //! The commands made by `sharpdx_io::command`, run by a shell: `sde` does with them what the
 //! plan beside them says.
-#![cfg(unix)]
+#![cfg(all(unix, feature = "cli"))]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

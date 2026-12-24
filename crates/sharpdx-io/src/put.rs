@@ -67,6 +67,8 @@ pub struct PutPlan {
     pub steps: Option<Steps>,
     /// What to type there to start machine code once it is sent.
     pub start: Vec<String>,
+    /// What to do once a program is sent.
+    pub next: Option<Message>,
     /// The lines that say so; empty without hints.
     after: Vec<String>,
     /// Why the computer can't be reached now; only a dry run gets this far then.
@@ -318,6 +320,7 @@ pub fn plan(
         same,
         steps,
         start: hints::start(hinted, what, entry, &start.usage),
+        next: matches!(what, What::Basic | What::AsciiListing).then(msg::load_run),
         after,
         unreachable,
         dry_run,

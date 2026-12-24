@@ -200,8 +200,10 @@ mod tests {
             {"input": "/p/c.bin", "drive": "/o/P.floppy.yaml:0:C.BIN", "start_address": 0xC5, "replaces": true}]});
         assert_eq!(
             command(r)["command"],
+            // windows: ok, the shell is given
             "sde convert /p/a.bas /p/b.bas -d pc1500 /o/ && sde convert /p/c.bin --start-address 00C5 --force /o/P.floppy.yaml:0:C.BIN"
         );
+        // windows: ok, there is no command
         assert_eq!(command(json!({"convert": [{"input": "/a", "dir": "/o", "copy": true}]}))["command"], json!(null));
         let r = json!({"shell": "windows", "drive": {"x": "host:D:/my games:"}});
         assert_eq!(command(r)["command"], "sde drive \"host:D:\\my games:\"");

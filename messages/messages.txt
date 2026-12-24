@@ -1833,6 +1833,10 @@ text   = to start it, type
 values = file:text, bytes:int
 text   = handed {file} to Calc-U-1600 ({bytes} bytes)
 
+[load.would-hand]
+values = file:text, bytes:int
+text   = would hand {file} to Calc-U-1600 ({bytes} bytes)
+
 [load.failed]
 values = reason:text
 text   = Calc-U-1600 did not take the file: {reason}

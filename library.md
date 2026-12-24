@@ -776,15 +776,15 @@ Answers, messages, events and cancelling work as for conversions.
 
 - **What is connected** (`sde_io_links`, request `{}`): `{"ok": true, "computers", "ports", "outputs", "inputs", "interfaces",
   "emulator", "output", "input", "output_name", "input_name"}`. A computer is `{"key", "name", "links", "usual", "port", "port_name", "port_why", "port_problem", "baud",
-  "flow_control", "socket", "emulator", "cassette", "audio_output", "audio_input"}`: `links` are the links it has (`"serial"`, `"emulator"`, `"audio"`, `"interface"`),
+  "flow_control", "socket", "emulator", "cassette", "audio_output", "audio_input", "emulated", "send", "receive"}`: `links` are the links it has (`"serial"`, `"emulator"`, `"audio"`, `"interface"`),
   `usual` the first one used; `port` is the serial port it would use now, `port_problem` the message why none can be
   chosen; `flow_control` says whether the settings use RTS/CTS, `null` without such lines; `emulator` whether its `socket`
-  is there; `cassette` is its cassette interface; `audio_output` and `audio_input` are the audio devices a tape
+  is there; `emulated`: Calc-U-1600 has this model; `send` and `receive` are the `carriers` (below) before a file is known; `cassette` is its cassette interface; `audio_output` and `audio_input` are the audio devices a tape
   would use now, `null` if the one of the settings isn't there. `ports` are the USB serial ports (`{"port", "name", "computers"}`, the
   computers they are assigned to), `interfaces` the Sharp Pocket Interfaces (`{"port", "name"}`),
   `outputs` and `inputs` the audio devices (`{"name", "default"}`), `output` and `input`
   the settings that name one, or `null`, `output_name` and `input_name` the devices in use by them. `emulator` is
-  `{"running", "models", "direct"}` for Calc-U-1600: the computers whose serial port it has open (none while it runs one
+  `{"running", "models", "direct", "send"}` for Calc-U-1600: the computers whose serial port it has open (none while it runs one
   without), and `null` or the message why it can't be handed a file, which works on macOS only.
 - **The request of a transfer** has `put`, the file to send, or `get`, the file or folder to write to. Further keys:
   `place` (`"pocket"` for a real computer, `"emulator"`; without it as `sde` decides), `device`, `link` (without it the
@@ -796,7 +796,7 @@ Answers, messages, events and cancelling work as for conversions.
   "unreachable", "setting", "carriers", "command"}`, for a `put` also `kind`, `start`, `form`, `forms`, `load` and `run`,
   for a `get` also `format`, what a program is written as, and `forms`, what it could be (`{"format", "title", "about"}`). `steps` is what to do on the pocket computer, in order:
   `{"action": "connect" | "set-up" | "type" | "prepare", "text", "typed"}`, `typed` being the lines to type, `text` what to connect or
-  a remark. `start` is what to type to start machine code afterwards. `unreachable` is the message why the computer can't
+  a remark. `start` is what to type to start machine code afterwards, `next` for a program the message what to do then, else `null`. `unreachable` is the message why the computer can't
   be reached now: for a `get`, or a `put` with `dry_run`; without `dry_run` it is the error of a `put`. `setting`
   (`"pc1500.link=audio"` or `null`) is what `sde` needs as `--set` to take the same link, and `command` the whole
   command, quoted for `shell` (`"unix"`, `"windows"`; without it that of this system).
@@ -804,7 +804,7 @@ Answers, messages, events and cancelling work as for conversions.
   order, `refused` being `null` or the message why not. The usual one follows the settings and the file.
 - **Into the emulator's memory:** with the link `"direct"` the plan has no port and no command. `next` is the message
   what comes after, `start` what to type for it, `size` the bytes, `problem` why the file can't be made, such as a missing load address.
-  Running it hands the file over; Calc-U-1600 opens it by itself and reports nothing back.
+  Running it hands the file over; Calc-U-1600 opens it by itself and reports nothing back. A dry run hands nothing over.
 - **What a file can be sent as:** `forms`, the usual one first, for this computer and link; `form` names the one in use.
   Each is `{"form", "title", "about", "format", "raw", "addresses", "needs_load", "refused"}`. `form` is `tokenized`,
   `text`, `as-is`, `assembled`, `add-header`, `raw`, `decoded` or `sharp-text`; `format` and `raw` are what a request

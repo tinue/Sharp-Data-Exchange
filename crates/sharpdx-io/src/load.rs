@@ -35,6 +35,7 @@ pub struct LoadPlan {
     /// Name and bytes; an error where they can't be made.
     file: Result<(String, Vec<u8>)>,
     app: EmulatorApp,
+    dry_run: bool,
 }
 
 /// The forms of `offers` that a file can be opened in: only those with a header.
@@ -100,6 +101,7 @@ pub fn plan(mut r: Request, config: &Config, probe: &dyn Probe, mon: &mut dyn Mo
         problem,
         file,
         app,
+        dry_run: r.dry_run,
     })
 }
 
@@ -111,6 +113,10 @@ impl LoadPlan {
 
     /// Hand it over. Calc-U-1600 opens it by itself and doesn't answer.
     pub fn run(self, mon: &mut dyn Monitor) -> Result<Message> {
+        if self.dry_run {
+            let (name, bytes) = self.file?;
+            return Ok(msg::load_would_hand(name, bytes.len()));
+        }
         if let Some(e) = self.problem {
             return Err(e);
         }
