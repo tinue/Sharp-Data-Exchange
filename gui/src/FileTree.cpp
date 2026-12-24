@@ -429,7 +429,7 @@ QList<QStringList> FileTree::chosenFits() const {
 }
 
 void FileTree::setPlace(const Place& place) {
-    if (place == place_) return reload();
+    if (place == place_) return;
     const bool elsewhere = place.path({}) != place_.path({});
     if (const QStringList w = watcher_.directories() + watcher_.files(); !w.isEmpty()) watcher_.removePaths(w);
     place_ = place;
@@ -483,10 +483,8 @@ QList<FileRow> FileTree::search() {
     for (const FileRow& r : chosen()) kept.insert(r.path);
     const QStringList endings = allFiles_ ? QStringList() : library::strings(library::trySettings({})["extensions"]);
     const QCollator order = nameOrder();
-    const auto sorted = [&](const QString& folder, QDir::Filters what) {
-        QFileInfoList l = QDir(folder).entryInfoList(what);
+    const auto sort = [&](QFileInfoList& l) {
         std::stable_sort(l.begin(), l.end(), [&](const QFileInfo& a, const QFileInfo& b) { return order.compare(a.fileName(), b.fileName()) < 0; });
-        return l;
     };
     struct Folder {
         QString path, name;   // name: from the folder shown, with a slash at the end
@@ -500,15 +498,18 @@ QList<FileRow> FileTree::search() {
     qsizetype at = 0;
     for (; at < folders.size() && !more; ++at) {
         const Folder in = folders[at];
-        for (const QFileInfo& f : sorted(in.path, QDir::Files)) {
+        // Sorted are only those that are listed: a folder can hold thousands of others.
+        QFileInfoList files = QDir(in.path).entryInfoList(QDir::Files);
+        files.removeIf([&](const QFileInfo& f) {
             // Not a device or a pipe, like an emulator's serial port: looking into it takes bytes from it.
-            if (!f.isFile()) continue;
-            const bool keep = kept.contains(f.absoluteFilePath());
-            if (!allFiles_ && !keep && !endings.contains(f.suffix().toLower())) {
-                others = true;
-                continue;
-            }
-            if (found.size() >= most_ && !keep) {
+            if (!f.isFile()) return true;
+            const bool other = !allFiles_ && !endings.contains(f.suffix().toLower()) && !kept.contains(f.absoluteFilePath());
+            others = others || other;
+            return other;
+        });
+        sort(files);
+        for (const QFileInfo& f : std::as_const(files)) {
+            if (found.size() >= most_ && !kept.contains(f.absoluteFilePath())) {
                 more = true;
                 continue;
             }
@@ -516,7 +517,9 @@ QList<FileRow> FileTree::search() {
             kept.remove(f.absoluteFilePath());
         }
         if (in.level >= levels || more) continue;
-        for (const QFileInfo& d : sorted(in.path, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks)) {
+        QFileInfoList subfolders = QDir(in.path).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+        sort(subfolders);
+        for (const QFileInfo& d : std::as_const(subfolders)) {
             if (d.isBundle()) continue;   // macOS shows it as one file
             if (folders.size() >= kMostFolders) {
                 unsearched = true;
@@ -643,7 +646,7 @@ void FileTree::look() {
             else if (d.size() > 1) r.computers = QString("any of %1").arg(d.size());
             for (const QJsonValue& c : d) r.fits.append(c["key"].toString());
             r.needsAddress = x["bare_bytes"].toBool();
-            r.tip = library::sentence(x["ok"].toBool() ? x["problem"] : x["error"]);
+            r.tip = library::sentence(library::problem(x));
             task.post([this, path, r] {
                 const auto fill = [&](FileRow& to) {
                     to.holds = r.holds;

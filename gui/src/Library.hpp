@@ -71,5 +71,9 @@ QString sentence(const QJsonValue& message);
 // What an event says: the assembler's own lines, or its message.
 QStringList lines(const QJsonObject& event);
 QStringList strings(const QJsonValue& list);
+// The one of `list` with this value.
+QJsonValue entry(const QJsonValue& list, const char* key, const QString& value);
+// Why an examined file can't be used, or only in part; null if there is nothing to say.
+QJsonValue problem(const QJsonObject& examined);
 
 }  // namespace library

@@ -26,6 +26,23 @@ pub enum Output {
 }
 
 impl Output {
+    pub const ALL: [Output; 5] = [Output::Ascii, Output::Binary, Output::Wav, Output::Img, Output::Tap];
+
+    /// The word for `-f`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Output::Ascii => "ascii",
+            Output::Binary => "binary",
+            Output::Wav => "wav",
+            Output::Img => "img",
+            Output::Tap => "tap",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Output> {
+        Output::ALL.into_iter().find(|o| o.key() == key)
+    }
+
     /// The format of a file; `None` for tapes and bare lines, which are made separately.
     pub fn file_format(self) -> Option<Format> {
         match self {

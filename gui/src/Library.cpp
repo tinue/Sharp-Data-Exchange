@@ -1,5 +1,6 @@
 #include "Library.hpp"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonValue>
 #include <sharpdx.h>
@@ -135,5 +136,13 @@ QStringList lines(const QJsonObject& e) {
 }
 
 QStringList strings(const QJsonValue& list) { return list.toVariant().toStringList(); }
+
+QJsonValue entry(const QJsonValue& list, const char* key, const QString& value) {
+    for (const QJsonValue& v : list.toArray())
+        if (v[QLatin1String(key)] == value) return v;
+    return {};
+}
+
+QJsonValue problem(const QJsonObject& examined) { return examined[QLatin1String(examined["ok"].toBool() ? "problem" : "error")]; }
 
 }  // namespace library

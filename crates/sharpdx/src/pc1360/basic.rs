@@ -59,9 +59,12 @@ use std::fmt::Write as _;
 use crate::bail;
 use crate::message::{msg, Context, Result};
 
-use crate::keywords::{Keyword, Kind, PC1360K_SET, PC1360_SET, PC1475_SET};
+use crate::keywords::{Keyword, PC1360K_SET, PC1360_SET, PC1475_SET};
 use crate::registry::Device;
-use crate::pc1403::basic::{is_blank, line_number, split_lines, Line, CR, END_MARKER, MAX_LINE_NUMBER};
+use crate::pc1403::basic::{
+    blank_before_keyword, is_blank, line_number, listing_text, split_lines, tight, Line, CR, END_MARKER,
+    MAX_LINE_NUMBER,
+};
 
 /// The prefix byte of every keyword.
 pub const FE_PREFIX: u8 = 0xFE;
@@ -457,11 +460,7 @@ pub fn detokenize_to_text(payload: &[u8], eol: crate::LineEnding) -> Result<Stri
 
 /// [`detokenize_to_text`] for the given machine's BASIC.
 pub fn detokenize_to_text_as(model: Model, payload: &[u8], eol: crate::LineEnding) -> Result<String> {
-    let mut s = String::new();
-    for line in detokenize_as(model, payload)? {
-        write!(s, "{line}{}", eol.as_str()).expect("writing to a String");
-    }
-    Ok(s)
+    Ok(listing_text(&detokenize_as(model, payload)?, eol))
 }
 
 /// The listing exactly as the PC-1360's `SAVE …,A` writes it: CR LF after each line,
@@ -514,9 +513,7 @@ fn detokenize_body(model: Model, body: &[u8], rom: bool) -> Result<String> {
     // digit, `$`, `"`, `)` or `.`; one after it unless `:` `,` `;` `)` or a function's `(`
     // follows (blanks can't set words apart anyway: the ROM skips them inside keywords).
     let plain = |s: &mut String, kw: &Keyword, next: Option<u8>| {
-        if s.chars().last().is_some_and(|c| c.is_ascii_alphanumeric() || "$\").".contains(c)) {
-            s.push(' ');
-        }
+        blank_before_keyword(s);
         if model == Model::Pc1475 && next == Some(b'$') && model.with_dollar(kw.code as u8).is_some() {
             // Only the abbreviation keeps the two apart: `OP. $`.
             s.push_str(kw.abbrev);
@@ -524,8 +521,7 @@ fn detokenize_body(model: Model, body: &[u8], rom: bool) -> Result<String> {
         } else {
             s.push_str(kw.name);
         }
-        let tight = |n: u8| b":,;)".contains(&n) || (n == b'(' && kw.kind == Kind::Function);
-        if kw.code as u8 != REM && next.is_some_and(|n| !tight(n)) {
+        if kw.code as u8 != REM && next.is_some_and(|n| !tight(kw, n as char)) {
             s.push(' ');
         }
     };

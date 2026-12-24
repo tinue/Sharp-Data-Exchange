@@ -134,7 +134,6 @@ LinkCard::LinkCard(const QString& title, QWidget* parent) : QRadioButton(title, 
 void LinkCard::show(const QString& state, bool there, const QString& detail, const QString& about) {
     state_ = state;
     there_ = there;
-    detail_ = detail;
     QStringList all{state, detail, about};
     all.removeAll(QString());
     setAccessibleDescription(all.join(", "));
@@ -211,51 +210,33 @@ void Meter::paintEvent(QPaintEvent*) {
     p.drawPath(frame);
 }
 
-Faceplates::Faceplates(QWidget* parent) : QWidget(parent) {
+Faceplate::Faceplate(QWidget* parent) : QWidget(parent) {
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 }
 
-void Faceplates::show(const QList<Plate>& plates) {
-    plates_.clear();
-    QStringList names;
-    for (const Plate& p : plates) {
-        names.append(p.name);
-        if (plates_.size() == 3) continue;
-        plates_.append({p, faceplate(p.key)});
-    }
-    setAccessibleName(names.join(", "));
+void Faceplate::show(const QString& computer, const QString& name) {
+    name_ = name;
+    picture_ = computer.isEmpty() ? QPixmap() : faceplate(computer);
+    setAccessibleName(name);
     update();
 }
 
-void Faceplates::paintEvent(QPaintEvent*) {
-    if (plates_.isEmpty()) return;
+void Faceplate::paintEvent(QPaintEvent*) {
     const auto& c = theme::colours();
     QPainter p(this);
     p.setRenderHints(QPainter::SmoothPixmapTransform | QPainter::Antialiasing);
-    const int n = int(plates_.size());
-    const int caption = n > 1 ? 16 : 0;
-    const int cell = width() / n;
-    p.setFont(theme::body(11, QFont::DemiBold));
-    for (int i = 0; i < n; ++i) {
-        const auto& [plate, picture] = plates_[i];
-        const QRect room(i * cell + 4, 1, cell - 8, height() - 2 - caption);
-        if (picture.isNull()) {   // no picture of this computer: its name
-            p.setPen(c.fg);
-            p.drawText(room, Qt::AlignCenter, plate.name);
-            continue;
-        }
-        const QSize s = picture.size().scaled(room.size(), Qt::KeepAspectRatio);
-        const QRect r(room.center().x() - s.width() / 2, room.center().y() - s.height() / 2, s.width(), s.height());
-        const qreal dpr = devicePixelRatioF();
-        QPixmap scaled = picture.scaled(s * dpr, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-        p.drawPixmap(r, scaled);
-        p.setPen(c.edge);
-        p.drawRect(r);
-        if (caption) {
-            p.setPen(c.fg);
-            p.drawText(QRect(i * cell, height() - caption, cell, caption), Qt::AlignCenter, plate.name);
-        }
+    const QRect room(4, 1, width() - 8, height() - 2);
+    if (picture_.isNull()) {
+        p.setFont(theme::body(11, QFont::DemiBold));
+        p.setPen(c.fg);
+        p.drawText(room, Qt::AlignCenter, name_);
+        return;
     }
+    const QSize s = picture_.size().scaled(room.size(), Qt::KeepAspectRatio);
+    const QRect r(room.center().x() - s.width() / 2, room.center().y() - s.height() / 2, s.width(), s.height());
+    p.drawPixmap(r, picture_.scaled(s * devicePixelRatioF(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+    p.setPen(c.edge);
+    p.drawRect(r);
 }
 
 static const QFont& chipFont() {
@@ -532,6 +513,18 @@ QPushButton* button(const QString& text, const char* look) {
     b->setFont(f);
     return b;
 }
+
+void clearLayout(QLayout* layout) {
+    while (QLayoutItem* i = layout->takeAt(0)) {
+        if (QWidget* w = i->widget()) {
+            w->hide();
+            w->deleteLater();
+        }
+        delete i;
+    }
+}
+
+QString plural(qsizetype n, const char* one, const char* many) { return QString("%1 %2").arg(n).arg(QLatin1String(n == 1 ? one : many)); }
 
 QLabel* label(const char* style, const QFont& font) {
     auto* l = new QLabel;

@@ -71,25 +71,20 @@ pub struct Emulator {
     pub models: Vec<Device>,
 }
 
-/// The models of Calc-U-1600.
-pub fn is_emulated(d: Device) -> bool {
-    matches!(d, Device::Pc1500 | Device::Pc1600 | Device::Pc1403 | Device::Pc1401 | Device::Pc1360)
-}
-
 /// Why Calc-U-1600 doesn't take a file that fits `fits` (empty: not known) now.
 pub fn emulator_problem(fits: &[Device], emulator: &Emulator) -> Option<Message> {
     if !emulator.running {
         return Some(msg::pair_emulator_not_running());
     }
     let wanted = *fits.first()?;
-    if !fits.iter().any(|d| is_emulated(*d)) {
+    if !fits.iter().any(|d| d.is_emulated()) {
         return Some(msg::pair_not_emulated(computer_name(wanted)));
     }
     let running = *emulator.models.first()?;
     if fits.iter().any(|d| emulator.models.contains(d)) {
         return None;
     }
-    let wanted = fits.iter().copied().find(|d| is_emulated(*d)).unwrap_or(wanted);
+    let wanted = fits.iter().copied().find(|d| d.is_emulated()).unwrap_or(wanted);
     Some(msg::pair_other_model(computer_name(running), computer_name(wanted)))
 }
 
@@ -110,17 +105,11 @@ pub fn way(from: Place, to: Place, files: &[Vec<Device>], emulator: &Emulator) -
         (Folder, Folder) | (Floppy, Folder) => Ok(Way::Convert),
         (Pocket, Floppy) => Err(msg::pair_pocket_to_floppy()),
         (Emulator, Floppy) => Err(msg::pair_emulator_to_floppy()),
-        (_, Floppy) => match drive_problem(files) {
-            Some(why) => Err(why),
-            None => Ok(Way::Convert),
-        },
+        (_, Floppy) => drive_problem(files).map_or(Ok(Way::Convert), Err),
         // A floppy side only as the disk drive X:, whole.
         (_, Pocket) => Ok(Way::Send),
         (Floppy, Emulator) => Err(msg::pair_floppy_to_emulator()),
-        (_, Emulator) => match files.first().map_or_else(|| emulator_problem(&[], emulator), |f| emulator_problem(f, emulator)) {
-            Some(why) => Err(why),
-            None => Ok(Way::Load),
-        },
+        (_, Emulator) => emulator_problem(files.first().map_or(&[], Vec::as_slice), emulator).map_or(Ok(Way::Load), Err),
         (Pocket, _) => Ok(Way::Receive),
         (Emulator, _) if !emulator.running => Err(msg::pair_emulator_not_running()),
         (Emulator, _) if emulator.models.is_empty() => Err(msg::pair_emulator_cannot_send()),

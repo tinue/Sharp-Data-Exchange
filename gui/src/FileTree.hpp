@@ -77,7 +77,7 @@ public:
     explicit FileTree(Role role, QWidget* parent = nullptr);
 
     const Place& place() const { return place_; }
-    void setPlace(const Place& place);
+    void setPlace(const Place& place);    // nothing, if it is the one shown
     void reload();                        // what changed there
     // A source folder's list: how many levels of subfolders are searched, and how many files are
     // shown, those nearest to the folder first. A folder used as a drive has all its own files.
@@ -107,6 +107,7 @@ public:
     const FileRow* current() const;       // the row clicked last, if it is a file that exists
     bool finishEditing();                 // true if a name was being edited
     static QRect pencil(const QRect& nameCell);
+    const QList<FileRow>& files() const { return files_; }   // those that are there
     int fileCount() const { return int(files_.size()); }
     static QString sizeText(qint64 bytes);
 

@@ -89,8 +89,9 @@ fn no_form(forms: Option<Vec<Offer>>) -> Option<Message> {
     forms.into_iter().next().filter(|_| all).and_then(|f| f.refused)
 }
 
-/// To the `d` that Calc-U-1600 runs: directly, or through its serial port.
-pub fn to_emulator(d: Device, direct: Option<Vec<Offer>>, app: &EmulatorApp, emulator: &Emulator, config: &Config) -> Vec<Carrier> {
+/// To the `d` that Calc-U-1600 runs (`None`: which, it doesn't tell): directly, or through its
+/// serial port.
+pub fn to_emulator(d: Option<Device>, direct: Option<Vec<Offer>>, app: &EmulatorApp, emulator: &Emulator, config: &Config) -> Vec<Carrier> {
     let direct = no_form(direct).or_else(|| match app {
         EmulatorApp::Unsupported => Some(msg::carrier_not_from_here()),
         _ => None,
@@ -106,20 +107,16 @@ pub fn to_emulator(d: Device, direct: Option<Vec<Offer>>, app: &EmulatorApp, emu
 
 /// Into Calc-U-1600, whatever it runs, before a file is known.
 pub fn to_any_emulator(app: &EmulatorApp, emulator: &Emulator, config: &Config) -> Vec<Carrier> {
-    let running = emulator.models.first().copied();
-    let mut all = to_emulator(running.unwrap_or(Device::Pc1600), None, app, emulator, config);
-    if running.is_none() {
-        all[1].refused = Some(msg::pair_emulator_cannot_send());
-    }
-    all
+    to_emulator(emulator.models.first().copied(), None, app, emulator, config)
 }
 
 /// From the `d` that Calc-U-1600 runs.
 pub fn from_emulator(d: Device, emulator: &Emulator, config: &Config) -> Vec<Carrier> {
-    vec![Carrier { by: Carry::Link(Link::Emulator), usual: true, refused: port_problem(d, emulator, config) }]
+    vec![Carrier { by: Carry::Link(Link::Emulator), usual: true, refused: port_problem(Some(d), emulator, config) }]
 }
 
-fn port_problem(d: Device, emulator: &Emulator, config: &Config) -> Option<Message> {
+fn port_problem(d: Option<Device>, emulator: &Emulator, config: &Config) -> Option<Message> {
+    let Some(d) = d else { return Some(msg::pair_emulator_cannot_send()) };
     if emulator_socket(d, config).is_none() {
         return Some(msg::carrier_no_serial(computer_name(d)));
     }
@@ -161,7 +158,7 @@ mod tests {
         let c = Config::from_text("");
         let e = Emulator { running: true, models: vec![Device::Pc1600] };
         let app = EmulatorApp::Running(crate::link::Inbox::App);
-        let to = |d, app: &EmulatorApp| said(&to_emulator(d, None, app, &e, &c));
+        let to = |d, app: &EmulatorApp| said(&to_emulator(Some(d), None, app, &e, &c));
         assert_eq!(to(Device::Pc1600, &app), [("direct", true, None), ("emulator", false, None)]);
         assert_eq!(to(Device::Pc1403, &app), [("direct", true, None), ("emulator", false, Some(Code::CarrierNoSerial))]);
         assert_eq!(

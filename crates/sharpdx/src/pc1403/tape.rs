@@ -435,13 +435,13 @@ fn read_old_body(data: &[u8], mut pos: usize, length: Option<usize>, f: &mut Tap
             }
         }
         sum = checksum_add(sum, b);
-        if f.payload.len() % OLD_GROUP == 0 {
+        if f.payload.len().is_multiple_of(OLD_GROUP) {
             if *data.get(pos)? != sum {
                 let what = msg::block_body(f.payload.len() / OLD_GROUP);
                 f.problems.push(TapeProblem::Checksum { what, offset: pos });
             }
             pos += 1;
-            if f.payload.len() % OLD_BLOCK == 0 {
+            if f.payload.len().is_multiple_of(OLD_BLOCK) {
                 sum = 0;
             }
         }

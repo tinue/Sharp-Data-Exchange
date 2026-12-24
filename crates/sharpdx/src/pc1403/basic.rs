@@ -611,11 +611,28 @@ pub fn detokenize_to_text_as(
     payload: &[u8],
     eol: crate::LineEnding,
 ) -> Result<String> {
+    Ok(listing_text(&detokenize_as(dialect, payload)?, eol))
+}
+
+/// The lines of a listing, each followed by `eol`.
+pub(crate) fn listing_text(lines: &[Line], eol: crate::LineEnding) -> String {
     let mut s = String::new();
-    for line in detokenize_as(dialect, payload)? {
+    for line in lines {
         write!(s, "{line}{}", eol.as_str()).expect("writing to a String");
     }
-    Ok(s)
+    s
+}
+
+/// A listing's blank before a keyword: only where it would run into what stands there.
+pub(crate) fn blank_before_keyword(s: &mut String) {
+    if s.chars().last().is_some_and(|c| c.is_ascii_alphanumeric() || "$\").".contains(c)) {
+        s.push(' ');
+    }
+}
+
+/// Whether a listing has no blank between `kw` and the character `next`.
+pub(crate) fn tight(kw: &Keyword, next: char) -> bool {
+    ":,;)".contains(next) || (next == '(' && kw.kind == Kind::Function)
 }
 
 fn detokenize_body(dialect: Dialect, body: &[u8]) -> Result<String> {
@@ -674,12 +691,7 @@ fn detokenize_body(dialect: Dialect, body: &[u8]) -> Result<String> {
                 }
             },
         };
-        if s.chars()
-            .last()
-            .is_some_and(|c| c.is_ascii_alphanumeric() || "$\").".contains(c))
-        {
-            s.push(' ');
-        }
+        blank_before_keyword(&mut s);
         i += used;
         if dialect.joined(kw, body.get(i).map(|&n| n as char)).is_some() {
             // Only the abbreviation keeps the two apart: `OP. $`.
@@ -694,8 +706,7 @@ fn detokenize_body(dialect: Dialect, body: &[u8]) -> Result<String> {
             }
             break;
         }
-        let tight = |n: u8| b":,;)".contains(&n) || (n == b'(' && kw.kind == Kind::Function);
-        if body.get(i).is_some_and(|&n| !tight(n)) {
+        if body.get(i).is_some_and(|&n| !tight(kw, n as char)) {
             s.push(' ');
         }
     }

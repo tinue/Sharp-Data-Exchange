@@ -8,7 +8,7 @@ use crate::detect::{self, Content};
 use crate::detokenize::LineEnding;
 use crate::registry::{Device, Registry};
 use crate::scanner::SegmentMarker;
-use crate::{abbrev, detokenize, header, pc1403, scanner, text};
+use crate::{abbrev, detokenize, header, pc1250, pc1360, pc1403, scanner, text};
 
 /// Result of a conversion.
 #[derive(Debug)]
@@ -85,29 +85,41 @@ pub fn tokenize_listing(
     })
 }
 
+/// Which module stores an SC61860 computer's BASIC.
+enum Sc61860Basic {
+    /// The PC-1245 and PC-125x.
+    Old,
+    New(pc1403::basic::Dialect),
+    /// Keywords of two bytes, `FE` first.
+    Pc1360(pc1360::basic::Model),
+}
+
+impl Sc61860Basic {
+    fn of(device: Device) -> Option<Self> {
+        if device.is_old_series() {
+            return Some(Self::Old);
+        }
+        let new = pc1403::basic::Dialect::of(device).map(Self::New);
+        new.or_else(|| pc1360::basic::Model::of(device).map(Self::Pc1360))
+    }
+}
+
 /// The program lines an SC61860 computer ([`Device::is_sc61860`]) stores for `listing`, without
 /// the markers around them.
 pub fn tokenize_lines(device: Device, listing: &str) -> Result<Vec<u8>> {
-    if device.is_old_series() {
-        return crate::pc1250::basic::tokenize_as(device, listing);
-    }
-    match pc1403::basic::Dialect::of(device) {
-        Some(dialect) => pc1403::basic::tokenize_as(dialect, listing),
-        None => {
-            let model = crate::pc1360::basic::Model::of(device).expect("an SC61860 computer");
-            crate::pc1360::basic::tokenize_as(model, listing)
-        }
+    match Sc61860Basic::of(device).expect("an SC61860 computer") {
+        Sc61860Basic::Old => pc1250::basic::tokenize_as(device, listing),
+        Sc61860Basic::New(dialect) => pc1403::basic::tokenize_as(dialect, listing),
+        Sc61860Basic::Pc1360(model) => pc1360::basic::tokenize_as(model, listing),
     }
 }
 
 /// The byte an SC61860 computer stores for `c`, or `None` if it has no such character.
 pub fn sc61860_char(device: Device, c: char) -> Option<u8> {
-    if device.is_old_series() {
-        return crate::pc1250::basic::char_to_byte(c);
-    }
-    match pc1403::basic::Dialect::of(device) {
-        Some(dialect) => dialect.char_to_byte(c),
-        None => crate::pc1360::basic::Model::of(device)?.char_to_byte(c),
+    match Sc61860Basic::of(device)? {
+        Sc61860Basic::Old => pc1250::basic::char_to_byte(c),
+        Sc61860Basic::New(dialect) => dialect.char_to_byte(c),
+        Sc61860Basic::Pc1360(model) => model.char_to_byte(c),
     }
 }
 
@@ -117,11 +129,11 @@ pub fn listing_warnings(input: &[u8], device: Device) -> Vec<Message> {
     let computer = crate::decide::computer_name(device);
     let listing = || text::decode_bas_listing(input);
     let (lines, warning) = if device == Device::Pc1475 {
-        let lines = crate::pc1360::basic::read_as_xor(&listing());
+        let lines = pc1360::basic::read_as_xor(&listing());
         let warning = msg::basic_read_as_xor(&lines, computer);
         (lines, warning)
     } else if device.is_old_series() {
-        let lines = crate::pc1250::basic::letter_exponents(device, &listing());
+        let lines = pc1250::basic::letter_exponents(device, &listing());
         let warning = msg::basic_letter_exponent(&lines, computer);
         (lines, warning)
     } else {
@@ -134,14 +146,10 @@ pub fn listing_warnings(input: &[u8], device: Device) -> Vec<Message> {
 /// followed by `eol`. A PC-1403, PC-1401 or PC-1360 payload may start with the `FF`
 /// start marker and end at an `FF`.
 pub fn detokenize_payload(payload: &[u8], device: Device, eol: LineEnding) -> Result<String> {
-    if device.is_old_series() {
-        return crate::pc1250::basic::detokenize_to_text_as(device, payload, eol);
-    }
-    if let Some(model) = crate::pc1360::basic::Model::of(device) {
-        return crate::pc1360::basic::detokenize_to_text_as(model, payload, eol);
-    }
-    match pc1403::basic::Dialect::of(device) {
-        Some(dialect) => pc1403::basic::detokenize_to_text_as(dialect, payload, eol),
+    match Sc61860Basic::of(device) {
+        Some(Sc61860Basic::Old) => pc1250::basic::detokenize_to_text_as(device, payload, eol),
+        Some(Sc61860Basic::New(dialect)) => pc1403::basic::detokenize_to_text_as(dialect, payload, eol),
+        Some(Sc61860Basic::Pc1360(model)) => pc1360::basic::detokenize_to_text_as(model, payload, eol),
         None => detokenize::detokenize_to_text(payload, Registry::for_device(device), eol),
     }
 }

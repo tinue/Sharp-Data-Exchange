@@ -633,12 +633,17 @@ pub fn get_route(
     Ok((port, device, how))
 }
 
+/// The names, and whether it is the system's default.
+type AudioDevices = Vec<(String, bool)>;
+
 /// The real [`Probe`]: serial ports through `serialport`, audio devices through `cpal`.
-/// The ports are listed once per probe (one command asks several times).
+/// Both are listed once per probe (one command asks several times).
 #[derive(Default)]
 pub struct RealProbe {
     /// The serial ports, and those of the Sharp Pocket Interfaces.
     ports: std::cell::OnceCell<(Vec<String>, Vec<String>)>,
+    /// The audio outputs, and the inputs.
+    audio: [std::cell::OnceCell<Result<AudioDevices>>; 2],
 }
 
 impl RealProbe {
@@ -666,15 +671,13 @@ impl Probe for RealProbe {
     }
 
     fn audio_devices(&self, inputs: bool) -> Result<Vec<(String, bool)>> {
-        #[cfg(feature = "audio")]
-        {
-            crate::audio_out::device_names(inputs)
-        }
-        #[cfg(not(feature = "audio"))]
-        {
-            let _ = inputs;
-            Ok(Vec::new())
-        }
+        let list = || {
+            #[cfg(feature = "audio")]
+            return crate::audio_out::device_names(inputs);
+            #[cfg(not(feature = "audio"))]
+            return Ok(Vec::new());
+        };
+        self.audio[usize::from(inputs)].get_or_init(list).clone()
     }
 
     fn emulator_app(&self) -> EmulatorApp {

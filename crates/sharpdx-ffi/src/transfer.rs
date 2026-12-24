@@ -21,7 +21,7 @@ use sharpdx_io::hints::{cassette_interface, Steps};
 use sharpdx_io::link::{self, EmulatorApp, Inbox, Link, Probe, RealProbe, Route};
 use sharpdx_io::load::{self, LoadPlan};
 use sharpdx_io::monitor::Silent;
-use sharpdx_io::pairs::{self, Place};
+use sharpdx_io::pairs::Place;
 use sharpdx_io::pocket_device::PocketDevice;
 use sharpdx_io::put::{self, PutPlan, Same};
 use sharpdx_io::send_as::{self, Form, Offer};
@@ -29,7 +29,7 @@ use sharpdx_io::settings::Output;
 use sharpdx_io::{Event, Monitor};
 
 use crate::io::{
-    answer, config_of, device_of, eol_of, format_key, format_of, sde_io_canceller, sde_io_event_fn, tape_of, CMonitor, text,
+    answer, config_of, device_of, eol_of, format_of, sde_io_canceller, sde_io_event_fn, tape_of, CMonitor, text,
 };
 use crate::message_json::to_json;
 use crate::places::{place_of, style_of};
@@ -420,10 +420,10 @@ fn describe(plan: &Plan) -> Value {
             o.insert("run".into(), json!(p.addresses.and_then(|a| a.1)));
         }
         Plan::Get(p) => {
-            o.insert("format".into(), json!(format_key(p.format)));
+            o.insert("format".into(), json!(p.format.key()));
             let forms = send_as::written();
             o.insert("forms".into(), forms.iter().map(|w| {
-                json!({"format": format_key(w.format), "title": to_json(&w.title), "about": to_json(&w.about)})
+                json!({"format": w.format.key(), "title": to_json(&w.title), "about": to_json(&w.about)})
             }).collect());
         }
         Plan::Load(_) => unreachable!("described above"),
@@ -433,7 +433,7 @@ fn describe(plan: &Plan) -> Value {
 
 fn describe_form(f: &Offer) -> Value {
     json!({"form": f.form.key(), "title": to_json(&f.form.term()), "about": to_json(&f.form.about()),
-           "format": f.form.format().map(format_key), "raw": f.form == Form::Raw,
+           "format": f.form.format().map(|o| o.key()), "raw": f.form == Form::Raw,
            "addresses": f.addresses.key(), "needs_load": f.needs_load, "refused": f.refused.as_ref().map(to_json)})
 }
 
@@ -483,7 +483,7 @@ fn describe_links(c: &link::Connected, config: &Config) -> Value {
                 "socket": r.socket.as_ref().map(|s| &s.0),
                 "emulator": r.socket.as_ref().is_some_and(|s| s.1),
                 "cassette": has(Link::Audio).then(|| cassette_interface(d)),
-                "emulated": pairs::is_emulated(d),
+                "emulated": d.is_emulated(),
                 "send": describe_carriers(&carriers::to_pocket(d, |_| None, config, !c.interfaces.is_empty())),
                 "receive": describe_carriers(&carriers::from_pocket(d, config)),
                 "audio_output": r.output,

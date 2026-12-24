@@ -7,6 +7,7 @@
 #include <QLineEdit>
 #include <QScrollArea>
 #include <QVBoxLayout>
+#include <algorithm>
 
 #include "Theme.hpp"
 
@@ -14,6 +15,12 @@ static QLabel* heading(const QString& text) {
     auto* l = new QLabel(text);
     l->setFont(theme::heading(11));
     return l;
+}
+
+// At once: the group is filled again.
+static void clear(QButtonGroup* group, QLayout* layout) {
+    for (QAbstractButton* b : group->buttons()) group->removeButton(b);
+    clearLayout(layout);
 }
 
 // Takes the place it has even while it isn't shown.
@@ -109,10 +116,10 @@ ChannelPanel::ChannelPanel(QWidget* parent) : Panel("Channel", Panel::Plain, par
         connect(b, &QPushButton::clicked, this, [this, b] { emit wholePicked(b == whole_); });
     }
     // D30 and O19: no library support yet, and when a saved file is converted back is not decided.
-    onTheFly_ = new QCheckBox("Convert on the fly");
-    onTheFly_->setEnabled(false);
-    onTheFly_->setToolTip("Not possible yet: each file passes as it is stored");
-    d->addWidget(onTheFly_, 1, 0, 1, 2);
+    auto* onTheFly = new QCheckBox("Convert on the fly");
+    onTheFly->setEnabled(false);
+    onTheFly->setToolTip("Not possible yet: each file passes as it is stored");
+    d->addWidget(onTheFly, 1, 0, 1, 2);
     v->addWidget(driveRow_);
 
     v->addWidget(formsTitle_ = heading("Send as"));
@@ -181,8 +188,9 @@ void ChannelPanel::setParts(const Parts& p) {
     addressArea_->setVisible(p.addresses);
     replace_->setVisible(p.replace);
     formsTitle_->setText(p.forms);
+    cardLines_ = p.cardLines;
     // A card is 42 high, 58 with two lines of text.
-    formArea_->setMinimumHeight(p.room * (p.room > 2 ? 46 : 62) - 4);
+    formArea_->setMinimumHeight(p.room * (p.cardLines == 1 ? 46 : 62) - 4);
 }
 
 void ChannelPanel::showWay(const QString& from, const QString& to) {
@@ -197,12 +205,7 @@ void ChannelPanel::showCarriers(const QList<Carrier>& carriers, bool cards) {
     for (const Carrier& c : carriers) keys.append(c.key + (cards ? c.about : ""));
     if (keys != carrierKeys_) {
         carrierKeys_ = keys;
-        for (QAbstractButton* b : carrierGroup_->buttons()) {
-            carrierGroup_->removeButton(b);
-            carriers_->removeWidget(b);
-            b->hide();
-            b->deleteLater();   // it may be the one that was clicked
-        }
+        clear(carrierGroup_, carriers_);
         for (const Carrier& c : carriers) {
             QRadioButton* card;
             if (cards) {
@@ -260,24 +263,18 @@ void ChannelPanel::showDrive(bool whole, bool can, const QString& tip, const QSt
     one_->setEnabled(can && oneTip.isEmpty());
     whole_->setToolTip(tip);
     one_->setToolTip(oneTip.isEmpty() ? tip : oneTip);
-    onTheFly_->setEnabled(false);
 }
 
 void ChannelPanel::showForms(const QList<Form>& forms, const QString& instead) {
     if (forms != shown_) {
         shown_ = forms;
-        bool focused = false;
-        for (QAbstractButton* b : formGroup_->buttons()) {
-            focused = focused || b->hasFocus();
-            formGroup_->removeButton(b);
-            forms_->removeWidget(b);
-            b->hide();
-            b->deleteLater();
-        }
+        const QList<QAbstractButton*> old = formGroup_->buttons();
+        const bool focused = std::any_of(old.begin(), old.end(), [](const QAbstractButton* b) { return b->hasFocus(); });
+        clear(formGroup_, forms_);
         for (const Form& f : forms) {
             auto* card = new OfferCard(f.title, f.refused.isEmpty() ? f.about : f.refused);
             card->setProperty("form", f.key);
-            card->setLines(formsTitle_->text() == "Send as" || formsTitle_->text() == "Load as" ? 2 : 1);
+            card->setLines(cardLines_);
             card->setHint(f.hint);
             card->setEnabled(f.refused.isEmpty());
             card->setChecked(f.on);

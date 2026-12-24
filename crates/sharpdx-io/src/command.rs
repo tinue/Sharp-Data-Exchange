@@ -42,10 +42,6 @@ pub struct Style {
 }
 
 impl Style {
-    pub fn here() -> Style {
-        Style::of(Shell::here())
-    }
-
     pub fn of(shell: Shell) -> Style {
         let home = sharpdx::config::home_dir().map(|h| slashes(&h.to_string_lossy()));
         Style { shell, home: home.map(|h| h.trim_end_matches('/').to_string()).filter(|h| !h.is_empty()) }
@@ -105,17 +101,6 @@ fn slashes(path: &str) -> String {
     if cfg!(windows) { path.replace('\\', "/") } else { path.to_string() }
 }
 
-/// The word for `-f`.
-pub fn format_word(f: Output) -> &'static str {
-    match f {
-        Output::Ascii => "ascii",
-        Output::Binary => "binary",
-        Output::Wav => "wav",
-        Output::Img => "img",
-        Output::Tap => "tap",
-    }
-}
-
 fn hex(address: u32) -> String {
     format!("{address:04X}")
 }
@@ -152,7 +137,7 @@ pub fn convert(files: &[Conversion], style: &Style) -> Option<String> {
             o += " --raw";
         }
         if let Some(format) = f.format {
-            o += &format!(" -f {}", format_word(format));
+            o += &format!(" -f {}", format.key());
         }
         if let Some(d) = f.device {
             o += &format!(" -d {}", computer_key(d));
@@ -176,6 +161,11 @@ pub fn convert(files: &[Conversion], style: &Style) -> Option<String> {
 fn addresses(start: Option<u32>, run: Option<u32>) -> String {
     let one = |name, a: Option<u32>| a.map(|a| format!(" --{name} {}", hex(a))).unwrap_or_default();
     one("start-address", start) + &one("run-address", run)
+}
+
+fn form(format: Option<Output>, raw: bool) -> String {
+    let format = format.map(|f| format!(" -f {}", f.key())).unwrap_or_default();
+    format + if raw { " --raw" } else { "" }
 }
 
 /// How a `put` or `get` finds its computer and its link.
@@ -222,16 +212,12 @@ pub fn put(
     (start, run): (Option<u32>, Option<u32>),
     style: &Style,
 ) -> String {
-    let format = format.map(|f| format!(" -f {}", format_word(f))).unwrap_or_default();
-    let raw = if raw { " --raw" } else { "" };
-    format!("sde put{}{format}{raw}{} {}", reach.words(style), addresses(start, run), style.path(input))
+    format!("sde put{}{}{} {}", reach.words(style), form(format, raw), addresses(start, run), style.path(input))
 }
 
 /// `sde get`, into the file or folder `output`.
 pub fn get(output: &str, reach: &Reach, format: Option<Output>, raw: bool, style: &Style) -> String {
-    let format = format.map(|f| format!(" -f {}", format_word(f))).unwrap_or_default();
-    let raw = if raw { " --raw" } else { "" };
-    format!("sde get{}{format}{raw} {}", reach.words(style), style.path(output))
+    format!("sde get{}{} {}", reach.words(style), form(format, raw), style.path(output))
 }
 
 /// `sde drive`, for the drives `x` and `y`.

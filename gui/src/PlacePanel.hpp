@@ -12,7 +12,6 @@
 class FileTree;
 class QCheckBox;
 class QLineEdit;
-class QScrollArea;
 class QStackedWidget;
 class QVBoxLayout;
 
@@ -85,7 +84,7 @@ protected:
 private:
     QWidget* files();
     QWidget* device();
-    void showPlace();
+    void showPlace(bool again = false);          // again: read it even if it is the one shown
     void showSteps(const QList<Step>& steps);
 
     Side side_;
@@ -107,7 +106,7 @@ private:
     bool host_ = false, allFiles_ = false;
     int keep_ = 10;
 
-    Faceplates* plate_ = nullptr;
+    Faceplate* plate_ = nullptr;
     QComboBox* machine_ = nullptr;
     QLabel *what_ = nullptr, *chip_ = nullptr, *state_ = nullptr, *why_ = nullptr, *title_ = nullptr;
     QVBoxLayout* rows_ = nullptr;

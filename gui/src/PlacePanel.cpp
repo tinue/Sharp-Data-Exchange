@@ -145,7 +145,7 @@ QWidget* PlacePanel::device() {
     head->addStretch(1);
     head->addWidget(chip_);
     v->addLayout(head);
-    plate_ = new Faceplates;
+    plate_ = new Faceplate;
     v->addWidget(plate_);
     machine_ = new QComboBox;
     machine_->setAccessibleName(title() + ": pocket computer");
@@ -224,13 +224,13 @@ void PlacePanel::setFolder(const QString& folder) {
     remember(folders_, path, keep_);
     // The folder the settings name as a host drive has its rules (D26).
     if (side_ == To) host_ = isHostDrive(path);
-    if (where_ == Where::Folder) showPlace();
+    if (where_ == Where::Folder) showPlace(true);
 }
 
 void PlacePanel::setImage(const QString& image, int disk) {
     remember(images_, QDir::cleanPath(image), keep_);
     disk_ = disk;
-    if (where_ == Where::Floppy) showPlace();
+    if (where_ == Where::Floppy) showPlace(true);
 }
 
 Place PlacePanel::place(Where w) const {
@@ -239,7 +239,7 @@ Place PlacePanel::place(Where w) const {
     return Place::in(folders_.value(0), side_ == To ? host_ && hostCan_ && !naming_ : served_);
 }
 
-void PlacePanel::showPlace() {
+void PlacePanel::showPlace(bool again) {
     const Place p = place(where_);
     box_->clear();
     if (where_ == Where::Floppy) {
@@ -265,7 +265,7 @@ void PlacePanel::showPlace() {
                             : p.drive() ? "All files of the folder itself are shown, as drive X: has them"
                                         : "Also files without an ending such as .bas, .bbas, .bin, .asm, .tap or .wav");
     }
-    tree_->setPlace(p);
+    again && tree_->place() == p ? tree_->reload() : tree_->setPlace(p);
 }
 
 bool PlacePanel::chooseFolder() {
@@ -359,20 +359,10 @@ void PlacePanel::exchange(PlacePanel* other) {
 
 // ── Pocket computer and emulator ──────────────────────────────────────────
 
-static void empty(QLayout* l) {
-    while (QLayoutItem* i = l->takeAt(0)) {
-        if (QWidget* w = i->widget()) {
-            w->hide();
-            w->deleteLater();
-        }
-        delete i;
-    }
-}
-
 void PlacePanel::showDevice(const Device& d) {
     what_->setText(where_ == Where::Emulator ? "Calc-U-1600" : "Pocket computer");
     chip_->setText(d.chip);
-    plate_->show(d.key.isEmpty() ? QList<Faceplates::Plate>() : QList<Faceplates::Plate>{{d.key, d.name}});
+    plate_->show(d.key, d.name);
     machine_->clear();
     for (const auto& [key, name] : d.choice) machine_->addItem(name, key);
     if (d.choice.isEmpty()) machine_->addItem(d.name.isEmpty() ? "—" : d.name, d.key);
@@ -389,7 +379,7 @@ void PlacePanel::showDevice(const Device& d) {
 void PlacePanel::showSteps(const QList<Step>& steps) {
     if (steps == steps_) return;
     steps_ = steps;
-    empty(rows_);
+    clearLayout(rows_);
     int n = 0;
     for (const Step& s : steps) {
         auto* w = new QWidget;

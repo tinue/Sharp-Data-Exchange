@@ -148,11 +148,6 @@ pub fn ce140f_computers(data: &[u8]) -> Vec<Device> {
     fits
 }
 
-/// [`basic_devices`] for a tape of the PC-1403 family (IDs 70, 71).
-pub fn new_series_basic_devices(lines: &[u8]) -> Vec<Device> {
-    basic_devices(Series::New, lines)
-}
-
 /// The computers whose BASIC stores these program lines of a tape or disk file of `series`:
 /// those whose keywords and characters read them and give the same bytes back (lower case
 /// outside a string is the PC-1421's `n` or `i`; the PC-1403 would have stored upper case).

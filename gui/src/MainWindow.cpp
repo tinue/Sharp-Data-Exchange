@@ -241,8 +241,9 @@ void MainWindow::apply(const OwnSettings& own, bool forgetRecent) {
 void MainWindow::restore() {
     QSettings s;
     restoreGeometry(s.value("window/geometry").toByteArray());
-    page_->restore(s);
     const OwnSettings own = OwnSettings::read(s);
+    page_->setLimits(own.levels, own.most);   // before the folders are read
+    page_->restore(s);
     if (own.startHome)
         for (auto side : {PlacePanel::From, PlacePanel::To}) page_->setFolder(side, QDir::homePath());
     apply(own, false);

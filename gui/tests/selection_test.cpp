@@ -47,7 +47,15 @@ private slots:
         c = computers({any, source}, "pc1500");
         QVERIFY(!c.canChoose());
         QCOMPARE(c.wanted, (QStringList{"pc1403", ""}));
-        QCOMPARE(c.followed, QString("s.asm"));
+    }
+
+    // As on Windows, where the library may use either separator.
+    void messagesWithoutThePlace() {
+        const Place folder = Place::in("C:/progs");
+        QCOMPARE(withoutPlace("C:/progs/A.BAS and C:\\progs\\B.BAS exist", folder, '\\'), QString("A.BAS and B.BAS exist"));
+        const Place side{"C:/progs", "C:/progs/P.floppy.yaml", 1};
+        QCOMPARE(withoutPlace("C:\\progs\\P.floppy.yaml:1:A.BAS exists", side, '\\'), QString("A.BAS exists"));
+        QCOMPARE(withoutPlace("/progs/A.BAS exists", Place::in("/progs"), '/'), QString("A.BAS exists"));
     }
 
     void offersFitAllFiles() {

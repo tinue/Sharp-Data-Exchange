@@ -207,30 +207,19 @@ impl TapeFile {
     }
 
     /// The series of an SC61860 computer's tape, by its ID byte.
-    fn series(&self) -> Option<crate::pc1403::tape::Series> {
+    pub(crate) fn series(&self) -> Option<crate::pc1403::tape::Series> {
         let id = self.header.first().filter(|_| self.format == TapeFormat::Pc1403Ce126p)?;
         crate::pc1403::tape::TapeType::from_id_series(*id).map(|(_, s)| s)
-    }
-
-    /// A BASIC file of the PC-1360 or the PC-1475 (IDs 72, 73).
-    pub(crate) fn is_pc1360_basic(&self) -> bool {
-        self.series() == Some(crate::pc1403::tape::Series::Pc1360)
-    }
-
-    /// A file of the PC-1245 or a PC-125x (IDs 20 to 26).
-    pub(crate) fn is_old_series(&self) -> bool {
-        self.series() == Some(crate::pc1403::tape::Series::Old)
     }
 
     /// The tape for messages: `PC-1360 (CE-126P)` for a PC-1360 BASIC file, `PC-1250 (CE-126P)`
     /// for a file of the old series, else the format's [`TapeFormat::describe`].
     pub fn describe_tape(&self) -> &'static str {
-        if self.is_pc1360_basic() {
-            "PC-1360 (CE-126P)"
-        } else if self.is_old_series() {
-            "PC-1250 (CE-126P)"
-        } else {
-            self.format.describe()
+        use crate::pc1403::tape::Series;
+        match self.series() {
+            Some(Series::Pc1360) => "PC-1360 (CE-126P)",
+            Some(Series::Old) => "PC-1250 (CE-126P)",
+            _ => self.format.describe(),
         }
     }
 }

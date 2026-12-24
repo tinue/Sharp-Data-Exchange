@@ -24,13 +24,12 @@
 //! they follow the PC-1250's rules with the keywords their ROM knows.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 
 use crate::bail;
-use crate::keywords::{Keyword, Kind};
+use crate::keywords::Keyword;
 use crate::message::{msg, Context, Result};
 use crate::pc1360::basic::match_name;
-use crate::pc1403::basic::{is_blank, Line, END_MARKER};
+use crate::pc1403::basic::{blank_before_keyword, is_blank, listing_text, tight, Line, END_MARKER};
 use crate::registry::Device;
 
 /// The highest line number: three digits.
@@ -130,7 +129,7 @@ pub fn tokenize_as(device: Device, listing: &str) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     for (number, body) in lines {
         let (hundreds, rest) = ((number / 100) as u8, (number % 100) as u8);
-        out.extend_from_slice(&[0xE0 + hundreds, rest / 10 << 4 | rest % 10]);
+        out.extend_from_slice(&[0xE0 + hundreds, ((rest / 10) << 4) | (rest % 10)]);
         out.extend_from_slice(&body);
         out.push(LINE_END);
     }
@@ -281,11 +280,7 @@ pub fn detokenize_as(device: Device, payload: &[u8]) -> Result<Vec<Line>> {
 
 /// [`detokenize_as`] as a listing, each line followed by `eol`.
 pub fn detokenize_to_text_as(device: Device, payload: &[u8], eol: crate::LineEnding) -> Result<String> {
-    let mut s = String::new();
-    for line in detokenize_as(device, payload)? {
-        write!(s, "{line}{}", eol.as_str()).expect("writing to a String");
-    }
-    Ok(s)
+    Ok(listing_text(&detokenize_as(device, payload)?, eol))
 }
 
 fn detokenize_body(device: Device, body: &[u8]) -> Result<String> {
@@ -313,14 +308,11 @@ fn detokenize_body(device: Device, body: &[u8]) -> Result<String> {
             in_string = b == 0x12;
             continue;
         };
-        if s.chars().last().is_some_and(|c| c.is_ascii_alphanumeric() || "$\").".contains(c)) {
-            s.push(' ');
-        }
+        blank_before_keyword(&mut s);
         s.push_str(kw.name);
         let next = body.get(i).and_then(|&n| byte_to_char(n));
-        let tight = |c: char| ":,;)".contains(c) || (c == '(' && kw.kind == Kind::Function);
         // A blank behind REM is not stored, so one can always stand there.
-        if i < body.len() && !next.is_some_and(tight) {
+        if i < body.len() && !next.is_some_and(|c| tight(kw, c)) {
             s.push(' ');
         }
         if b == REM {

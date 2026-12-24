@@ -951,9 +951,9 @@ fn wav_summary(data: &[u8], r: &Result<DecodeReport>) -> FileSummary {
         Some(TapeFormat::Pc1403Ce126p) => s.kind = FileKind::WavPc1403,
         None => {}
     }
-    match r.files.first() {
-        Some(f) if f.is_pc1360_basic() => s.kind = FileKind::WavPc1360,
-        Some(f) if f.is_old_series() => s.kind = FileKind::WavPc1250,
+    match r.files.first().and_then(|f| f.series()) {
+        Some(Series::Pc1360) => s.kind = FileKind::WavPc1360,
+        Some(Series::Old) => s.kind = FileKind::WavPc1250,
         _ => {}
     }
     match r.files.first() {

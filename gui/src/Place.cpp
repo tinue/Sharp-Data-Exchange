@@ -1,6 +1,5 @@
 #include "Place.hpp"
 
-#include <QDir>
 #include <QFileInfo>
 
 Place Place::on(const QString& image, int side) { return {QFileInfo(image).absolutePath(), image, side, false}; }
@@ -23,6 +22,14 @@ QString shownPath(const QString& path) {
     const QString home = QDir::homePath();
     if (path == home) return "~";
     return path.startsWith(home + '/') ? "~" + path.mid(home.size()) : QDir::toNativeSeparators(path);
+}
+
+QString withoutPlace(QString text, const Place& at, QChar separator) {
+    const auto native = [&](QString path) { return path.replace('/', separator); };
+    if (at.floppy()) text.remove(at.address()).remove(native(at.address()));
+    if (at.folder.size() > 1)
+        for (const QString& folder : {at.folder, native(at.folder)}) text.remove(folder + '/').remove(folder + separator);
+    return text;
 }
 
 void remember(QStringList& recent, const QString& path, int keep) {

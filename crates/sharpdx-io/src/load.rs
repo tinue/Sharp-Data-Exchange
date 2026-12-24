@@ -68,7 +68,7 @@ pub fn plan(mut r: Request, config: &Config, probe: &dyn Probe, mon: &mut dyn Mo
     let device = d.device;
     let forms = direct_forms(&kind, assembled, device);
     let form = forms[0].form;
-    let carriers = carriers::to_emulator(device, Some(forms.clone()), &app, &emulator, config);
+    let carriers = carriers::to_emulator(Some(device), Some(forms.clone()), &app, &emulator, config);
     mon.status(msg::decision_send(&source.name, kind.term(), d.term(), form.term(), msg::load_direct()));
     for l in &d.detail {
         mon.detail(l.clone());

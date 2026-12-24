@@ -22,10 +22,11 @@ struct Device {
 
 // One selected file.
 struct File {
-    QString name;
+    QString name;            // from the folder shown: "games/MAZE.BAS"
     QString path;
     QJsonObject examined;
 
+    QString shown() const { return shownPath(name); }
     QList<Device> devices() const;
     bool isSource() const;   // an assembly source: it names its computer itself
     bool bareBytes() const { return examined["bare_bytes"].toBool(); }
@@ -39,8 +40,6 @@ struct Computers {
     bool canChoose() const { return choice.size() > 1; }
     // Per file, the key to ask the library for; empty: the library decides.
     QStringList wanted;
-    // The file whose computer the others follow; empty if none does.
-    QString followed;
 };
 // With `onDrive`, only computers that have one are a choice.
 Computers computers(const QList<File>& files, const QString& chosen, bool onDrive = false);
@@ -63,13 +62,19 @@ struct Addresses {
     QString loadDefault, runDefault;
     QString ownLoad, ownRun;    // to show, not to change: what the file holds
     QString why;                // why a field is off, or what becomes of the file's addresses
-    QString name;               // the file they belong to
+    bool runIsLoad = false;     // the source's program starts where it loads
+    QString name, path;         // the file they belong to: as shown, and where it is
 };
 Addresses addresses(const QList<File>& files, const QString& conversion);
 
 // An address as typed: hex, with or without `&`, `0x` or `$`.
 std::optional<quint32> parseAddress(const QString& text);
 QString formatAddress(quint32 address);
+QString formatAddress(const QJsonValue& address);   // of an examination; empty if it has none
+// Whether an address is given and is not the file's `own`.
+bool isOther(const QString& typed, const QString& own);
+// The load address, to offer it as the run address too (D37), while that is still the file's own; else empty.
+QString runToOffer(const QString& load, const QString& run, const QString& ownRun);
 // What is wrong with addresses as typed; empty ones are none.
 QString addressError(const QString& load, const QString& run);
 

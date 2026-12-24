@@ -12,9 +12,7 @@ namespace selection {
 namespace {
 
 QJsonObject offerOf(const File& f, const QString& conversion) {
-    for (const QJsonValue& o : f.examined["offers"].toArray())
-        if (o["conversion"].toString() == conversion) return o.toObject();
-    return {};
+    return library::entry(f.examined["offers"], "conversion", conversion).toObject();
 }
 
 }  // namespace
@@ -52,12 +50,8 @@ Computers computers(const QList<File>& files, const QString& chosen, bool onDriv
         const QList<Device> d = f.devices();
         QString want;
         if (d.size() > 1) {
-            if (fixed && d.contains(fixed->devices().first())) {
-                want = fixed->devices().first().key;
-                c.followed = fixed->name;
-            } else if (!fixed && valid) {
-                want = chosen;
-            }
+            if (fixed && d.contains(fixed->devices().first())) want = fixed->devices().first().key;
+            else if (!fixed && valid) want = chosen;
         }
         c.wanted.append(want);
     }
@@ -117,10 +111,7 @@ Addresses addresses(const QList<File>& files, const QString& conversion) {
         if (f.isSource() || f.bareBytes()) open.append(&f);
         else if (f.examined["load"].isDouble()) own.append(&f);
     }
-    const auto hex = [](const File* f, const char* key) {
-        const QJsonValue v = f->examined[QLatin1String(key)];
-        return v.isDouble() ? formatAddress(quint32(v.toDouble())) : QString();
-    };
+    const auto hex = [](const File* f, const char* key) { return formatAddress(f->examined[QLatin1String(key)]); };
     if (open.isEmpty() && own.isEmpty()) {
         if (files.size() > 1) a.why = "These files have no addresses";
         else if (files.size() == 1) {
@@ -133,7 +124,8 @@ Addresses addresses(const QList<File>& files, const QString& conversion) {
     if (open.isEmpty()) {
         a.why = fate(own, conversion);
         if (own.size() == 1) {
-            a.name = own[0]->name;
+            a.name = own[0]->shown();
+            a.path = own[0]->path;
             a.ownLoad = hex(own[0], "load");
             a.ownRun = hex(own[0], "run");
             if (files.size() > 1) a.why = a.name + ": " + a.why;
@@ -146,7 +138,9 @@ Addresses addresses(const QList<File>& files, const QString& conversion) {
     }
     const File* code = open[0];
     const QString held = offerOf(*code, conversion)["addresses"].toString();
-    a.name = code->name;
+    a.name = code->shown();
+    a.path = code->path;
+    a.runIsLoad = code->examined["run_is_load"].toBool();
     a.load = held == "load" || held == "load-run";
     a.run = held == "load-run";
     a.required = a.load && code->bareBytes();
@@ -186,6 +180,14 @@ QString addressError(const QString& load, const QString& run) {
 }
 
 QString formatAddress(quint32 address) { return QString("%1").arg(address, 4, 16, QChar('0')).toUpper(); }
+QString formatAddress(const QJsonValue& address) { return address.isDouble() ? formatAddress(quint32(address.toInteger())) : QString(); }
+
+bool isOther(const QString& typed, const QString& own) { return !typed.trimmed().isEmpty() && parseAddress(typed) != parseAddress(own); }
+
+QString runToOffer(const QString& load, const QString& run, const QString& ownRun) {
+    const auto to = parseAddress(load);
+    return to && parseAddress(run) == parseAddress(ownRun) ? formatAddress(*to) : QString();
+}
 
 QStringList names(const QList<File>& files, const QString& conversion, const QStringList& typed, const Place& target) {
     QStringList result = typed;
@@ -220,7 +222,7 @@ QJsonObject request(const File& file, const QString& wanted, const Choice& choic
     if (offer["format"].isString()) r["format"] = offer["format"];
     if (offer["device"].isString()) r["device"] = offer["device"];
     if (!wanted.isEmpty() && !file.isSource()) r["device"] = wanted;
-    if (file.name == a.name) {
+    if (file.path == a.path) {
         const auto given = [](const QString& typed, const QString& own) {
             const auto v = parseAddress(typed);
             return v && v != parseAddress(own) ? v : std::nullopt;

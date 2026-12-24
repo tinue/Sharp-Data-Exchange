@@ -147,7 +147,7 @@ pub fn plan(
         }
         Some(Place::Emulator) => {
             let (emulator, app) = link::emulator(config, probe);
-            carriers::to_emulator(device, None, &app, &emulator, config)
+            carriers::to_emulator(Some(device), None, &app, &emulator, config)
         }
         _ => Vec::new(),
     };

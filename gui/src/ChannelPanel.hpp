@@ -8,7 +8,6 @@
 class QButtonGroup;
 class QCheckBox;
 class QLineEdit;
-class QScrollArea;
 class QVBoxLayout;
 
 class ChannelPanel : public Panel {
@@ -24,7 +23,7 @@ public:
         bool replace = false;
         QString forms = "Send as";
         int room = 2;               // cards
-        bool operator==(const Parts&) const = default;
+        int cardLines = 2;          // of text in each
     };
     void setParts(const Parts& p);
 
@@ -71,7 +70,7 @@ signals:
     void formPicked(const QString& key);
     void addressTyped(const QString& load, const QString& run);
     void runMoved();
-    void replacePicked(bool on);
+    void replacePicked();
 
 protected:
     void resizeEvent(QResizeEvent* e) override;
@@ -89,8 +88,8 @@ private:
     QCheckBox* flow_;
     QWidget* driveRow_;
     QPushButton *one_, *whole_;
-    QCheckBox* onTheFly_;
     QLabel *formsTitle_, *instead_;
+    int cardLines_ = 2;
     QWidget* formArea_;
     QVBoxLayout* forms_;
     QButtonGroup* formGroup_;

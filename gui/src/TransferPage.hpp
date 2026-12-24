@@ -47,7 +47,7 @@ public:
     bool whole() const { return serves_; }
 
     FileTree* active() const;                  // the list the file actions work on
-    void settingsChanged() { refresh(); }      // those shared with `sde`
+    void settingsChanged();                    // those shared with `sde`
     void setAskDelete(bool on) { askDelete_ = on; }
     void setRecent(int keep, bool forget);
     void setLimits(int levels, int most) { from_->setLimits(levels, most); }
@@ -127,7 +127,9 @@ private:
     Conflict conflict(const QJsonArray& writes, const QHash<QString, QString>& claimed, bool full) const;
     void showConvertCounts();
     void convert();
-    QString conversion() const;                // the one in use
+    selection::Offer offer() const;            // the one in use; empty if there is none
+    QString conversion() const;                // its name
+    selection::Choice convertChoice() const;   // with the addresses as typed, else the source's
     QString convertAddressError() const;
     QString nameKey(const QString& input) const;
     void nameEdited(const FileRow& row, const QString& name);
@@ -136,6 +138,11 @@ private:
     QString file() const;                      // to send
     QString fileName() const;
     QJsonObject request() const;               // as chosen by the user
+    struct Given {
+        QString ownLoad, ownRun;               // in the file
+        QString load, run;                     // as typed, else its own
+    };
+    Given given() const;                       // the addresses of the file to send
     bool dropMisfits();                        // choices that no longer fit; whether there were any
     void lookTransfer();
     void planned(const QJsonObject& examined, const QJsonObject& plan, const QJsonObject& run, const QStringList& log);
@@ -201,6 +208,7 @@ private:
 
     // Converting
     QList<selection::File> files_;
+    QList<selection::Offer> offers_;           // for files_
     selection::Computers computers_;
     selection::Addresses addresses_;
     QList<Preview> previews_;

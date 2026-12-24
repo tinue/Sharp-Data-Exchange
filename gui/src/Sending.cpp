@@ -18,17 +18,12 @@ namespace {
 
 QString number(qint64 n) { return QLocale(QLocale::English).toString(n); }
 QString bytes(qint64 n) { return number(n) + (n == 1 ? " byte" : " bytes"); }
-QString hex(const QJsonValue& v) { return v.isDouble() ? selection::formatAddress(quint32(v.toInteger())) : QString(); }
 // What the dry run says would be sent.
 QJsonObject tried(const QJsonObject& run) { return run["report"].toArray().last().toObject()["values"].toObject(); }
-// The one of `list` with this value.
-QJsonValue entry(const QJsonValue& list, const char* key, const QString& value) {
-    for (const QJsonValue& v : list.toArray())
-        if (v[QLatin1String(key)] == value) return v;
-    return {};
-}
 
 }  // namespace
+
+using library::entry;
 
 // ── What is chosen ────────────────────────────────────────────────────────
 
@@ -107,14 +102,19 @@ QJsonObject TransferPage::request() const {
     if (chosen["format"].isString()) r["format"] = chosen["format"];
     if (chosen["raw"].toBool()) r["raw"] = true;
     // Both, if one is not the file's own: a new header has no other source for them.
-    const Typed t = typed_.value(file_);
-    const QString ownLoad = hex(examined_.value("load")), ownRun = hex(examined_.value("run"));
-    const auto load = selection::parseAddress(t.load.value_or(ownLoad)), run = selection::parseAddress(t.run.value_or(ownRun));
-    if (load && !r.contains("raw") && (load != selection::parseAddress(ownLoad) || run != selection::parseAddress(ownRun))) {
+    const Given g = given();
+    const auto load = selection::parseAddress(g.load), run = selection::parseAddress(g.run);
+    if (load && !r.contains("raw") && (load != selection::parseAddress(g.ownLoad) || run != selection::parseAddress(g.ownRun))) {
         r["start_address"] = qint64(*load);
         if (run) r["run_address"] = qint64(*run);
     }
     return r;
+}
+
+TransferPage::Given TransferPage::given() const {
+    const Typed t = typed_.value(file_);
+    const QString load = selection::formatAddress(examined_.value("load")), run = selection::formatAddress(examined_.value("run"));
+    return {load, run, t.load.value_or(load), t.run.value_or(run)};
 }
 
 // ── From the choices to the plan ──────────────────────────────────────────
@@ -234,7 +234,7 @@ void TransferPage::showTransfer() {
         lines_ = {QString("%1: %2 → %3 → %4 → %5").arg(fileName(), kind, device, library::text(form()["title"]).toLower(), way_ == Load ? "Calc-U-1600" : Links::nameOf(link()))};
     bottom_->setLines(put && file_.isEmpty() ? QStringList("Nothing selected: pick a file on the left.") : lines_);
     bottom_->showCommand(bad.isEmpty() ? plan_.value("command").toString() : QString(),
-                         plan_.isEmpty() || !bad.isEmpty() ? "" : link() == "direct" ? "Loading directly has no command line." : "");
+                         !plan_.isEmpty() && bad.isEmpty() && link() == "direct" ? "Loading directly has no command line." : "");
     QString outcome;
     if (!problem_.isEmpty()) outcome = problem_ + '.';
     else if (!bad.isEmpty()) outcome = bad;
@@ -347,15 +347,13 @@ void TransferPage::showForms() {
         if (f["raw"].toBool()) c.hint = "--raw";
         cards.append(c);
     }
-    channel_->showForms(cards, !cards.isEmpty() ? "" : receive ? "" : file_.isEmpty() ? "Select files on the left." : "This can’t be sent.");
+    channel_->showForms(cards, !cards.isEmpty() || receive ? "" : file_.isEmpty() ? "Select files on the left." : "This can’t be sent.");
 }
 
 QString TransferPage::transferAddressError() const {
     const QJsonObject f = form();
     if (way_ == Receive || f["addresses"].toString("none") == "none") return {};
-    const Typed t = typed_.value(file_);
-    const QString ownLoad = hex(examined_.value("load")), ownRun = hex(examined_.value("run"));
-    const QString load = t.load.value_or(ownLoad), run = t.run.value_or(ownRun);
+    const auto [ownLoad, ownRun, load, run] = given();
     if (const QString bad = selection::addressError(load, run); !bad.isEmpty()) return bad;
     if (!load.trimmed().isEmpty()) return {};
     if (f["needs_load"].toBool()) return fileName() + " has no header: give the load address.";
@@ -363,31 +361,28 @@ QString TransferPage::transferAddressError() const {
 }
 
 void TransferPage::showTransferAddresses() {
-    using selection::parseAddress;
     if (way_ == Receive) return;
     const QJsonObject f = form();
     const QString takes = serves_ ? "none" : f["addresses"].toString("none");
-    const QString ownLoad = hex(examined_.value("load")), ownRun = hex(examined_.value("run"));
-    const Typed t = typed_.value(file_);
+    const Given g = given();
     const bool can = takes != "none", canRun = takes == "load-run", needs = f["needs_load"].toBool();
-    const QString load = can ? t.load.value_or(ownLoad) : QString(), run = canRun ? t.run.value_or(ownRun) : QString();
+    const QString load = can ? g.load : QString(), run = canRun ? g.run : QString();
     const bool source = examined_.value("kind")["code"] == "kind.assembly";
-    const bool moved = can && !ownLoad.isEmpty() && !load.trimmed().isEmpty() && parseAddress(load) != parseAddress(ownLoad);
+    const bool moved = can && !g.ownLoad.isEmpty() && selection::isOther(load, g.ownLoad);
     const QString none = serves_ ? "Served files keep their addresses" : file_.isEmpty() ? "Select a file on the left"
                        : f["raw"].toBool() ? "Bytes as they are need no address" : "This file has no addresses";
     const QString bad = can ? transferAddressError() : QString();
     const QString only = "Another address changes only the header, not the code.";
     const QString note = !can           ? none + '.'
                        : !bad.isEmpty() ? bad
-                       : moved          ? QString("Changed: the %1 says &%2. Only the header changes.").arg(source ? "source" : "header", ownLoad)
+                       : moved          ? QString("Changed: the %1 says &%2. Only the header changes.").arg(source ? "source" : "header", g.ownLoad)
                        : needs          ? "The file has no header."
                        : source         ? "From the source (.org, .entry). " + only
                                         : "From the header. " + only;
     channel_->showAddresses({load, needs ? "required, e.g. 40C5" : "", can ? "Where the bytes load" : none, can},
                             {run, canRun ? "optional" : "", canRun ? "Where the program starts" : can ? "This form has no place for a run address" : none, canRun},
                             note, !bad.isEmpty() || moved);
-    const bool offer = moved && canRun && examined_.value("run_is_load").toBool() && parseAddress(run) == parseAddress(ownRun);
-    channel_->offerRun(offer ? selection::formatAddress(*parseAddress(load)) : QString());
+    channel_->offerRun(moved && canRun && examined_.value("run_is_load").toBool() ? selection::runToOffer(load, run, g.ownRun) : QString());
 }
 
 // ── The pocket computer ───────────────────────────────────────────────────
@@ -406,8 +401,6 @@ void TransferPage::showDevice() {
         const QJsonObject e = links_->now()["emulator"].toObject();
         const QString model = nameOf(library::strings(e["models"]).value(0));
         d.state = stateText(e["running"].toBool(), !e["running"].toBool() ? "Not running" : "Running" + (model.isEmpty() ? QString() : " · " + model));
-    } else {
-        d.state = "";
     }
     const QString chosen = receive ? receiver_ : deviceOf_.value(serves_ ? QString() : file_);
     if (serves_) d.why = "One of the pocket computers with a disk drive X:.";
@@ -428,11 +421,10 @@ QList<PlacePanel::Step> TransferPage::steps() const {
         // Examples: a file it can load, and a new name to save under.
         QString name = "NAME";
         QStringList taken;
-        const QAbstractItemModel* m = from_->tree()->model();
-        for (int i = 0; i < m->rowCount(); ++i) {
-            const QString f = m->index(i, FileModel::Name).data().toString().toUpper();
+        for (const FileRow& r : from_->tree()->files()) {
+            const QString f = r.name.toUpper();
             taken.append(f);
-            if (name == "NAME" && f.endsWith(".BAS") && m->index(i, FileModel::Last).data().toString() != "unreadable") name = f.chopped(4);
+            if (name == "NAME" && f.endsWith(".BAS") && !r.unreadable) name = f.chopped(4);
         }
         QString other;
         for (int n = 2; other.isEmpty() || taken.contains(other + ".BAS"); ++n) other = name.left(4) + QString::number(n);
@@ -486,7 +478,7 @@ QString TransferPage::goText() const {
         qsizetype n = 0;
         for (const Preview& p : previews_) n += !p.refused;
         const QString verb = conversion() == "copy" ? "Copy" : "Convert";
-        return ready_ && n ? QString("%1 %2 %3").arg(verb).arg(n).arg(n == 1 ? "file" : "files") : verb;
+        return ready_ && n ? verb + ' ' + plural(n, "file", "files") : verb;
     }
     if (way_ == Receive) return "Receive";
     if (link() == "direct") return "Load into Calc-U-1600";
@@ -757,7 +749,7 @@ void TransferPage::showServe() {
     // How the last one ended stays until something is changed.
     if (!report_) {
         const int bad = from_->tree()->unreadable(), files = from_->tree()->fileCount() - bad;
-        QStringList lines{QString("%1 as drive X:, %2 %3, each as it is stored").arg(p.shown()).arg(files).arg(files == 1 ? "file" : "files")};
+        QStringList lines{QString("%1 as drive X:, %2, each as it is stored").arg(p.shown(), plural(files, "file", "files"))};
         if (bad) lines.append(QString("%1 with a name that is not 8.3: not on the drive").arg(bad));
         bottom_->setLines(lines);
         bottom_->showProgress(ready_ ? "Ready" : "Not ready", {}, 0);

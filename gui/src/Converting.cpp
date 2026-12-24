@@ -1,5 +1,4 @@
 // The Transfer screen, files to files: from the selection to the preview, and converting.
-#include <QDir>
 #include <QFileInfo>
 #include <QMessageBox>
 
@@ -21,17 +20,16 @@ Result resultOf(const QJsonValue& write, FileRow::State state) {
     return r;
 }
 
-QString plural(qsizetype n, const char* one, const char* many) { return QString("%1 %2").arg(n).arg(QLatin1String(n == 1 ? one : many)); }
-
 }  // namespace
 
 void TransferPage::lookConvert() {
     previews_.clear();
     QList<File> files;
-    for (const FileRow& r : from_->tree()->chosen()) files.append({shownPath(r.name), r.path, {}});
+    for (const FileRow& r : from_->tree()->chosen()) files.append({r.name, r.path, {}});
     channel_->showCarriers({{"here", "This computer", "", "", "Converts the files.", true, true, true, ""}}, true);
     if (files.isEmpty()) {
         files_.clear();
+        offers_.clear();
         computers_ = {};
         showConvert();
         return;
@@ -61,32 +59,30 @@ void TransferPage::lookConvert() {
         }
         task.post([this, files, c] {
             files_ = files;
+            offers_ = selection::offers(files);
             computers_ = c;
             showConvert();
         });
     });
 }
 
-QString TransferPage::conversion() const {
-    const QList<selection::Offer> offers = selection::offers(files_);
-    for (const selection::Offer& o : offers)
-        if (o.conversion == conversion_) return conversion_;
-    return offers.isEmpty() ? QString() : offers.first().conversion;
+selection::Offer TransferPage::offer() const {
+    for (const selection::Offer& o : offers_)
+        if (o.conversion == conversion_) return o;
+    return offers_.value(0);
 }
+
+QString TransferPage::conversion() const { return offer().conversion; }
 
 // The conversions, the pocket computer and the addresses of the files examined.
 void TransferPage::showConvert() {
-    const QString used = conversion();
+    const selection::Offer used = offer();
     QList<ChannelPanel::Form> cards;
-    QString what = "—";
-    for (const selection::Offer& o : selection::offers(files_)) {
-        cards.append({o.conversion, o.title, "", o.about, o.conversion == used, ""});
-        if (o.conversion == used) what = o.what;
-    }
+    for (const selection::Offer& o : std::as_const(offers_)) cards.append({o.conversion, o.title, "", o.about, o.conversion == used.conversion, ""});
     QStringList kinds, problems;
     for (const File& f : std::as_const(files_)) {
         if (!kinds.contains(f.kind())) kinds.append(f.kind());
-        const QJsonValue why = f.examined["ok"].toBool() ? f.examined["problem"] : f.examined["error"];
+        const QJsonValue why = library::problem(f.examined);
         if (why.isObject()) problems.append(brief(library::sentence(why)) + '.');
     }
     if (problems.size() > 2) problems = problems.mid(0, 2) + QStringList("…");
@@ -94,7 +90,7 @@ void TransferPage::showConvert() {
                                : !problems.isEmpty() ? problems.join(' ')
                                : kinds.size() > 1    ? "Different kinds of file: only what fits all of them is offered."
                                                      : "");
-    channel_->showWay(files_.isEmpty() ? "—" : kinds.size() == 1 ? kinds.first() : plural(kinds.size(), "kind", "kinds of file"), what);
+    channel_->showWay(files_.isEmpty() ? "—" : kinds.size() == 1 ? kinds.first() : plural(kinds.size(), "kind", "kinds of file"), offers_.isEmpty() ? "—" : used.what);
 
     // The pocket computer they are converted for.
     QList<std::pair<QString, QString>> entries;
@@ -104,7 +100,7 @@ void TransferPage::showConvert() {
         for (const auto& d : f.devices())
             if (d.key == f.examined["device"].toString()) {
                 if (!names.contains(d.name)) names.append(d.name);
-                perFile.append(f.name + " → " + d.name);
+                perFile.append(f.shown() + " → " + d.name);
                 key = d.key;
             }
     if (computers_.canChoose())
@@ -121,14 +117,15 @@ void TransferPage::showConvert() {
     tabs_.start();
 }
 
+selection::Choice TransferPage::convertChoice() const {
+    const selection::Addresses& a = addresses_;
+    const Typed t = a.load ? typed_.value(a.path) : Typed();
+    return {conversion(), t.load.value_or(a.loadDefault), t.run.value_or(a.runDefault)};
+}
+
 QString TransferPage::convertAddressError() const {
     const selection::Addresses& a = addresses_;
-    const Typed t = typed_.value(a.load ? [&] {
-        for (const File& f : files_)
-            if (f.name == a.name) return f.path;
-        return QString();
-    }() : QString());
-    const QString load = t.load.value_or(a.loadDefault), run = t.run.value_or(a.runDefault);
+    const auto [used, load, run] = convertChoice();
     const QString bad = selection::addressError(a.load ? load : QString(), a.run ? run : QString());
     if (!bad.isEmpty()) return bad;
     if (a.required && load.trimmed().isEmpty()) return a.name + " has no header: give the load address.";
@@ -138,28 +135,22 @@ QString TransferPage::convertAddressError() const {
 void TransferPage::showConvertAddresses() {
     using namespace selection;
     const Addresses& a = addresses_ = selection::addresses(files_, conversion());
-    const File* code = nullptr;
-    for (const File& f : std::as_const(files_))
-        if (f.name == a.name) code = &f;
-    const Typed t = code && a.load ? typed_.value(code->path) : Typed();
-    const QString load = a.load ? t.load.value_or(a.loadDefault) : a.ownLoad, run = a.run ? t.run.value_or(a.runDefault) : a.ownRun;
-    const auto other = [](const QString& now, const QString& own) { return !now.trimmed().isEmpty() && parseAddress(now) != parseAddress(own); };
-    const bool moved = a.fromSource && other(load, a.loadDefault);
+    const Choice given = convertChoice();
+    const QString load = a.load ? given.load : a.ownLoad, run = a.run ? given.run : a.ownRun;
+    const bool moved = a.fromSource && isOther(load, a.loadDefault);
     const QString error = convertAddressError();
     const QString why = a.why.isEmpty() ? QString() : a.why + '.';
     const QString note = !error.isEmpty()                              ? error
                        : files_.isEmpty()                              ? QString()
                        : moved                                         ? "Changed: the source says &" + a.loadDefault + ". Only the header changes."
-                       : a.fromSource && a.run && other(run, a.runDefault)
+                       : a.fromSource && a.run && isOther(run, a.runDefault)
                            ? "Changed: the source " + (a.runDefault.isEmpty() ? QString("has no run address.") : "says &" + a.runDefault + ".")
                        : a.fromSource                                  ? QString("From the source (.org, .entry). " + why).trimmed()
                        : a.load                                        ? QString("Bytes without a header. " + why).trimmed()
                                                                        : why;
     channel_->showAddresses({load, a.required ? "required, e.g. 40C5" : "", a.load ? "Where the bytes load" : a.why, a.load},
                             {run, a.run ? "optional" : "", a.run ? "Where the program starts" : a.why, a.run}, note, !error.isEmpty() || moved);
-    const bool equal = code && code->examined["run_is_load"].toBool();
-    channel_->offerRun(moved && a.run && equal && parseAddress(load) && parseAddress(run) == parseAddress(a.runDefault)
-                           ? formatAddress(*parseAddress(load)) : QString());
+    channel_->offerRun(moved && a.run && a.runIsLoad ? runToOffer(load, run, a.runDefault) : QString());
 }
 
 void TransferPage::planConvert() {
@@ -169,12 +160,7 @@ void TransferPage::planConvert() {
     planning_.cancel();
     const selection::Addresses& a = addresses_;
     const QString error = files_.isEmpty() ? QString() : !problem_.isEmpty() ? problem_ : convertAddressError();
-    const selection::Choice ch = [&] {
-        Typed t;
-        for (const File& f : std::as_const(files_))
-            if (a.load && f.name == a.name) t = typed_.value(f.path);
-        return selection::Choice{conversion(), t.load.value_or(a.loadDefault), t.run.value_or(a.runDefault)};
-    }();
+    const selection::Choice ch = convertChoice();
     const Place& target = to_->tree()->place();
     if (files_.isEmpty() || ch.conversion.isEmpty() || !error.isEmpty() || target.isNull()) {
         showPreview({});
@@ -227,16 +213,13 @@ void TransferPage::showPreview(const QList<Preview>& previews) {
     QJsonArray accepted;
     qint64 free = target->freeBytes();
     QHash<QString, QString> claimed;   // a file to write, and which input makes it
-    const QString used = conversion();
-    QString title;
-    for (const selection::Offer& o : selection::offers(files_))
-        if (o.conversion == used) title = o.title;
+    QString title = offer().title;
     if (!title.isEmpty()) title[0] = title[0].toLower();   // "store as SAVE"
     int refused = 0;
     for (qsizetype i = 0; i < previews_.size(); ++i) {
         Preview& p = previews_[i];
         const File& f = files_[i];
-        const QString start = f.name + ": " + f.kind();
+        const QString start = f.shown() + ": " + f.kind();
         if (!p.answer.value("ok").toBool()) {
             p.refused = true;
             ++refused;
@@ -244,7 +227,7 @@ void TransferPage::showPreview(const QList<Preview>& previews) {
             for (const QString& l : std::as_const(p.log)) lines.append("    " + brief(l));
             Result r;
             // A file of a subfolder is written without it.
-            r.name = p.name.isEmpty() ? QDir::fromNativeSeparators(f.name).section('/', -1) : p.name;
+            r.name = p.name.isEmpty() ? f.name.section('/', -1) : p.name;
             r.input = f.path;
             r.holds = f.kind();
             r.holdsCode = f.examined["kind"]["code"].toString();
@@ -270,7 +253,7 @@ void TransferPage::showPreview(const QList<Preview>& previews) {
             if (p.refused) r.tip = "Not written: " + why + (exists ? ". Turn on “Replace existing files” to replace it, or give another name." : ".");
             if (writes.size() == 1) r.input = f.path;
             names.append(r.name);
-            if (!p.refused) claimed.insert(r.name.toCaseFolded(), f.name);
+            if (!p.refused) claimed.insert(r.name.toCaseFolded(), f.shown());
             results.append(r);
         }
         QString line = start;
@@ -281,7 +264,7 @@ void TransferPage::showPreview(const QList<Preview>& previews) {
         if (p.refused) line += ": refused, " + why;
         lines.append(line);
         if (const QJsonObject rename = p.answer.value("rename").toObject(); !rename.isEmpty())
-            lines.append("    " + f.name + " is renamed to " + QFileInfo(rename["to"].toString()).fileName() + " first");
+            lines.append("    " + f.shown() + " is renamed to " + QFileInfo(rename["to"].toString()).fileName() + " first");
         if (p.answer.value("incomplete").isObject()) lines.append("    then stops: " + brief(library::text(p.answer.value("incomplete"))));
         for (const QString& l : std::as_const(p.log)) lines.append("    " + brief(l));
         if (p.refused) continue;

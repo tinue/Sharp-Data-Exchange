@@ -170,6 +170,11 @@ impl Device {
         self.tape_series().is_some()
     }
 
+    /// A model of Calc-U-1600.
+    pub fn is_emulated(self) -> bool {
+        matches!(self, Device::Pc1500 | Device::Pc1600 | Device::Pc1403 | Device::Pc1401 | Device::Pc1360)
+    }
+
     /// Has a CE-140F floppy drive (and Calc-U-1403's host drive, which stands in for it).
     pub fn has_ce140f(self) -> bool {
         self.links().available.contains(&Link::Interface)

@@ -145,8 +145,6 @@ TransferPage::~TransferPage() {
     if (stop_) stop_->cancel();   // serving_ then waits for the open files
 }
 
-static QString plural(qsizetype n, const char* one, const char* many) { return QString("%1 %2").arg(n).arg(QLatin1String(n == 1 ? one : many)); }
-
 // ── The places ────────────────────────────────────────────────────────────
 
 QJsonObject TransferPage::pairs(Where from, Where to) const {
@@ -198,6 +196,7 @@ void TransferPage::apply(const QJsonObject& p) {
     if (serves_) from_->setServed(true);
     ChannelPanel::Parts parts;
     parts.forms = QStringList{"Convert to", "Send as", "Load as", "Write as"}[way_];
+    parts.cardLines = way_ == Send || way_ == Load ? 2 : 1;
     parts.room = way_ == Convert ? 5 : way_ == Receive ? 3 : 2;   // the most the library offers
     parts.setting = way_ == Convert ? "For" : way_ == Load || from == Where::Emulator ? "" : "Port";
     parts.drive = way_ == Send;
@@ -225,6 +224,11 @@ void TransferPage::refresh() {
     if (settling_ || busy()) return;
     apply(pairs(from_->where(), to_->where()));
     look();
+}
+
+void TransferPage::settingsChanged() {
+    from_->tree()->reload();   // the endings that are listed
+    refresh();
 }
 
 void TransferPage::look() {
@@ -334,14 +338,8 @@ void TransferPage::newImage() {
 // ── What is shown for all of them ─────────────────────────────────────────
 
 QString TransferPage::brief(QString text) const {
-    for (const PlacePanel* p : {from_, to_}) {
-        if (isDevice(p->where())) continue;
-        const Place& at = p->tree()->place();
-        // On Windows the library may use either separator.
-        if (at.floppy()) text.remove(at.address()).remove(QDir::toNativeSeparators(at.address()));
-        if (at.folder.size() > 1)
-            for (const QString& folder : {at.folder, QDir::toNativeSeparators(at.folder)}) text.remove(folder + '/').remove(folder + QDir::separator());
-    }
+    for (const PlacePanel* p : {from_, to_})
+        if (!isDevice(p->where())) text = withoutPlace(text, p->tree()->place());
     return text;
 }
 
@@ -349,13 +347,12 @@ void TransferPage::showPicked() {
     if (isDevice(from_->where())) return;
     const FileTree* t = from_->tree();
     const QList<FileRow> files = t->chosen();
-    const auto names = [](int n) { return QString("%1 %2 unreadable").arg(n).arg(n == 1 ? "name" : "names"); };
     if (serves_) from_->setNote(serving() ? "Served as drive X: until Stop" : "All of them, as drive X:");
     else if (way_ != Convert) from_->setNote(files.isEmpty() ? "Pick one file" : "1 file: " + shownPath(files.first().name));
     else from_->setNote(QString("%1 of %2 selected").arg(files.size()).arg(t->fileCount()));
     const int bad = serves_ ? t->unreadable() : 0;
     if (!t->trouble().isEmpty()) from_->setFoot(t->trouble() + '.', true);
-    else if (bad) from_->setFoot(names(bad) + ": not 8.3, so not on drive X:. Rename " + (bad == 1 ? "it" : "them") + " in the File menu.", true);
+    else if (bad) from_->setFoot(plural(bad, "name", "names") + " unreadable: not 8.3, so not on drive X:. Rename " + (bad == 1 ? "it" : "them") + " in the File menu.", true);
     else from_->setFoot(t->freeBytes() >= 0 ? FileTree::sizeText(t->freeBytes()) + " free" : t->missing(), false);
 }
 
@@ -364,7 +361,6 @@ void TransferPage::showButtons() {
     from_->setBusy(busy);
     to_->setBusy(busy);
     channel_->setBusy(busy);
-    if (busy) channel_->setSwap(false, "Not while a transfer runs");
     bottom_->showGo(goText(), canGo(), canGo() ? QString() : goTip_);
     bottom_->showDry(canDry(), way_ == Convert || way_ == Receive || serves_ ? "Dry run is for sending"
                                : busy                                       ? "Not while a transfer runs"
@@ -394,15 +390,9 @@ void TransferPage::orderTabs() {
 
 // ── Addresses ─────────────────────────────────────────────────────────────
 
-static QString pathOf(const QList<selection::File>& files, const QString& name) {
-    for (const selection::File& f : files)
-        if (f.name == name) return f.path;
-    return {};
-}
-
 void TransferPage::addressTyped(const QString& load, const QString& run) {
     channel_->showMade({});
-    typed_[way_ == Convert ? pathOf(files_, addresses_.name) : file_] = {load, run};
+    typed_[way_ == Convert ? addresses_.path : file_] = {load, run};
     ready_ = false;
     way_ == Convert ? showConvertAddresses() : showTransferAddresses();
     goTip_ = "Looking at it…";
@@ -411,7 +401,7 @@ void TransferPage::addressTyped(const QString& load, const QString& run) {
 }
 
 void TransferPage::moveRun() {
-    Typed& t = typed_[way_ == Convert ? pathOf(files_, addresses_.name) : file_];
+    Typed& t = typed_[way_ == Convert ? addresses_.path : file_];
     t.run = t.load;
     way_ == Convert ? showConvertAddresses() : showTransferAddresses();
     way_ == Convert ? planConvert() : look();
@@ -501,16 +491,15 @@ void TransferPage::info() {
     library::Log log;
     const QJsonObject x = library::examine({{"input", f->path}, {"brief", true}}, nullptr, &log);
     const QString shown = shownPath(f->name);
-    const selection::File file{shown, f->path, x};
+    const selection::File file{f->name, f->path, x};
     QStringList t{f->path, QString(), file.kind(), FileTree::sizeText(f->size)};
     QStringList fits;
     for (const auto& d : file.devices()) fits.append(d.name);
     if (!fits.isEmpty()) t.append("Fits " + fits.join(", "));
     if (x["device_why"].isObject()) t.append("Converted for " + library::text(x["device_why"]));
-    if (!x["load"].isNull() && x.contains("load")) t.append("Load address &" + selection::formatAddress(quint32(x["load"].toDouble())));
-    if (!x["run"].isNull() && x.contains("run")) t.append("Run address &" + selection::formatAddress(quint32(x["run"].toDouble())));
-    const QJsonValue problem = x["ok"].toBool() ? x["problem"] : x["error"];
-    if (problem.isObject()) t.append(library::sentence(problem));
+    if (const QString load = selection::formatAddress(x["load"]); !load.isEmpty()) t.append("Load address &" + load);
+    if (const QString run = selection::formatAddress(x["run"]); !run.isEmpty()) t.append("Run address &" + run);
+    if (const QJsonValue problem = library::problem(x); problem.isObject()) t.append(library::sentence(problem));
     QMessageBox box(QMessageBox::NoIcon, shown, shown, QMessageBox::Ok, this);
     box.setInformativeText(t.join('\n').trimmed());
     if (!log.lines.isEmpty()) box.setDetailedText(log.lines.join('\n'));

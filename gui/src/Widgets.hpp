@@ -1,5 +1,5 @@
 // The design's own parts (D6), painted: the panel with its title on the frame, the
-// conversion card, the faceplates.
+// conversion card, the faceplate.
 #pragma once
 
 #include <QComboBox>
@@ -59,7 +59,6 @@ public:
     void setUsual(bool usual);   // tagged DEFAULT
     bool usual() const { return usual_; }
     const QString& state() const { return state_; }
-    const QString& detail() const { return detail_; }
     QSize sizeHint() const override { return {170, 32}; }
     QSize minimumSizeHint() const override { return {130, 32}; }
 
@@ -68,11 +67,10 @@ protected:
     bool hitButton(const QPoint& p) const override { return rect().contains(p); }
 
 private:
-    QString state_, detail_;
+    QString state_;
     bool there_ = false, usual_ = false;
 };
 
-// A progress bar of the design, also the level of an audio input.
 // One line, cut with "…" where there is no more room for it.
 class CutLabel : public QLabel {
     Q_OBJECT
@@ -84,6 +82,7 @@ protected:
     void paintEvent(QPaintEvent*) override;
 };
 
+// A progress bar of the design, also the level of an audio input.
 class Meter : public QProgressBar {
     Q_OBJECT
 public:
@@ -98,22 +97,20 @@ private:
     Look look_ = Busy;
 };
 
-// Up to three faceplates side by side, each with its name when there are several.
-class Faceplates : public QWidget {
+// The faceplate of a computer, or its name if there is no picture.
+class Faceplate : public QWidget {
     Q_OBJECT
 public:
-    struct Plate {
-        QString key, name;
-    };
-    explicit Faceplates(QWidget* parent = nullptr);
-    void show(const QList<Plate>& plates);
+    explicit Faceplate(QWidget* parent = nullptr);
+    void show(const QString& computer, const QString& name);
     QSize sizeHint() const override { return {220, 74}; }
 
 protected:
     void paintEvent(QPaintEvent*) override;
 
 private:
-    QList<std::pair<Plate, QPixmap>> plates_;
+    QString name_;
+    QPixmap picture_;
 };
 
 // Where a setting's value comes from, with a button back to the default when there is one.
@@ -198,5 +195,9 @@ QString stateText(bool there, const QString& text);
 QPixmap faceplate(const QString& computer);
 // A button of the design: "plain", "primary", or "left" and "right" of a pair.
 QPushButton* button(const QString& text, const char* look = "plain");
+// Takes all widgets out and deletes them later: one may be what was clicked.
+void clearLayout(QLayout* layout);
+// "1 file", "3 files".
+QString plural(qsizetype n, const char* one, const char* many);
 // A label of a named style ("lcd", "small", "pill", "warning") that wraps.
 QLabel* label(const char* style, const QFont& font);

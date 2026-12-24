@@ -1,7 +1,6 @@
 #include "Links.hpp"
 
 #include <QGuiApplication>
-#include <QJsonArray>
 
 #include "Library.hpp"
 
@@ -36,8 +35,5 @@ void Links::pause(bool on) {
 }
 
 QJsonObject Links::computer(const QString& key) const {
-    const QJsonArray all = now_["computers"].toArray();
-    for (const QJsonValue& c : all)
-        if (c["key"] == key) return c.toObject();
-    return {};
+    return library::entry(now_["computers"], "key", key).toObject();
 }

@@ -7,9 +7,10 @@ mod common;
 use common::{assert_same, fixture, ram_lines};
 use sharpdx::config::ALIASES;
 use sharpdx::convert::{convert_with, tokenize_listing};
-use sharpdx::decide::{COMPUTERS, computer_from_key, computer_of_machine, new_series_basic_devices};
+use sharpdx::decide::{basic_devices, computer_from_key, computer_of_machine, COMPUTERS};
 use sharpdx::keywords::{PC1261_SET, PC1403_SET, PC1460_SET};
 use sharpdx::pc1403::basic::{detokenize_to_text_as, tokenize_as, Dialect};
+use sharpdx::pc1403::tape::Series;
 use sharpdx::{Device, LineEnding, SegmentMarker};
 
 const MACHINES: [(&str, Dialect, Device); 2] = [
@@ -133,14 +134,14 @@ fn a_program_survives_the_tape() {
         assert_eq!(back.device, device);
         assert_eq!(String::from_utf8(back.bytes).unwrap(), src);
         // The PC-1421 may read its codes as other words, but comes after it.
-        assert_eq!(new_series_basic_devices(&ram_lines(m, "program"))[0], device);
+        assert_eq!(basic_devices(Series::New, &ram_lines(m, "program"))[0], device);
     }
     // Common words: the whole family, in the order of the setting `device`.
     let common = tokenize_as(Dialect::Pc1403, "10 PRINT \"HI\":GOTO 10\n").unwrap();
     let family: Vec<Device> = COMPUTERS.into_iter().filter(|d| Dialect::of(*d).is_some()).collect();
-    assert_eq!(new_series_basic_devices(&common), family);
+    assert_eq!(basic_devices(Series::New, &common), family);
     // CLS has one code on four machines and is BGNON on the PC-1421; its own `n` and PMT are on no other machine.
-    let of = |d, src: &str| new_series_basic_devices(&tokenize_as(d, src).unwrap());
+    let of = |d, src: &str| basic_devices(Series::New, &tokenize_as(d, src).unwrap());
     assert_eq!(of(Dialect::Pc1261, "10 CLS\n"), [Device::Pc1261, Device::Pc1350, Device::Pc2500, Device::Pc1421]);
     assert_eq!(of(Dialect::Pc1421, "10 n=12:PRINT PMT\n"), [Device::Pc1421]);
 }
