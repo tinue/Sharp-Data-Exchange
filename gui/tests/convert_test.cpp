@@ -144,7 +144,7 @@ private slots:
         choose({"a/deep/x.bas"});
         go()->click();
         settle();
-        QVERIFY(QFile::exists(at("out/x.bbas")));
+        QVERIFY(QFile::exists(out("x.bbas")));
         QCOMPARE(page->from()->tree()->chosen().size(), 1);
     }
 
