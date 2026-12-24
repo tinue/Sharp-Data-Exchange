@@ -206,13 +206,19 @@ fn match_keyword(model: Model, text: &[char]) -> Option<(&'static Keyword, usize
         return None;
     }
     let records = &tables(model).by_letter[(first as u8 - b'A') as usize];
-    records.iter().find_map(|&kw| match_name(model, kw, text, 0).map(|used| (kw, used)))
+    records.iter().find_map(|&kw| match_name(|c| model.letter(c), kw.name, text, 0).map(|used| (kw, used)))
 }
 
-/// How many characters of `text` the ROM's search takes for `kw`, comparing from the letter
-/// `from` on (the ones before it count as equal), or `None`.
-fn match_name(model: Model, kw: &Keyword, text: &[char], from: usize) -> Option<usize> {
-    let name = kw.name.as_bytes();
+/// How many characters of `text`, each read through `letter`, the ROMs' search takes for the
+/// keyword `name`, comparing from the letter `from` on (the ones before it count as equal), or
+/// `None`.
+pub(crate) fn match_name(
+    letter: impl Fn(char) -> char,
+    name: &str,
+    text: &[char],
+    from: usize,
+) -> Option<usize> {
+    let name = name.as_bytes();
     let (mut j, mut k) = (from, from);
     loop {
         if k == name.len() {
@@ -221,7 +227,7 @@ fn match_name(model: Model, kw: &Keyword, text: &[char], from: usize) -> Option<
         while text.get(j).is_some_and(|c| is_blank(*c)) {
             j += 1;
         }
-        let c = model.letter(*text.get(j)?);
+        let c = letter(*text.get(j)?);
         if c as u32 == name[k] as u32 {
             k += 1;
             j += 1;
@@ -413,7 +419,7 @@ fn scan_body(model: Model, chars: &[char]) -> Result<Body, (usize, char)> {
                     if model == Model::Pc1475 && matches!(c, 'W' | 'w') {
                         read_as_xor |= tables(model).by_letter[usize::from(b'X' - b'A')]
                             .iter()
-                            .any(|kw| match_name(model, kw, &chars[i..], 1).is_some());
+                            .any(|kw| match_name(|c| model.letter(c), kw.name, &chars[i..], 1).is_some());
                     }
                     out.push(model.char_to_byte(model.letter(c)).ok_or((i, c))?);
                     i += 1;

@@ -99,8 +99,8 @@ pub fn plan_convert(
         Content::Ce158Machine | Content::Pc1600Machine => {
             return strip_header(in_path, dest, &raw, mon);
         }
-        Content::Pc1403Machine | Content::Pc1360Machine => return strip_tape(in_path, dest, &raw, opts, mon),
-        Content::Pc1403Data => bail!(msg::convert_variables(in_path)),
+        Content::Pc1403Machine | Content::Pc1360Machine | Content::Pc1250Machine => return strip_tape(in_path, dest, &raw, opts, mon),
+        Content::Pc1403Data | Content::Pc1250Data => bail!(msg::convert_variables(in_path)),
         Content::Text | Content::Unknown => return convert_text(in_path, dest, &raw, content, opts, mon),
         _ => bail!(msg::convert_only_basic_and_machine(content.term())),
     };
@@ -265,7 +265,7 @@ fn add_header(
     opts: &ConvertOptions,
     mon: &mut dyn Monitor,
 ) -> Result<Plan> {
-    if content.tape_series().is_some() && content != Content::Pc1403Data {
+    if content.tape_series().is_some() && !content.is_tape_data() {
         bail!(msg::convert_already_a_tape(in_path, content.term()));
     }
     if let Some(h) = header::find(raw) {

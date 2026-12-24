@@ -20,6 +20,7 @@ pub mod loadable;
 /// What the libraries report: codes with values.
 pub mod message;
 /// PC-1403 / PC-1403H BASIC lines and tape-file images.
+pub mod pc1250;
 pub mod pc1360;
 pub mod pc1403;
 pub mod registry;

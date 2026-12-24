@@ -88,6 +88,9 @@ pub fn tokenize_listing(
 /// The program lines an SC61860 computer ([`Device::is_sc61860`]) stores for `listing`, without
 /// the markers around them.
 pub fn tokenize_lines(device: Device, listing: &str) -> Result<Vec<u8>> {
+    if device.is_old_series() {
+        return crate::pc1250::basic::tokenize_as(device, listing);
+    }
     match pc1403::basic::Dialect::of(device) {
         Some(dialect) => pc1403::basic::tokenize_as(dialect, listing),
         None => {
@@ -99,6 +102,9 @@ pub fn tokenize_lines(device: Device, listing: &str) -> Result<Vec<u8>> {
 
 /// The byte an SC61860 computer stores for `c`, or `None` if it has no such character.
 pub fn sc61860_char(device: Device, c: char) -> Option<u8> {
+    if device.is_old_series() {
+        return crate::pc1250::basic::char_to_byte(c);
+    }
     match pc1403::basic::Dialect::of(device) {
         Some(dialect) => dialect.char_to_byte(c),
         None => crate::pc1360::basic::Model::of(device)?.char_to_byte(c),
@@ -108,18 +114,29 @@ pub fn sc61860_char(device: Device, c: char) -> Option<u8> {
 /// What to tell about a listing that tokenizes well for `device`, but that the computer itself
 /// would read differently.
 pub fn listing_warnings(input: &[u8], device: Device) -> Vec<Message> {
-    if device != Device::Pc1475 {
+    let computer = crate::decide::computer_name(device);
+    let listing = || text::decode_bas_listing(input);
+    let (lines, warning) = if device == Device::Pc1475 {
+        let lines = crate::pc1360::basic::read_as_xor(&listing());
+        let warning = msg::basic_read_as_xor(&lines, computer);
+        (lines, warning)
+    } else if device.is_old_series() {
+        let lines = crate::pc1250::basic::letter_exponents(device, &listing());
+        let warning = msg::basic_letter_exponent(&lines, computer);
+        (lines, warning)
+    } else {
         return Vec::new();
-    }
-    let lines = crate::pc1360::basic::read_as_xor(&text::decode_bas_listing(input));
-    let warn = |_| msg::basic_read_as_xor(&lines, crate::decide::computer_name(device));
-    lines.first().map(warn).into_iter().collect()
+    };
+    if lines.is_empty() { Vec::new() } else { vec![warning] }
 }
 
 /// De-tokenize headerless program lines with `device`'s rules into a listing, each line
 /// followed by `eol`. A PC-1403, PC-1401 or PC-1360 payload may start with the `FF`
 /// start marker and end at an `FF`.
 pub fn detokenize_payload(payload: &[u8], device: Device, eol: LineEnding) -> Result<String> {
+    if device.is_old_series() {
+        return crate::pc1250::basic::detokenize_to_text_as(device, payload, eol);
+    }
     if let Some(model) = crate::pc1360::basic::Model::of(device) {
         return crate::pc1360::basic::detokenize_to_text_as(model, payload, eol);
     }
@@ -153,7 +170,7 @@ pub fn convert_with(
             let listing = detokenize_payload(payload, h.device, eol)?;
             Ok(ConvertOutcome { bytes: listing.into_bytes(), content, device: h.device })
         }
-        Content::Pc1403Basic | Content::Pc1360Basic => {
+        Content::Pc1403Basic | Content::Pc1360Basic | Content::Pc1250Basic => {
             // The tape image does not say which of the PC-1403 family (a PC-1360 or a
             // PC-1360K) wrote it: the caller's device does, within the file's series.
             let series = content.tape_series().expect("a tape image");
@@ -168,6 +185,8 @@ pub fn convert_with(
         | Content::Pc1403Machine
         | Content::Pc1403Data
         | Content::Pc1360Machine
+        | Content::Pc1250Machine
+        | Content::Pc1250Data
         | Content::Ce158Reserve
         | Content::Ce158Variables
         | Content::Text
@@ -200,7 +219,10 @@ pub fn add_machine_header(
             (start_addr & 0xFF_0000) | crate::transfer::PC1600_NO_AUTORUN,
             0xFF_FFFF,
         ),
-        _ => return pc1403::machine_tape(payload, name, start_addr, run_addr),
+        _ => {
+            let series = device.tape_series().unwrap_or_default();
+            return pc1403::machine_tape_for(series, payload, name, start_addr, run_addr);
+        }
     };
     let run_addr = run_addr.unwrap_or(no_autorun);
     if start_addr > max {

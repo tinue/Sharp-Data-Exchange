@@ -46,7 +46,8 @@ pub enum DiskFile {
 /// Header byte 1 of the files `series` writes.
 fn id(series: Series) -> u8 {
     match series {
-        Series::New => 0x20,
+        // The old series has no drive: its machine code only borrows the file as a container.
+        Series::New | Series::Old => 0x20,
         Series::Pc1360 => 0x30,
     }
 }
@@ -168,7 +169,7 @@ pub fn to_tap(file: &DiskFile, name: &str, series: Series) -> Result<(Vec<u8>, O
     match file {
         DiskFile::Basic(lines) => Ok((super::basic_tape_for(series, lines, Some(name))?, None)),
         DiskFile::Machine { code, start, entry } => Ok((
-            super::machine_tape(code, Some(name), *start as u32, None)?,
+            super::machine_tape_for(series, code, Some(name), *start as u32, None)?,
             *entry,
         )),
     }

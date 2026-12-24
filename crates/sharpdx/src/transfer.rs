@@ -273,6 +273,7 @@ fn build_disk_put_pc1403(
         Content::Pc1403Basic if pc1360 => Some("PC-1403"),
         Content::Pc1403Machine if pc1360 && disk::is_disk_file(raw) => Some("PC-1403"),
         Content::Pc1360Basic | Content::Pc1360Machine if !pc1360 => Some("PC-1360"),
+        Content::Pc1250Basic | Content::Pc1250Machine => Some("PC-1250"),
         _ => None,
     };
     if let Some(other) = other {
@@ -287,17 +288,17 @@ fn build_disk_put_pc1403(
         _ if ours && disk::is_disk_file(raw) => {
             Ok(PutBytes { bytes: raw.to_vec(), header_len: disk::HEADER_LEN, kind: PutKind::AsIs })
         }
-        Content::Pc1403Basic | Content::Pc1360Basic => Ok(PutBytes {
+        Content::Pc1403Basic | Content::Pc1360Basic | Content::Pc1250Basic => Ok(PutBytes {
             bytes: disk::from_tap(raw, series)?,
             header_len: disk::HEADER_LEN,
             kind: PutKind::TokenizedBasic,
         }),
-        Content::Pc1403Machine | Content::Pc1360Machine => Ok(PutBytes {
+        Content::Pc1403Machine | Content::Pc1360Machine | Content::Pc1250Machine => Ok(PutBytes {
             bytes: disk::from_tap(raw, series)?,
             header_len: disk::HEADER_LEN,
             kind: PutKind::MachineWrapped,
         }),
-        Content::Pc1403Data => bail!(msg::disk_tape_data()),
+        Content::Pc1403Data | Content::Pc1250Data => bail!(msg::disk_tape_data()),
         _ if spec.start_address.is_some() => {
             let start = spec.start_address.unwrap_or_default();
             let run = spec.run_address;
@@ -633,7 +634,7 @@ fn extract_pc1403(
             (text.into_bytes(), filename::BASIC_ASCII_EXT)
         }
         Format::Ascii => bail!(msg::convert_not_as_text(content.term())),
-        Format::Binary if spec.skip_header && content == Content::Pc1403Data => {
+        Format::Binary if spec.skip_header && content.is_tape_data() => {
             bail!(msg::convert_data_without_header())
         }
         Format::Binary if spec.skip_header => {

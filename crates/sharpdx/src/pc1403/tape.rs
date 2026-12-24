@@ -24,6 +24,13 @@
 //! The data bytes are kept as they are in the image. A simple variable has DIM 1 = DIM 2 = 0
 //! (PC-1403-Ref `Shared/Tape-Format.md`, checked against the ROM's `PRINT#` in the emulator).
 //!
+//! The old series (PC-1245, PC-125x: [`Series::Old`]) has the IDs `20`, `21`, `24` and `26`, the
+//! names in its own character code ([`crate::pc1250::basic`]) and another body: a checksum after
+//! every 8 bytes, over all bytes since the last multiple of 80; then `F0`, which no checksum
+//! covers. A last group of fewer than 8 bytes has no checksum. Name, password, header and the
+//! blocks of a data file are the same (its ROM, 7041–70B0 and 7544–7811; the `CSAVE` tapes of
+//! `tests/fixtures/pc1250/` are what the ROM handed its tape writer).
+//!
 //! Checksum: per byte, add the high nibble (carry out of bit 7 adds 1), then the low
 //! nibble (carry dropped); the sum starts at 0 before each checksummed part and after each
 //! 120-byte body block.
@@ -46,8 +53,8 @@ pub enum TapeType {
     Machine,
 }
 
-/// Whose IDs a BASIC tape file carries. Data (`74`) and machine code (`76`) have the same
-/// ID on every machine of the format, and count as [`Series::New`].
+/// Whose IDs a tape file carries. Data (`74`) and machine code (`76`) have the same
+/// ID on the PC-1360 as on the new series, and count as [`Series::New`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Series {
     /// `70`/`71`: the PC-1403, PC-1401 and the other new-series machines.
@@ -56,18 +63,31 @@ pub enum Series {
     /// `72`/`73`: the PC-1360 (its ROM, bank 4 at 689F) and the PC-1475; the PC-1280 too, by
     /// PocketTools.
     Pc1360,
+    /// `20`/`21`, data `24`, machine code `26`: the PC-1245 and the PC-125x, whose files have a
+    /// body of their own.
+    Old,
 }
 
 impl Series {
-    /// The computer whose BASIC files carry this series: the PC-1403 or the PC-1360.
+    /// The computer whose BASIC files carry this series: the PC-1403, PC-1360 or PC-1250.
     pub fn device(self) -> crate::registry::Device {
         match self {
             Series::New => crate::registry::Device::Pc1403,
             Series::Pc1360 => crate::registry::Device::Pc1360,
+            Series::Old => crate::registry::Device::Pc1250,
         }
     }
 
-    /// `PC-1403` or `PC-1360`.
+    /// The byte of a character in this series' names.
+    fn char_to_byte(self, c: char) -> Option<u8> {
+        if self == Series::Old { crate::pc1250::basic::char_to_byte(c) } else { char_to_byte(c) }
+    }
+
+    fn byte_to_char(self, b: u8) -> Option<char> {
+        if self == Series::Old { crate::pc1250::basic::byte_to_char(b) } else { byte_to_char(b) }
+    }
+
+    /// `PC-1403`, `PC-1360` or `PC-1250`.
     pub fn computer(self) -> &'static str {
         crate::decide::computer_name(self.device())
     }
@@ -82,12 +102,13 @@ impl TapeType {
     /// The ID of this type on `series`.
     pub fn id_for(self, series: Series) -> u8 {
         let ext = u8::from(series == Series::Pc1360) * 2;
-        match self {
+        let id = match self {
             TapeType::Basic => 0x70 + ext,
             TapeType::BasicPassword => 0x71 + ext,
             TapeType::Data => 0x74,
             TapeType::Machine => 0x76,
-        }
+        };
+        if series == Series::Old { id - 0x50 } else { id }
     }
 
     pub fn from_id(id: u8) -> Option<Self> {
@@ -103,6 +124,10 @@ impl TapeType {
             0x73 => Some((TapeType::BasicPassword, Series::Pc1360)),
             0x74 => Some((TapeType::Data, Series::New)),
             0x76 => Some((TapeType::Machine, Series::New)),
+            0x20 => Some((TapeType::Basic, Series::Old)),
+            0x21 => Some((TapeType::BasicPassword, Series::Old)),
+            0x24 => Some((TapeType::Data, Series::Old)),
+            0x26 => Some((TapeType::Machine, Series::Old)),
             _ => None,
         }
     }
@@ -184,7 +209,7 @@ impl DataBlock {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TapeFile {
     pub kind: TapeType,
-    /// [`Series::Pc1360`] for the IDs 72 and 73.
+    /// [`Series::Pc1360`] for the IDs 72 and 73, [`Series::Old`] for 20 to 26.
     pub series: Series,
     /// The file name (up to 7 characters), `""` for none.
     pub name: String,
@@ -225,6 +250,12 @@ impl TapeProblem {
 }
 
 const BLOCK: usize = 120;
+/// The old series: a checksum after so many body bytes,
+const OLD_GROUP: usize = 8;
+/// and its sum starts anew after so many.
+const OLD_BLOCK: usize = 80;
+/// The old series' end mark.
+const OLD_END: u8 = 0xF0;
 /// The name marker `F5`, as it appears in the image (nibble-swapped).
 const NAME_MARKER_SWAPPED: u8 = 0x5F;
 
@@ -253,22 +284,24 @@ pub fn looks_like_tape(data: &[u8]) -> bool {
         && TapeType::from_id(data[0]).is_some()
         && data[8] == NAME_MARKER_SWAPPED
         && checksum(&data[1..9]) == data[9]
+        // The old IDs are printable characters; every such file has a 00 further on, no text has.
+        && (data[0] >= 0x70 || data[10..].contains(&0))
 }
 
 /// Decode an 8-byte name block (image form) to its text: `F5` marker, characters,
-/// `00` padding. Characters the PC-1403 does not show become `?`.
-fn decode_name(block: &[u8]) -> String {
+/// `00` padding. Characters the computer does not show become `?`.
+fn decode_name(series: Series, block: &[u8]) -> String {
     block
         .iter()
         .rev()
         .map(|&b| swap(b))
         .skip(1)
         .take_while(|&b| b != 0)
-        .map(|b| byte_to_char(b).unwrap_or('?'))
+        .map(|b| series.byte_to_char(b).unwrap_or('?'))
         .collect()
 }
 
-fn encode_name(name: &str, what: Message) -> Result<[u8; 8]> {
+fn encode_name(series: Series, name: &str, what: Message) -> Result<[u8; 8]> {
     let mut field = [0u8; 8];
     field[0] = 0xF5;
     let chars: Vec<char> = name.chars().collect();
@@ -276,9 +309,9 @@ fn encode_name(name: &str, what: Message) -> Result<[u8; 8]> {
         bail!(msg::tape_name_length(what, name));
     }
     for (i, &c) in chars.iter().enumerate() {
-        match char_to_byte(c) {
+        match series.char_to_byte(c) {
             Some(b) => field[i + 1] = b,
-            None => bail!(msg::tape_name_character(what, name, c, c)),
+            None => bail!(msg::tape_name_character(what, name, c, c, series.computer())),
         }
     }
     let mut out = [0u8; 8];
@@ -366,6 +399,55 @@ impl<'a> BodyReader<'a> {
     }
 }
 
+/// Read the body of an old-series file from `pos`: `length` bytes of machine code, or program
+/// lines up to the end mark. Gives where the file ends, or `None` if it is cut off or damaged.
+fn read_old_body(data: &[u8], mut pos: usize, length: Option<usize>, f: &mut TapeFile) -> Option<usize> {
+    let mut sum = 0;
+    // The first byte of the line being read, and how many of its bytes are read.
+    let (mut line, mut in_line) = (pos, 0);
+    loop {
+        let done = match length {
+            Some(n) => f.payload.len() == n,
+            None => in_line == 0 && data.get(pos) == Some(&OLD_END),
+        };
+        let &b = data.get(pos)?;
+        if done {
+            if b == OLD_END {
+                return Some(pos + 1);
+            }
+            f.problems.push(TapeProblem::BadLines { offset: pos });
+            return None;
+        }
+        if in_line == 0 {
+            line = pos;
+        }
+        pos += 1;
+        f.payload.push(b);
+        in_line += 1;
+        if length.is_none() {
+            let n = f.payload.len();
+            if in_line == 2 && crate::pc1250::basic::stored_number(f.payload[n - 2], b).is_none() {
+                f.problems.push(TapeProblem::BadLines { offset: line });
+                return None;
+            }
+            if in_line > 2 && b == crate::pc1250::basic::LINE_END {
+                in_line = 0;
+            }
+        }
+        sum = checksum_add(sum, b);
+        if f.payload.len() % OLD_GROUP == 0 {
+            if *data.get(pos)? != sum {
+                let what = msg::block_body(f.payload.len() / OLD_GROUP);
+                f.problems.push(TapeProblem::Checksum { what, offset: pos });
+            }
+            pos += 1;
+            if f.payload.len() % OLD_BLOCK == 0 {
+                sum = 0;
+            }
+        }
+    }
+}
+
 /// Parse a tape image that must be whole: not one, or one with a problem, is an error.
 pub fn read(data: &[u8]) -> Result<TapeFile> {
     let Some(f) = parse(data) else {
@@ -386,7 +468,7 @@ pub fn parse(data: &[u8]) -> Option<TapeFile> {
     let mut f = TapeFile {
         kind,
         series,
-        name: decode_name(&data[1..9]),
+        name: decode_name(series, &data[1..9]),
         password: None,
         machine: None,
         blocks: Vec::new(),
@@ -417,7 +499,7 @@ pub fn parse(data: &[u8]) -> Option<TapeFile> {
             return Some(f);
         }
         TapeType::BasicPassword => match block(msg::block_password(), &mut f) {
-            Some(b) => f.password = Some(decode_name(&b)),
+            Some(b) => f.password = Some(decode_name(series, &b)),
             None => return Some(f),
         },
         TapeType::Machine => match block(msg::block_header(), &mut f) {
@@ -431,6 +513,14 @@ pub fn parse(data: &[u8]) -> Option<TapeFile> {
             }
             None => return Some(f),
         },
+    }
+    if series == Series::Old {
+        match read_old_body(data, pos, f.machine.map(|h| h.length), &mut f) {
+            Some(end) => f.trailing = data.len() - end,
+            None if f.problems.iter().any(|p| matches!(p, TapeProblem::BadLines { .. })) => {}
+            None => f.problems.push(TapeProblem::Truncated),
+        }
+        return Some(f);
     }
     let mut r = BodyReader {
         data,
@@ -558,12 +648,18 @@ fn read_data(data: &[u8], mut pos: usize, f: &mut TapeFile) {
 
 /// Write a data-file image (`74`).
 pub fn build_data(name: &str, blocks: &[DataBlock]) -> Result<Vec<u8>> {
-    let mut out = vec![TapeType::Data.id()];
+    build_data_for(Series::New, name, blocks)
+}
+
+/// [`build_data`] with the ID and the name of `series` (`24` for the old one). The blocks are
+/// written as they are: their strings are in the character code of the computer they came from.
+pub fn build_data_for(series: Series, name: &str, blocks: &[DataBlock]) -> Result<Vec<u8>> {
+    let mut out = vec![TapeType::Data.id_for(series)];
     let group = |out: &mut Vec<u8>, b: &[u8]| {
         out.extend_from_slice(b);
         out.push(checksum(b));
     };
-    group(&mut out, &encode_name(name, msg::block_name())?);
+    group(&mut out, &encode_name(series, name, msg::block_name())?);
     for b in blocks {
         group(&mut out, &b.label.map(swap));
         if b.is_fixed() {
@@ -640,7 +736,7 @@ pub fn build(
     build_for(Series::New, kind, name, password, machine, payload)
 }
 
-/// [`build`] with the IDs of `series` (`72`/`73` for a PC-1360 program).
+/// [`build`] with the IDs of `series` (`72`/`73` for a PC-1360 program), and its body.
 pub fn build_for(
     series: Series,
     kind: TapeType,
@@ -654,7 +750,7 @@ pub fn build_for(
         out.extend_from_slice(b);
         out.push(checksum(b));
     };
-    block(&mut out, &encode_name(name, msg::block_name())?);
+    block(&mut out, &encode_name(series, name, msg::block_name())?);
     let body: &[u8] = match kind {
         TapeType::Basic | TapeType::BasicPassword => {
             match (kind, password) {
@@ -662,7 +758,7 @@ pub fn build_for(
                     bail!(msg::tape_password_type())
                 }
                 (TapeType::BasicPassword, None) => bail!(msg::tape_no_password()),
-                (_, Some(pw)) => block(&mut out, &encode_name(pw, msg::block_password())?),
+                (_, Some(pw)) => block(&mut out, &encode_name(series, pw, msg::block_password())?),
                 _ => {}
             }
             payload.strip_suffix(&[END_MARKER]).unwrap_or(payload)
@@ -683,6 +779,20 @@ pub fn build_for(
         }
     };
     let mut sum = 0u8;
+    if series == Series::Old {
+        for (i, &b) in (1..).zip(body) {
+            out.push(b);
+            sum = checksum_add(sum, b);
+            if i % OLD_GROUP == 0 {
+                out.push(sum);
+            }
+            if i % OLD_BLOCK == 0 {
+                sum = 0;
+            }
+        }
+        out.push(OLD_END);
+        return Ok(out);
+    }
     for (i, &b) in body.iter().enumerate() {
         out.push(b);
         sum = checksum_add(sum, b);
@@ -819,8 +929,8 @@ mod tests {
     /// builds back to the same bytes.
     #[test]
     fn rom_fixtures_parse_and_build_back() {
-        let dirs = ["pc1403", "pc1360"]
-            .map(|m| format!("{}/tests/fixtures/{m}/wav", env!("CARGO_MANIFEST_DIR")));
+        let dirs = ["pc1403/wav", "pc1360/wav", "pc1250"]
+            .map(|m| format!("{}/tests/fixtures/{m}", env!("CARGO_MANIFEST_DIR")));
         let mut seen = 0;
         for e in dirs.iter().flat_map(|d| std::fs::read_dir(d).unwrap()) {
             let path = e.unwrap().path();
@@ -850,7 +960,7 @@ mod tests {
             assert_eq!(back.unwrap(), img, "{path:?}");
             seen += 1;
         }
-        assert!(seen >= 20);
+        assert!(seen >= 25);
     }
 
     #[test]
@@ -892,15 +1002,15 @@ mod tests {
     #[test]
     fn names() {
         assert_eq!(
-            encode_name("TEST", msg::block_name()).unwrap(),
+            encode_name(Series::New, "TEST", msg::block_name()).unwrap(),
             [0x00, 0x00, 0x00, 0x45, 0x35, 0x54, 0x45, 0x5F]
         );
         assert_eq!(
-            decode_name(&[0x00, 0x00, 0x00, 0x45, 0x35, 0x54, 0x45, 0x5F]),
+            decode_name(Series::New, &[0x00, 0x00, 0x00, 0x45, 0x35, 0x54, 0x45, 0x5F]),
             "TEST"
         );
-        assert_eq!(decode_name(&[0, 0, 0, 0, 0, 0, 0, 0x5F]), "");
-        assert!(encode_name("TOOLONG8", msg::block_name()).is_err());
+        assert_eq!(decode_name(Series::New, &[0, 0, 0, 0, 0, 0, 0, 0x5F]), "");
+        assert!(encode_name(Series::New, "TOOLONG8", msg::block_name()).is_err());
     }
 
     #[test]

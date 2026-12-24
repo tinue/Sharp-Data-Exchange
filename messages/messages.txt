@@ -254,6 +254,18 @@ text   = line {line} is too long: {length} bytes with the digits of its number a
 values = lines:list int, computer:text
 text   = line {lines}: the {computer} itself reads W OR as XOR. The program is stored as written, but such a line changes when you type or edit it there; (W) OR is safe
 
+[basic.letter-exponent]
+values = lines:list int, computer:text
+text   = line {lines}: the E of a number like 1E5 is stored as the letter E, as the {computer} stores a typed one. Its exponent sign is ᴇ (1ᴇ5)
+
+[basic.bcd-line-number]
+values = offset:int
+text   = malformed payload: no line number (E0 to E9, then two decimal digits) at offset {offset}
+
+[basic.no-line-end-pc1250]
+values = line:int, offset:int
+text   = malformed payload: line {line} at offset {offset} does not end with 00
+
 [basic.fe-token]
 values = offset:int, computer:text
 text   = byte FE at offset {offset} is not followed by a {computer} keyword code
@@ -378,6 +390,15 @@ text   = tokenized BASIC (PC-1360)
 
 [content.machine-pc1360]
 text   = machine language (PC-1360)
+
+[content.basic-pc1250]
+text   = tokenized BASIC (PC-1250)
+
+[content.machine-pc1250]
+text   = machine language (PC-1250)
+
+[content.data-pc1250]
+text   = PRINT# data (PC-1250 tape image)
 
 [content.text]
 text   = text
@@ -1651,6 +1672,15 @@ text   = PC-1360 BASIC
 [kind.machine-pc1360]
 text   = PC-1360 machine code
 
+[kind.basic-pc1250]
+text   = PC-1250 BASIC
+
+[kind.machine-pc1250]
+text   = PC-1250 machine code
+
+[kind.data-pc1250]
+text   = PC-1250 tape image, PRINT# data
+
 [kind.basic-ce140f]
 values = computer:text
 text   = {computer} BASIC, CE-140F header
@@ -2352,8 +2382,8 @@ values = what:message, name:quoted
 text   = {what} {name} is longer than 7 characters
 
 [tape.name-character]
-values = what:message, name:quoted, code:hex4, character:text
-text   = {what} {name}: U+{code} '{character}' is not in the PC-1403 character set
+values = what:message, name:quoted, code:hex4, character:text, computer:text
+text   = {what} {name}: U+{code} '{character}' is not in the {computer} character set
 
 [tape.not-pc1403]
 text   = not a PC-1403 tape image

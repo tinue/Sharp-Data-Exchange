@@ -84,6 +84,12 @@ pub enum SdeDevice {
     Pc1425 = 12,
     /// PC-1475: the PC-1360's line rules, tape images and disk files, its own keywords.
     Pc1475 = 13,
+    /// PC-1250 / PC-1251 / PC-1255: a character code, line rules and tape images of its own.
+    Pc1250 = 14,
+    /// PC-1245: the PC-1250 without `SETCOM`.
+    Pc1245 = 15,
+    /// PC-1252 / PC-1253: the PC-1250 without `ERROR`; they only run programs.
+    Pc1253 = 16,
 }
 
 /// Detected input content kind.
@@ -100,6 +106,8 @@ pub enum SdeContent {
     Pc1403Basic = 5,
     /// Tokenized BASIC in a PC-1360 tape image (`.tap`, ID 72 or 73) or disk file.
     Pc1360Basic = 6,
+    /// Tokenized BASIC in a PC-1245 or PC-125x tape image (`.tap`, ID 20 or 21).
+    Pc1250Basic = 7,
 }
 
 /// Line ending for a de-tokenized listing (`sde_detokenize` / `sde_convert`).
@@ -168,6 +176,9 @@ impl From<SdeDevice> for Device {
             SdeDevice::Pc2500 => Device::Pc2500,
             SdeDevice::Pc1425 => Device::Pc1425,
             SdeDevice::Pc1475 => Device::Pc1475,
+            SdeDevice::Pc1250 => Device::Pc1250,
+            SdeDevice::Pc1245 => Device::Pc1245,
+            SdeDevice::Pc1253 => Device::Pc1253,
         }
     }
 }
@@ -180,6 +191,7 @@ impl From<Content> for SdeContent {
             Content::Pc1600Basic => SdeContent::Pc1600Basic,
             Content::Pc1403Basic => SdeContent::Pc1403Basic,
             Content::Pc1360Basic => SdeContent::Pc1360Basic,
+            Content::Pc1250Basic => SdeContent::Pc1250Basic,
             // Machine language, Reserve Area, and Variables are all outside the C
             // ABI's scope (tokenize/de-tokenize BASIC only): reported as Unknown.
             Content::Ce158Machine
@@ -187,6 +199,8 @@ impl From<Content> for SdeContent {
             | Content::Pc1403Machine
             | Content::Pc1403Data
             | Content::Pc1360Machine
+            | Content::Pc1250Machine
+            | Content::Pc1250Data
             | Content::Ce158Reserve
             | Content::Ce158Variables
             | Content::Unknown => SdeContent::Unknown,
@@ -407,7 +421,8 @@ pub unsafe extern "C" fn sde_detokenize(
             Content::Ce158Basic
             | Content::Pc1600Basic
             | Content::Pc1403Basic
-            | Content::Pc1360Basic => sharpdx::convert::convert_with(
+            | Content::Pc1360Basic
+            | Content::Pc1250Basic => sharpdx::convert::convert_with(
                 data,
                 device.into(),
                 None,

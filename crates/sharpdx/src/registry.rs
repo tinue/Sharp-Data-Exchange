@@ -51,6 +51,14 @@ pub enum Device {
     /// PC-1475: the PC-1360's line, tape and disk formats, with its own keywords (`PC1475_SET`),
     /// which small letters make too ([`crate::pc1360::basic::Model`]).
     Pc1475,
+    /// PC-1250 / PC-1251 / PC-1255: the old series, with a character code, line format and tape
+    /// format of its own (`PC1250_SET`, [`crate::pc1250`]). No disk drive.
+    Pc1250,
+    /// PC-1245: the PC-1250 without `SETCOM` (`PC1245_SET`).
+    Pc1245,
+    /// PC-1252 / PC-1253: they only run programs made on another machine, a PC-1250's without
+    /// `ERROR` (`PC1253_SET`).
+    Pc1253,
 }
 
 /// A way to reach a pocket computer.
@@ -123,7 +131,10 @@ impl Device {
             | Device::Pc1261
             | Device::Pc1450
             | Device::Pc1350
-            | Device::Pc2500 => Links {
+            | Device::Pc2500
+            | Device::Pc1250
+            | Device::Pc1245
+            | Device::Pc1253 => Links {
                 available: &[Audio],
                 built_in: &[Audio],
             },
@@ -144,8 +155,14 @@ impl Device {
             | Device::Pc2500
             | Device::Pc1425 => Some(Series::New),
             Device::Pc1360 | Device::Pc1360K | Device::Pc1475 => Some(Series::Pc1360),
+            Device::Pc1250 | Device::Pc1245 | Device::Pc1253 => Some(Series::Old),
             Device::Pc1500 | Device::Pc1600 => None,
         }
+    }
+
+    /// A PC-1245 or PC-125x: the old line, character and tape formats.
+    pub fn is_old_series(self) -> bool {
+        self.tape_series() == Some(Series::Old)
     }
 
     /// An SC61860 computer: tape files, the CE-126P, no serial transfer.
@@ -180,6 +197,9 @@ impl Device {
             Device::Pc2500 => keywords::PC2500_SET,
             Device::Pc1425 => keywords::PC1425_SET,
             Device::Pc1475 => keywords::PC1475_SET,
+            Device::Pc1250 => keywords::PC1250_SET,
+            Device::Pc1245 => keywords::PC1245_SET,
+            Device::Pc1253 => keywords::PC1253_SET,
         }
     }
 
@@ -189,6 +209,7 @@ impl Device {
         match self.tape_series() {
             Some(Series::New) => "PC-1403 tape",
             Some(Series::Pc1360) => "PC-1360 tape",
+            Some(Series::Old) => "PC-1250 tape",
             None if self == Device::Pc1600 => "PC-1600",
             None => "CE-158",
         }
@@ -224,7 +245,7 @@ pub struct Registry {
 
 impl Registry {
     pub fn for_device(device: Device) -> &'static Registry {
-        const COUNT: usize = Device::Pc1475 as usize + 1;
+        const COUNT: usize = Device::Pc1253 as usize + 1;
         static CELLS: [OnceLock<Registry>; COUNT] = [const { OnceLock::new() }; COUNT];
         CELLS[device as usize].get_or_init(|| Registry::build(device))
     }

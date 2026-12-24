@@ -450,7 +450,7 @@ fn put_what(
         c if c.is_basic() => What::Basic,
         c if c.is_machine() => What::Machine,
         Content::Ce158Reserve => What::Reserve,
-        Content::Ce158Variables | Content::Pc1403Data => What::Data,
+        Content::Ce158Variables | Content::Pc1403Data | Content::Pc1250Data => What::Data,
         _ => What::Other,
     }
 }

@@ -402,6 +402,20 @@ enum DeviceArg {
     Pc2500,
     /// PC-1475: as the PC-1360 (CE-126P tapes, CE-140F disks, `.tap`), with its own keywords.
     Pc1475,
+    /// PC-1250: `.tap` in the old tape format, small character set; no disk drive.
+    Pc1250,
+    /// PC-1250A: a PC-1250.
+    Pc1250a,
+    /// PC-1251: a PC-1250.
+    Pc1251,
+    /// PC-1255: a PC-1250.
+    Pc1255,
+    /// PC-1245: the PC-1250 without SETCOM.
+    Pc1245,
+    /// PC-1253: runs programs of the PC-1250 (without ERROR).
+    Pc1253,
+    /// PC-1252: a PC-1253.
+    Pc1252,
 }
 
 impl DeviceArg {

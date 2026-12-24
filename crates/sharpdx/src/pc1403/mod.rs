@@ -22,7 +22,7 @@ pub fn basic_tape(lines: &[u8], name: Option<&str>) -> Result<Vec<u8>> {
     basic_tape_for(tape::Series::New, lines, name)
 }
 
-/// [`basic_tape`] with `series`' ID: 70 (PC-1403, PC-1401) or 72 (PC-1360).
+/// [`basic_tape`] with `series`' ID: 70 (PC-1403, PC-1401), 72 (PC-1360) or 20 (PC-125x).
 pub fn basic_tape_for(series: tape::Series, lines: &[u8], name: Option<&str>) -> Result<Vec<u8>> {
     tape::build_for(series, tape::TapeType::Basic, &tape_name(name), None, None, lines)
 }
@@ -47,6 +47,17 @@ pub fn machine_tape(
     start: u32,
     run: Option<u32>,
 ) -> Result<Vec<u8>> {
+    machine_tape_for(tape::Series::New, payload, name, start, run)
+}
+
+/// [`machine_tape`] for `series`' computers: the old series has its own ID and body.
+pub fn machine_tape_for(
+    series: tape::Series,
+    payload: &[u8],
+    name: Option<&str>,
+    start: u32,
+    run: Option<u32>,
+) -> Result<Vec<u8>> {
     if run.is_some() {
         bail!(msg::tape_no_run_address());
     }
@@ -61,7 +72,8 @@ pub fn machine_tape(
         start: start as u16,
         length: payload.len(),
     };
-    tape::build(
+    tape::build_for(
+        series,
         tape::TapeType::Machine,
         &tape_name(name),
         None,

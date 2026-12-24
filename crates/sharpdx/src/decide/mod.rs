@@ -26,7 +26,7 @@ use crate::registry::{Device, Registry};
 /// PC-1261's `CLS` and the PC-1460's `OPEN$` as words of its own (`BGNON`, `PV`), while its own
 /// programs nearly always hold codes that the others lack.
 /// The PC-1360K is a PC-1360 here: only `-d pc1360k` asks for its keywords.
-pub const COMPUTERS: [Device; 13] = [
+pub const COMPUTERS: [Device; 16] = [
     Device::Pc1500,
     Device::Pc1600,
     Device::Pc1403,
@@ -39,6 +39,9 @@ pub const COMPUTERS: [Device; 13] = [
     Device::Pc1350,
     Device::Pc2500,
     Device::Pc1475,
+    Device::Pc1250,
+    Device::Pc1245,
+    Device::Pc1253,
     Device::Pc1421,
 ];
 
@@ -59,6 +62,9 @@ pub fn computer_name(d: Device) -> &'static str {
         Device::Pc2500 => "PC-2500",
         Device::Pc1425 => "PC-1425",
         Device::Pc1475 => "PC-1475",
+        Device::Pc1250 => "PC-1250",
+        Device::Pc1245 => "PC-1245",
+        Device::Pc1253 => "PC-1253",
     }
 }
 
@@ -88,6 +94,9 @@ pub fn computer_key(d: Device) -> &'static str {
         Device::Pc2500 => "pc2500",
         Device::Pc1425 => "pc1425",
         Device::Pc1475 => "pc1475",
+        Device::Pc1250 => "pc1250",
+        Device::Pc1245 => "pc1245",
+        Device::Pc1253 => "pc1253",
     }
 }
 
@@ -111,7 +120,13 @@ pub fn base_computer(d: Device) -> Device {
 /// The computers that read a tape file whose ID is the same on all of them: `CSAVE M`
 /// (76) and `PRINT#` (74) files of the PC-1403 family and the PC-1360.
 pub fn shared_tape() -> Vec<Device> {
-    COMPUTERS.into_iter().filter(|d| d.is_sc61860()).collect()
+    shared_tape_of(Series::New)
+}
+
+/// [`shared_tape`] for a file with an ID of `series`: the old series has its own (26 and 24).
+pub fn shared_tape_of(series: Series) -> Vec<Device> {
+    let old = series == Series::Old;
+    COMPUTERS.into_iter().filter(|d| d.is_sc61860() && d.is_old_series() == old).collect()
 }
 
 /// The computers a binary file of a CE-140F drive is for: those with a drive whose header it
@@ -280,6 +295,9 @@ impl Kind {
             Content::Pc1403Data => msg::kind_data_pc1403(),
             Content::Pc1360Basic => msg::kind_basic_pc1360(),
             Content::Pc1360Machine => msg::kind_machine_pc1360(),
+            Content::Pc1250Basic => msg::kind_basic_pc1250(),
+            Content::Pc1250Machine => msg::kind_machine_pc1250(),
+            Content::Pc1250Data => msg::kind_data_pc1250(),
             Content::Text => msg::kind_text(),
             Content::Unknown => msg::kind_unknown(),
         }
@@ -298,6 +316,7 @@ impl Kind {
                 Some(Device::Pc1403)
             }
             Content::Pc1360Basic | Content::Pc1360Machine => Some(Device::Pc1360),
+            Content::Pc1250Basic | Content::Pc1250Machine | Content::Pc1250Data => Some(Device::Pc1250),
             _ => None,
         }
     }
@@ -310,12 +329,14 @@ impl Kind {
         let on_tape = || tape::looks_like_tape(data);
         match self.content {
             Content::Pc1403Machine | Content::Pc1403Data if on_tape() => shared_tape(),
-            // A `.ce140f.bin` of the PC-1403 plays as the `CSAVE M` tape of its whole family.
+            Content::Pc1250Machine | Content::Pc1250Data => shared_tape_of(Series::Old),
+            // A `.ce140f.bin` of the PC-1403 plays as the `CSAVE M` tape of its whole family,
+            // and as the old series' own.
             Content::Pc1403Machine => COMPUTERS
                 .into_iter()
-                .filter(|d| d.tape_series() == Some(Series::New))
+                .filter(|d| matches!(d.tape_series(), Some(Series::New | Series::Old)))
                 .collect(),
-            Content::Pc1403Basic | Content::Pc1360Basic if on_tape() => tape::read(data)
+            Content::Pc1403Basic | Content::Pc1360Basic | Content::Pc1250Basic if on_tape() => tape::read(data)
                 .map(|f| basic_devices(f.series, &f.payload))
                 .unwrap_or_else(|_| self.certain_device().into_iter().collect()),
             Content::Pc1403Basic | Content::Pc1360Basic | Content::Pc1360Machine => ce140f_computers(data),
@@ -333,7 +354,7 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
     let recording = crate::wav::is_recording(data);
     let bare = !recording
         && matches!(content, Content::Unknown | Content::Text)
-        && crate::pc1403::basic::is_bare_program(data);
+        && (crate::pc1403::basic::is_bare_program(data) || crate::pc1250::basic::is_bare_program(data));
     let from_content = |ext_ignored| Kind {
         content,
         bare_basic: bare,
@@ -377,6 +398,9 @@ pub fn kind_of(path: Option<&Path>, data: &[u8], config: &Config) -> Kind {
                         | Content::Pc1403Machine
                         | Content::Pc1403Data
                         | Content::Pc1360Basic
+                        | Content::Pc1250Basic
+                        | Content::Pc1250Machine
+                        | Content::Pc1250Data
                 ) =>
         {
             Some(fit(content, false))
@@ -512,7 +536,7 @@ pub fn decide_device(
                 detail: Vec::new(),
             });
         }
-        return by_setting(fits, Vec::new(), config);
+        return by_setting(fits, Vec::new(), config, How::Certain);
     }
     if let Some(t) = typed {
         if !allowed.contains(&base_computer(t)) {
@@ -533,7 +557,7 @@ pub fn decide_device(
             detail,
         });
     }
-    by_setting(left, detail, config)
+    by_setting(left, detail, config, How::Clues(labels))
 }
 
 /// The computers the clues leave, and what they said.
@@ -636,11 +660,14 @@ pub fn computers_that_fit(kind: &Kind, data: &[u8], config: &Config) -> Result<V
     Ok(by_clues(kind, data, &COMPUTERS, &[], config)?.left)
 }
 
-/// The first computer of the setting `device` among `left`, or an error naming them.
+/// The first computer of the setting `device` among `left`. If it names none of them: the first
+/// one, found as `otherwise` says, where they are the few that share the PC-1360's or the
+/// PC-1250's formats; else an error naming them.
 fn by_setting(
     left: Vec<Device>,
     mut detail: Vec<Message>,
     config: &Config,
+    otherwise: How,
 ) -> Result<DeviceDecision> {
     let order = config.device_order();
     if let Some(d) = order
@@ -655,6 +682,10 @@ fn by_setting(
             how: How::Setting,
             detail,
         });
+    }
+    let series = left[0].tape_series();
+    if matches!(series, Some(Series::Pc1360 | Series::Old)) && left.iter().all(|d| d.tape_series() == series) {
+        return Ok(DeviceDecision { device: left[0], how: otherwise, detail });
     }
     let names = left.iter().map(|d| computer_key(*d));
     bail!(msg::device_several(names, &order))
@@ -791,7 +822,7 @@ fn structure_clue(data: &[u8]) -> Option<Clue> {
 
 /// Whether bare program lines follow `d`'s token format: one-byte tokens (PC-1403 family),
 /// `FE xx` tokens and compiled line numbers (PC-1360, PC-1475), or two-byte tokens (PC-1500,
-/// PC-1600), everything else printable.
+/// PC-1600), everything else printable. The PC-1245 and PC-125x have a line format of their own.
 pub fn bare_lines_fit(data: &[u8], d: Device) -> bool {
     if d.is_sc61860() {
         return crate::convert::detokenize_payload(data, d, crate::LineEnding::Lf).is_ok();

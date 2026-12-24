@@ -48,6 +48,7 @@ pub const DEVICES: &[&str] = &[
     "pc1500", "pc1500a", "pc1600", "pc1403", "pc1403h", "el5500iii", "pc1401", "pc1402", "el5500ii",
     "pc1421", "el5510", "pc1460", "pc1261", "pc1260", "pc1262", "pc1360", "pc1360k", "pc1365", "pc1365k",
     "pc1450", "el5520", "pc1425", "pc1350", "pc2500", "pc1475",
+    "pc1250", "pc1250a", "pc1251", "pc1255", "pc1245", "pc1253", "pc1252",
 ];
 
 /// Names that only stand for another computer: `-d`, the setting `device` and `.machine` take them, a key
@@ -64,6 +65,10 @@ pub const ALIASES: &[(&str, &str)] = &[
     ("pc1365", "pc1360"),
     ("pc1365k", "pc1360k"),
     ("el5520", "pc1450"),
+    ("pc1250a", "pc1250"),
+    ("pc1251", "pc1250"),
+    ("pc1255", "pc1250"),
+    ("pc1252", "pc1253"),
 ];
 
 /// The computer `name` is an alias of.
@@ -162,7 +167,7 @@ pub const SPECS: &[Spec] = &[
             of: DEVICES,
             empty_ok: false,
         },
-        "pc1500, pc1600, pc1403, pc1360, pc1401, pc1460, pc1261, pc1450, pc1425, pc1350, pc2500, pc1475, pc1421",
+        "pc1500, pc1600, pc1403, pc1360, pc1401, pc1460, pc1261, pc1450, pc1425, pc1350, pc2500, pc1475, pc1250, pc1245, pc1253, pc1421",
         false,
     ),
     spec(
@@ -852,7 +857,7 @@ mod tests {
     fn device_order() {
         assert_eq!(
             Config::from_text("").device_order(),
-            ["pc1500", "pc1600", "pc1403", "pc1360", "pc1401", "pc1460", "pc1261", "pc1450", "pc1425", "pc1350", "pc2500", "pc1475", "pc1421"]
+            ["pc1500", "pc1600", "pc1403", "pc1360", "pc1401", "pc1460", "pc1261", "pc1450", "pc1425", "pc1350", "pc2500", "pc1475", "pc1250", "pc1245", "pc1253", "pc1421"]
         );
         assert_eq!(
             Config::from_text("device = pc1403\n").device_order(),

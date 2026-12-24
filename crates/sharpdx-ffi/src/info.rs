@@ -56,7 +56,7 @@ pub struct SdeFileInfo {
 }
 
 /// Classify `in` as a one-word token: `basic-ascii`, `basic-pc1500`, `basic-pc1600`,
-/// `basic-pc1403`, `ml-lh5801`, `ml-z80`, `ml-sc61860`, `data-pc1403`, `raw-lh5801`, `raw-z80`, `raw`, `reserve`, `reserve-text`,
+/// `basic-pc1403`, `basic-pc1360`, `basic-pc1250`, `ml-lh5801`, `ml-z80`, `ml-sc61860`, `data-pc1403`, `data-pc1250`, `raw-lh5801`, `raw-z80`, `raw`, `reserve`, `reserve-text`,
 /// `variables`, `variables-text`, `text`, `empty`, `wav-pc1500`, `wav-pc1600`, `wav-pc1403`, `wav` —
 /// or `damaged` if the file has a fatal problem (`SDE_PROBLEM_FATAL`). `raw-*` are
 /// heuristic CPU guesses. For a cassette WAV (`wav-*`) the other `SdeFileInfo` fields

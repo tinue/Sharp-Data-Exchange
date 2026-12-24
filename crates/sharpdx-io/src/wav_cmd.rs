@@ -231,7 +231,7 @@ pub fn tape_files_from(
         if start.is_some() {
             bail!(msg::tape_has_header(source_name));
         }
-        let tap = ce140f_to_tap(raw, source_name, opts.name.as_deref())?;
+        let tap = ce140f_to_tap(raw, source_name, opts.name.as_deref(), device)?;
         return Ok(vec![wav::from_image(&tap, None)?]);
     }
     if device.is_sc61860() {
@@ -277,10 +277,14 @@ pub(crate) fn wanted_tape_name(name: Option<&str>, source_name: &str) -> String 
 }
 
 /// The tape image of a CE-140F file, whose header has no name: it gets [`wanted_tape_name`].
-pub(crate) fn ce140f_to_tap(raw: &[u8], source_name: &str, name: Option<&str>) -> Result<Vec<u8>> {
-    use sharpdx::pc1403::disk;
+/// Machine code for a `device` of the old series goes into a tape file of that series.
+pub(crate) fn ce140f_to_tap(raw: &[u8], source_name: &str, name: Option<&str>, device: Device) -> Result<Vec<u8>> {
+    use sharpdx::pc1403::{disk, tape::Series};
     let file = disk::parse(raw).with_context(|| msg::file_in(source_name))?;
-    let series = disk::series(raw).unwrap_or_default();
+    let series = match file {
+        disk::DiskFile::Machine { .. } if device.is_old_series() => Series::Old,
+        _ => disk::series(raw).unwrap_or_default(),
+    };
     Ok(disk::to_tap(&file, &wanted_tape_name(name, source_name), series)?.0)
 }
 

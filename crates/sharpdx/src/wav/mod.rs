@@ -64,7 +64,7 @@ impl TapeFormat {
             Device::Pc1500 => TapeFormat::Pc1500Ce150,
             Device::Pc1600 => TapeFormat::Pc1600Ce1600p,
             // The PC-1401 and the PC-1360 write the PC-1403's tapes (the PC-1360 its own
-            // BASIC IDs, 72/73).
+            // BASIC IDs, 72/73; the PC-125x its own files, in the same signal).
             _ => TapeFormat::Pc1403Ce126p,
         }
     }
@@ -183,7 +183,7 @@ impl TapeFile {
                 .first()
                 .and_then(|&id| TapeType::from_id_series(id))
             {
-                Some((TapeType::Machine | TapeType::Data, _)) => crate::decide::shared_tape(),
+                Some((TapeType::Machine | TapeType::Data, series)) => crate::decide::shared_tape_of(series),
                 id => match to_image(self).ok().and_then(|i| crate::pc1403::tape::read(&i).ok()) {
                     Some(f) => crate::decide::basic_devices(f.series, &f.payload),
                     None => vec![id.map_or(Series::New, |(_, s)| s).device()],
@@ -206,19 +206,29 @@ impl TapeFile {
             .unwrap_or(all[0])
     }
 
-    /// A BASIC file of the PC-1360 or the PC-1475, by its ID byte (72, 73).
-    pub(crate) fn is_pc1360_basic(&self) -> bool {
-        use crate::pc1403::tape::{Series, TapeType};
-        self.format == TapeFormat::Pc1403Ce126p
-            && self.kind == TapeKind::Basic
-            && self.header.first().and_then(|&id| TapeType::from_id_series(id)).is_some_and(|(_, s)| s == Series::Pc1360)
+    /// The series of an SC61860 computer's tape, by its ID byte.
+    fn series(&self) -> Option<crate::pc1403::tape::Series> {
+        let id = self.header.first().filter(|_| self.format == TapeFormat::Pc1403Ce126p)?;
+        crate::pc1403::tape::TapeType::from_id_series(*id).map(|(_, s)| s)
     }
 
-    /// The tape for messages: `PC-1360 (CE-126P)` for a PC-1360 BASIC file, else the
-    /// format's [`TapeFormat::describe`].
+    /// A BASIC file of the PC-1360 or the PC-1475 (IDs 72, 73).
+    pub(crate) fn is_pc1360_basic(&self) -> bool {
+        self.series() == Some(crate::pc1403::tape::Series::Pc1360)
+    }
+
+    /// A file of the PC-1245 or a PC-125x (IDs 20 to 26).
+    pub(crate) fn is_old_series(&self) -> bool {
+        self.series() == Some(crate::pc1403::tape::Series::Old)
+    }
+
+    /// The tape for messages: `PC-1360 (CE-126P)` for a PC-1360 BASIC file, `PC-1250 (CE-126P)`
+    /// for a file of the old series, else the format's [`TapeFormat::describe`].
     pub fn describe_tape(&self) -> &'static str {
         if self.is_pc1360_basic() {
             "PC-1360 (CE-126P)"
+        } else if self.is_old_series() {
+            "PC-1250 (CE-126P)"
         } else {
             self.format.describe()
         }

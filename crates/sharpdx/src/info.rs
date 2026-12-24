@@ -69,10 +69,16 @@ pub enum FileKind {
     /// `wav-pc1360`: a cassette WAV whose first file is PC-1360 BASIC (IDs 72/73). Its
     /// `CSAVE M` and `PRINT#` files are the PC-1403's: `wav-pc1403`.
     WavPc1360,
+    /// `basic-pc1250`: tokenized PC-1245 / PC-125x BASIC in a tape image (`.tap`, ID 20/21).
+    BasicPc1250,
+    /// `data-pc1250`: variables saved by `PRINT#` in such a tape image (ID 24).
+    DataPc1250,
+    /// `wav-pc1250`: a cassette WAV whose first file is a PC-1245 / PC-125x's (IDs 20 to 26).
+    WavPc1250,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 23] = [
+    pub const ALL: [FileKind; 26] = [
         FileKind::BasicAscii,
         FileKind::BasicPc1500,
         FileKind::BasicPc1600,
@@ -96,6 +102,9 @@ impl FileKind {
         FileKind::DataPc1403,
         FileKind::BasicPc1360,
         FileKind::WavPc1360,
+        FileKind::BasicPc1250,
+        FileKind::DataPc1250,
+        FileKind::WavPc1250,
     ];
 
     /// The token. Part of the stable API: never renamed.
@@ -129,6 +138,9 @@ impl FileKind {
             FileKind::DataPc1403 => c"data-pc1403",
             FileKind::BasicPc1360 => c"basic-pc1360",
             FileKind::WavPc1360 => c"wav-pc1360",
+            FileKind::BasicPc1250 => c"basic-pc1250",
+            FileKind::DataPc1250 => c"data-pc1250",
+            FileKind::WavPc1250 => c"wav-pc1250",
         }
     }
 }
@@ -403,14 +415,19 @@ fn analyze_tape(a: &mut Analysis, f: Pc1403Tape) {
         s.problems |= problem::TRAILING;
     }
     match f.machine {
-        _ if f.kind == pc1403::tape::TapeType::Data => s.kind = FileKind::DataPc1403,
+        _ if f.kind == pc1403::tape::TapeType::Data => {
+            s.kind = if f.series == Series::Old { FileKind::DataPc1250 } else { FileKind::DataPc1403 };
+        }
         Some(h) => {
             s.kind = FileKind::MlSc61860;
             s.load_addr = h.start as u32;
         }
         None => {
-            let pc1360 = f.series == pc1403::tape::Series::Pc1360;
-            s.kind = if pc1360 { FileKind::BasicPc1360 } else { FileKind::BasicPc1403 };
+            s.kind = match f.series {
+                Series::New => FileKind::BasicPc1403,
+                Series::Pc1360 => FileKind::BasicPc1360,
+                Series::Old => FileKind::BasicPc1250,
+            };
             if s.problems & problem::FATAL == 0 {
                 // Listed for the first computer whose BASIC fits its tokens.
                 let d = crate::decide::basic_devices(f.series, &f.payload)[0];
@@ -567,10 +584,16 @@ fn describe_as(data: &[u8], content: Option<Content>) -> FileInfo {
         FileKind::VariablesText => "Variables, SDAV text".into(),
         FileKind::Text => "Plain text".into(),
         FileKind::BasicPc1403 => "PC-1403 tokenized BASIC program, PC-1403 tape image".into(),
-        FileKind::MlSc61860 => "SC61860 machine code, PC-1403 tape image (CSAVE M)".into(),
+        FileKind::MlSc61860 => {
+            let computer = a.tape.as_ref().map_or("PC-1403", |f| f.series.computer());
+            format!("SC61860 machine code, {computer} tape image (CSAVE M)")
+        }
         FileKind::DataPc1403 => "PC-1403 variables saved by PRINT#, PC-1403 tape image".into(),
         FileKind::BasicPc1360 => "PC-1360 tokenized BASIC program, PC-1360 tape image".into(),
-        FileKind::WavPc1500
+        FileKind::BasicPc1250 => "PC-1250 tokenized BASIC program, PC-1250 tape image".into(),
+        FileKind::DataPc1250 => "PC-1250 variables saved by PRINT#, PC-1250 tape image".into(),
+        FileKind::WavPc1250
+        | FileKind::WavPc1500
         | FileKind::WavPc1600
         | FileKind::WavPc1403
         | FileKind::WavPc1360
@@ -625,6 +648,14 @@ fn describe_as(data: &[u8], content: Option<Content>) -> FileInfo {
             info.detail(
                 "note",
                 "bare tokenized program lines, no header: the machine can't be told (a PC-1403 .img: convert --device pc1403)",
+            );
+        }
+        FileKind::Raw | FileKind::RawLh5801 | FileKind::RawZ80
+            if crate::pc1250::basic::is_bare_program(data) =>
+        {
+            info.detail(
+                "note",
+                "bare tokenized program lines of a PC-1245 or PC-125x, no header (an .img: convert --device pc1250)",
             );
         }
         FileKind::Raw | FileKind::RawLh5801 | FileKind::RawZ80
@@ -920,8 +951,10 @@ fn wav_summary(data: &[u8], r: &Result<DecodeReport>) -> FileSummary {
         Some(TapeFormat::Pc1403Ce126p) => s.kind = FileKind::WavPc1403,
         None => {}
     }
-    if r.files.first().is_some_and(wav::TapeFile::is_pc1360_basic) {
-        s.kind = FileKind::WavPc1360;
+    match r.files.first() {
+        Some(f) if f.is_pc1360_basic() => s.kind = FileKind::WavPc1360,
+        Some(f) if f.is_old_series() => s.kind = FileKind::WavPc1250,
+        _ => {}
     }
     match r.files.first() {
         Some(f) => {

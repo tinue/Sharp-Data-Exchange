@@ -38,6 +38,12 @@ pub enum Content {
     /// SC61860 machine code in a PC-1360 disk file (`SAVE M`). A `CSAVE M` tape image is
     /// [`Content::Pc1403Machine`]: the two machines write the same.
     Pc1360Machine,
+    /// Tokenized BASIC in a PC-1245 or PC-125x tape image (`.tap`: tape ID 20 or 21).
+    Pc1250Basic,
+    /// SC61860 machine code in such a tape image (`CSAVE M`, tape ID 26).
+    Pc1250Machine,
+    /// Variables saved by `PRINT#` in such a tape image (tape ID 24).
+    Pc1250Data,
     /// Plain UTF-8 text that is not a BASIC listing or marker format (assembler
     /// source, config files, …). Every character maps to the Sharp (CP437) set.
     Text,
@@ -50,7 +56,11 @@ impl Content {
     pub fn is_basic(self) -> bool {
         matches!(
             self,
-            Content::Ce158Basic | Content::Pc1600Basic | Content::Pc1403Basic | Content::Pc1360Basic
+            Content::Ce158Basic
+                | Content::Pc1600Basic
+                | Content::Pc1403Basic
+                | Content::Pc1360Basic
+                | Content::Pc1250Basic
         )
     }
 
@@ -58,8 +68,17 @@ impl Content {
     pub fn is_machine(self) -> bool {
         matches!(
             self,
-            Content::Ce158Machine | Content::Pc1600Machine | Content::Pc1403Machine | Content::Pc1360Machine
+            Content::Ce158Machine
+                | Content::Pc1600Machine
+                | Content::Pc1403Machine
+                | Content::Pc1360Machine
+                | Content::Pc1250Machine
         )
+    }
+
+    /// Variables of `PRINT#` in a tape image.
+    pub fn is_tape_data(self) -> bool {
+        matches!(self, Content::Pc1403Data | Content::Pc1250Data)
     }
 
     /// The series of an SC61860 computer's tape or disk file, else `None`.
@@ -68,6 +87,7 @@ impl Content {
         match self {
             Content::Pc1403Basic | Content::Pc1403Machine | Content::Pc1403Data => Some(Series::New),
             Content::Pc1360Basic | Content::Pc1360Machine => Some(Series::Pc1360),
+            Content::Pc1250Basic | Content::Pc1250Machine | Content::Pc1250Data => Some(Series::Old),
             _ => None,
         }
     }
@@ -87,6 +107,9 @@ impl Content {
             Content::Pc1403Data => msg::content_data_pc1403(),
             Content::Pc1360Basic => msg::content_basic_pc1360(),
             Content::Pc1360Machine => msg::content_machine_pc1360(),
+            Content::Pc1250Basic => msg::content_basic_pc1250(),
+            Content::Pc1250Machine => msg::content_machine_pc1250(),
+            Content::Pc1250Data => msg::content_data_pc1250(),
             Content::Text => msg::content_text(),
             Content::Unknown => msg::content_unknown(),
         }
@@ -123,16 +146,19 @@ pub fn detect_from_header(header: Option<&header::ParsedHeader>, data: &[u8]) ->
     if let Some(series) = crate::pc1403::disk::series(data) {
         use crate::pc1403::{disk::DiskFile, tape::Series};
         return match (crate::pc1403::disk::parse(data), series) {
-            (Ok(DiskFile::Machine { .. }), Series::New) => Content::Pc1403Machine,
             (Ok(DiskFile::Machine { .. }), Series::Pc1360) => Content::Pc1360Machine,
-            (Ok(_), Series::New) => Content::Pc1403Basic,
+            (Ok(DiskFile::Machine { .. }), _) => Content::Pc1403Machine,
             (Ok(_), Series::Pc1360) => Content::Pc1360Basic,
+            (Ok(_), _) => Content::Pc1403Basic,
             (Err(_), _) => Content::Unknown,
         };
     }
     if crate::pc1403::tape::looks_like_tape(data) {
         use crate::pc1403::tape::{Series, TapeType};
         return match TapeType::from_id_series(data[0]) {
+            Some((TapeType::Machine, Series::Old)) => Content::Pc1250Machine,
+            Some((TapeType::Data, Series::Old)) => Content::Pc1250Data,
+            Some((_, Series::Old)) => Content::Pc1250Basic,
             Some((TapeType::Machine, _)) => Content::Pc1403Machine,
             Some((TapeType::Data, _)) => Content::Pc1403Data,
             Some((_, Series::Pc1360)) => Content::Pc1360Basic,

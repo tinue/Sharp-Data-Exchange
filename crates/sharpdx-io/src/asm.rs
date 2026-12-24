@@ -246,7 +246,7 @@ pub fn plan_convert(
         for f in &files {
             warn_short_tape_name(source, &f.path, o.name.as_deref(), d, mon);
         }
-        files = files.into_iter().map(|f| tape_image(f, o)).collect::<Result<_>>()?;
+        files = files.into_iter().map(|f| tape_image(f, o, d)).collect::<Result<_>>()?;
     }
     let n = files.len();
     let targets: Vec<(String, Vec<u8>)> = match dest {
@@ -283,9 +283,9 @@ pub fn plan_convert(
     Ok(plan)
 }
 
-/// `f`, a CE-140F file, as the `CSAVE M` tape image `X.tap`, named `--name` or as the file.
-fn tape_image(f: Loadable, o: &AsmOptions) -> Result<Loadable> {
-    let bytes = wav_cmd::ce140f_to_tap(&f.bytes, &f.path, o.name.as_deref())?;
+/// `f`, a CE-140F file, as `device`'s `CSAVE M` tape image `X.tap`, named `--name` or as the file.
+fn tape_image(f: Loadable, o: &AsmOptions, device: Device) -> Result<Loadable> {
+    let bytes = wav_cmd::ce140f_to_tap(&f.bytes, &f.path, o.name.as_deref(), device)?;
     let stem = f.path.strip_suffix(&format!(".{}.{}", filename::CE140F_TAG, filename::MACHINE_EXT)).unwrap_or(&f.path);
     Ok(Loadable { path: format!("{stem}.{}", filename::TAP_EXT), bytes })
 }
