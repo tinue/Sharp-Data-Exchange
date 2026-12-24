@@ -27,8 +27,6 @@ Research needed:
 - [ ] PC-1600 ROM dump using the Rust version; once successful, update the PC-1600 ROM
       repository.
 - [ ] Full test with PC-1500, including reserve area and variables.
-- [ ] Type a few PC-1600 abbreviations on the machine or in Calc-U-1600 (`S.`, `TI.`, `PE.`, `LC.`, `XPO.`): the
-      table comes from the keyword order in the ROM and was never typed in.
 - [ ] Load assembly programs on both PC-1600 and PC-1500.
 - [ ] Clean/fix the serial setup on PC-1600 for both emulation (no flow control) and real
       hardware; store this information in an easy-to-reach location (real hardware: S2-Card).
