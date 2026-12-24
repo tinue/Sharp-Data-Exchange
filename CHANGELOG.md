@@ -6,7 +6,7 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [Unreleased]
 
-## [1.4.0] - WIP
+## [1.4.0] - 2026-12-24
 - **Eight more computers:** PC-1450, PC-1425, PC-1475, PC-1350, PC-2500, PC-1250 (also PC-1250A, PC-1251, PC-1255),
   PC-1245 and PC-1253 (also PC-1252): BASIC, machine code and tapes, and disk files for the PC-1425 and the PC-1475.
 - **PC-1600 abbreviations** (`P.`, `S.` for `SAVE`) are expanded. On the PC-1500, `REM Vers. 2` and `STEP.1` no longer
