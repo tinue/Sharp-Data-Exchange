@@ -122,6 +122,11 @@ private slots:
         QVERIFY(dialog->changes().isEmpty());
     }
 
+    void faceplates_of_the_machines() {
+        for (const char* key : {"pc1261", "pc1350", "pc1360", "pc1360k", "pc1401", "pc1403", "pc1421", "pc1475", "pc1500", "pc1600"})
+            QVERIFY2(!faceplate(key).isNull(), key);
+    }
+
     void the_order_of_the_machines() {
         open("device = pc1403, pc1402\n");
         dialog->showPage(SettingsDialog::Machines);

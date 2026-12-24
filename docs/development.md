@@ -50,6 +50,15 @@ The tests drive the real window without showing it. `SDE_GUI_SHOTS=<folder>` mak
 A to I), `convert_test`, `transfer_test` and `settings_test` save pictures of it. `tests/Screen.hpp` is what the first
 three share. No test opens a real serial port or audio device.
 
+`gui/faceplates/<computer>.jpg` are the pictures of the computers, 600 px wide, made from the faceplates of Calc-U
+(`products/calc-u-1600/faceplate/` and `sc61860/faceplate/`; its generators also draw computers that no emulator shows,
+such as the PC-1475). A computer without one is shown by its name. To add one:
+
+```
+uv run build_svg_1475.py -o /tmp/pc1475.svg      # writes the PNG next to it
+magick /tmp/pc1475.png -background black -alpha remove -alpha off -resize 600x -quality 90 -strip gui/faceplates/pc1475.jpg
+```
+
 The packages are in `gui/packaging/`, and the `gui-*` jobs of `.github/workflows/release.yml` make them:
 
 | Platform | Package | Made with |
