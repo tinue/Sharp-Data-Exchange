@@ -139,8 +139,9 @@ fn keywords_rule_out() {
     // PSET alone: the PC-1600 and the PC-1360 have it.
     let d = device("x.bas", b"10 PSET (1,2)\n", "").unwrap();
     assert_eq!((d.device, d.how), (Device::Pc1600, How::Setting));
+    // AUTOGOTO: the PC-1360 and the PC-1475 have it.
     let d = device("goto.bas", b"10 AUTOGOTO 5\n", "").unwrap();
-    assert_eq!(d.term(), msg::device_clues("PC-1360", [msg::clue_keywords(["AUTOGOTO"])]));
+    assert_eq!((d.device, d.how), (Device::Pc1360, How::Setting));
     // CIRCLE: the PC-1360 and the PC-1460 have it.
     let circle = b"10 CIRCLE (5,5),3\n";
     let d = device("circle.bas", circle, "").unwrap();
@@ -149,7 +150,8 @@ fn keywords_rule_out() {
     assert_eq!((d.device, d.how), (Device::Pc1460, How::Setting));
     // Words of one computer alone.
     for (line, name, word) in [
-        ("10 A=NCR (5,2)\n", "PC-1425", "NCR"),
+        ("10 A=XDS 1\n", "PC-1425", "XDS"),
+        ("10 DEFDBL\n", "PC-1475", "DEFDBL"),
         ("10 PRINT MEM#\n", "PC-1261", "MEM#"),
         ("10 EQU# 1\n", "PC-1261", "EQU#"),
     ] {
@@ -199,7 +201,7 @@ fn only_common_keywords_the_setting_decides() {
         Device::Pc1600
     );
     let e = device("hello.bas", b"10 CLS\n", "device = pc1403\n").unwrap_err();
-    assert_eq!(e, msg::device_several(["pc1500", "pc1600", "pc1360", "pc1261", "pc1350", "pc2500"], ["pc1403"]).into());
+    assert_eq!(e, msg::device_several(["pc1500", "pc1600", "pc1360", "pc1261", "pc1350", "pc2500", "pc1475"], ["pc1403"]).into());
 }
 
 #[test]
@@ -240,7 +242,7 @@ fn disk_files_of_the_pc1403_family() {
     // Machine code (`SAVE M`) names no BASIC; the PC-1360 has a header of its own.
     let code = |series| crate::pc1403::disk::build_machine_for(series, &[0x37], 0x8000, None).unwrap();
     assert_eq!(ce140f_computers(&code(Series::New)), family);
-    assert_eq!(ce140f_computers(&code(Series::Pc1360)), [Device::Pc1360]);
+    assert_eq!(ce140f_computers(&code(Series::Pc1360)), [Device::Pc1360, Device::Pc1475]);
     assert!(ce140f_computers(b"10 CLS").is_empty());
     let c = cfg("");
     let data = file(&[0xD8]);

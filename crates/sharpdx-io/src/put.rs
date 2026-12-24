@@ -151,6 +151,9 @@ pub fn plan(
     for l in &d.detail {
         mon.detail(l.clone());
     }
+    if !r.raw {
+        mon.listing_warnings(kind.content, &source.bytes, device);
+    }
 
     let show_hints = s.hints(r.hints);
     let (what, via, flow, entry, send) = match route.link() {

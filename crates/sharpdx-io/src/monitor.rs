@@ -70,6 +70,15 @@ impl dyn Monitor + '_ {
         self.event(Event::Warning(message.into()));
     }
 
+    /// The warnings about a listing `data` that is tokenized for `device`.
+    pub(crate) fn listing_warnings(&mut self, content: sharpdx::detect::Content, data: &[u8], device: sharpdx::Device) {
+        if content == sharpdx::detect::Content::AsciiBasic {
+            for w in sharpdx::convert::listing_warnings(data, device) {
+                self.warn(w);
+            }
+        }
+    }
+
     pub(crate) fn status(&mut self, message: impl Into<Message>) {
         self.event(Event::Status(message.into()));
     }

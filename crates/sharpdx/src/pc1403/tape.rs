@@ -53,8 +53,8 @@ pub enum Series {
     /// `70`/`71`: the PC-1403, PC-1401 and the other new-series machines.
     #[default]
     New,
-    /// `72`/`73`: the PC-1360 (its ROM, bank 4 at 689F; the PC-1475 and PC-1280 too, by
-    /// PocketTools).
+    /// `72`/`73`: the PC-1360 (its ROM, bank 4 at 689F) and the PC-1475; the PC-1280 too, by
+    /// PocketTools.
     Pc1360,
 }
 

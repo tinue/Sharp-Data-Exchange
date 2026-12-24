@@ -39,14 +39,15 @@ pub const KEY_HINTS: &str = "hints";
 pub const LEGACY_KEY_YES: &str = "yes";
 /// The setting of the default host drive of the CE-1600F (PC-1600).
 pub const KEY_HOST_CE1600F: &str = "host.ce1600f";
-/// The setting of the default host drive of the CE-140F (PC-1403, PC-1460, PC-1425, PC-1360).
+/// The setting of the default host drive of the CE-140F (PC-1403, PC-1460, PC-1425,
+/// PC-1360, PC-1475).
 pub const KEY_HOST_CE140F: &str = "host.ce140f";
 
 /// The names of the computers. A key can be scoped to each (`pc1600.eol`) but the [`ALIASES`].
 pub const DEVICES: &[&str] = &[
     "pc1500", "pc1500a", "pc1600", "pc1403", "pc1403h", "el5500iii", "pc1401", "pc1402", "el5500ii",
     "pc1421", "el5510", "pc1460", "pc1261", "pc1260", "pc1262", "pc1360", "pc1360k", "pc1365", "pc1365k",
-    "pc1450", "el5520", "pc1425", "pc1350", "pc2500",
+    "pc1450", "el5520", "pc1425", "pc1350", "pc2500", "pc1475",
 ];
 
 /// Names that only stand for another computer: `-d`, the setting `device` and `.machine` take them, a key
@@ -161,7 +162,7 @@ pub const SPECS: &[Spec] = &[
             of: DEVICES,
             empty_ok: false,
         },
-        "pc1500, pc1600, pc1403, pc1360, pc1401, pc1460, pc1261, pc1450, pc1425, pc1350, pc2500, pc1421",
+        "pc1500, pc1600, pc1403, pc1360, pc1401, pc1460, pc1261, pc1450, pc1425, pc1350, pc2500, pc1475, pc1421",
         false,
     ),
     spec(
@@ -851,7 +852,7 @@ mod tests {
     fn device_order() {
         assert_eq!(
             Config::from_text("").device_order(),
-            ["pc1500", "pc1600", "pc1403", "pc1360", "pc1401", "pc1460", "pc1261", "pc1450", "pc1425", "pc1350", "pc2500", "pc1421"]
+            ["pc1500", "pc1600", "pc1403", "pc1360", "pc1401", "pc1460", "pc1261", "pc1450", "pc1425", "pc1350", "pc2500", "pc1475", "pc1421"]
         );
         assert_eq!(
             Config::from_text("device = pc1403\n").device_order(),

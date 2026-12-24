@@ -171,9 +171,8 @@ impl TapeFile {
 
     /// The computers that wrote this file. One, except for a PC-1403-format file: `CSAVE M`
     /// and `PRINT#` files (IDs 76, 74) are the same on all that write them, a BASIC file
-    /// is for those of the PC-1403 family that have its tokens
-    /// ([`crate::decide::new_series_basic_devices`]); a PC-1360 BASIC file has its own IDs
-    /// (72, 73).
+    /// is for those computers of its ID that have its tokens
+    /// ([`crate::decide::basic_devices`]).
     pub fn devices(&self) -> Vec<Device> {
         use crate::pc1403::tape::{Series, TapeType};
         match self.format {
@@ -185,10 +184,9 @@ impl TapeFile {
                 .and_then(|&id| TapeType::from_id_series(id))
             {
                 Some((TapeType::Machine | TapeType::Data, _)) => crate::decide::shared_tape(),
-                Some((_, Series::Pc1360)) => vec![Device::Pc1360],
-                _ => match to_image(self).ok().and_then(|i| crate::pc1403::tape::read(&i).ok()) {
-                    Some(f) => crate::decide::new_series_basic_devices(&f.payload),
-                    None => vec![Device::Pc1403],
+                id => match to_image(self).ok().and_then(|i| crate::pc1403::tape::read(&i).ok()) {
+                    Some(f) => crate::decide::basic_devices(f.series, &f.payload),
+                    None => vec![id.map_or(Series::New, |(_, s)| s).device()],
                 },
             },
         }
@@ -208,7 +206,7 @@ impl TapeFile {
             .unwrap_or(all[0])
     }
 
-    /// A PC-1360 BASIC file, by its ID byte (72, 73).
+    /// A BASIC file of the PC-1360 or the PC-1475, by its ID byte (72, 73).
     pub(crate) fn is_pc1360_basic(&self) -> bool {
         use crate::pc1403::tape::{Series, TapeType};
         self.format == TapeFormat::Pc1403Ce126p

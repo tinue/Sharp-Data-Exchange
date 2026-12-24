@@ -82,6 +82,8 @@ pub enum SdeDevice {
     Pc2500 = 11,
     /// PC-1425: the PC-1403 with more keywords, in the same tape images and disk files.
     Pc1425 = 12,
+    /// PC-1475: the PC-1360's line rules, tape images and disk files, its own keywords.
+    Pc1475 = 13,
 }
 
 /// Detected input content kind.
@@ -165,6 +167,7 @@ impl From<SdeDevice> for Device {
             SdeDevice::Pc1350 => Device::Pc1350,
             SdeDevice::Pc2500 => Device::Pc2500,
             SdeDevice::Pc1425 => Device::Pc1425,
+            SdeDevice::Pc1475 => Device::Pc1475,
         }
     }
 }

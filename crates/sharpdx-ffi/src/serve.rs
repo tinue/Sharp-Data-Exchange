@@ -33,7 +33,7 @@ struct Request {
     connected: Option<Pretend>,
 }
 
-/// Give a PC-1403, PC-1460 or PC-1360 the disk drive X: through the Sharp Pocket Interface, as `sde drive`
+/// Give a PC-1403, PC-1425, PC-1460, PC-1360 or PC-1475 the disk drive X: through the Sharp Pocket Interface, as `sde drive`
 /// does it, until `cancel` ends it. Every byte passes as it is stored. `request_json` needs
 /// `"x"`, a floppy side or a host drive; library.md, "Serving a disk drive", has the other
 /// fields and the events. Only in a library built with the feature `io`.

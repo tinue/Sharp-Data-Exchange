@@ -27,11 +27,13 @@ pub fn basic_tape_for(series: tape::Series, lines: &[u8], name: Option<&str>) ->
     tape::build_for(series, tape::TapeType::Basic, &tape_name(name), None, None, lines)
 }
 
-/// Whether `data` is bare program lines in the token format of `series`' computers.
+/// Whether `data` is bare program lines in the token format of one of `series`' computers.
 pub fn is_bare_program_for(series: tape::Series, data: &[u8]) -> bool {
     match series {
         tape::Series::New => basic::is_bare_program(data),
-        tape::Series::Pc1360 => crate::pc1360::basic::detokenize(data).is_ok(),
+        _ => crate::decide::COMPUTERS
+            .into_iter()
+            .any(|d| d.tape_series() == Some(series) && crate::decide::bare_lines_fit(data, d)),
     }
 }
 

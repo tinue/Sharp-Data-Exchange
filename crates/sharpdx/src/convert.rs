@@ -2,7 +2,7 @@
 //! No filesystem access. Mirrors `SharpDataExchange.runConvert` / `encodeAsciiBasic`.
 
 use crate::bail;
-use crate::message::{msg, Result};
+use crate::message::{msg, Message, Result};
 
 use crate::detect::{self, Content};
 use crate::detokenize::LineEnding;
@@ -90,16 +90,38 @@ pub fn tokenize_listing(
 pub fn tokenize_lines(device: Device, listing: &str) -> Result<Vec<u8>> {
     match pc1403::basic::Dialect::of(device) {
         Some(dialect) => pc1403::basic::tokenize_as(dialect, listing),
-        None => crate::pc1360::basic::tokenize_as(device == Device::Pc1360K, listing),
+        None => {
+            let model = crate::pc1360::basic::Model::of(device).expect("an SC61860 computer");
+            crate::pc1360::basic::tokenize_as(model, listing)
+        }
     }
+}
+
+/// The byte an SC61860 computer stores for `c`, or `None` if it has no such character.
+pub fn sc61860_char(device: Device, c: char) -> Option<u8> {
+    match pc1403::basic::Dialect::of(device) {
+        Some(dialect) => dialect.char_to_byte(c),
+        None => crate::pc1360::basic::Model::of(device)?.char_to_byte(c),
+    }
+}
+
+/// What to tell about a listing that tokenizes well for `device`, but that the computer itself
+/// would read differently.
+pub fn listing_warnings(input: &[u8], device: Device) -> Vec<Message> {
+    if device != Device::Pc1475 {
+        return Vec::new();
+    }
+    let lines = crate::pc1360::basic::read_as_xor(&text::decode_bas_listing(input));
+    let warn = |_| msg::basic_read_as_xor(&lines, crate::decide::computer_name(device));
+    lines.first().map(warn).into_iter().collect()
 }
 
 /// De-tokenize headerless program lines with `device`'s rules into a listing, each line
 /// followed by `eol`. A PC-1403, PC-1401 or PC-1360 payload may start with the `FF`
 /// start marker and end at an `FF`.
 pub fn detokenize_payload(payload: &[u8], device: Device, eol: LineEnding) -> Result<String> {
-    if matches!(device, Device::Pc1360 | Device::Pc1360K) {
-        return crate::pc1360::basic::detokenize_to_text(payload, eol);
+    if let Some(model) = crate::pc1360::basic::Model::of(device) {
+        return crate::pc1360::basic::detokenize_to_text_as(model, payload, eol);
     }
     match pc1403::basic::Dialect::of(device) {
         Some(dialect) => pc1403::basic::detokenize_to_text_as(dialect, payload, eol),

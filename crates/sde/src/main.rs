@@ -127,7 +127,7 @@ enum Command {
         port: Option<String>,
     },
 
-    /// Give a PC-1403, PC-1460 or PC-1360 the disk drive X: through the Sharp Pocket Interface, until
+    /// Give a PC-1403, PC-1425, PC-1460, PC-1360 or PC-1475 the disk drive X: through the Sharp Pocket Interface, until
     /// Ctrl-C: `sde drive host:<folder>:`, `sde drive <image>.floppy.yaml:<side>:`. Files pass
     /// as they are stored; `convert` brings them onto such a drive and off it. What the pocket
     /// computer prints meanwhile is shown.
@@ -400,6 +400,8 @@ enum DeviceArg {
     Pc1350,
     /// PC-2500: tapes as the PC-1403 (`.tap`); no disk drive.
     Pc2500,
+    /// PC-1475: as the PC-1360 (CE-126P tapes, CE-140F disks, `.tap`), with its own keywords.
+    Pc1475,
 }
 
 impl DeviceArg {

@@ -389,7 +389,7 @@ pub fn plan_off(
     })
 }
 
-/// A PC-1403, PC-1460 or PC-1360 text file (`SAVE …,A`, `PRINT#`) in host characters; `-f binary`
+/// A PC-1403, PC-1425, PC-1460, PC-1360 or PC-1475 text file (`SAVE …,A`, `PRINT#`) in host characters; `-f binary`
 /// keeps it.
 fn pc1403_text(
     name: &FileName,
@@ -769,6 +769,7 @@ fn convert_for_disk(
         for line in &d.detail {
             mon.detail(line.clone());
         }
+        mon.listing_warnings(kind.content, &raw, d.device);
         Some(d.device)
     };
     let spec = PutSpec {

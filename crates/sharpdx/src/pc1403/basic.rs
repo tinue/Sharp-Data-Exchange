@@ -113,7 +113,7 @@ impl Dialect {
             Device::Pc1350 => Some(Dialect::Pc1350),
             Device::Pc2500 => Some(Dialect::Pc2500),
             Device::Pc1425 => Some(Dialect::Pc1425),
-            Device::Pc1500 | Device::Pc1600 | Device::Pc1360 | Device::Pc1360K => None,
+            _ => None,
         }
     }
 

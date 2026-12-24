@@ -20,9 +20,14 @@
 #define LINE_NUMBER_PREFIX 31
 
 /*
- The most bytes a tokenized body may have.
+ The most bytes a tokenized body may have on the PC-1360.
  */
 #define MAX_BODY 78
+
+/*
+ The most bytes a line may have on the PC-1475: the digits of its number, the body, the `0D`.
+ */
+#define MAX_LINE_PC1475 80
 
 /*
  Highest line number the PC-1403 accepts (FEFF; a first byte FF would read as the end
@@ -243,6 +248,10 @@ typedef enum {
      PC-1425: the PC-1403 with more keywords, in the same tape images and disk files.
      */
     SDE_DEVICE_PC1425 = 12,
+    /*
+     PC-1475: the PC-1360's line rules, tape images and disk files, its own keywords.
+     */
+    SDE_DEVICE_PC1475 = 13,
 } SdeDevice;
 
 /*
@@ -1233,7 +1242,7 @@ char *sde_io_transfer_run(sde_io_transfer *transfer,
 void sde_io_transfer_free(sde_io_transfer *transfer);
 
 /*
- Give a PC-1403, PC-1460 or PC-1360 the disk drive X: through the Sharp Pocket Interface, as `sde drive`
+ Give a PC-1403, PC-1425, PC-1460, PC-1360 or PC-1475 the disk drive X: through the Sharp Pocket Interface, as `sde drive`
  does it, until `cancel` ends it. Every byte passes as it is stored. `request_json` needs
  `"x"`, a floppy side or a host drive; library.md, "Serving a disk drive", has the other
  fields and the events. Only in a library built with the feature `io`.

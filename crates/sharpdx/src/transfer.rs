@@ -310,7 +310,7 @@ fn build_disk_put_pc1403(
         _ if spec.run_address.is_some() => bail!(msg::address_run_without_start()),
         Content::AsciiBasic if spec.format == Some(Format::Ascii) => {
             let text = decode_host_text(raw)?;
-            Ok(PutBytes { bytes: disk::ascii_listing_for(series, &text)?, header_len: 0, kind: PutKind::AsciiListing })
+            Ok(PutBytes { bytes: disk::ascii_listing(spec.device, &text)?, header_len: 0, kind: PutKind::AsciiListing })
         }
         _ if content == Content::AsciiBasic || forced_basic(content, spec) => {
             let text = decode_host_text(raw)?;
@@ -332,7 +332,7 @@ fn build_disk_put_pc1403(
             })
         }
         Content::Text => Ok(PutBytes {
-            bytes: disk::text_from_host_for(series, &decode_host_text(raw)?)?,
+            bytes: disk::text_from_host(spec.device, &decode_host_text(raw)?)?,
             header_len: 0,
             kind: PutKind::Text,
         }),
@@ -507,8 +507,8 @@ pub fn extract(raw: &[u8], spec: &GetSpec) -> Result<Extracted> {
 }
 
 /// [`extract`] with the computer a PC-1403-format BASIC file is listed for: one of
-/// the PC-1403 family, whose tapes look alike. `None` (or another computer): the first of
-/// those whose BASIC fits the tokens ([`crate::decide::new_series_basic_devices`]).
+/// a family whose tapes look alike. `None` (or another computer): the first of
+/// those whose BASIC fits the tokens ([`crate::decide::basic_devices`]).
 pub fn extract_for(raw: &[u8], spec: &GetSpec, device: Option<Device>) -> Result<Extracted> {
     let header = header::find(raw);
     let mut content = crate::detect::detect_from_header(header.as_ref(), raw);
@@ -627,12 +627,8 @@ fn extract_pc1403(
     let mut notes = Vec::new();
     let (bytes, ext) = match format {
         Format::Ascii if basic => {
-            let device = if content == Content::Pc1360Basic {
-                Device::Pc1360
-            } else {
-                let fits = crate::decide::new_series_basic_devices(&f.payload);
-                wanted.filter(|d| fits.contains(d)).unwrap_or(fits[0])
-            };
+            let fits = crate::decide::basic_devices(f.series, &f.payload);
+            let device = wanted.filter(|d| fits.contains(d)).unwrap_or(fits[0]);
             let text = crate::convert::detokenize_payload(&f.payload, device, spec.eol)?;
             (text.into_bytes(), filename::BASIC_ASCII_EXT)
         }

@@ -412,17 +412,10 @@ fn analyze_tape(a: &mut Analysis, f: Pc1403Tape) {
             let pc1360 = f.series == pc1403::tape::Series::Pc1360;
             s.kind = if pc1360 { FileKind::BasicPc1360 } else { FileKind::BasicPc1403 };
             if s.problems & problem::FATAL == 0 {
-                let lines = if pc1360 {
-                    crate::pc1360::basic::detokenize(&f.payload)
-                        .map(|l| l.iter().map(ToString::to_string).collect())
-                } else {
-                    // A program of the PC-1403 family: listed in the first whose
-                    // BASIC fits its tokens.
-                    let d = crate::decide::new_series_basic_devices(&f.payload)[0];
-                    let dialect = pc1403::basic::Dialect::of(d).expect("a PC-1403-format computer");
-                    pc1403::basic::detokenize_as(dialect, &f.payload)
-                        .map(|l| l.iter().map(ToString::to_string).collect())
-                };
+                // Listed for the first computer whose BASIC fits its tokens.
+                let d = crate::decide::basic_devices(f.series, &f.payload)[0];
+                let lines = convert::detokenize_payload(&f.payload, d, crate::LineEnding::Lf)
+                    .map(|l| l.lines().map(str::to_string).collect());
                 a.decoded = match lines {
                     Ok(lines) => Decoded::Lines(lines),
                     Err(e) => Decoded::Failed(msg::info_not_detokenized().because(e)),
@@ -738,13 +731,11 @@ fn tape_details(info: &mut FileInfo, f: &Pc1403Tape) {
         }
         None => {
             info.detail("payload", format!("{} bytes", f.payload.len()));
-            if f.series == pc1403::tape::Series::New {
-                let names: Vec<&str> = crate::decide::new_series_basic_devices(&f.payload)
-                    .into_iter()
-                    .map(crate::decide::computer_name)
-                    .collect();
-                info.detail("for", names.join(", "));
-            }
+            let names: Vec<&str> = crate::decide::basic_devices(f.series, &f.payload)
+                .into_iter()
+                .map(crate::decide::computer_name)
+                .collect();
+            info.detail("for", names.join(", "));
         }
     }
 }

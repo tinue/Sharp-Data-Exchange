@@ -35,6 +35,19 @@
 //! search; [`tokenize_kanji`] (the PC-1360K) takes them. The de-tokenizer always names them,
 //! as the ROM's `LIST` does.
 //!
+//! The PC-1475 ([`Model::Pc1475`]) stores its lines the same way, with its own keywords
+//! (`PC1475_SET`; checked with its ROM's own tokenizer, `tests/fixtures/make_rom_tokenizer.py`).
+//! What it does differently:
+//!
+//! * Small letters count as capitals outside strings and `REM` text.
+//! * `HEX` followed by `$` is `HEX$` (`FE F2`). Blanks before the `$` of `HEX$` and `OPEN$` are
+//!   skipped only after the whole word: `OP. $` is `OPEN` and `$`.
+//! * A line may have 80 bytes, the digits of its number and the `0D` included.
+//! * Characters: the PC-1403's `♠ ♥ ♦ ♣ ■ □` as well.
+//! * Its keyword search has a bug that is not copied: behind the words with W it runs on to the
+//!   one with X without comparing the first letter, so `W OR 1` becomes `XOR 1`. Here `W` stays a
+//!   letter, and [`read_as_xor`] finds the lines to warn about.
+//!
 //! The listing follows the ROM's `LIST` (and `SAVE …,A`): a space before each keyword unless
 //! the line starts there or a space is already there, a space after it unless the line ends,
 //! compiled line numbers in decimal. `π` and `√` are written as those characters (the ROM
@@ -46,19 +59,83 @@ use std::fmt::Write as _;
 use crate::bail;
 use crate::message::{msg, Context, Result};
 
-use crate::keywords::{Keyword, Kind, PC1360K_SET, PC1360_SET};
+use crate::keywords::{Keyword, Kind, PC1360K_SET, PC1360_SET, PC1475_SET};
+use crate::registry::Device;
 use crate::pc1403::basic::{is_blank, line_number, split_lines, Line, CR, END_MARKER, MAX_LINE_NUMBER};
 
 /// The prefix byte of every keyword.
 pub const FE_PREFIX: u8 = 0xFE;
 /// The byte before a compiled line number (then high, low).
 pub const LINE_NUMBER_PREFIX: u8 = 0x1F;
-/// The most bytes a tokenized body may have.
+/// The most bytes a tokenized body may have on the PC-1360.
 pub const MAX_BODY: usize = 78;
+/// The most bytes a line may have on the PC-1475: the digits of its number, the body, the `0D`.
+pub const MAX_LINE_PC1475: usize = 80;
+
+/// Which machine's BASIC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Model {
+    /// PC-1360 / PC-1365.
+    Pc1360,
+    /// PC-1360K / PC-1365K: its keyword search also takes the eight kanji words.
+    Pc1360K,
+    /// PC-1475.
+    Pc1475,
+}
+
+impl Model {
+    /// The model of a device whose programs are in this format, or `None`.
+    pub fn of(device: Device) -> Option<Model> {
+        match device {
+            Device::Pc1360 => Some(Model::Pc1360),
+            Device::Pc1360K => Some(Model::Pc1360K),
+            Device::Pc1475 => Some(Model::Pc1475),
+            _ => None,
+        }
+    }
+
+    /// The machine's name in messages.
+    fn name(self) -> &'static str {
+        if self == Model::Pc1475 { "PC-1475" } else { "PC-1360" }
+    }
+
+    /// The letter as the tokenizer compares and stores it outside strings.
+    fn letter(self, c: char) -> char {
+        if self == Model::Pc1475 { c.to_ascii_uppercase() } else { c }
+    }
+
+    /// The code of the longer word that `code` and a `$` behind it make: `OPEN$`, `HEX$`.
+    fn with_dollar(self, code: u8) -> Option<u8> {
+        match code {
+            OPEN => Some(OPEN_DOLLAR),
+            HEX if self == Model::Pc1475 => Some(HEX_DOLLAR),
+            _ => None,
+        }
+    }
+
+    /// The byte this machine stores for `c`, or `None` if it has no such character.
+    pub fn char_to_byte(self, c: char) -> Option<u8> {
+        match self {
+            Model::Pc1475 => crate::pc1403::basic::char_to_byte(c),
+            _ => char_to_byte(c),
+        }
+    }
+
+    /// The character for byte `b` outside the tokens, or `None`.
+    pub fn byte_to_char(self, b: u8) -> Option<char> {
+        match self {
+            Model::Pc1475 => crate::pc1403::basic::byte_to_char(b),
+            _ => byte_to_char(b),
+        }
+    }
+}
 
 const REM: u8 = 0x59;
 const OPEN: u8 = 0x21;
 const OPEN_DOLLAR: u8 = 0xE8;
+/// The PC-1475's.
+const HEX: u8 = 0x85;
+const HEX_DOLLAR: u8 = 0xF2;
 const DATA: u8 = 0x5E;
 const GOTO: u8 = 0x2B;
 const GOSUB: u8 = 0x62;
@@ -92,63 +169,68 @@ pub fn byte_to_char(b: u8) -> Option<char> {
 struct Tables {
     /// Per first letter A–Z: the records in table order.
     by_letter: [Vec<&'static Keyword>; 26],
-    /// Code (the byte after `FE`) -> keyword; the kanji words included.
+    /// Code (the byte after `FE`) -> keyword; for the PC-1360 the kanji words included.
     by_code: [Option<&'static Keyword>; 256],
 }
 
-fn tables(kanji: bool) -> &'static Tables {
+fn tables(model: Model) -> &'static Tables {
     use std::sync::OnceLock;
-    static PLAIN: OnceLock<Tables> = OnceLock::new();
-    static KANJI: OnceLock<Tables> = OnceLock::new();
-    let (cell, set) = if kanji { (&KANJI, PC1360K_SET) } else { (&PLAIN, PC1360_SET) };
-    cell.get_or_init(|| {
+    static CELLS: [OnceLock<Tables>; 3] = [const { OnceLock::new() }; 3];
+    // Names for every code, the kanji model's too (the ROM's LIST does not skip them).
+    let (set, named) = match model {
+        Model::Pc1360 => (PC1360_SET, PC1360K_SET),
+        Model::Pc1360K => (PC1360K_SET, PC1360K_SET),
+        Model::Pc1475 => (PC1475_SET, PC1475_SET),
+    };
+    CELLS[model as usize].get_or_init(|| {
         let mut t = Tables { by_letter: Default::default(), by_code: [None; 256] };
         for kw in set {
             let first = kw.name.as_bytes()[0];
-            assert!(first.is_ascii_uppercase(), "PC-1360 keyword {} must start with a letter", kw.name);
+            assert!(first.is_ascii_uppercase(), "{} keyword {} must start with a letter", model.name(), kw.name);
             t.by_letter[(first - b'A') as usize].push(kw);
         }
-        // Names for every code, the kanji model's too (the ROM's LIST does not skip them).
-        for kw in PC1360K_SET {
+        for kw in named {
             let [hi, lo] = kw.code.to_be_bytes();
-            assert!(kw.len == 2 && hi == FE_PREFIX, "PC-1360 keyword {} has code {:04X}, not FE xx", kw.name, kw.code);
+            assert!(kw.len == 2 && hi == FE_PREFIX, "{} keyword {} has code {:04X}, not FE xx", model.name(), kw.name, kw.code);
             t.by_code[lo as usize] = Some(kw);
         }
         t
     })
 }
 
-/// The keyword the ROM takes at the start of `text` (an upper-case letter), and how many
-/// characters it consumed (the dot of an abbreviation included).
-fn match_keyword(kanji: bool, text: &[char]) -> Option<(&'static Keyword, usize)> {
-    let first = *text.first()?;
+/// The keyword the ROM takes at the start of `text` (an upper-case letter, on the PC-1475 any
+/// letter), and how many characters it consumed (the dot of an abbreviation included).
+fn match_keyword(model: Model, text: &[char]) -> Option<(&'static Keyword, usize)> {
+    let first = model.letter(*text.first()?);
     if !first.is_ascii_uppercase() {
         return None;
     }
-    'records: for &kw in &tables(kanji).by_letter[(first as u8 - b'A') as usize] {
-        let name = kw.name.as_bytes();
-        let (mut j, mut k) = (0usize, 0usize);
-        loop {
-            if k == name.len() {
-                return Some((kw, j));
-            }
-            while text.get(j).is_some_and(|c| is_blank(*c)) {
-                j += 1;
-            }
-            let Some(&c) = text.get(j) else {
-                continue 'records;
-            };
-            if c as u32 == name[k] as u32 {
-                k += 1;
-                j += 1;
-            } else if c == '.' && k > 0 {
-                return Some((kw, j + 1));
-            } else {
-                continue 'records;
-            }
+    let records = &tables(model).by_letter[(first as u8 - b'A') as usize];
+    records.iter().find_map(|&kw| match_name(model, kw, text, 0).map(|used| (kw, used)))
+}
+
+/// How many characters of `text` the ROM's search takes for `kw`, comparing from the letter
+/// `from` on (the ones before it count as equal), or `None`.
+fn match_name(model: Model, kw: &Keyword, text: &[char], from: usize) -> Option<usize> {
+    let name = kw.name.as_bytes();
+    let (mut j, mut k) = (from, from);
+    loop {
+        if k == name.len() {
+            return Some(j);
+        }
+        while text.get(j).is_some_and(|c| is_blank(*c)) {
+            j += 1;
+        }
+        let c = model.letter(*text.get(j)?);
+        if c as u32 == name[k] as u32 {
+            k += 1;
+            j += 1;
+        } else if c == '.' && k > 0 {
+            return Some(j + 1);
+        } else {
+            return None;
         }
     }
-    None
 }
 
 /// Tokenize a listing (`\n`, `\r\n` or `\r` line ends) into PC-1360 program lines.
@@ -156,17 +238,29 @@ fn match_keyword(kanji: bool, text: &[char]) -> Option<(&'static Keyword, usize)
 /// Lines that don't start with a line number are skipped, as are `#` and `//` comment
 /// lines, like for the other machines.
 pub fn tokenize(listing: &str) -> Result<Vec<u8>> {
-    tokenize_as(false, listing)
+    tokenize_as(Model::Pc1360, listing)
 }
 
 /// [`tokenize`] for the PC-1360K, whose keyword search also takes the eight kanji words.
 pub fn tokenize_kanji(listing: &str) -> Result<Vec<u8>> {
-    tokenize_as(true, listing)
+    tokenize_as(Model::Pc1360K, listing)
 }
 
-/// [`tokenize`] (`kanji` false) or [`tokenize_kanji`].
-pub fn tokenize_as(kanji: bool, listing: &str) -> Result<Vec<u8>> {
-    let mut lines: BTreeMap<u16, Vec<u8>> = BTreeMap::new();
+/// [`tokenize`] for the given machine's BASIC.
+pub fn tokenize_as(model: Model, listing: &str) -> Result<Vec<u8>> {
+    Ok(scan(model, listing)?.0)
+}
+
+/// The numbers of the lines in which the PC-1475's own tokenizer takes a variable `W` for the `X`
+/// of `XOR` (`W OR 1`, `WORK=1`): stored right here, they change on the machine as soon as one
+/// is typed or edited there, or the listing is loaded as text. Empty for a listing with an error.
+pub fn read_as_xor(listing: &str) -> Vec<u16> {
+    scan(Model::Pc1475, listing).map(|(_, lines)| lines).unwrap_or_default()
+}
+
+/// The program lines, and the numbers of those for [`read_as_xor`].
+fn scan(model: Model, listing: &str) -> Result<(Vec<u8>, Vec<u16>)> {
+    let mut lines: BTreeMap<u16, Body> = BTreeMap::new();
     let text = crate::text::normalize_newlines(listing);
     for (idx, raw) in text.split('\n').enumerate() {
         let src_line = idx + 1;
@@ -181,29 +275,46 @@ pub fn tokenize_as(kanji: bool, listing: &str) -> Result<Vec<u8>> {
         let (number, body_start) = line_number(&chars);
         if !(1..=MAX_LINE_NUMBER).contains(&number) {
             let digits: String = chars[..body_start].iter().filter(|c| c.is_ascii_digit()).collect();
-            bail!(msg::basic_line_number(src_line, &digits, MAX_LINE_NUMBER, "PC-1360"));
+            bail!(msg::basic_line_number(src_line, &digits, MAX_LINE_NUMBER, model.name()));
         }
         let number = number as u16;
-        let body = scan_body(kanji, &chars[body_start..]).map_err(|(col, c)| {
-            msg::basic_character(src_line, body_start + col + 1 + (raw.len() - line.len()), c as u32, c, "PC-1360")
+        let body = scan_body(model, &chars[body_start..]).map_err(|(col, c)| {
+            msg::basic_character(src_line, body_start + col + 1 + (raw.len() - line.len()), c as u32, c, model.name())
         })?;
-        if body.len() > MAX_BODY {
-            bail!(msg::basic_line_too_long_pc1360(number, body.len(), MAX_BODY));
+        let length = body.bytes.len();
+        if model == Model::Pc1475 {
+            let whole = number.to_string().len() + length + 1;
+            if whole > MAX_LINE_PC1475 {
+                bail!(msg::basic_line_too_long_with_number(number, whole, model.name(), MAX_LINE_PC1475));
+            }
+        } else if length > MAX_BODY {
+            bail!(msg::basic_line_too_long_pc1360(number, length, MAX_BODY));
         }
-        if body.is_empty() {
+        if length == 0 {
             lines.remove(&number);
         } else {
             lines.insert(number, body);
         }
     }
     let mut out = Vec::new();
+    let mut xor = Vec::new();
     for (number, body) in lines {
         out.extend_from_slice(&number.to_be_bytes());
-        out.push((body.len() + 1) as u8);
-        out.extend_from_slice(&body);
+        out.push((body.bytes.len() + 1) as u8);
+        out.extend_from_slice(&body.bytes);
         out.push(CR);
+        if body.read_as_xor {
+            xor.push(number);
+        }
     }
-    Ok(out)
+    Ok((out, xor))
+}
+
+/// A tokenized line body.
+struct Body {
+    bytes: Vec<u8>,
+    /// The PC-1475 would read a `W` in it as the start of `XOR`.
+    read_as_xor: bool,
 }
 
 #[derive(PartialEq)]
@@ -237,10 +348,10 @@ fn compiled_line_number(chars: &[char], mut i: usize) -> Option<(u16, usize)> {
     }
 }
 
-/// The stored bytes of one line's body. `Err((index, char))` for a character the PC-1360
-/// does not have.
-fn scan_body(kanji: bool, chars: &[char]) -> Result<Vec<u8>, (usize, char)> {
+/// One line's body as stored. `Err((index, char))` for a character the machine does not have.
+fn scan_body(model: Model, chars: &[char]) -> Result<Body, (usize, char)> {
     let mut out = Vec::with_capacity(chars.len());
+    let mut read_as_xor = false;
     let mut state = State::Normal;
     // Behind GOTO and GOSUB: a number after each ',' is a line number, until ':' or DATA.
     let mut list = false;
@@ -259,7 +370,7 @@ fn scan_body(kanji: bool, chars: &[char]) -> Result<Vec<u8>, (usize, char)> {
                 if c == '"' && state == State::String {
                     state = State::Normal;
                 }
-                out.push(char_to_byte(c).ok_or((i, c))?);
+                out.push(model.char_to_byte(c).ok_or((i, c))?);
                 i += 1;
             }
             State::Normal if is_blank(c) => i += 1,
@@ -268,7 +379,7 @@ fn scan_body(kanji: bool, chars: &[char]) -> Result<Vec<u8>, (usize, char)> {
                 state = State::String;
                 i += 1;
             }
-            State::Normal => match match_keyword(kanji, &chars[i..]) {
+            State::Normal => match match_keyword(model, &chars[i..]) {
                 Some((kw, used)) => {
                     i += used;
                     let mut code = kw.code as u8;
@@ -276,9 +387,13 @@ fn scan_body(kanji: bool, chars: &[char]) -> Result<Vec<u8>, (usize, char)> {
                     // back one: the blanks behind a keyword are gone before REM text starts
                     // and before OPEN's `$`.
                     let after = chars[i..].iter().take_while(|c| is_blank(**c)).count();
-                    if code == OPEN && chars.get(i + after) == Some(&'$') {
-                        code = OPEN_DOLLAR;
-                        i += after + 1;
+                    // Behind the dot of an abbreviation it has read nothing yet.
+                    let apart = model == Model::Pc1475 && after > 0 && chars[i - 1] == '.';
+                    if let Some(longer) = model.with_dollar(code) {
+                        if !apart && chars.get(i + after) == Some(&'$') {
+                            code = longer;
+                            i += after + 1;
+                        }
                     }
                     out.extend_from_slice(&[FE_PREFIX, code]);
                     match code {
@@ -295,7 +410,12 @@ fn scan_body(kanji: bool, chars: &[char]) -> Result<Vec<u8>, (usize, char)> {
                     }
                 }
                 None => {
-                    out.push(char_to_byte(c).ok_or((i, c))?);
+                    if model == Model::Pc1475 && matches!(c, 'W' | 'w') {
+                        read_as_xor |= tables(model).by_letter[usize::from(b'X' - b'A')]
+                            .iter()
+                            .any(|kw| match_name(model, kw, &chars[i..], 1).is_some());
+                    }
+                    out.push(model.char_to_byte(model.letter(c)).ok_or((i, c))?);
                     i += 1;
                     match c {
                         ':' => list = false,
@@ -306,7 +426,7 @@ fn scan_body(kanji: bool, chars: &[char]) -> Result<Vec<u8>, (usize, char)> {
             },
         }
     }
-    Ok(out)
+    Ok(Body { bytes: out, read_as_xor })
 }
 
 /// De-tokenize PC-1360 program lines. `payload` may start with the `FF` start marker; it
@@ -315,13 +435,24 @@ fn scan_body(kanji: bool, chars: &[char]) -> Result<Vec<u8>, (usize, char)> {
 /// The listing tokenizes back to the same bytes for anything the PC-1360 itself stores
 /// from typed lines.
 pub fn detokenize(payload: &[u8]) -> Result<Vec<Line>> {
-    lines_as(payload, false)
+    detokenize_as(Model::Pc1360, payload)
+}
+
+/// [`detokenize`] for the given machine's BASIC: a token or character it does not have is an
+/// error.
+pub fn detokenize_as(model: Model, payload: &[u8]) -> Result<Vec<Line>> {
+    lines_as(model, payload, false)
 }
 
 /// [`detokenize`] as a listing, each line followed by `eol`.
 pub fn detokenize_to_text(payload: &[u8], eol: crate::LineEnding) -> Result<String> {
+    detokenize_to_text_as(Model::Pc1360, payload, eol)
+}
+
+/// [`detokenize_to_text`] for the given machine's BASIC.
+pub fn detokenize_to_text_as(model: Model, payload: &[u8], eol: crate::LineEnding) -> Result<String> {
     let mut s = String::new();
-    for line in detokenize(payload)? {
+    for line in detokenize_as(model, payload)? {
         write!(s, "{line}{}", eol.as_str()).expect("writing to a String");
     }
     Ok(s)
@@ -331,7 +462,7 @@ pub fn detokenize_to_text(payload: &[u8], eol: crate::LineEnding) -> Result<Stri
 /// `π` and `√` spelt ` PI ` and ` SQR ` like keywords, and a final `1A`.
 pub fn rom_listing(payload: &[u8]) -> Result<Vec<u8>> {
     let mut s = String::new();
-    for line in lines_as(payload, true)? {
+    for line in lines_as(Model::Pc1360, payload, true)? {
         write!(s, "{line}\r\n").expect("writing to a String");
     }
     let mut out = s.into_bytes();
@@ -339,22 +470,23 @@ pub fn rom_listing(payload: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn lines_as(payload: &[u8], rom: bool) -> Result<Vec<Line>> {
+fn lines_as(model: Model, payload: &[u8], rom: bool) -> Result<Vec<Line>> {
     let start = usize::from(payload.len() > 1 && payload[0] == END_MARKER && payload[1] != END_MARKER);
     let (lines, _) = split_lines(payload, start)?;
     lines
         .into_iter()
         .map(|(number, body)| {
-            let text = detokenize_body(body, rom).with_context(|| msg::basic_line(number))?;
+            let text = detokenize_body(model, body, rom).with_context(|| msg::basic_line(number))?;
             Ok(Line { number, text })
         })
         .collect()
 }
 
-fn detokenize_body(body: &[u8], rom: bool) -> Result<String> {
-    let t = tables(true);
+fn detokenize_body(model: Model, body: &[u8], rom: bool) -> Result<String> {
+    let t = tables(model);
+    let byte_to_char = |b| model.byte_to_char(b);
     let no_char =
-        |b: u8, at: usize| msg::basic_unknown_byte(b, at, "PC-1360");
+        |b: u8, at: usize| msg::basic_unknown_byte(b, at, model.name());
     let mut s = String::new();
     // A body starting with a digit or `:` would be read as part of the line number or lose
     // its colon; the ROM drops one `:` after the number, so write one more.
@@ -379,7 +511,13 @@ fn detokenize_body(body: &[u8], rom: bool) -> Result<String> {
         if s.chars().last().is_some_and(|c| c.is_ascii_alphanumeric() || "$\").".contains(c)) {
             s.push(' ');
         }
-        s.push_str(kw.name);
+        if model == Model::Pc1475 && next == Some(b'$') && model.with_dollar(kw.code as u8).is_some() {
+            // Only the abbreviation keeps the two apart: `OP. $`.
+            s.push_str(kw.abbrev);
+            s.push('.');
+        } else {
+            s.push_str(kw.name);
+        }
         let tight = |n: u8| b":,;)".contains(&n) || (n == b'(' && kw.kind == Kind::Function);
         if kw.code as u8 != REM && next.is_some_and(|n| !tight(n)) {
             s.push(' ');
@@ -410,7 +548,7 @@ fn detokenize_body(body: &[u8], rom: bool) -> Result<String> {
         match b {
             FE_PREFIX => {
                 let Some(kw) = body.get(i + 1).and_then(|&lo| t.by_code[lo as usize]) else {
-                    bail!(msg::basic_fe_token(i));
+                    bail!(msg::basic_fe_token(i, model.name()));
                 };
                 i += 2;
                 if rom {

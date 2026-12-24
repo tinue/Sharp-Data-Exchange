@@ -110,7 +110,7 @@ struct Setup<'a> {
 }
 
 /// The computers to choose from, each with those that are never told apart from it (its aliases).
-const COMPUTER_LABELS: [(&str, &str); 12] = [
+const COMPUTER_LABELS: [(&str, &str); 13] = [
     ("pc1500", "PC-1500 / PC-1500A"),
     ("pc1600", "PC-1600 (also Calc-U-1600)"),
     ("pc1403", "PC-1403 / PC-1403H / EL-5500III"),
@@ -122,6 +122,7 @@ const COMPUTER_LABELS: [(&str, &str); 12] = [
     ("pc1425", "PC-1425"),
     ("pc1350", "PC-1350"),
     ("pc2500", "PC-2500"),
+    ("pc1475", "PC-1475"),
     ("pc1421", "PC-1421 / EL-5510"),
 ];
 

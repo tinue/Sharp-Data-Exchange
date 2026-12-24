@@ -133,6 +133,7 @@ fn decide_input(
     for line in &device.detail {
         mon.detail(line.clone());
     }
+    mon.listing_warnings(kind.content, &data, device.device);
     Ok(Some(Decision { kind, device }))
 }
 

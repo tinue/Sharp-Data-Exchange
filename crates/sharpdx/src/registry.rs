@@ -48,6 +48,9 @@ pub enum Device {
     /// PC-1425: a PC-1403 with more keywords (`PC1425_SET`), in the same line, tape and disk
     /// formats.
     Pc1425,
+    /// PC-1475: the PC-1360's line, tape and disk formats, with its own keywords (`PC1475_SET`),
+    /// which small letters make too ([`crate::pc1360::basic::Model`]).
+    Pc1475,
 }
 
 /// A way to reach a pocket computer.
@@ -109,7 +112,8 @@ impl Device {
             | Device::Pc1460
             | Device::Pc1425
             | Device::Pc1360
-            | Device::Pc1360K => Links {
+            | Device::Pc1360K
+            | Device::Pc1475 => Links {
                 available: &[Interface, Audio],
                 built_in: &[Interface, Audio],
             },
@@ -139,7 +143,7 @@ impl Device {
             | Device::Pc1350
             | Device::Pc2500
             | Device::Pc1425 => Some(Series::New),
-            Device::Pc1360 | Device::Pc1360K => Some(Series::Pc1360),
+            Device::Pc1360 | Device::Pc1360K | Device::Pc1475 => Some(Series::Pc1360),
             Device::Pc1500 | Device::Pc1600 => None,
         }
     }
@@ -175,6 +179,7 @@ impl Device {
             Device::Pc1350 => keywords::PC1350_SET,
             Device::Pc2500 => keywords::PC2500_SET,
             Device::Pc1425 => keywords::PC1425_SET,
+            Device::Pc1475 => keywords::PC1475_SET,
         }
     }
 
@@ -219,7 +224,7 @@ pub struct Registry {
 
 impl Registry {
     pub fn for_device(device: Device) -> &'static Registry {
-        const COUNT: usize = Device::Pc1425 as usize + 1;
+        const COUNT: usize = Device::Pc1475 as usize + 1;
         static CELLS: [OnceLock<Registry>; COUNT] = [const { OnceLock::new() }; COUNT];
         CELLS[device as usize].get_or_init(|| Registry::build(device))
     }
