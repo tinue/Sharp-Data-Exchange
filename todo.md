@@ -44,6 +44,10 @@ support abbreviations. Same research as item 2, for the PC-1600:
       checks are done).
 - [ ] PC-1280: same tape IDs as the PC-1360 (72/76); add it once Sharp-BASIC-Ref has its keyword
       table.
+- [ ] The computers added in 1.4.0 (PC-1450, 1425, 1475, 1350, 2500, 1250, 1245, 1253) on real hardware:
+      nothing is tried yet; a `PRINT#` recording of a PC-125x is missing too.
+- [ ] `.asm` sources for them: cuasm has no `.machine` for any of the eight.
+- [ ] A listing with a line number over 999 should rule out the PC-1250, PC-1245 and PC-1253.
 - [ ] PC-1360 tokenizer, two differences from its ROM (seen by running `TOKEN_LINE`, B0:5478, in the
       SC61860 core of PC-1403-ROM-Dev): the limit is 80 bytes with the digits of the line number and
       the `0D`, so 77 behind a two-digit number, not always 78 (`MAX_BODY`); and `OP. $` stays `OPEN`

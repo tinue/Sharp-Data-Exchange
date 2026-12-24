@@ -136,17 +136,17 @@ int32_t sde_convert(SdeDevice device, const char *name,
 
 * **`sde_tokenize`** — ASCII BASIC → tokenized payload. `with_header != 0`
   prepends the serial header (CE-158 for `SDE_DEVICE_PC1500`, PC-1600 header for
-  `SDE_DEVICE_PC1600`); for `SDE_DEVICE_PC1403`, `PC1401`, `PC1421`, `PC1460` and `PC1261` it writes a
-  PC-1403 tape image (see [PC-1403](#pc-1403)), for `SDE_DEVICE_PC1360` and
-  `SDE_DEVICE_PC1360K` a PC-1360 one (`CSAVE` ID 72). Fails if the input is not ASCII BASIC. `segment_marker`
+  `SDE_DEVICE_PC1600`); for `SDE_DEVICE_PC1360`, `PC1360K` and `PC1475` it
+  writes a PC-1360 tape image (`CSAVE` ID 72), for `SDE_DEVICE_PC1250`, `PC1245` and `PC1253` a
+  PC-1250 one (ID 20), and for every other device a PC-1403 one (see [PC-1403](#pc-1403)). Fails if the input is not ASCII BASIC. `segment_marker`
   picks how a `#SEGMENT` line is stored: `SDE_SEGMENT_MARKER_WIRE` (`FF 00 00`, what
   `SAVE "COM1:"` sends) or `SDE_SEGMENT_MARKER_MEMORY` (the bare `FF` the ROM keeps in
   its program area — for poking a program straight into RAM).
 * **`sde_detokenize`** — tokenized bytes → ASCII BASIC (UTF-8). A CE-158 /
-  PC-1600 header or a PC-1403 or PC-1360 tape image is detected automatically and the
+  PC-1600 header or a PC-1403, PC-1360 or PC-1250 tape image is detected automatically and the
   device is then taken *from the header* (a PC-1360 program has its own tape IDs, 72 and
   73; a PC-1403 tape image does not say which machine of the PC-1403 family wrote it:
-  `SDE_DEVICE_PC1401`, `PC1421`, `PC1460` and `PC1261` read it with their own keywords, any
+  each device of that family reads it with its own keywords, any
   other device with the PC-1403's); a bare headerless payload is decoded with the `device` argument.
 * **`sde_convert`** — content-driven, mirrors the CLI: it inspects the input and
   picks the direction. `out_kind` (may be `NULL`) receives the detected input
@@ -167,9 +167,12 @@ int32_t sde_convert(SdeDevice device, const char *name,
 (2), `SDE_DEVICE_PC1401` (3, also the PC-1402), `SDE_DEVICE_PC1360` (4, also the PC-1365) or
 `SDE_DEVICE_PC1360K` (5, the PC-1360K and PC-1365K: their tokenizer also knows the kanji
 keywords) or `SDE_DEVICE_PC1421` (6, the PC-1421: its financial keywords, `n` and `i` as the
-bytes `6E` and `69`), `SDE_DEVICE_PC1460` (7) or `SDE_DEVICE_PC1261` (8, also the PC-1260 and PC-1262). `SdeContent` is `UNKNOWN` / `ASCII_BASIC` / `CE158_BASIC` / `PC1600_BASIC` / `TEXT`
+bytes `6E` and `69`), `SDE_DEVICE_PC1460` (7) or `SDE_DEVICE_PC1261` (8, also the PC-1260 and PC-1262),
+`SDE_DEVICE_PC1450` (9), `PC1350` (10), `PC2500` (11), `PC1425` (12), `PC1475` (13), `PC1250` (14, also the PC-1250A,
+PC-1251 and PC-1255), `PC1245` (15) or `PC1253` (16, also the PC-1252). `SdeContent` is `UNKNOWN` / `ASCII_BASIC` / `CE158_BASIC` / `PC1600_BASIC` / `TEXT`
 (plain text that is not a BASIC listing) / `PC1403_BASIC` (5, a PC-1403 tape image) /
-`PC1360_BASIC` (6, a PC-1360 tape image or disk file).
+`PC1360_BASIC` (6, a PC-1360 or PC-1475 tape image or disk file) /
+`PC1250_BASIC` (7, a PC-1250, PC-1245 or PC-1253 tape image).
 
 ### File kind (program loaders)
 
@@ -183,11 +186,13 @@ be added:
 | `basic-pc1500` | tokenized BASIC behind a CE-158 header |
 | `basic-pc1600` | tokenized BASIC behind a PC-1600 header |
 | `basic-pc1403` | tokenized PC-1403 BASIC in a tape image (`.tap`, `CSAVE`) |
-| `basic-pc1360` | tokenized PC-1360 BASIC in a tape image (`.tap`, `CSAVE`, ID 72 or 73) |
+| `basic-pc1360` | tokenized PC-1360 or PC-1475 BASIC in a tape image (`.tap`, `CSAVE`, ID 72 or 73) |
+| `basic-pc1250` | tokenized PC-1250, PC-1245 or PC-1253 BASIC in a tape image (`.tap`, `CSAVE`, ID 20 or 21) |
 | `ml-lh5801` | machine code behind a CE-158 header |
 | `ml-z80` | machine code behind a PC-1600 header |
-| `ml-sc61860` | SC61860 machine code in a PC-1403 tape image (`.tap`, `CSAVE M`; the PC-1360 writes the same) or behind a CE-140F header (`.ce140f.bin`, `SAVE M`) |
+| `ml-sc61860` | SC61860 machine code in a PC-1403 tape image (`.tap`, `CSAVE M`; the PC-1360 writes the same) or a PC-1250 one (ID 26), or behind a CE-140F header (`.ce140f.bin`, `SAVE M`) |
 | `data-pc1403` | variables saved by `PRINT#` in a PC-1403 tape image (`.tap`) |
+| `data-pc1250` | the same in a PC-1250 tape image (ID 24) |
 | `raw-lh5801` / `raw-z80` | headerless binary whose code looks like that CPU's (a **heuristic guess**) |
 | `raw` | headerless binary, CPU not recognized |
 | `reserve` / `reserve-text` | Reserve Area behind a CE-158 header / as SDAR text |
@@ -196,6 +201,7 @@ be added:
 | `empty` | nothing (`in_len == 0`; `in` may then be `NULL`) |
 | `wav-pc1500` / `wav-pc1600` / `wav-pc1403` | a cassette WAV with PC-1500 (CE-150) / PC-1600 (CE-1600P) / PC-1403 (CE-126P) files |
 | `wav-pc1360` | a cassette WAV whose first file is PC-1360 BASIC (its `CSAVE M` and `PRINT#` files are `wav-pc1403`) |
+| `wav-pc1250` | a cassette WAV with PC-1250, PC-1245 or PC-1253 files |
 | `wav` | a WAV file with no decodable tape on it |
 | `damaged` | a file with a fatal problem (below) |
 
@@ -544,6 +550,19 @@ ROM stored (`crates/sharpdx/tests/fixtures/pc1401/`).
 is the PC-1260, PC-1261 and PC-1262: 80 one-byte keywords, `MEM#` (`BA`) among them, no `EF` table, the characters 20–5F
 (`5C` is `¥`), small letters, √ and π. Both write the PC-1403's tape images; disk files are for the PC-1460 only. The
 tests compare them with program areas their ROMs stored (`crates/sharpdx/tests/fixtures/pc1460/` and `pc1261/`).
+
+### The other SC61860 machines
+
+- `SDE_DEVICE_PC1450`, `PC1350`, `PC2500` and `PC1425` write the PC-1403's tape images with their own keywords; `OPEN$` is
+  one token (`EE`) on all four. Only the PC-1425 has an `EF` table and disk files. On the PC-1350 only capitals make a
+  keyword.
+- `SDE_DEVICE_PC1475` is a PC-1360 with 152 keywords of its own, the same tape IDs and the same disk files. Small letters
+  count as capitals, and a line takes 80 bytes with the digits of its number and the end mark.
+- `SDE_DEVICE_PC1250`, `PC1245` and `PC1253` have the older line and tape format: BCD line numbers from 1 to 999, a `00` at
+  the end of a line, characters of their own, the tape IDs 20, 21, 24 and 26.
+
+Two warnings exist in Rust only (`sharpdx::convert::listing_warnings`), because the C ABI returns no warnings: `W OR`, which
+the PC-1475's own ROM reads as `XOR`, and `1E5` on the PC-1250, where the E is stored as a letter.
 
 In Rust: `sharpdx::pc1403::basic` (`tokenize`, `detokenize`, `detokenize_to_text`,
 `is_bare_program`; `tokenize_as` and the other `_as` forms take a `Dialect`) and `sharpdx::pc1403::tape` (`parse`, `build`, `looks_like_tape`), or
