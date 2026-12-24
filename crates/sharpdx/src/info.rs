@@ -1134,7 +1134,7 @@ mod tests {
         assert_eq!(i.summary, "ASCII BASIC listing");
         assert_eq!(
             get(&i, "tokenizes for"),
-            "PC-1500, PC-1600, PC-1403, PC-1360, PC-1401, PC-1460, PC-1261, PC-1421"
+            crate::decide::COMPUTERS.map(crate::decide::computer_name).join(", ")
         );
         let tokenized = describe(&fixture("depreciation-tokenized-ce158header.bin"));
         assert_eq!(get(&i, "lines"), get(&tokenized, "lines"));

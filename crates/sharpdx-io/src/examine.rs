@@ -696,7 +696,7 @@ mod tests {
         );
         // A keyword not every computer has.
         let x = look(&d.file("q.bas", "10 PSET (1,1)\n"), None);
-        assert_eq!(x.computers, [Device::Pc1600, Device::Pc1360]);
+        assert_eq!(x.computers, [Device::Pc1600, Device::Pc1360, Device::Pc1350, Device::Pc2500]);
     }
 
     #[test]

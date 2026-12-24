@@ -864,14 +864,7 @@ mod tests {
 
     #[test]
     fn the_ports_clue() {
-        let tape = [
-            Device::Pc1403,
-            Device::Pc1360,
-            Device::Pc1401,
-            Device::Pc1460,
-            Device::Pc1261,
-            Device::Pc1421,
-        ];
+        let tape: Vec<Device> = sharpdx::decide::COMPUTERS.into_iter().filter(|d| d.is_sc61860()).collect();
         let with = |first: &[Device]| [first, &tape].concat();
         // No serial port: only the tape computers (audio) are left.
         let clue = ports_clue(None, None, &cfg(""), &fake(&[])).unwrap();

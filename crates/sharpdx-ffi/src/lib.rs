@@ -74,6 +74,14 @@ pub enum SdeDevice {
     /// PC-1260 / PC-1261 / PC-1262: the PC-1403's line rules and tape images, its own
     /// keywords and characters.
     Pc1261 = 8,
+    /// PC-1450: the PC-1403's line rules and tape images, its own keywords.
+    Pc1450 = 9,
+    /// PC-1350: the PC-1403's line rules and tape images, its own keywords, in capitals only.
+    Pc1350 = 10,
+    /// PC-2500: the PC-1350's keywords and `TEST`; small letters make keywords too.
+    Pc2500 = 11,
+    /// PC-1425: the PC-1403 with more keywords, in the same tape images and disk files.
+    Pc1425 = 12,
 }
 
 /// Detected input content kind.
@@ -153,6 +161,10 @@ impl From<SdeDevice> for Device {
             SdeDevice::Pc1421 => Device::Pc1421,
             SdeDevice::Pc1460 => Device::Pc1460,
             SdeDevice::Pc1261 => Device::Pc1261,
+            SdeDevice::Pc1450 => Device::Pc1450,
+            SdeDevice::Pc1350 => Device::Pc1350,
+            SdeDevice::Pc2500 => Device::Pc2500,
+            SdeDevice::Pc1425 => Device::Pc1425,
         }
     }
 }

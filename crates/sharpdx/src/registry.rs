@@ -1,10 +1,7 @@
 //! Device-scoped keyword registry.
 //!
-//! The vocabularies: PC-1500 family, PC-1600 family, PC-1403, PC-1401, PC-1421, PC-1460, PC-1261,
-//! PC-1360 and PC-1360K.
-//! Each is built from a static pool (`keywords::PC1500_SET` … `PC1360K_SET`)
-//! already in the
-//! intended lookup order,
+//! One vocabulary per [`Device`], each built from a static pool
+//! ([`Device::keyword_set`]) already in the intended lookup order,
 //! so inserting in slice order with "later wins" reproduces the correct name/code
 //! lookup semantics on collisions.
 
@@ -40,6 +37,17 @@ pub enum Device {
     /// PC-1360K / PC-1365K: the PC-1360 whose tokenizer also takes the eight kanji-model
     /// words (`PC1360K_SET`); everything else as [`Device::Pc1360`].
     Pc1360K,
+    /// PC-1450 / EL-5520: the PC-1403's line and tape formats, with its own keywords
+    /// (`PC1450_SET`, no `EF` table). No disk drive.
+    Pc1450,
+    /// PC-1350: the PC-1403's line and tape formats, with its own keywords (`PC1350_SET`),
+    /// which only capitals make. No disk drive.
+    Pc1350,
+    /// PC-2500: the PC-1350's keywords and `TEST` (`PC2500_SET`). No disk drive.
+    Pc2500,
+    /// PC-1425: a PC-1403 with more keywords (`PC1425_SET`), in the same line, tape and disk
+    /// formats.
+    Pc1425,
 }
 
 /// A way to reach a pocket computer.
@@ -97,12 +105,21 @@ impl Device {
                 built_in: &[Serial, Emulator],
             },
             // The interface counts only while it is plugged in.
-            Device::Pc1403 | Device::Pc1460 | Device::Pc1360 | Device::Pc1360K => Links {
+            Device::Pc1403
+            | Device::Pc1460
+            | Device::Pc1425
+            | Device::Pc1360
+            | Device::Pc1360K => Links {
                 available: &[Interface, Audio],
                 built_in: &[Interface, Audio],
             },
-            // Their port has no lines for a disk drive (the PC-1261: no commands for one).
-            Device::Pc1401 | Device::Pc1421 | Device::Pc1261 => Links {
+            // No disk drive: their port has no lines for one, or their BASIC no commands.
+            Device::Pc1401
+            | Device::Pc1421
+            | Device::Pc1261
+            | Device::Pc1450
+            | Device::Pc1350
+            | Device::Pc2500 => Links {
                 available: &[Audio],
                 built_in: &[Audio],
             },
@@ -113,9 +130,15 @@ impl Device {
     /// variant); `None` for the PC-1500 and PC-1600.
     pub fn tape_series(self) -> Option<Series> {
         match self {
-            Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1460 | Device::Pc1261 => {
-                Some(Series::New)
-            }
+            Device::Pc1403
+            | Device::Pc1401
+            | Device::Pc1421
+            | Device::Pc1460
+            | Device::Pc1261
+            | Device::Pc1450
+            | Device::Pc1350
+            | Device::Pc2500
+            | Device::Pc1425 => Some(Series::New),
             Device::Pc1360 | Device::Pc1360K => Some(Series::Pc1360),
             Device::Pc1500 | Device::Pc1600 => None,
         }
@@ -128,7 +151,7 @@ impl Device {
 
     /// Has a CE-140F floppy drive (and Calc-U-1403's host drive, which stands in for it).
     pub fn has_ce140f(self) -> bool {
-        matches!(self, Device::Pc1403 | Device::Pc1460 | Device::Pc1360 | Device::Pc1360K)
+        self.links().available.contains(&Link::Interface)
     }
 
     /// Has a disk drive: the PC-1600's CE-1600F or a CE-140F.
@@ -148,6 +171,10 @@ impl Device {
             Device::Pc1261 => keywords::PC1261_SET,
             Device::Pc1360 => keywords::PC1360_SET,
             Device::Pc1360K => keywords::PC1360K_SET,
+            Device::Pc1450 => keywords::PC1450_SET,
+            Device::Pc1350 => keywords::PC1350_SET,
+            Device::Pc2500 => keywords::PC2500_SET,
+            Device::Pc1425 => keywords::PC1425_SET,
         }
     }
 
@@ -192,8 +219,8 @@ pub struct Registry {
 
 impl Registry {
     pub fn for_device(device: Device) -> &'static Registry {
-        static CELLS: [OnceLock<Registry>; Device::Pc1360K as usize + 1] =
-            [const { OnceLock::new() }; Device::Pc1360K as usize + 1];
+        const COUNT: usize = Device::Pc1425 as usize + 1;
+        static CELLS: [OnceLock<Registry>; COUNT] = [const { OnceLock::new() }; COUNT];
         CELLS[device as usize].get_or_init(|| Registry::build(device))
     }
 

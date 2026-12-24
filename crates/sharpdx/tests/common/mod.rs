@@ -6,6 +6,7 @@ pub fn fixture(name: &str) -> Vec<u8> {
 }
 
 /// The program lines of a fixture's program area, without the `FF` markers.
+#[allow(dead_code)] // not every test file has such fixtures
 pub fn ram_lines(machine: &str, stem: &str) -> Vec<u8> {
     let ram = fixture(&format!("{machine}/{stem}.ram.bin"));
     assert_eq!((ram[0], ram[ram.len() - 1]), (0xFF, 0xFF), "{machine}/{stem}: markers");

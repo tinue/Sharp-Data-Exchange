@@ -390,6 +390,16 @@ enum DeviceArg {
     Pc1365,
     /// PC-1365K: a PC-1360K.
     Pc1365k,
+    /// PC-1450: tapes as the PC-1403 (CE-126P, `.tap`); no disk drive.
+    Pc1450,
+    /// EL-5520: a PC-1450.
+    El5520,
+    /// PC-1425: the PC-1403 with more keywords (CE-126P tapes, CE-140F disks, `.tap`).
+    Pc1425,
+    /// PC-1350: tapes as the PC-1403 (`.tap`); no disk drive.
+    Pc1350,
+    /// PC-2500: tapes as the PC-1403 (`.tap`); no disk drive.
+    Pc2500,
 }
 
 impl DeviceArg {

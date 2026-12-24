@@ -64,18 +64,10 @@ pub fn tokenize_listing(
     segment_marker: SegmentMarker,
 ) -> Result<Vec<u8>> {
     let listing = text::decode_bas_listing(input);
-    if matches!(device, Device::Pc1360 | Device::Pc1360K) {
-        let payload = crate::pc1360::basic::tokenize_as(device == Device::Pc1360K, &listing)?;
+    if let Some(series) = device.tape_series() {
+        let payload = tokenize_lines(device, &listing)?;
         return if with_header {
-            pc1403::basic_tape_for(pc1403::tape::Series::Pc1360, &payload, name)
-        } else {
-            Ok(payload)
-        };
-    }
-    if let Some(dialect) = pc1403::basic::Dialect::of(device) {
-        let payload = pc1403::basic::tokenize_as(dialect, &listing)?;
-        return if with_header {
-            pc1403::basic_tape(&payload, name)
+            pc1403::basic_tape_for(series, &payload, name)
         } else {
             Ok(payload)
         };
@@ -91,6 +83,15 @@ pub fn tokenize_listing(
     } else {
         payload
     })
+}
+
+/// The program lines an SC61860 computer ([`Device::is_sc61860`]) stores for `listing`, without
+/// the markers around them.
+pub fn tokenize_lines(device: Device, listing: &str) -> Result<Vec<u8>> {
+    match pc1403::basic::Dialect::of(device) {
+        Some(dialect) => pc1403::basic::tokenize_as(dialect, listing),
+        None => crate::pc1360::basic::tokenize_as(device == Device::Pc1360K, listing),
+    }
 }
 
 /// De-tokenize headerless program lines with `device`'s rules into a listing, each line

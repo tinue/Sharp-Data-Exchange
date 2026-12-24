@@ -314,11 +314,7 @@ fn build_disk_put_pc1403(
         }
         _ if content == Content::AsciiBasic || forced_basic(content, spec) => {
             let text = decode_host_text(raw)?;
-            let lines = if pc1360 {
-                crate::pc1360::basic::tokenize_as(spec.device == Device::Pc1360K, &text)?
-            } else {
-                crate::pc1403::basic::tokenize(&text)?
-            };
+            let lines = crate::convert::tokenize_lines(spec.device, &text)?;
             if lines.is_empty() {
                 bail!(msg::basic_no_numbered_lines());
             }
@@ -879,6 +875,18 @@ mod tests {
         assert_eq!(out.kind, PutKind::AsciiListing);
         assert_eq!(out.bytes, b"10 PRINT \"HI\"\r\n\x1A");
         assert_eq!(classify_disk_file(&out.bytes), DiskFileKind::AsciiBasic);
+    }
+
+    /// A listing put on a CE-140F disk gets the tokens of the computer it is for.
+    #[test]
+    fn disk_put_uses_the_computers_own_keywords() {
+        for (device, line, token) in [
+            (Device::Pc1460, "10 TEXT\n", &[0xED][..]),
+            (Device::Pc1425, "10 ERASE A\n", &[0xEF, 0xC0, b'A']),
+        ] {
+            let p = disk_put(line.as_bytes(), &PutSpec { device, ..disk_spec("X.BAS") }).unwrap();
+            assert_eq!(p.bytes[16..], [&[0xFF, 0, 10, token.len() as u8 + 1], token, &[13, 0xFF]].concat());
+        }
     }
 
     #[test]

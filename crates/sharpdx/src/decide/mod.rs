@@ -26,7 +26,7 @@ use crate::registry::{Device, Registry};
 /// PC-1261's `CLS` and the PC-1460's `OPEN$` as words of its own (`BGNON`, `PV`), while its own
 /// programs nearly always hold codes that the others lack.
 /// The PC-1360K is a PC-1360 here: only `-d pc1360k` asks for its keywords.
-pub const COMPUTERS: [Device; 8] = [
+pub const COMPUTERS: [Device; 12] = [
     Device::Pc1500,
     Device::Pc1600,
     Device::Pc1403,
@@ -34,6 +34,10 @@ pub const COMPUTERS: [Device; 8] = [
     Device::Pc1401,
     Device::Pc1460,
     Device::Pc1261,
+    Device::Pc1450,
+    Device::Pc1425,
+    Device::Pc1350,
+    Device::Pc2500,
     Device::Pc1421,
 ];
 
@@ -49,6 +53,10 @@ pub fn computer_name(d: Device) -> &'static str {
         Device::Pc1261 => "PC-1261",
         Device::Pc1360 => "PC-1360",
         Device::Pc1360K => "PC-1360K",
+        Device::Pc1450 => "PC-1450",
+        Device::Pc1350 => "PC-1350",
+        Device::Pc2500 => "PC-2500",
+        Device::Pc1425 => "PC-1425",
     }
 }
 
@@ -73,6 +81,10 @@ pub fn computer_key(d: Device) -> &'static str {
         Device::Pc1261 => "pc1261",
         Device::Pc1360 => "pc1360",
         Device::Pc1360K => "pc1360k",
+        Device::Pc1450 => "pc1450",
+        Device::Pc1350 => "pc1350",
+        Device::Pc2500 => "pc2500",
+        Device::Pc1425 => "pc1425",
     }
 }
 

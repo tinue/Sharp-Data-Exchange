@@ -227,6 +227,22 @@ typedef enum {
      keywords and characters.
      */
     SDE_DEVICE_PC1261 = 8,
+    /*
+     PC-1450: the PC-1403's line rules and tape images, its own keywords.
+     */
+    SDE_DEVICE_PC1450 = 9,
+    /*
+     PC-1350: the PC-1403's line rules and tape images, its own keywords, in capitals only.
+     */
+    SDE_DEVICE_PC1350 = 10,
+    /*
+     PC-2500: the PC-1350's keywords and `TEST`; small letters make keywords too.
+     */
+    SDE_DEVICE_PC2500 = 11,
+    /*
+     PC-1425: the PC-1403 with more keywords, in the same tape images and disk files.
+     */
+    SDE_DEVICE_PC1425 = 12,
 } SdeDevice;
 
 /*
