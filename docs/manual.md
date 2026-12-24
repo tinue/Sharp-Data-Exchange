@@ -1442,7 +1442,23 @@ PC-1253 only run programs and have no tokenizer; they get the PC-1250's rules.
   The exponent sign of the EXP key is `ᴇ` in a listing: `1ᴇ5`.
 - One `:` after the line number stays, unlike on the PC-1403.
 
-The PC-1500 tokenizer expands the dotted abbreviations the PC-1500 accepts (`P.` for `PRINT`, `GOS.` for `GOSUB`).
+#### 21.13 Abbreviations on the PC-1500 and the PC-1600
+
+`-d pc1500` and `-d pc1600` expand the dotted abbreviations the machine accepts: `P.` is `PRINT`, `GOS.` is `GOSUB`.
+Each machine has its own list, so the same abbreviation can mean two things:
+
+| Abbreviation | PC-1500 | PC-1600 |
+|---|---|---|
+| `S.` | `STOP` | `SAVE` |
+| `TI.` | `TIME` | `TIME$` |
+| `PO.` | `POKE#` | `POKE` |
+
+- On the PC-1600, `STOP` is `ST.`, and `PEEK`, `XPEEK`, `XPOKE` and `TIME` have no abbreviation. `PE.` is `PEEK#`, `XP.` is
+  `XPEEK#` and `XPO.` is `XPOKE#`.
+- Only capitals are expanded. Text in quotes, after `REM` and after `'` stays as it is.
+- A dot after a whole keyword is a decimal point: `STEP.1` is `STEP .1`.
+- A listing always shows the whole keyword. The full lists are in
+  [Keyword-Tokens.md](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/Keyword-Tokens.md).
 
 **Options:** [`-d`](#251---device), [`-f`](#255---format) (`ascii`, `binary`, `wav`, `img`, `tap`),
 [`--eol`](#253---eol), [`--start-address`](#2517---start-address), [`--run-address`](#2513---run-address),
@@ -2453,8 +2469,6 @@ line on every machine.
   and formatting a side (`INIT`) aren't supported, and real 2.5″ disks can't be read.
 - **Reserve Area and Variables** exist only behind a CE-158 header, for the PC-1500. Whether the PC-1600 has
   equivalent header types is unknown.
-- **Abbreviations.** Dotted keyword abbreviations (`P.`) are expanded for the PC-1500, the PC-1403 and the PC-1360,
-  not for the PC-1600.
 - **PC-1600 tokens.** Unknown two-byte tokens from `E0` up pass through `convert` unchanged.
 - **Not planned:** a `terminal` mode, `--add-utils`.
 

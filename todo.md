@@ -22,21 +22,13 @@ Research needed:
   inserted into the per-letter match order when the peripheral is attached, and how that
   affects abbreviation resolution (e.g. does `L.` change meaning with a CE-150 present?).
 
-## 3. PC-1600 abbreviations + keyword ordering
-
-`Pc1600Keywords.java` (the upstream keyword source) defines no abbreviations ("not
-documented in the manuals"), so our PC-1600 path currently expands nothing. But the
-PC-1600 **does**
-support abbreviations. Same research as item 2, for the PC-1600:
-- Recover the PC-1600 keyword table order (no PC-1600 ROM source in the corpus — needs a
-  PC-1600 ROM dump / PockEmul, or hardware observation).
-- Determine the CE-150 / CE-158 interaction for the PC-1600 match order.
-
 ## 4. Manual follow-ups (trigger yourself)
 
 - [ ] PC-1600 ROM dump using the Rust version; once successful, update the PC-1600 ROM
       repository.
 - [ ] Full test with PC-1500, including reserve area and variables.
+- [ ] Type a few PC-1600 abbreviations on the machine or in Calc-U-1600 (`S.`, `TI.`, `PE.`, `LC.`, `XPO.`): the
+      table comes from the keyword order in the ROM and was never typed in.
 - [ ] Load assembly programs on both PC-1600 and PC-1500.
 - [ ] Clean/fix the serial setup on PC-1600 for both emulation (no flow control) and real
       hardware; store this information in an easy-to-reach location (real hardware: S2-Card).

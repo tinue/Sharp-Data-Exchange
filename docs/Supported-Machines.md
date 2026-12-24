@@ -23,7 +23,7 @@ A `?` after a mark means that only a secondary source says so, or that it is inf
 |---|---|:---:|:---:|---|
 | **PC-1500 series** | | | | |
 | PC-1500, PC-1500A | `pc1500` | ✅ | ✅ | – |
-| PC-1600 | `pc1600` | ✅ | ✅ | abbreviations (`P.`) |
+| PC-1600 | `pc1600` | ✅ | ✅ | – |
 | **PC-126x** | | | | |
 | PC-1260, PC-1261, PC-1262 | `pc1261` | ✅ | ✅ | – |
 | **PC-14xx** | | | | |
@@ -97,7 +97,7 @@ Each new table must follow the keyword order of the machine's ROM, because that 
 
 | Machine | Not supported |
 |---|---|
-| PC-1600 | keyword abbreviations; ASCII and data files on tape (recognized, not converted) |
+| PC-1600 | ASCII and data files on tape (recognized, not converted) |
 | PC-1500 | `DAT` and `DEF` files on tape (recognized, not converted); fast formats such as Quick-Tape |
 | Those with a CE-126P tape | `PRINT#` data becomes a `.tap`, not text |
 | PC-2500 | reserve files on tape: they carry the IDs `72` and `73`, which `sde` takes for PC-1360 BASIC |

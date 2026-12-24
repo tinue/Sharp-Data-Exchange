@@ -394,10 +394,45 @@ mod tests {
     }
 
     #[test]
-    fn pc1600_has_no_abbreviations() {
+    fn pc1600_abbreviations() {
+        for (short, name, code) in [
+            ("P.", "PRINT", 0xF097),
+            ("S.", "SAVE", 0xF299),
+            ("ST.", "STOP", 0xF1AC),
+            ("TI.", "TIME$", 0xF258),
+            ("PE.", "PEEK#", 0xF26E),
+            ("PO.", "POKE", 0xF28C),
+            ("XP.", "XPEEK#", 0xF16E),
+            ("XPO.", "XPOKE#", 0xF1A0),
+            // The PC-1600's own codes, not the CE-150's F0B7 and E683.
+            ("LIN.", "LINE", 0xF099),
+            ("LC.", "LCURSOR", 0xF0A5),
+            ("LCU.", "LCURSOR", 0xF0A5),
+        ] {
+            let kw = pc1600().lookup(short).unwrap();
+            assert_eq!((kw.name, kw.code), (name, code), "{short}");
+        }
+        for (short, name) in [("S.", "STOP"), ("TI.", "TIME"), ("PO.", "POKE#")] {
+            assert_eq!(pc1500().lookup(short).unwrap().name, name, "{short}");
+        }
+        for name in ["PEEK", "XPEEK", "XPOKE", "TIME"] {
+            let kw = pc1600().lookup(name).unwrap();
+            assert_eq!((kw.name, kw.abbrev), (name, name));
+        }
+    }
+
+    /// Every abbreviation of the PC-1600's own table, and every longer form of it, gives its
+    /// keyword: no CE-150 or CE-158 entry of the pool takes it over.
+    #[test]
+    fn pc1600_native_abbreviations_win() {
         let r = pc1600();
-        assert!(r.lookup("P.").is_none());
-        assert_eq!(r.lookup("PRINT").unwrap().code, 0xF097);
+        let native = || keywords::PC1600_SET.iter().filter(|k| k.category == keywords::Category::Pc1600);
+        assert!(native().count() > 100);
+        for kw in native() {
+            for short in all_abbreviations(kw) {
+                assert_eq!(r.lookup(&short).unwrap().code, kw.code, "{short} {}", kw.name);
+            }
+        }
     }
 
     #[test]

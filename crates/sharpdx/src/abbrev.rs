@@ -1,111 +1,52 @@
 //! Dotted keyword-abbreviation expansion (`P.` -> `PRINT`, `GOS.` -> `GOSUB`,
-//! `INSTATT.` -> `INSTAT` + `THEN`), run per line before the scanner.
+//! `INSTATT.` -> `INSTAT` + `THEN`) for the PC-1500 and the PC-1600, run per line before the
+//! scanner.
 //!
-//! No expansion happens inside string literals, after `REM`, or after `'` (the `REM`
-//! shorthand). The PC-1600 registry defines no abbreviations, so this is a no-op there.
+//! It reads a line as the ROMs' tokenizers do (PC-1600: P1-B0 7E2B with the keyword search P2-B6
+//! AD2F; PC-1500: F957): from left to right, only a capital letter starts a keyword, and at each one
+//! either an abbreviation or a whole keyword is taken. So the dot in `STEP.1` is a decimal point,
+//! not the end of `P.`. Text in quotes, after `REM` and after `'` (the `REM` shorthand) is kept.
 
-use crate::registry::Registry;
-
-#[derive(PartialEq)]
-enum State {
-    Normal,
-    InString,
-    InComment,
-}
+use crate::registry::{Registry, REM_CODE};
 
 /// Expand every registered `prefix.` form in `line`.
 pub fn expand(line: &str, reg: &Registry) -> String {
-    if line.is_empty() {
-        return String::new();
-    }
     let mut result = String::with_capacity(line.len());
-    let mut word = String::new();
-    let mut state = State::Normal;
+    let mut rest = line;
+    let mut in_string = false;
 
-    for c in line.chars() {
-        match state {
-            State::Normal => {
-                if c == '"' {
-                    result.push_str(&word);
-                    word.clear();
-                    result.push(c);
-                    state = State::InString;
-                } else if c.is_ascii_alphabetic() {
-                    word.push(c);
-                } else if c == '.' && !word.is_empty() {
-                    expand_dotted(&word, reg, &mut result, &mut state);
-                    word.clear();
-                    if is_rem_start(&result) {
-                        state = State::InComment;
-                    }
-                } else {
-                    result.push_str(&word);
-                    word.clear();
-                    if c == '\'' || is_rem_start(&result) {
-                        state = State::InComment;
-                    }
-                    result.push(c);
-                }
-            }
-            State::InString => {
-                result.push(c);
-                if c == '"' {
-                    state = State::Normal;
-                }
-            }
-            State::InComment => result.push(c),
+    while let Some(c) = rest.chars().next() {
+        if !in_string && c == '\'' {
+            break;
         }
-    }
-    result.push_str(&word);
-    result
-}
-
-fn expand_dotted(word: &str, reg: &Registry, result: &mut String, state: &mut State) {
-    // 1. Whole accumulated word as an abbreviation (e.g. "GOS." -> GOSUB).
-    let full = format!("{word}.");
-    if let Some(kw) = reg.lookup(&full) {
-        result.push_str(kw.name);
-        return;
-    }
-    // 2. Shortest suffix that is a registered abbreviation; emit unmatched prefix first.
-    let n = word.len(); // ASCII letters only -> byte len == char len
-    for suffix_len in (1..n).rev() {
-        let suffix = format!("{}.", &word[n - suffix_len..]);
-        if let Some(kw) = reg.lookup(&suffix) {
-            result.push_str(&word[..n - suffix_len]);
-            if is_rem_start(result) {
-                *state = State::InComment;
-                result.push_str(&suffix);
-            } else {
+        if c == '"' {
+            in_string = !in_string;
+        }
+        if !in_string && c.is_ascii_uppercase() {
+            let word = rest.find(|c: char| !c.is_ascii_uppercase()).unwrap_or(rest.len());
+            // The abbreviation first: `PEEK.` is `PEEK#`, not `PEEK` and a dot.
+            if rest[word..].starts_with('.') {
+                if let Some(kw) = reg.lookup(&rest[..=word]) {
+                    result.push_str(kw.name);
+                    rest = &rest[word + 1..];
+                    continue;
+                }
+            }
+            if let Some(kw) = reg.longest_keyword_prefix(rest.as_bytes()) {
+                if kw.code == REM_CODE {
+                    break;
+                }
                 result.push_str(kw.name);
+                rest = &rest[kw.name.len()..];
+                continue;
             }
-            return;
         }
+        result.push(c);
+        rest = &rest[c.len_utf8()..];
     }
-    // 3. No match: leave the dotted form untouched.
-    result.push_str(word);
-    result.push('.');
-}
-
-/// True when `s` ends with `REM` (case-insensitive) at a statement boundary: preceded
-/// by `:`, a digit, or start of line.
-fn is_rem_start(s: &str) -> bool {
-    let b = s.as_bytes();
-    let len = b.len();
-    if len < 3 {
-        return false;
-    }
-    if !b[len - 3].eq_ignore_ascii_case(&b'R')
-        || !b[len - 2].eq_ignore_ascii_case(&b'E')
-        || !b[len - 1].eq_ignore_ascii_case(&b'M')
-    {
-        return false;
-    }
-    if len == 3 {
-        return true;
-    }
-    let before = b[len - 4];
-    before == b':' || before.is_ascii_digit()
+    // The end of the line, or a remark: as it is.
+    result.push_str(rest);
+    result
 }
 
 #[cfg(test)]
@@ -130,12 +71,34 @@ mod tests {
     }
 
     #[test]
-    fn rem_comment_mode_boundary() {
-        // REM-comment mode only fires when REM is preceded by a digit or ':' (no space),
-        // so `10 REM P.` (space after the line number) still expands the abbreviation...
-        assert_eq!(ex("10 REM P. here"), "10 REM PRINT here");
-        // ...but `10:REM P.` (colon right before REM) enters comment mode and is verbatim.
-        assert_eq!(ex("10:REM P. here"), "10:REM P. here");
+    fn a_remark_is_verbatim() {
+        for reg in [registry::pc1500(), registry::pc1600()] {
+            for line in ["10 REM Vers. 2 P. here", "10:REM P. here", "10 A=1: REM P. here", "10 REMP. here"] {
+                assert_eq!(expand(line, reg), line);
+            }
+        }
+        assert_eq!(ex("10 P. 1:REM P. 1"), "10 PRINT 1:REM P. 1");
+    }
+
+    /// A dot behind a whole keyword is a decimal point, whatever the keyword's last letters are.
+    #[test]
+    fn a_decimal_point_behind_a_keyword_stays() {
+        for reg in [registry::pc1500(), registry::pc1600()] {
+            for line in [
+                "10 FOR I=.1TO.5STEP.1",
+                "10 PRINT.5",
+                "10 A=INT.5",
+                "10 IF A=1THEN.5",
+                "10 IF A AND.5 PRINT 1",
+            ] {
+                assert_eq!(expand(line, reg), line);
+            }
+        }
+    }
+
+    #[test]
+    fn only_capitals_are_keywords() {
+        assert_eq!(ex("10 p. 1"), "10 p. 1");
     }
 
     #[test]
@@ -149,9 +112,23 @@ mod tests {
         assert_eq!(ex("10 ZZ. 1"), "10 ZZ. 1");
     }
 
+    /// Whole keywords and abbreviations glued together are taken from left to right.
     #[test]
-    fn pc1600_is_noop() {
-        assert_eq!(expand("10 P. 1", registry::pc1600()), "10 P. 1");
+    fn glued_keyword_then_abbreviation() {
+        assert_eq!(ex("10 IF INSTATT. 20"), "10 IF INSTATTHEN 20");
+        assert_eq!(ex("10 ONER. GOTO 5"), "10 ONERROR GOTO 5");
+    }
+
+    /// The PC-1600's own keyword order: `S.` and `TI.` aren't the PC-1500's.
+    #[test]
+    fn the_pc1600_has_its_own_abbreviations() {
+        let ex16 = |line| expand(line, registry::pc1600());
+        assert_eq!(ex16("10 P. \"P.\":G. 10"), "10 PRINT \"P.\":GOTO 10");
+        assert_eq!(ex16("10 S. \"X:A\""), "10 SAVE \"X:A\"");
+        assert_eq!(ex("10 S."), "10 STOP");
+        assert_eq!(ex16("10 A$=TI."), "10 A$=TIME$");
+        assert_eq!(ex("10 A=TI."), "10 A=TIME");
+        assert_eq!(ex16("10 IF A=1T. 20"), "10 IF A=1THEN 20");
     }
 
     #[test]
