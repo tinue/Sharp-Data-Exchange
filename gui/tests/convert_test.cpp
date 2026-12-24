@@ -1,96 +1,29 @@
-// The Convert screen end to end: real widgets, the real library, files in a temporary folder.
-// With SDE_GUI_SHOTS=<folder> it also saves pictures of the window.
-#include <QAbstractButton>
-#include <QCheckBox>
-#include <QComboBox>
-#include <QDir>
-#include <QFile>
-#include <QJsonObject>
-#include <QLabel>
-#include <QLineEdit>
-#include <QPlainTextEdit>
-#include <QPushButton>
-#include <QTemporaryDir>
+// Files to files, and a folder as the disk drive X:, end to end.
+#include <QAbstractTextDocumentLayout>
 #include <QFileDialog>
 #include <QInputDialog>
-#include <QJsonArray>
-#include <QAbstractTextDocumentLayout>
-#include <QTest>
-#include <QTextBlock>
-#include <QLineEdit>
 #include <QMenu>
-#include <QTimer>
+#include <QTextBlock>
 
-#include "ConvertPage.hpp"
 #include "FakeInterface.hpp"
-#include "Library.hpp"
-#include "Links.hpp"
-#include "MainWindow.hpp"
-#include "Selection.hpp"
-#include "Theme.hpp"
-#include "Widgets.hpp"
+#include "Screen.hpp"
 
-class ConvertTest : public QObject {
+class ConvertTest : public Screen {
     Q_OBJECT
-    std::unique_ptr<QTemporaryDir> dir;
-    std::unique_ptr<MainWindow> window;
-    ConvertPage* page = nullptr;
-
     QString in(const QString& n) const { return dir->filePath("in/" + n); }
     QString out(const QString& n) const { return dir->filePath("out/" + n); }
-    static void write(const QString& path, const QByteArray& data) {
-        QFile f(path);
-        if (!f.open(QIODevice::WriteOnly)) qFatal("cannot write %s", qPrintable(path));
-        f.write(data);
-    }
-    static QByteArray read(const QString& path) {
-        QFile f(path);
-        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("(missing)");
-    }
-    void settle() { QTRY_VERIFY_WITH_TIMEOUT(page->idle(), 10000); }
-    void choose(const QStringList& names) {
-        page->source()->choose(names);
+    // The folder at the left as the whole drive X:.
+    void drive() {
+        go(To, "Pocket computer");
+        pick(computer(), computer()->findText("PC-1403"));
+        press("Serve the whole folder")->click();
         settle();
+        QVERIFY(page->whole());
     }
-    QStringList offered() const {
-        QStringList s;
-        for (auto* c : page->findChildren<OfferCard*>()) s.append(c->property("conversion").toString());
-        return s;
-    }
-    void pick(const QString& conversion) {
-        for (auto* c : page->findChildren<OfferCard*>())
-            if (c->property("conversion") == conversion) c->click();
-        settle();
-    }
-    template <class T> T* named(const QString& accessibleName) const {
-        for (T* w : page->findChildren<T*>())
-            if (w->accessibleName() == accessibleName) return w;
-        qFatal("no widget %s", qPrintable(accessibleName));
-    }
-    QCheckBox* checkBox(const QString& text) const {
-        for (auto* b : page->findChildren<QCheckBox*>())
-            if (b->text() == text) return b;
-        qFatal("no checkbox %s", qPrintable(text));
-    }
-    QPushButton* go() const {
-        for (auto* b : page->findChildren<QPushButton*>())
-            if (b->property("look") == "primary" && b != serve()) return b;
-        return nullptr;
-    }
-    QString said() const { return page->findChild<QPlainTextEdit*>("lcd")->toPlainText(); }
-    QString command() const { return named<QLineEdit>("The same as a command of sde")->text(); }
-    static QString native(const char* path) { return QDir::toNativeSeparators(path); }
-    // The target's rows with a state: "a.bbas new".
-    QStringList states() const {
-        QStringList s;
-        auto* m = page->target()->model();
-        for (int i = 0; i < m->rowCount(); ++i)
-            if (const QString st = m->index(i, FileModel::Last).data().toString(); !st.isEmpty())
-                s.append(m->index(i, FileModel::Name).data().toString() + ' ' + st);
-        return s;
-    }
+    void plugged(const QStringList& interfaces) { connected({{"interfaces", QJsonArray::fromStringList(interfaces)}}); }
+    QString driveCommand(const Place& p) const { return library::command({{"drive", QJsonObject{{"x", p.address()}}}}); }
     void editName(const QString& from, const QString& to) {
-        auto* m = page->target()->model();
+        auto* m = page->to()->tree()->model();
         for (int i = 0; i < m->rowCount(); ++i) {
             const QModelIndex n = m->index(i, FileModel::Name);
             if (n.data().toString() != from) continue;
@@ -102,24 +35,6 @@ class ConvertTest : public QObject {
         }
         qFatal("no row %s", qPrintable(from));
     }
-    QLineEdit* field(const QString& label) const {
-        for (auto* l : page->findChildren<QLabel*>())
-            if (l->text() == label) return qobject_cast<QLineEdit*>(l->buddy());
-        return nullptr;
-    }
-    void shot(const QString& name) {
-        const QString to = qEnvironmentVariable("SDE_GUI_SHOTS");
-        if (!to.isEmpty()) QTest::qWait(50);   // a changed text is laid out later
-        if (!to.isEmpty()) window->grab().save(to + '/' + name + ".png");
-    }
-
-    void plugged(const QStringList& interfaces) {
-        library::pretendConnected({{"interfaces", QJsonArray::fromStringList(interfaces)}});
-        window->links()->refresh();
-        QTRY_COMPARE(window->links()->now()["interfaces"].toArray().size(), interfaces.size());
-    }
-    QPushButton* method(const QString& text) const { return named<QPushButton>("Method: " + text); }
-    QPushButton* serve() const { return page->findChild<QPushButton*>("serve"); }
 
 private slots:
     void initTestCase() {
@@ -138,13 +53,7 @@ private slots:
         write(in("bad.asm"), ".cpu sc61860\n.machine pc1403\n.org 0xE030\nlia Y\n");
         write(in("prog.bin"), QByteArray("\x02\x01\x03\x00\x37\x02\x05", 7));
         write(in("notes.txt"), "Some notes.\n");
-        window = std::make_unique<MainWindow>();
-        page = window->convertPage();
-        page->setSource(dir->filePath("in"));
-        page->setTarget(dir->filePath("out"));
-        if (qEnvironmentVariableIsSet("SDE_GUI_SHOTS")) window->setAttribute(Qt::WA_DontShowOnScreen);
-        window->show();
-        settle();
+        open(at("in"), at("out"));
     }
     void cleanup() {
         window.reset();
@@ -154,7 +63,7 @@ private slots:
     void nothingSelected() {
         QVERIFY(offered().isEmpty());
         QVERIFY(!go()->isEnabled());
-        auto* m = page->source()->model();
+        auto* m = page->from()->tree()->model();
         QCOMPARE(m->rowCount(), 5);
         QTRY_COMPARE(m->index(1, FileModel::Holds).data().toString(), QString("BASIC listing"));
         QTRY_COMPARE(m->index(4, FileModel::Last).data().toString(), QString("needs address"));
@@ -165,7 +74,7 @@ private slots:
         choose({"hello.bas"});
         QCOMPARE(offered().first(), QString("tokenize"));
         QCOMPARE(states(), QStringList{"hello.bbas new"});
-        QVERIFY(command().startsWith("sde convert ") && command().endsWith(native("/out/")));
+        QVERIFY(command().startsWith("sde convert ") && command().endsWith("out/"));
         QVERIFY(!QFile::exists(out("hello.bbas")));
         shot("listing");
         go()->click();
@@ -179,7 +88,7 @@ private slots:
 
     void aPocketComputerCanBeChosen() {
         choose({"hello.bas"});
-        auto* machine = named<QComboBox>("Pocket computer");
+        auto* machine = named<QComboBox>("For");
         QVERIFY(machine->isEnabled());
         QCOMPARE(machine->currentText(), QString("PC-1500"));
         machine->setCurrentIndex(machine->findText("PC-1403"));
@@ -189,12 +98,12 @@ private slots:
         QVERIFY(command().contains(" -d pc1403 "));
         // A file that names its computer decides for it.
         choose({"hello.bas", "mon.asm"});
-        QVERIFY(!named<QComboBox>("Pocket computer")->isEnabled());
+        QVERIFY(!named<QComboBox>("For")->isEnabled());
     }
 
     void anExistingFileIsRefusedUntilReplacingIsOn() {
         write(out("hello.bbas"), "mine");
-        page->target()->reload();
+        page->to()->tree()->reload();
         choose({"hello.bas"});
         QCOMPARE(states(), QStringList{"hello.bbas refused"});
         QVERIFY(!go()->isEnabled());
@@ -222,36 +131,37 @@ private slots:
     void theSourcesAddressesCanBeOverridden() {
         choose({"mon.asm"});
         QCOMPARE(offered().first(), QString("assemble"));
-        QCOMPARE(field("&Load address")->text(), QString("E030"));
-        QVERIFY(field("&Run address")->isEnabled());
+        QCOMPARE(load()->text(), QString("E030"));
+        QVERIFY(run()->isEnabled());
         QVERIFY(!command().contains("address"));
-        field("&Load address")->setFocus();
-        field("&Load address")->selectAll();
-        QTest::keyClicks(field("&Load address"), "E100");
+        load()->setFocus();
+        load()->selectAll();
+        QTest::keyClicks(load(), "E100");
         settle();
         QVERIFY2(command().contains("--start-address E100"), qPrintable(command()));
         shot("override");
         pick("tape");
-        QVERIFY(field("&Run address")->isReadOnly());
-        QCOMPARE(field("&Load address")->text(), QString("E100"));
+        QVERIFY(!run()->isEnabled());
+        QCOMPARE(load()->text(), QString("E100"));
         // The copy shows the source's own; what was typed comes back.
         pick("copy");
-        QVERIFY(field("&Load address")->isReadOnly());
-        QCOMPARE(field("&Load address")->text(), QString("E030"));
+        QVERIFY(!load()->isEnabled());
+        QCOMPARE(load()->text(), QString("E030"));
         pick("tape");
-        QCOMPARE(field("&Load address")->text(), QString("E100"));
+        QCOMPARE(load()->text(), QString("E100"));
         QCOMPARE(states(), QStringList{"mon.wav new"});
     }
 
     void bytesNeedALoadAddress() {
         choose({"prog.bin"});
         QVERIFY(!go()->isEnabled());
-        QVERIFY(said().contains("give its load address"));
+        QVERIFY2(outcome().contains("give the load address"), qPrintable(outcome()));
+        QCOMPARE(go()->toolTip(), "Give the load address first");
         shot("needs-address");
-        QTest::keyClicks(field("&Load address"), "38C5");
+        QTest::keyClicks(load(), "38C5");
         settle();
         QCOMPARE(states(), QStringList{"prog.ce158.bin new"});
-        QTest::keyClicks(field("&Load address"), "X");
+        QTest::keyClicks(load(), "X");
         settle();
         QVERIFY(!go()->isEnabled());
     }
@@ -266,21 +176,21 @@ private slots:
     void aFloppyFileNamesItsHeader() {
         // SAVE M on a PC-1360: load 8030, run 8030.
         write(in("CHANGER.BIN"), QByteArray("\xFF\x30\x00\x00\x10\x03\x00\x00\x30\x80\x00\x30\x80\x00\x00\x0F\x02\x01\x37", 19));
-        page->source()->reload();
+        page->from()->tree()->reload();
         choose({"CHANGER.BIN"});
         QCOMPARE(offered().first(), QString("strip-header"));
         QVERIFY2(said().startsWith("CHANGER.BIN: PC-1360 machine code, CE-140F header"), qPrintable(said()));
         shot("floppy-file");
         pick("copy");
-        QCOMPARE(field("&Load address")->text() + ' ' + field("&Run address")->text(), QString("8030 8030"));
-        QVERIFY(field("&Load address")->isReadOnly() && field("&Run address")->isReadOnly());
+        QCOMPARE(load()->text() + ' ' + run()->text(), QString("8030 8030"));
+        QVERIFY(!load()->isEnabled() && !run()->isEnabled());
         shot("floppy-copy");
     }
 
     void ontoAHostDrive() {
         write(out("long-name.bas"), "10 CLS\n");
         write(out("HELLO.BAS"), "mine");
-        page->target()->reload();
+        page->to()->tree()->reload();
         choose({"hello.bas"});
         auto* host = checkBox("Host drive rules");
         host->click();
@@ -309,7 +219,7 @@ private slots:
 
     void aNameTheDriveCantHave() {
         write(in("much-too-long.bas"), "10 PRINT 1\n");
-        page->source()->reload();
+        page->from()->tree()->reload();
         checkBox("Host drive rules")->click();
         choose({"hello.bas", "much-too-long.bas"});
         QCOMPARE(offered().first(), QString("save"));
@@ -326,7 +236,7 @@ private slots:
         editName("still-too-long.bas", "hello.bas");
         QCOMPARE(states(), (QStringList{"HELLO.BAS new", "HELLO.BAS refused"}));
         // Nothing: the proposal again.
-        auto* m = page->target()->model();
+        auto* m = page->to()->tree()->model();
         m->setData(m->index(1, FileModel::Name), "", Qt::EditRole);
         QCoreApplication::processEvents();
         settle();
@@ -341,7 +251,7 @@ private slots:
         write(in("CHANGER1360.bas"), "10 PRINT 1\n");
         write(in("CHANGER1403.bas"), "10 PRINT 2\n");
         write(in("CHANGER2.bas"), "10 PRINT 3\n");
-        page->source()->reload();
+        page->from()->tree()->reload();
         checkBox("Host drive rules")->click();
         choose({"CHANGER1360.bas", "CHANGER1403.bas", "CHANGER2.bas"});
         QCOMPARE(states(), (QStringList{"CHANGER2.BAS new", "CHANGER1.BAS new", "CHANGER3.BAS new"}));
@@ -352,7 +262,7 @@ private slots:
         const QString usual = states().first();
         editName(usual.section(' ', 0, 0), "mine.bbas");
         QCOMPARE(states(), QStringList{"mine.bbas new"});
-        QVERIFY2(command().endsWith(native("/out/mine.bbas")), qPrintable(command()));
+        QVERIFY2(command().endsWith("mine.bbas"), qPrintable(command()));
         // Another conversion has its own name, and this one is kept.
         pick("copy");
         QCOMPARE(states(), QStringList{"hello.bas new"});
@@ -364,7 +274,7 @@ private slots:
         QCOMPARE(states(), QStringList{"mine.bbas new"});
 
         // While the name is edited the list stays; Convert takes the name first.
-        auto* t = page->target();
+        auto* t = page->to()->tree();
         for (int i = 0; i < t->model()->rowCount(); ++i)
             if (t->model()->index(i, FileModel::Name).data() == "mine.bbas") t->setCurrentIndex(t->model()->index(i, 0));
         t->editName();
@@ -395,18 +305,18 @@ private slots:
         // The window of the pictures isn't shown, so it can't be the active one.
         if (qEnvironmentVariableIsSet("SDE_GUI_SHOTS")) QSKIP("not while taking pictures");
         write(out("39chars.pc1600.bin"), "x");
-        page->target()->reload();
+        page->to()->tree()->reload();
         checkBox("Host drive rules")->click();
         settle();
-        auto* m = page->target()->model();
+        auto* m = page->to()->tree()->model();
         QCOMPARE(m->index(0, FileModel::Name).data().toString(), QString("39chars.pc1600.bin"));
         QVERIFY(!(m->index(0, FileModel::Name).flags() & Qt::ItemIsEditable));
         // Rename, with its dialog.
         window->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(window.get()));
-        page->target()->setFocus();
-        page->target()->setCurrentIndex(m->index(0, 0));
-        QCOMPARE(page->active(), page->target());
+        page->to()->tree()->setFocus();
+        page->to()->tree()->setCurrentIndex(m->index(0, 0));
+        QCOMPARE(page->active(), page->to()->tree());
         QTimer::singleShot(0, this, [&] {
             auto* d = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
             QVERIFY(d);
@@ -423,7 +333,7 @@ private slots:
         // A PC-1500 program: CE-158 header.
         choose({"hello.bas"});
         QVERIFY(offered().contains("tokenize"));
-        auto* machine = named<QComboBox>("Pocket computer");
+        auto* machine = named<QComboBox>("For");
         const int pc1500 = machine->findData("pc1500");
         machine->setCurrentIndex(pc1500);
         emit machine->activated(pc1500);
@@ -431,17 +341,18 @@ private slots:
         go()->click();
         settle();
         QFile::copy(out("hello.bbas"), in("old.bbas"));
-        page->source()->reload();
+        page->from()->tree()->reload();
         auto* host = checkBox("Host drive rules");
         host->click();
         settle();
         // The listing goes there for another computer, the PC-1500's program not at all.
+        machine = named<QComboBox>("For");
         QCOMPARE(machine->findData("pc1500"), -1);
         QVERIFY(machine->findData("pc1600") >= 0);
         choose({"old.bbas"});
         QVERIFY(!host->isEnabled() && !host->isChecked());
         QCOMPARE(host->toolTip(), QString("The PC-1500 has no disk drive"));
-        QVERIFY(!page->target()->place().drive());
+        QVERIFY(!page->to()->tree()->place().drive());
         QCOMPARE(offered().first(), QString("list"));
         shot("no-drive");
         // The drive comes back with a file that can go there.
@@ -456,7 +367,7 @@ private slots:
     void aFloppyImage() {
         const QString image = out("P.floppy.yaml");
         QVERIFY(library::drive({{"create", image}})["ok"].toBool());
-        page->setTargetImage(image, 1);
+        page->setImage(To, image, 1);
         settle();
         auto* host = checkBox("Host drive rules");
         QVERIFY(host->isChecked() && !host->isEnabled());
@@ -464,27 +375,27 @@ private slots:
         QCOMPARE(offered(), QStringList{"copy"});
         choose({"hello.bas"});
         QCOMPARE(states(), QStringList{"HELLO.BAS new"});
-        QVERIFY2(command().endsWith(native("/out/P.floppy.yaml:1:")), qPrintable(command()));
+        QVERIFY2(command().endsWith("P.floppy.yaml:1:"), qPrintable(command()));
         go()->click();
         settle();
         choose({"mon.asm"});
         QCOMPARE(offered(), (QStringList{"assemble", "sharp-text", "copy"}));
-        QVERIFY(!field("&Load address")->isReadOnly() && !field("&Run address")->isReadOnly());
+        QVERIFY(load()->isEnabled() && run()->isEnabled());
         QVERIFY2(command().contains(" -f binary"), qPrintable(command()));
         go()->click();
         settle();
         QVERIFY2(said().contains("side 1:") && said().contains("bytes free"), qPrintable(said()));
-        QCOMPARE(page->target()->fileCount(), 2);
+        QCOMPARE(page->to()->tree()->fileCount(), 2);
         shot("floppy-image");
 
         // And back: the image is the source now.
         page->swap();
         settle();
-        QVERIFY(page->source()->place().floppy());
-        QCOMPARE(page->source()->place().side, 1);
-        QTRY_COMPARE(page->source()->model()->index(1, FileModel::Holds).data().toString(), QString("PC-1403 machine code, CE-140F header"));
-        QCOMPARE(page->source()->fileCount(), 2);
-        page->setTarget(out(""));
+        QVERIFY(page->from()->tree()->place().floppy());
+        QCOMPARE(page->from()->tree()->place().side, 1);
+        QTRY_COMPARE(page->from()->tree()->model()->index(1, FileModel::Holds).data().toString(), QString("PC-1403 machine code, CE-140F header"));
+        QCOMPARE(page->from()->tree()->fileCount(), 2);
+        page->setFolder(To, out(""));
         choose({"HELLO.BAS"});
         QCOMPARE(offered(), (QStringList{"list", "keep", "tape", "copy"}));
         QCOMPARE(states(), QStringList{"HELLO.bas new"});
@@ -498,9 +409,9 @@ private slots:
 #endif
         QCOMPARE(read(out("HELLO.bas")), listing);
         choose({"MON.BIN"});
-        QCOMPARE(field("&Load address")->text(), QString("E030"));
+        QCOMPARE(load()->text(), QString("E030"));
         pick("copy");
-        QVERIFY2(command().contains(" --raw ") || command().endsWith(native("/out/")), qPrintable(command()));
+        QVERIFY2(command().contains(" --raw ") || command().endsWith("out/"), qPrintable(command()));
         go()->click();
         settle();
         QVERIFY(read(out("MON.BIN")).startsWith("\xFF\x20"));
@@ -512,21 +423,21 @@ private slots:
         write(in("a.dat"), QByteArray(30000, 'a'));
         write(in("b.dat"), QByteArray(30000, 'b'));
         write(in("c.dat"), QByteArray(30000, 'c'));
-        page->source()->reload();
-        page->setTargetImage(image, 0);
+        page->from()->tree()->reload();
+        page->setImage(To, image, 0);
         choose({"a.dat", "b.dat", "c.dat"});
         QCOMPARE(states(), (QStringList{"A.DAT new", "B.DAT new", "C.DAT refused"}));
         QVERIFY(said().contains("no space left on the disk"));
         go()->click();
         settle();
-        QCOMPARE(page->target()->fileCount(), 2);
+        QCOMPARE(page->to()->tree()->fileCount(), 2);
     }
 
     void theSettingsHostDriveIsRecognized() {
         library::useSettings("host.ce140f = " + dir->filePath("out") + '\n');
-        page->setTarget(dir->filePath("in"));
+        page->setFolder(To, dir->filePath("in"));
         QVERIFY(!checkBox("Host drive rules")->isChecked());
-        page->setTarget(dir->filePath("out"));
+        page->setFolder(To, dir->filePath("out"));
         const bool on = checkBox("Host drive rules")->isChecked();
         library::useSettings("");
         library::pretendConnected({});
@@ -546,7 +457,7 @@ private slots:
     void twoFilesThatMakeTheSameOne() {
         write(in("hello.BAS2"), "x");
         write(in("mon.bas"), "10 PRINT 1\n");
-        page->source()->reload();
+        page->from()->tree()->reload();
         choose({"mon.asm", "mon.bas"});
         pick("tape");
         QCOMPARE(states(), (QStringList{"mon.wav new", "mon.wav refused"}));
@@ -554,7 +465,7 @@ private slots:
     }
 
     void clicksSelectAndTheCheckboxToggles() {
-        FileTree* t = page->source();
+        FileTree* t = page->from()->tree();
         const auto click = [&](int row, int column, Qt::KeyboardModifiers m = {}) {
             QTest::mouseClick(t->viewport(), Qt::LeftButton, m, t->visualRect(t->model()->index(row, column)).center());
             settle();
@@ -604,61 +515,64 @@ private slots:
         page->swap();
         settle();
         // windows: ok, Qt's paths have / everywhere
-        QVERIFY(page->source()->place().folder.endsWith("/out"));
-        QVERIFY(page->source()->chosen().isEmpty());
+        QVERIFY(page->from()->tree()->place().folder.endsWith("/out"));
+        QVERIFY(page->from()->tree()->chosen().isEmpty());
         choose({"hello.bbas"});
         QCOMPARE(offered().first(), QString("list"));
         QCOMPARE(states(), QStringList{"hello.bas refused"});
     }
 
-    // The source as drive X:. What there is to see before it is served.
+    // The folder as drive X:. What there is to see before it is served.
     void theDriveBeforeItIsServed() {
         choose({"hello.bas"});
         write(in("a long name.bas"), "10 CLS\n");
-        page->source()->reload();
+        page->from()->tree()->reload();
         settle();
-        method("Disk drive X:")->click();
-        settle();
-        QVERIFY(page->driving() && !page->serving());
-        QVERIFY(page->source()->chosen().isEmpty());
-        QCOMPARE(page->source()->unreadable(), 1);
-        QVERIFY(!serve()->isEnabled());   // nothing is plugged in
-        QCOMPARE(command(), "sde drive " + selection::driveArgument(Place::in(dir->filePath("in"), true)));
-        QVERIFY2(said().contains("5 files, each as it is stored") && said().contains("1 file with a name that is not 8.3"), qPrintable(said()));
-        QVERIFY(named<QLabel>("Sample commands")->text() == "FILES \"X:\"\nLOAD \"X:HELLO\"\nSAVE \"X:HELL2\"");
-        // A click selects nothing.
-        FileTree* t = page->source();
-        QTest::mouseClick(t->viewport(), Qt::LeftButton, {}, t->visualRect(t->model()->index(1, FileModel::Name)).center());
-        QVERIFY(t->chosen().isEmpty());
-        QVERIFY(t->current());
+        drive();
+        QVERIFY(!page->serving());
+        QVERIFY(page->from()->tree()->chosen().isEmpty());
+        QCOMPARE(page->from()->tree()->unreadable(), 1);
+        QVERIFY(!go()->isEnabled());   // nothing is plugged in
+        QCOMPARE(go()->text(), "Serve drive X:");
+        QCOMPARE(command(), driveCommand(Place::in(at("in"), true)));
+        QVERIFY2(said().contains("5 files, each as it is stored") && said().contains("1 with a name that is not 8.3"), qPrintable(said()));
+        QCOMPARE(typed(), QStringList{"FILES \"X:\"\nLOAD \"X:HELLO\"\nSAVE \"X:HELL2\""});
+        const auto* m = page->from()->tree()->model();
+        QCOMPARE(m->headerData(FileModel::Last, Qt::Horizontal).toString(), "Drive X:");
+        QCOMPARE(m->index(0, FileModel::Last).data().toString(), "unreadable");
+        QCOMPARE(m->index(2, FileModel::Last).data().toString(), "X:HELLO.BAS");
+        // A click selects nothing. What doesn't apply is off, with the reason.
+        click("hello.bas");
+        QVERIFY(page->from()->tree()->chosen().isEmpty());
+        QVERIFY(page->from()->tree()->current());
+        QVERIFY(!checkBox("Convert on the fly")->isEnabled() && !checkBox("Convert on the fly")->toolTip().isEmpty());
+        QVERIFY(!load()->isEnabled() && !press("Dry run")->isEnabled());
         shot("drive-unplugged");
-        window->resize(1060, 660);
-        QCoreApplication::processEvents();
-        shot("drive-small");
         plugged({"/dev/cu.usbmodem1"});
-        QVERIFY(serve()->isEnabled());
-        plugged({"/dev/cu.usbmodem1", "/dev/cu.usbmodem2"});
-        QVERIFY2(command().startsWith("sde drive -p cu.usbmodem1 host:"), qPrintable(command()));
-        // An interface that can't be opened.
-        serve()->click();
-        QTRY_VERIFY(!page->serving());
-        QVERIFY2(said().contains("/dev/cu.usbmodem1"), qPrintable(said()));
-        QVERIFY(serve()->isEnabled());
-        // Back: the same files are selected.
-        method("Convert files")->click();
-        settle();
-        QCOMPARE(page->source()->chosen().size(), 1);
-        QCOMPARE(page->source()->unreadable(), 0);
         QVERIFY(go()->isEnabled());
-        QCOMPARE(go()->text(), "Convert 1 file →");
+        QCOMPARE(command(), driveCommand(Place::in(at("in"), true)));
+        plugged({"/dev/cu.usbmodem1", "/dev/cu.usbmodem2"});
+        QVERIFY(!go()->isEnabled());   // which one?
+        pick(named<QComboBox>("Interface"), 1);
+        QVERIFY2(command().startsWith("sde drive -p ") && command().contains("cu.usbmodem1 host:"), qPrintable(command()));
+        // An interface that can't be opened.
+        go()->click();
+        QTRY_VERIFY(!page->serving());
+        QVERIFY2(outcome().contains("/dev/cu.usbmodem1"), qPrintable(outcome()));
+        QVERIFY(go()->isEnabled());
+        // Back: the same file is selected.
+        go(To, "Folder");
+        QCOMPARE(page->from()->tree()->chosen().size(), 1);
+        QCOMPARE(page->from()->tree()->unreadable(), 0);
+        QCOMPARE(go()->text(), "Convert 1 file");
     }
 
-    // "…" gives a folder or an image, whichever the source is now. (The Mac's own dialog, which
+    // "…" gives a folder or an image, whichever the place is now. (The Mac's own dialog, which
     // offers both at once, isn't there offscreen; the menu is.)
     void aFolderOrAnImageFromOneButton() {
         QVERIFY(library::drive({{"create", in("Disk.floppy.yaml")}})["ok"].toBool());
-        method("Disk drive X:")->click();
-        const auto pick = [&](int entry, const QString& path) {
+        drive();
+        const auto browse = [&](int entry, const QString& path) {
             QTimer::singleShot(0, this, [=, this] {
                 auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
                 QVERIFY(menu);
@@ -671,35 +585,37 @@ private slots:
                 menu->setActiveAction(menu->actions().at(entry));
                 QTest::keyClick(menu, Qt::Key_Return);
             });
-            named<QPushButton>("Choose the source")->click();
+            named<QPushButton>("From: choose a folder or a floppy image")->click();
         };
-        pick(1, in("Disk.floppy.yaml"));
+        browse(1, in("Disk.floppy.yaml"));
         settle();
-        QVERIFY(named<QPushButton>("Source: Floppy image")->isChecked());
-        QCOMPARE(command(), "sde drive " + selection::driveArgument(Place::on(in("Disk.floppy.yaml"), 0)));
-        pick(0, dir->filePath("in"));
+        QVERIFY(place(From, "Floppy image")->isChecked());
+        QVERIFY(page->whole());   // the only way for it
+        QCOMPARE(command(), driveCommand(Place::on(in("Disk.floppy.yaml"), 0)));
+        browse(0, at("in"));
         settle();
-        QVERIFY(named<QPushButton>("Source: Folder")->isChecked());
-        QCOMPARE(command(), "sde drive " + selection::driveArgument(Place::in(dir->filePath("in"), true)));
+        QVERIFY(place(From, "Folder")->isChecked());
+        QVERIFY(!page->whole());   // another pair starts with its default
     }
 
     void aDriveOnAFloppyImage() {
         QVERIFY(library::drive({{"create", in("Disk.floppy.yaml")}})["ok"].toBool());
-        method("Disk drive X:")->click();
-        page->setSourceImage(in("Disk.floppy.yaml"), 1);
-        settle();
-        QCOMPARE(command(), "sde drive " + selection::driveArgument(Place::on(in("Disk.floppy.yaml"), 1)));
+        page->setImage(From, in("Disk.floppy.yaml"), 1);
+        go(To, "Pocket computer");
+        QCOMPARE(command(), driveCommand(Place::on(in("Disk.floppy.yaml"), 1)));
         QVERIFY2(said().startsWith("Disk, side 1 as drive X:, 0 files"), qPrintable(said()));
+        QCOMPARE(carriers(), (QStringList{"serial!", "audio!(d)", "interface*"})); 
+        QVERIFY(!press("Transfer one file")->isEnabled());
     }
 
 #ifdef Q_OS_UNIX
     void theDriveIsServed() {
         FakeInterface device;
-        method("Disk drive X:")->click();
+        drive();
         plugged({device.port()});
-        serve()->click();
+        go()->click();
         QVERIFY(page->serving());
-        QCOMPARE(serve()->text(), "Stop Serving Drive X:");
+        QCOMPARE(go()->text(), "Stop");
         QTRY_VERIFY2(said().contains("Written: SAVED.BAS (9 bytes)"), qPrintable(said()));
         auto* paper = page->findChild<QPlainTextEdit*>("paper");
         QCOMPARE(paper->toPlainText(), QString::fromUtf8("HI\n\nｱ年\nEND"));
@@ -715,55 +631,57 @@ private slots:
         }
         QVERIFY2(!said().contains("HI"), qPrintable(said()));
         QCOMPARE(read(in("SAVED.BAS")), "10 CLS\r\n\x1A");
-        const auto listed = [&] {
-            const auto* m = page->source()->model();
+        const auto mark = [&](const QString& name) {
+            const auto* m = page->from()->tree()->model();
             for (int i = 0; i < m->rowCount(); ++i)
-                if (m->index(i, FileModel::Name).data() == "SAVED.BAS") return true;
-            return false;
+                if (m->index(i, FileModel::Name).data() == name) return m->index(i, FileModel::Last).data().toString();
+            return QString();
         };
-        QTRY_VERIFY(listed());
+        QTRY_COMPARE(mark("SAVED.BAS"), "saved");
+        QCOMPARE(mark("hello.bas"), "X:HELLO.BAS");
         shot("drive-serving");
-        // Nothing else uses the interface, or changes the source, meanwhile.
-        window->setMode(MainWindow::Put);
-        QVERIFY(page->isVisible());
-        method("Convert files")->click();
-        QVERIFY(page->driving() && !method("Convert files")->isEnabled());
-        QVERIFY(!named<QComboBox>("Source location")->isEnabled());
+        // Nothing else uses the interface, or changes the folder, meanwhile; the steps stay.
+        QVERIFY(!place(To, "Folder")->isEnabled());
+        QCOMPARE(place(To, "Folder")->toolTip(), "Not while a transfer runs");
+        QVERIFY(!named<QComboBox>("From: location")->isEnabled());
+        QCOMPARE(typed().size(), 1);
         // The file still open is written before it ends.
         QVERIFY(!QFile::exists(in("D.TXT")));
-        serve()->click();
+        go()->click();
         QTRY_VERIFY(!page->serving());
         QCOMPARE(read(in("D.TXT")), "1\r\n\x1A");
         QVERIFY2(said().endsWith("Drive X: is no longer served"), qPrintable(said()));
-        QCOMPARE(serve()->text(), "Serve as Drive X:");
-        QVERIFY(serve()->isEnabled() && named<QComboBox>("Source location")->isEnabled());
+        QCOMPARE(go()->text(), "Serve drive X:");
+        QVERIFY(go()->isEnabled() && named<QComboBox>("From: location")->isEnabled());
         named<QPushButton>("Clear the printer's paper")->click();
         QVERIFY(paper->toPlainText().isEmpty());
-        method("Convert files")->click();
-        QVERIFY(!page->driving());
+        press("Transfer one file")->click();
+        settle();
+        QVERIFY(!page->whole());
     }
 
     // It is unplugged: said, and what the open file has is kept.
     void theInterfaceIsLost() {
         FakeInterface device;
-        method("Disk drive X:")->click();
+        drive();
         plugged({device.port()});
-        serve()->click();
+        go()->click();
         QTRY_VERIFY2(said().contains("Written: SAVED.BAS"), qPrintable(said()));
         QTest::qWait(100);
         device.unplug();
         QTRY_VERIFY_WITH_TIMEOUT(!page->serving(), 15000);
         QVERIFY2(!said().endsWith("Drive X: is no longer served"), qPrintable(said()));
         QCOMPARE(read(in("D.TXT")), "1\r\n\x1A");
+        QVERIFY(outcome().endsWith("Drive X: is no longer served."));
         shot("drive-lost");
     }
 
     // The window closes while it serves: the open file is written.
     void closingEndsTheDrive() {
         FakeInterface device;
-        method("Disk drive X:")->click();
+        drive();
         plugged({device.port()});
-        serve()->click();
+        go()->click();
         QTRY_VERIFY2(said().contains("Written: SAVED.BAS"), qPrintable(said()));
         QTest::qWait(100);
         window.reset();

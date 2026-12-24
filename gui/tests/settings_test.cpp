@@ -13,7 +13,6 @@
 #include <QTest>
 #include <QTimer>
 
-#include "ConvertPage.hpp"
 #include "Library.hpp"
 #include "Links.hpp"
 #include "MainWindow.hpp"
@@ -127,7 +126,7 @@ private slots:
         open("device = pc1403, pc1402\n");
         dialog->showPage(SettingsDialog::Machines);
         QCOMPARE(order()->ticked(), (QStringList{"pc1403", "pc1402"}));
-        QCOMPARE(order()->count(), 8);
+        QCOMPARE(order()->count(), library::trySettings({})["computers"].toArray().size());
         order()->select("pc1402");
         order()->move(-1);
         settle();

@@ -1,0 +1,114 @@
+// One side of the Transfer screen (D35): where the files come from, or where they go. A place is a
+// folder, one side of a floppy image, a pocket computer or the emulator. It shows what it is told;
+// what is possible is decided by the library.
+#pragma once
+
+#include <QJsonObject>
+#include <QStringList>
+
+#include "Place.hpp"
+#include "Widgets.hpp"
+
+class FileTree;
+class QCheckBox;
+class QLineEdit;
+class QScrollArea;
+class QStackedWidget;
+class QVBoxLayout;
+
+enum class Where { Folder, Floppy, Pocket, Emulator };
+QString keyOf(Where w);   // as the library names it
+inline bool isDevice(Where w) { return w == Where::Pocket || w == Where::Emulator; }
+
+class PlacePanel : public Panel {
+    Q_OBJECT
+public:
+    enum Side { From, To };
+    explicit PlacePanel(Side side, QWidget* parent = nullptr);
+
+    Where where() const { return where_; }
+    // `reasons`: for each place null, or the library's message why it doesn't go with the other side.
+    void show(Where w, const QJsonObject& reasons);
+    void setBusy(bool busy);   // nothing can be changed; the steps stay readable
+
+    // ── Folder and floppy image
+    FileTree* tree() const { return tree_; }
+    void setFolder(const QString& folder);
+    void setImage(const QString& image, int disk);
+    QString folder() const { return folders_.value(0); }
+    Place place(Where w) const;                  // as it would be with this kind of place
+    bool hasImage() const { return !images_.isEmpty(); }
+    bool chooseFolder();
+    bool chooseImage();                          // false: nothing was chosen
+    void chooseEither(bool images);
+    void setHost(bool on, bool can, const QString& why);   // the checkbox, or drive rules for a served folder
+    bool hostWanted() const { return host_; }
+    void setServed(bool on);                     // the pocket computer sees only names in 8.3
+    void setNote(const QString& text);           // beside "Files"
+    void setFoot(const QString& text, bool alarm);
+    // The name of a file that arrives.
+    QString fileName() const;
+    void setNaming(bool on);
+    void exchange(PlacePanel* other);            // the folders and images of the two
+
+    // ── Pocket computer and emulator
+    struct Step {
+        QString text;
+        QStringList typed;
+        QString more;
+        bool operator==(const Step&) const = default;
+    };
+    struct Device {
+        QString key, name;                              // the faceplate
+        QList<std::pair<QString, QString>> choice;      // key and name of those it could be
+        QString chip, state, why, title;
+        QList<Step> steps;
+    };
+    void showDevice(const Device& d);
+
+    // ── What is kept for the next time
+    QStringList recent() const { return folders_ + images_; }
+    void setRecent(int keep, bool forget);
+    void restore(class QSettings& s, const QString& key);
+    void save(QSettings& s, const QString& key) const;
+
+signals:
+    void picked(Where w);
+    void placed();                               // another folder, image, side or rules
+    void machinePicked(const QString& key);
+    void nameTyped();
+
+protected:
+    void resizeEvent(QResizeEvent* e) override;
+
+private:
+    QWidget* files();
+    QWidget* device();
+    void showPlace();
+    void showSteps(const QList<Step>& steps);
+
+    Side side_;
+    Where where_ = Where::Folder;
+    bool busy_ = false, naming_ = false, served_ = false, hostCan_ = true;
+    QJsonObject reasons_;
+    QList<QPushButton*> places_;
+    QStackedWidget* pages_ = nullptr;
+
+    QWidget* location_ = nullptr;
+    PlaceBox* box_ = nullptr;
+    QPushButton* browse_ = nullptr;
+    FileTree* tree_ = nullptr;
+    QCheckBox* hostBox_ = nullptr;
+    QLineEdit* name_ = nullptr;
+    QLabel *note_ = nullptr, *foot_ = nullptr;
+    QStringList folders_, images_;               // recent ones, the last one first
+    int disk_ = 0;                               // the image's side
+    bool host_ = false;
+    int keep_ = 10;
+
+    Faceplates* plate_ = nullptr;
+    QComboBox* machine_ = nullptr;
+    QLabel *what_ = nullptr, *chip_ = nullptr, *state_ = nullptr, *why_ = nullptr, *title_ = nullptr;
+    QVBoxLayout* rows_ = nullptr;
+    QList<Step> steps_;
+};

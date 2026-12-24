@@ -74,6 +74,10 @@ QJsonObject storeSettings(const QJsonObject& changes) {
     return a;
 }
 
+QJsonObject pairs(const QJsonObject& r) { return take(sde_io_pairs(json(r).constData())); }
+
+QString command(const QJsonObject& r) { return take(sde_io_command(json(r).constData()))["command"].toString(); }
+
 QJsonObject soundCheck(const QJsonObject& device, const sde_io_canceller* cancel, const Events& events) {
     return take(sde_io_sound_check(json(device).constData(), &forward, const_cast<Events*>(&events), cancel));
 }

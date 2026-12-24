@@ -69,7 +69,7 @@ public:
                     p->setPen(Qt::NoPen);
                     p->setBrush(dot);
                     p->drawEllipse(m, 4, 4);
-                } else {
+                } else if (!model_->single) {
                     p->setPen(sel ? c.accent : c.edge);
                     p->setBrush(sel ? QBrush(c.accent) : Qt::NoBrush);
                     p->drawRoundedRect(QRectF(m.x() - 7, m.y() - 7, 14, 14), 3, 3);
@@ -105,6 +105,7 @@ public:
                 if (!sel && target_)
                     col = r.state == FileRow::Refused || (r.state == FileRow::There && r.unreadable) ? c.errInk : r.state == FileRow::Replaces || r.state == FileRow::Arriving ? c.replInk : c.okInk;
                 else if (!sel && r.unreadable) col = c.errInk;
+                else if (!sel && model_->saved(r)) col = c.okInk;
                 else if (!sel && r.needsAddress && model_->choosing) col = c.legend;
                 text(p, in, s, theme::body(12, target_ || r.unreadable || (r.needsAddress && model_->choosing) ? QFont::DemiBold : QFont::Normal), col);
                 break;
@@ -178,6 +179,7 @@ QVariant FileModel::data(const QModelIndex& i, int role) const {
         case Size: return FileTree::sizeText(r.size);
         case Last:
             if (!target_ && r.unreadable) return "unreadable";
+            if (served) return saved(r) ? "saved" : "X:" + r.name.toUpper();
             if (!target_) return r.needsAddress && choosing ? QString("needs address") : r.computers;
             switch (r.state) {
                 case FileRow::New: return "new";
@@ -211,7 +213,7 @@ QVariant FileModel::headerData(int section, Qt::Orientation o, int role) const {
         case Name: return "Name";
         case Holds: return "Holds";
         case Size: return "Size";
-        case Last: return target_ ? "State" : "For";
+        case Last: return target_ ? "State" : served ? "Drive X:" : "For";
         default: return {};
     }
 }
@@ -220,7 +222,7 @@ QVariant FileModel::headerData(int section, Qt::Orientation o, int role) const {
 
 FileTree::FileTree(Role role, QWidget* parent) : QTreeView(parent), role_(role), model_(new FileModel(role == Target, this)) {
     setObjectName("files");
-    setAccessibleName(role == Source ? "Source files" : role == Target ? "Target files" : "Files");
+    setAccessibleName(role == Source ? "Files on the left" : "Files on the right");
     setModel(model_);
     setItemDelegate(new RowDelegate(model_, role == Target, this));
     setRootIsDecorated(false);
@@ -228,7 +230,6 @@ FileTree::FileTree(Role role, QWidget* parent) : QTreeView(parent), role_(role),
     setAllColumnsShowFocus(true);
     setSelectionBehavior(SelectRows);
     setSelectionMode(role == Source ? ExtendedSelection : SingleSelection);
-    setColumnHidden(FileModel::Mark, role == Pick);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setContextMenuPolicy(Qt::ActionsContextMenu);
     setEditTriggers(DoubleClicked | EditKeyPressed);
@@ -243,7 +244,7 @@ FileTree::FileTree(Role role, QWidget* parent) : QTreeView(parent), role_(role),
     h->setSectionResizeMode(FileModel::Name, QHeaderView::Stretch);
     h->setSectionsClickable(false);
     setColumnWidth(FileModel::Mark, 30);
-    setColumnWidth(FileModel::Size, role == Source ? 74 : 66);
+    setColumnWidth(FileModel::Size, role == Source ? 62 : 72);
     setColumnWidth(FileModel::Last, role == Target ? 76 : 96);
 
     soon_.setSingleShot(true);
@@ -268,7 +269,7 @@ QRect FileTree::pencil(const QRect& cell) { return QRect(cell.right() - 16, cell
 
 void FileTree::mousePressEvent(QMouseEvent* e) {
     const QModelIndex from = currentIndex(), to = indexAt(e->position().toPoint());
-    if (role_ == Source && model_->choosing && e->button() == Qt::LeftButton && (e->modifiers() & Qt::ShiftModifier) && from.isValid() && to.isValid()) {
+    if (role_ == Source && model_->choosing && !model_->single && e->button() == Qt::LeftButton && (e->modifiers() & Qt::ShiftModifier) && from.isValid() && to.isValid()) {
         // From the file clicked last to this one, added to what is selected.
         const int a = std::min(from.row(), to.row()), b = std::max(from.row(), to.row());
         selectionModel()->select({model_->index(a, 0), model_->index(b, FileModel::Columns - 1)}, QItemSelectionModel::Select);
@@ -316,7 +317,9 @@ void FileTree::closeEditor(QWidget* editor, QAbstractItemDelegate::EndEditHint) 
 }
 
 void FileTree::resizeEvent(QResizeEvent* e) {
-    setColumnWidth(FileModel::Holds, qBound(90, viewport()->width() * (role_ == Target ? 23 : 30) / 100, 250));
+    // The name goes first: what is in the file is cut before it is (the tooltip has it all).
+    const int room = viewport()->width() - columnWidth(FileModel::Mark) - columnWidth(FileModel::Size) - columnWidth(FileModel::Last);
+    setColumnWidth(FileModel::Holds, qBound(44, room - qMax(role_ == Target ? 116 : 104, room * 52 / 100), 250));
     QTreeView::resizeEvent(e);
 }
 
@@ -329,6 +332,13 @@ QItemSelectionModel::SelectionFlags FileTree::selectionCommand(const QModelIndex
     if (!model_->choosing) return QItemSelectionModel::Rows;
     const bool key = e->type() == QEvent::KeyPress;
     if (!key && e->type() != QEvent::MouseButtonPress) return none;
+    if (model_->single) {
+        // Again on the same one, with Space or Ctrl: none.
+        const bool again = key ? static_cast<const QKeyEvent*>(e)->key() == Qt::Key_Space
+                               : bool(static_cast<const QMouseEvent*>(e)->modifiers() & Qt::ControlModifier);
+        if (again && selectionModel()->isRowSelected(i.row())) return QItemSelectionModel::Clear;
+        return QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows;
+    }
     if (key && static_cast<const QKeyEvent*>(e)->key() == Qt::Key_Space)
         return QItemSelectionModel::Toggle | QItemSelectionModel::Rows;
     // With Shift the files passed are added. Else only the cursor moves; with NoUpdate it
@@ -354,6 +364,43 @@ void FileTree::setChoosing(bool on) {
     viewport()->update();
 }
 
+void FileTree::setSingle(bool on) {
+    if (on == model_->single) return;
+    if (on) {
+        many_.clear();
+        for (const FileRow& r : chosen()) many_.append(r.name);
+    }
+    const FileRow* last = current();
+    const QString one = last && many_.contains(last->name) ? last->name : many_.value(0);
+    model_->single = on;
+    choose(on ? one.isEmpty() ? QStringList() : QStringList{one} : many_);
+    viewport()->update();
+}
+
+void FileTree::setServed(bool on) {
+    if (on == model_->served) return;
+    model_->served = on;
+    model_->before.clear();
+    emit model_->headerDataChanged(Qt::Horizontal, FileModel::Last, FileModel::Last);
+    header()->viewport()->update();
+    viewport()->update();
+}
+
+void FileTree::noteServed() {
+    model_->before = {{QString(), QDateTime()}};   // not empty: an empty folder is served, too
+    for (const FileRow& r : std::as_const(files_)) model_->before.insert(r.name, r.modified);
+}
+
+QList<QStringList> FileTree::chosenFits() const {
+    QList<QStringList> all;
+    const FileRow* last = current();
+    for (const FileRow& r : chosen()) {
+        if (last && last->name == r.name) all.prepend(r.fits);
+        else all.append(r.fits);
+    }
+    return all;
+}
+
 void FileTree::setPlace(const Place& place) {
     if (place == place_) return reload();
     const bool elsewhere = place.path({}) != place_.path({});
@@ -361,7 +408,11 @@ void FileTree::setPlace(const Place& place) {
     place_ = place;
     if (QDir(place.folder).exists()) watcher_.addPath(place.folder);
     results_.clear();
-    if (elsewhere) clearSelection();
+    if (elsewhere) {
+        clearSelection();
+        many_.clear();
+        kept_.clear();
+    }
     reload();
 }
 
@@ -471,6 +522,7 @@ void FileTree::look() {
             const QJsonArray d = x["devices"].toArray();
             if (d.size() == 1) r.computers = d[0]["name"].toString();
             else if (d.size() > 1) r.computers = QString("any of %1").arg(d.size());
+            for (const QJsonValue& c : d) r.fits.append(c["key"].toString());
             r.needsAddress = x["bare_bytes"].toBool();
             r.tip = library::sentence(x["ok"].toBool() ? x["problem"] : x["error"]);
             task.post([this, path, r] {
@@ -478,6 +530,7 @@ void FileTree::look() {
                     to.holds = r.holds;
                     to.holdsCode = r.holdsCode;
                     to.computers = r.computers;
+                    to.fits = r.fits;
                     to.needsAddress = r.needsAddress;
                     to.tip = r.tip;
                 };
@@ -488,6 +541,7 @@ void FileTree::look() {
                         fill(model_->rows[i]);
                         model_->rowChanged(i);
                     }
+                emit lookedInto();
             });
         }
     });

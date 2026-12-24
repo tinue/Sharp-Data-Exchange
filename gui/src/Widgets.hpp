@@ -4,18 +4,18 @@
 
 #include <QComboBox>
 #include <QGroupBox>
+#include <QLabel>
 #include <QListWidget>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
 
-class QLabel;
 
 // A group box with its title on the frame; `corner` sits on the frame at the right.
 class Panel : public QGroupBox {
     Q_OBJECT
 public:
-    enum Kind { Plain, Target, Nested };
+    enum Kind { Plain, Source, Target, Nested };
     explicit Panel(const QString& title, Kind kind = Plain, QWidget* parent = nullptr);
     void setCorner(QWidget* corner);
 
@@ -49,13 +49,15 @@ private:
     int lines_ = 1;
 };
 
-// One link of Put and Get: a radio button drawn as a card, with a dot for its state. The rest
-// is in its tooltip.
+// One link: a radio button drawn as a card, with a dot, a tag on the default one and its state. The
+// rest is in its tooltip.
 class LinkCard : public QRadioButton {
     Q_OBJECT
 public:
     explicit LinkCard(const QString& title, QWidget* parent = nullptr);
     void show(const QString& state, bool there, const QString& detail, const QString& about);
+    void setUsual(bool usual);   // tagged DEFAULT
+    bool usual() const { return usual_; }
     const QString& state() const { return state_; }
     const QString& detail() const { return detail_; }
     QSize sizeHint() const override { return {170, 32}; }
@@ -67,10 +69,21 @@ protected:
 
 private:
     QString state_, detail_;
-    bool there_ = false;
+    bool there_ = false, usual_ = false;
 };
 
 // A progress bar of the design, also the level of an audio input.
+// One line, cut with "…" where there is no more room for it.
+class CutLabel : public QLabel {
+    Q_OBJECT
+public:
+    using QLabel::QLabel;
+    QSize minimumSizeHint() const override { return {0, QLabel::minimumSizeHint().height()}; }
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+};
+
 class Meter : public QProgressBar {
     Q_OBJECT
 public:
@@ -83,26 +96,6 @@ protected:
 
 private:
     Look look_ = Busy;
-};
-
-// How a transfer ended: a mark, a title, what it means, and what to type next, with a Copy button.
-class ResultBox : public QWidget {
-    Q_OBJECT
-public:
-    enum Kind { Good, Warning, Error };
-    explicit ResultBox(QWidget* parent = nullptr);
-    void show(Kind kind, const QString& title, const QString& text, const QStringList& typed = {});
-    QString title() const;
-    QString text() const;
-    QString typed() const;
-
-protected:
-    void paintEvent(QPaintEvent*) override;
-
-private:
-    Kind kind_ = Good;
-    QLabel *title_, *text_, *typed_;
-    QPushButton* copy_;
 };
 
 // Up to three faceplates side by side, each with its name when there are several.

@@ -46,8 +46,9 @@ cmake --build build/gui
 ctest --test-dir build/gui -j 4
 ```
 
-The tests drive the real window without showing it. `SDE_GUI_SHOTS=<folder>` makes `convert_test`, `transfer_test` and
-`settings_test` save pictures of it. No test opens a real serial port or audio device.
+The tests drive the real window without showing it. `SDE_GUI_SHOTS=<folder>` makes `places_test` (the design's screens
+A to I), `convert_test`, `transfer_test` and `settings_test` save pictures of it. `tests/Screen.hpp` is what the first
+three share. No test opens a real serial port or audio device.
 
 The packages are in `gui/packaging/`, and the `gui-*` jobs of `.github/workflows/release.yml` make them:
 

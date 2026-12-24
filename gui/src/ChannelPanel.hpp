@@ -1,0 +1,103 @@
+// The middle of the Transfer screen: what goes where, what carries it, its settings, the form and
+// the addresses. It shows what it is told and says what was clicked. Within one pair of places
+// nothing moves: what doesn't apply is off, with the reason.
+#pragma once
+
+#include "Widgets.hpp"
+
+class QButtonGroup;
+class QCheckBox;
+class QLineEdit;
+class QScrollArea;
+class QVBoxLayout;
+
+class ChannelPanel : public Panel {
+    Q_OBJECT
+public:
+    explicit ChannelPanel(QWidget* parent = nullptr);
+
+    // What the pair of places has: the rest isn't there.
+    struct Parts {
+        QString setting = "Port";   // the row under the carriers; empty: none
+        bool drive = false;         // drive X: one file, or the whole folder
+        bool addresses = true;
+        bool replace = false;
+        QString forms = "Send as";
+        int room = 2;               // cards
+        bool operator==(const Parts&) const = default;
+    };
+    void setParts(const Parts& p);
+
+    void showWay(const QString& from, const QString& to);
+
+    struct Carrier {
+        QString key, title, state, detail, about;   // `about` in a card of two lines
+        bool there = true, usual = false, on = false;
+        QString refused;
+    };
+    // `cards`: with two lines, else one with a dot, the tag and the state.
+    void showCarriers(const QList<Carrier>& carriers, bool cards);
+    void showSetting(const QString& name, const QList<std::pair<QString, QString>>& entries, const QString& now, bool can, const QString& tip);
+    void showFlow(bool shown, bool on, bool can, const QString& tip);
+    void showDrive(bool whole, bool can, const QString& tip, const QString& oneTip);
+
+    struct Form {
+        QString key, title, hint, about;
+        bool on = false;
+        QString refused;
+        bool operator==(const Form&) const = default;
+    };
+    void showForms(const QList<Form>& forms, const QString& instead);
+
+    struct Field {
+        QString text, placeholder, tip;
+        bool can = false;
+    };
+    void showAddresses(const Field& load, const Field& run, const QString& note, bool alarm);
+    void offerRun(const QString& address);   // D37; empty: no offer
+    void showMade(const QString& text);      // what changed by itself
+    void setBusy(bool busy);
+    void setSwap(bool can, const QString& tip);
+
+    bool replacing() const;
+    QString made() const;
+
+signals:
+    void swapped();
+    void carrierPicked(const QString& key);
+    void settingPicked(const QString& data);
+    void flowPicked(bool on);
+    void wholePicked(bool on);
+    void formPicked(const QString& key);
+    void addressTyped(const QString& load, const QString& run);
+    void runMoved();
+    void replacePicked(bool on);
+
+protected:
+    void resizeEvent(QResizeEvent* e) override;
+
+private:
+    QWidget* content_;
+    QPushButton* swap_;
+    QLabel *from_, *to_, *made_;
+    QVBoxLayout* carriers_;
+    QButtonGroup* carrierGroup_;
+    QStringList carrierKeys_;
+    QWidget* settingRow_;
+    QLabel* settingName_;
+    QComboBox* setting_;
+    QCheckBox* flow_;
+    QWidget* driveRow_;
+    QPushButton *one_, *whole_;
+    QCheckBox* onTheFly_;
+    QLabel *formsTitle_, *instead_;
+    QWidget* formArea_;
+    QVBoxLayout* forms_;
+    QButtonGroup* formGroup_;
+    QList<Form> shown_;
+    QWidget* addressArea_;
+    QLineEdit *load_, *run_;
+    QLabel* addressNote_;
+    QPushButton* moveRun_;
+    QCheckBox* replace_;
+};

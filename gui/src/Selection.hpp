@@ -1,5 +1,5 @@
 // What holds for the selected files together: their computers, the conversions that fit all
-// of them, the address fields, the requests and the command. No widgets, and no rules about
+// of them, the address fields and the requests. No widgets, and no rules about
 // file formats: those come with each file's examination (library.md, `sde_io_examine`).
 #pragma once
 
@@ -30,8 +30,6 @@ struct File {
     bool isSource() const;   // an assembly source: it names its computer itself
     bool bareBytes() const { return examined["bare_bytes"].toBool(); }
     QString kind() const;    // "BASIC listing"
-    // The computer without a disk drive that the file is for; empty if it can go onto a drive.
-    QString driveless() const;
 };
 
 // Which computer the files are for.
@@ -88,12 +86,5 @@ QStringList names(const QList<File>& files, const QString& conversion, const QSt
 // The request of `sde_io_plan` for one file to `target`, under its usual name or `name`.
 QJsonObject request(const File& file, const QString& wanted, const Choice& choice, const Addresses& a, const Place& target,
                     const QString& name = {});
-
-// The `sde convert` commands that do the same as `requests`, one per set of options and name; empty
-// if there is none (a copy between folders). `force`: the requests that replace a file on a
-// drive, which sde does only when told.
-QString command(const QList<QJsonObject>& requests, const Place& target, const QList<bool>& force = {});
-QString driveArgument(const Place& drive);   // a floppy side or a host drive, as sde takes it
-QString shellPath(const QString& path);      // a path, also with a side and a name after it
 
 }  // namespace selection

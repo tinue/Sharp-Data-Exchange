@@ -1,1274 +1,586 @@
 #include "TransferPage.hpp"
 
-#include <QButtonGroup>
-#include <QCheckBox>
+#include <QApplication>
 #include <QClipboard>
-#include <QComboBox>
 #include <QDir>
 #include <QDragEnterEvent>
-#include <QElapsedTimer>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QGridLayout>
-#include <QGuiApplication>
-#include <QLabel>
-#include <QLineEdit>
-#include <QLocale>
+#include <QInputDialog>
 #include <QMessageBox>
 #include <QMimeData>
-#include <QPainter>
-#include <QPlainTextEdit>
-#include <QPushButton>
-#include <QSaveFile>
-#include <QScrollArea>
-#include <QStackedWidget>
-#include <QTemporaryDir>
-#include <QRegularExpressionValidator>
+#include <QSplitter>
 #include <QUrl>
 #include <QVBoxLayout>
 
-#include "FileTree.hpp"
 #include "Library.hpp"
 #include "Links.hpp"
-#include "Place.hpp"
-#include "Selection.hpp"
 #include "Theme.hpp"
-#include "Widgets.hpp"
 
-namespace {
-
-QString number(qint64 n) { return QLocale(QLocale::English).toString(n); }
-QString bytes(qint64 n) { return number(n) + (n == 1 ? " byte" : " bytes"); }
-
-// Text that keeps the height of `lines`, so that nothing below it moves.
-QLabel* note(int lines) {
-    QLabel* l = label("small", theme::body(12));
-    l->setMinimumHeight(16 * lines);
-    l->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-    return l;
-}
-
-// One line, with … in the middle when there is no room.
-class Elided : public QLabel {
-public:
-    explicit Elided(const char* style, const QFont& font) {
-        setObjectName(QLatin1String(style));
-        setFont(font);
-        setTextFormat(Qt::PlainText);
-        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    }
-
-protected:
-    void paintEvent(QPaintEvent*) override {
-        QPainter p(this);
-        p.setPen(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::WindowText));
-        p.drawText(rect(), Qt::AlignLeft | Qt::AlignVCenter, fontMetrics().elidedText(text(), Qt::ElideMiddle, width()));
-    }
-};
-
-}  // namespace
-
-// ── The four panels ───────────────────────────────────────────────────────
-
-TransferPage::TransferPage(Direction direction, Links* links, QWidget* parent)
-    : QWidget(parent), direction_(direction), links_(links) {
+TransferPage::TransferPage(Links* links, QWidget* parent) : QWidget(parent), links_(links) {
     setObjectName("central");
     setAttribute(Qt::WA_StyledBackground);
     setAcceptDrops(true);
+
+    from_ = new PlacePanel(PlacePanel::From);
+    channel_ = new ChannelPanel;
+    to_ = new PlacePanel(PlacePanel::To);
+    bottom_ = new BottomPanel;
+    columns_ = new QSplitter(Qt::Horizontal);
+    columns_->setHandleWidth(12);
+    columns_->setChildrenCollapsible(false);
+    for (QWidget* w : std::initializer_list<QWidget*>{from_, channel_, to_}) columns_->addWidget(w);
+    columns_->setStretchFactor(0, 10);
+    columns_->setStretchFactor(1, 8);
+    columns_->setStretchFactor(2, 10);
+    columns_->setSizes({425, 340, 425});
+    rows_ = new QSplitter(Qt::Vertical);
+    rows_->setHandleWidth(10);
+    rows_->setChildrenCollapsible(false);
+    rows_->addWidget(columns_);
+    rows_->addWidget(bottom_);
+    rows_->setStretchFactor(0, 1);
+    rows_->setStretchFactor(1, 0);
+    rows_->setSizes({640, 150});
+    auto* all = new QVBoxLayout(this);
+    all->setContentsMargins(14, 10, 14, 10);
+    all->addWidget(rows_);
+
     typing_.setSingleShot(true);
-    typing_.setInterval(400);
-    connect(&typing_, &QTimer::timeout, this, &TransferPage::look);
+    typing_.setInterval(250);
+    connect(&typing_, &QTimer::timeout, this, [this] { way_ == Convert ? planConvert() : look(); });
+    tabs_.setSingleShot(true);
+    tabs_.setInterval(0);
+    connect(&tabs_, &QTimer::timeout, this, &TransferPage::orderTabs);
 
-    auto* v = new QVBoxLayout(this);
-    v->setContentsMargins(14, 8, 14, 8);
-    v->setSpacing(6);
-    auto* above = new QHBoxLayout;
-    above->setSpacing(12);
-    choices_ = {filePanel(), channelPanel(), computerPanel()};
-    above->addWidget(choices_[0], 13);
-    above->addWidget(choices_[1], 10);
-    above->addWidget(choices_[2], 12);
-    v->addLayout(above, 1);
-    v->addWidget(transferPanel());
-
-    connect(links_, &Links::changed, this, [this] {
-        showPorts();
-        if (running()) return;
-        if (state_ == Idle) settingsChanged();
-        else showChannels();   // the outcome stays in view
-    });
-    showPorts();
-    reset();
-    look();
-}
-
-Panel* TransferPage::filePanel() {
-    const bool put = direction_ == Put;
-    auto* p = new Panel(put ? "File to send" : "Save to");
-    p->setMinimumWidth(330);
-    auto* v = new QVBoxLayout(p);
-    v->setContentsMargins(10, 14, 10, 10);
-    v->setSpacing(8);
-
-    auto* h = new QHBoxLayout;
-    h->setSpacing(6);
-    folderBox_ = new PlaceBox("Folder");
-    connect(folderBox_, &QComboBox::activated, this, [this](int i) { setFolder(folderBox_->itemData(i).toString()); });
-    QPushButton* browse = button("…");
-    browse->setAccessibleName("Choose the folder");
-    browse->setToolTip(browse->accessibleName());
-    browse->setFixedWidth(34);
-    connect(browse, &QPushButton::clicked, this, &TransferPage::chooseFolder);
-    h->addWidget(folderBox_, 1);
-    h->addWidget(browse);
-    v->addLayout(h);
-
-    tree_ = new FileTree(put ? FileTree::Pick : FileTree::Target);
-    v->addWidget(tree_, 1);
-    if (put) {
-        tree_->setAccessibleName("Files to send");
-        connect(tree_, &FileTree::chosenChanged, this, &TransferPage::picked);
-    } else {
-        tree_->setAccessibleName("Files in the folder");
-        tree_->setSelectionMode(QAbstractItemView::NoSelection);
-        auto* n = new QHBoxLayout;
-        auto* l = new QLabel("File name");
-        name_ = new QLineEdit;
-        name_->setAccessibleName("File name");
-        name_->setFont(theme::mono(13));
-        name_->setPlaceholderText("from the header, e.g. LANDER.bas");
-        name_->setValidator(new QRegularExpressionValidator(QRegularExpression("[^/\\\\:]*"), name_));
-        l->setBuddy(name_);
-        n->addWidget(l);
-        n->addWidget(name_, 1);
-        v->addLayout(n);
-        connect(name_, &QLineEdit::textEdited, this, [this] {
-            ready_ = false;
-            showArriving();
-            showButtons();
-            typing_.start();
-        });
-    }
-    about_ = label("small", theme::body(12));
-    about_->setWordWrap(false);
-    about_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    v->addWidget(about_);
-    return p;
-}
-
-Panel* TransferPage::channelPanel() {
-    const bool put = direction_ == Put;
-    auto* p = new Panel("Channel");
-    p->setMinimumWidth(310);
-    auto* v = new QVBoxLayout(p);
-    v->setContentsMargins(10, 14, 10, 10);
-    v->setSpacing(6);
-
-    // What goes where.
-    auto* ends = new QHBoxLayout;
-    ends->setSpacing(6);
-    from_ = label("pill", theme::body(12, QFont::DemiBold));
-    to_ = label("pill", theme::body(12, QFont::DemiBold));
-    for (QLabel* l : {from_, to_}) {
-        l->setAlignment(Qt::AlignCenter);
-        l->setWordWrap(false);
-        l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    }
-    from_->setAccessibleName("From");
-    to_->setAccessibleName("To");
-    QLabel* arrow = label("arrow", theme::keycap(12));
-    arrow->setText(put ? "→" : "←");
-    arrow->setWordWrap(false);
-    ends->addWidget(from_, 1);
-    ends->addWidget(arrow);
-    ends->addWidget(to_, 1);
-    v->addLayout(ends);
-
-    // The links, two by two, and the settings of the one in use.
-    auto* grid = new QGridLayout;
-    grid->setSpacing(4);
-    channelGroup_ = new QButtonGroup(this);
-    settings_ = new QStackedWidget;
-    settings_->setFixedHeight(38);   // the same for each channel
-    int at = 0;
-    for (const char* key : {"serial", "emulator", "audio", "interface"}) {
-        Channel c;
-        c.key = key;
-        c.card = new LinkCard(Links::nameOf(key));
-        channelGroup_->addButton(c.card);
-        grid->addWidget(c.card, at / 2, at % 2);
-        ++at;
-        connect(c.card, &QAbstractButton::clicked, this, [this, k = c.key] {
-            link_ = k;
-            // The last choice wins: another computer if this one doesn't have the link.
-            if (!device_.isEmpty() && !has(links_->computer(device_), k)) device_.clear();
+    for (PlacePanel* p : {from_, to_}) {
+        const auto side = p == from_ ? PlacePanel::From : PlacePanel::To;
+        connect(p, &PlacePanel::picked, this, [this, side](Where w) { pick(side, w); });
+        connect(p, &PlacePanel::placed, this, &TransferPage::refresh);
+        connect(p, &PlacePanel::machinePicked, this, [this](const QString& key) {
+            (way_ == Receive ? receiver_ : deviceOf_[serves_ ? QString() : file_]) = key;
+            resetLink();
             look();
         });
-
-        auto* page = new QWidget;
-        auto* h = new QHBoxLayout(page);
-        h->setContentsMargins(0, 4, 0, 0);
-        if (c.key == "emulator") {
-            socket_ = new Elided("small", theme::body(12));
-            h->addWidget(socket_, 1);
-        } else {
-            const QString what = c.key == "serial" ? "Port" : c.key == "interface" ? "Interface" : put ? "Output" : "Input";
-            c.port = new QComboBox;
-            c.port->setAccessibleName(what);
-            c.port->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-            if (c.key == "audio") {   // a serial port's name needs the room
-                auto* l = new QLabel(what);
-                l->setBuddy(c.port);
-                h->addWidget(l);
-            }
-            h->addWidget(c.port, 1);
-            connect(c.port, &QComboBox::activated, this, [this, k = c.key](int i) {
-                if (i > 0) link_ = k;   // a port belongs to its channel
-                look();
-            });
-            if (c.key == "serial") {
-                flowBox_ = new QCheckBox("RTS/CTS");
-                h->addWidget(flowBox_);
-                connect(flowBox_, &QCheckBox::clicked, this, [this](bool on) {
-                    flow_ = on;
-                    look();
-                });
-            }
-        }
-        settings_->addWidget(page);
-        channels_.append(c);
     }
-    v->addLayout(grid);
-    v->addWidget(settings_);
+    connect(from_->tree(), &FileTree::chosenChanged, this, &TransferPage::refresh);
+    // Which computers a file fits decides where it can go.
+    connect(from_->tree(), &FileTree::lookedInto, this, [this] {
+        const QList<QStringList> fits = from_->tree()->chosenFits();
+        if (busy() || settling_ || fits == fits_) return;
+        fits_ = fits;
+        const QString was = problem_;
+        const bool could = to_->place(Where::Folder).host;
+        apply(pairs(from_->where(), to_->where()));
+        if (problem_ != was || to_->place(Where::Folder).host != could) look();
+    });
+    connect(from_->tree(), &FileTree::filesChanged, this, [this] {
+        if (settling_) return;
+        showPicked();
+        if (serves_) showServe();
+    });
+    connect(to_->tree(), &FileTree::filesChanged, this, [this] {
+        if (settling_ || way_ != Convert) return;
+        // A file that came or went there changes what is new; not the files just written.
+        if (ready_) planConvert();
+        else showConvertCounts();
+    });
+    connect(to_->tree(), &FileTree::nameEdited, this, &TransferPage::nameEdited);
+    connect(to_, &PlacePanel::nameTyped, this, [this] {
+        showArriving();
+        ready_ = false;
+        showButtons();
+        typing_.start();
+    });
 
-    // The form.
-    QLabel* title = label("step", theme::heading(11));
-    title->setText(put ? "Send as" : "Write as");
-    v->addWidget(title);
-    formGroup_ = new QButtonGroup(this);
-    forms_ = new QVBoxLayout;
-    forms_->setSpacing(4);
-    v->addLayout(forms_);
-
-    addresses_ = new QWidget;
-    auto* g = new QGridLayout(addresses_);
-    g->setContentsMargins(0, 2, 0, 0);
-    g->setHorizontalSpacing(8);
-    g->setVerticalSpacing(4);
-    int row = 0;
-    for (const auto& [field, name] : {std::pair{&loadField_, "Load address"}, std::pair{&runField_, "Run address"}}) {
-        auto* l = new QLabel(name);
-        *field = new QLineEdit;
-        (*field)->setAccessibleName(name);
-        (*field)->setFont(theme::mono(13));
-        (*field)->setMaxLength(10);
-        l->setBuddy(*field);
-        g->addWidget(l, row, 0);
-        g->addWidget(*field, row++, 1);
-        connect(*field, &QLineEdit::textEdited, this, [this] {
-            load_ = loadField_->text();
-            run_ = runField_->text();
-            ready_ = false;
-            showButtons();
-            typing_.start();
-        });
-    }
-    addressNote_ = label("small", theme::body(12));
-    g->addWidget(addressNote_, row, 0, 1, 2);
-    v->addWidget(addresses_);
-    v->addStretch(1);
-    return p;
-}
-
-Panel* TransferPage::computerPanel() {
-    auto* p = new Panel("Pocket computer", Panel::Target);
-    p->setMinimumWidth(330);
-    fixed_ = label("state", theme::body(11));
-    fixed_->setWordWrap(false);
-    p->setCorner(fixed_);
-    auto* v = new QVBoxLayout(p);
-    v->setContentsMargins(10, 14, 6, 8);
-    v->setSpacing(6);
-    plates_ = new Faceplates;
-    plates_->setMinimumHeight(100);
-    plates_->setMaximumHeight(190);
-    plates_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    v->addWidget(plates_, 2);
-    computer_ = new QComboBox;
-    computer_->setAccessibleName("Pocket computer");
-    v->addWidget(computer_);
-    connect(computer_, &QComboBox::activated, this, [this](int i) {
-        device_ = computer_->itemData(i).toString();
-        if (!link_.isEmpty() && !has(links_->computer(device_), link_)) link_.clear();
+    connect(channel_, &ChannelPanel::swapped, this, &TransferPage::swap);
+    connect(channel_, &ChannelPanel::carrierPicked, this, &TransferPage::pickLink);
+    connect(channel_, &ChannelPanel::settingPicked, this, [this](const QString& data) {
+        channel_->showMade({});
+        (way_ == Convert ? machine_ : port_) = data;
         look();
     });
-    why_ = note(2);
-    v->addWidget(why_);
-    auto* rule = new QFrame;
-    rule->setObjectName("rule");
-    rule->setFixedHeight(1);
-    v->addWidget(rule);
-    stepsTitle_ = label("legend", theme::heading(11));
-    v->addWidget(stepsTitle_);
-
-    auto* area = new QScrollArea;
-    area->setObjectName("steps");
-    area->setFrameShape(QFrame::NoFrame);
-    area->setWidgetResizable(true);
-    area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    area->setMinimumHeight(80);
-    auto* list = new QWidget;
-    auto* lv = new QVBoxLayout(list);
-    lv->setContentsMargins(0, 0, 4, 0);
-    rows_ = new QVBoxLayout;
-    rows_->setSpacing(6);
-    lv->addLayout(rows_);
-    lv->addStretch(1);
-    area->setWidget(list);
-    v->addWidget(area, 3);
-    return p;
+    connect(channel_, &ChannelPanel::flowPicked, this, [this](bool on) {
+        channel_->showMade({});
+        flow_ = on;
+        look();
+    });
+    connect(channel_, &ChannelPanel::wholePicked, this, &TransferPage::setWhole);
+    connect(channel_, &ChannelPanel::formPicked, this, [this](const QString& key) {
+        channel_->showMade({});
+        if (way_ == Convert) {
+            conversion_ = key;
+            showConvert();
+            return;
+        }
+        if (way_ == Receive) writeAs_ = key;
+        else {
+            formOf_.remove(file_);
+            const QJsonArray all = plan_.value("forms").toArray();
+            for (const QJsonValue& f : all)
+                if (f["form"] == key && f != all.first()) formOf_[file_] = f.toObject();
+        }
+        look();
+    });
+    connect(channel_, &ChannelPanel::addressTyped, this, &TransferPage::addressTyped);
+    connect(channel_, &ChannelPanel::runMoved, this, &TransferPage::moveRun);
+    connect(channel_, &ChannelPanel::replacePicked, this, [this] {
+        channel_->showMade({});
+        if (way_ == Convert) planConvert();
+    });
+    connect(bottom_, &BottomPanel::go, this, &TransferPage::go);
+    connect(bottom_, &BottomPanel::dryRun, this, &TransferPage::dryRun);
+    connect(bottom_, &BottomPanel::copy, this, &TransferPage::copyCommand);
+    connect(links_, &Links::changed, this, [this] {
+        // Why the drive ended stays: it may be the interface that is gone now.
+        if (!serves_ || !report_ || busy()) return refresh();
+        apply(pairs(from_->where(), to_->where()));
+        showServe();
+    });
+    resolve();
 }
 
-// The log at the left; at the right the progress, the outcome and the buttons.
-Panel* TransferPage::transferPanel() {
-    auto* p = new Panel("Transfer");
-    p->setMinimumHeight(180);   // most outcomes fit: the panels above stay as they are
-    auto* h = new QHBoxLayout(p);
-    h->setContentsMargins(10, 14, 10, 10);
-    h->setSpacing(12);
-    lcd_ = new QPlainTextEdit;
-    lcd_->setObjectName("lcd");
-    lcd_->setAccessibleName("Transfer log");
-    lcd_->setReadOnly(true);
-    lcd_->setTabChangesFocus(true);
-    lcd_->setFont(theme::mono(12));
-    lcd_->setMinimumHeight(60);
-    lcd_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
-    h->addWidget(lcd_, 10);
-    auto* v = new QVBoxLayout;
-    v->setSpacing(6);
-    h->addLayout(v, 11);
+TransferPage::~TransferPage() {
+    if (stop_) stop_->cancel();   // serving_ then waits for the open files
+}
 
-    tape_ = new QWidget;
-    auto* t = new QVBoxLayout(tape_);
-    t->setContentsMargins(0, 0, 0, 0);
-    t->setSpacing(6);
-    auto* phases = new QHBoxLayout;
-    for (const auto& [l, name] : {std::pair{&leadIn_, "Lead-in"}, std::pair{&header_, "Header"}, std::pair{&data_, "Data"}}) {
-        *l = label("phase", theme::body(12));
-        (*l)->setAccessibleName(name);
-        (*l)->setWordWrap(false);
-        (*l)->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        phases->addWidget(*l, 1);
+static QString plural(qsizetype n, const char* one, const char* many) { return QString("%1 %2").arg(n).arg(QLatin1String(n == 1 ? one : many)); }
+
+// ── The places ────────────────────────────────────────────────────────────
+
+QJsonObject TransferPage::pairs(Where from, Where to) const {
+    QJsonArray files;
+    // The one clicked last is the one that goes to a device.
+    if (!serves_)
+        for (const QStringList& f : from_->tree()->chosenFits()) files.append(QJsonArray::fromStringList(f));
+    if (isDevice(from)) files = {};
+    if (isDevice(to) && files.size() > 1) files = {files.first()};
+    return library::pairs({{"from", keyOf(from)}, {"to", keyOf(to)}, {"files", files}, {"emulator", links_->now()["emulator"].toObject()}});
+}
+
+void TransferPage::pick(PlacePanel::Side side, Where w) {
+    if (busy()) return;
+    if (w == Where::Floppy && !panel(side)->hasImage() && !panel(side)->chooseImage()) return;
+    want_[side] = w;
+    last_ = side;
+    resetLink();
+    channel_->showMade({});
+    resolve();
+}
+
+void TransferPage::resolve() {
+    serves_ = false;
+    Where at[2] = {want_[0], want_[1]};
+    const auto possible = [&] { return pairs(at[0], at[1])["way"].isString(); };
+    if (!possible()) {
+        at[last_ == PlacePanel::From ? PlacePanel::To : PlacePanel::From] = Where::Folder;
+        if (!possible()) at[last_] = Where::Folder;
     }
-    t->addLayout(phases);
-    auto* lv = new QHBoxLayout;
-    auto* l = label("step", theme::body(12));
-    l->setText("Input level");
-    l->setWordWrap(false);
-    level_ = new Meter(10);
-    level_->setAccessibleName("Input level");
-    level_->setRange(-60, 0);
-    level_->setLook(Meter::Good);
-    levelText_ = new QLabel;
-    levelText_->setFont(theme::mono(12));
-    levelText_->setMinimumWidth(64);
-    levelText_->setAlignment(Qt::AlignRight);
-    lv->addWidget(l);
-    lv->addWidget(level_, 1);
-    lv->addWidget(levelText_);
-    t->addLayout(lv);
-    v->addWidget(tape_);
-
-    auto* line = new QHBoxLayout;
-    line->setSpacing(10);
-    what_ = label("step", theme::body(12));
-    what_->setWordWrap(false);
-    count_ = new QLabel;
-    count_->setFont(theme::mono(12));
-    bar_ = new Meter(14);
-    bar_->setAccessibleName("Progress");
-    line->addWidget(what_);
-    line->addWidget(bar_, 1);
-    line->addWidget(count_);
-    v->addLayout(line);
-    result_ = new ResultBox;
-    v->addWidget(result_);
-    v->addStretch(1);
-
-    auto* b = new QHBoxLayout;
-    go_ = button(startText(), "primary");
-    connect(go_, &QPushButton::clicked, this, [this] { running() ? cancel() : start(); });
-    b->addWidget(go_, 1);
-    if (direction_ == Put) {
-        dryRun_ = button("Dry run");
-        dryRun_->setToolTip("Do everything but send");
-        connect(dryRun_, &QPushButton::clicked, this, &TransferPage::dryRun);
-        b->addWidget(dryRun_);
-    }
-    command_ = button("Show command");
-    command_->setToolTip("The command of sde that does the same; it is copied too");
-    connect(command_, &QPushButton::clicked, this, &TransferPage::showCommand);
-    b->addWidget(command_);
-    v->addLayout(b);
-    return p;
-}
-
-// ── Choices ───────────────────────────────────────────────────────────────
-
-void TransferPage::setActive(bool on) {
-    active_ = on;
-    tree_->setActive(on);
-    if (on && std::exchange(stale_, false)) look();
-}
-
-void TransferPage::settingsChanged() { active_ ? look() : void(stale_ = true); }
-
-void TransferPage::setFolder(const QString& folder) {
-    if (running()) return;
-    folder_ = QDir::cleanPath(folder);
-    remember(recent_, folder_, keep_);
-    showFolder();
-    tree_->setPlace(Place::in(folder_));
-    if (direction_ == Get) look();
-}
-
-void TransferPage::setFile(const QString& path) {
-    if (running()) return;
-    const QFileInfo f(path);
-    setFolder(f.absolutePath());
-    tree_->choose({f.fileName()});
-    picked();
-}
-
-void TransferPage::picked() {
-    if (running()) return;
-    const QList<FileRow> rows = tree_->chosen();
-    const QString now = rows.isEmpty() ? QString() : rows.first().path;
-    if (now != file_) {
-        load_.reset();
-        run_.reset();
-    }
-    file_ = now;
-    examined_ = {};
+    settling_ = true;
+    from_->show(at[0], {});
+    to_->show(at[1], {});
+    settling_ = false;
+    apply(pairs(at[0], at[1]));
     look();
 }
 
-void TransferPage::choose() {
-    if (direction_ == Get) return chooseFolder();
-    if (running()) return;
-    const QString f = QFileDialog::getOpenFileName(this, "Choose the file to send", folder_.isEmpty() ? QDir::homePath() : folder_);
-    if (!f.isEmpty()) setFile(f);
+void TransferPage::apply(const QJsonObject& p) {
+    settling_ = true;
+    const Where from = from_->where(), to = to_->where();
+    way_ = isDevice(from) ? Receive : to == Where::Pocket ? Send : to == Where::Emulator ? Load : Convert;
+    problem_ = library::sentence(p["problem"]);
+    // A floppy side goes to a pocket computer only as its drive (the library's rule for this pair).
+    serves_ = way_ == Send && (from == Where::Floppy || whole_);
+
+    if (!serves_) from_->setServed(false);
+    from_->tree()->setSingle(way_ == Send || way_ == Load);
+    if (serves_) from_->setServed(true);
+    ChannelPanel::Parts parts;
+    parts.forms = QStringList{"Convert to", "Send as", "Load as", "Write as"}[way_];
+    parts.room = way_ == Convert ? 5 : way_ == Receive ? 3 : 2;   // the most the library offers
+    parts.setting = way_ == Convert ? "For" : way_ == Load || from == Where::Emulator ? "" : "Port";
+    parts.drive = way_ == Send;
+    parts.addresses = way_ != Receive;
+    parts.replace = way_ == Convert || way_ == Receive;
+    channel_->setParts(parts);
+
+    const QJsonValue noDrive = pairs(from, Where::Floppy)["problem"];
+    if (way_ != Convert) to_->setHost(false, false, "Host drive rules apply when converting");
+    else if (to == Where::Floppy) to_->setHost(true, false, "A floppy image always has the rules of a disk drive");
+    else if (noDrive.isObject()) to_->setHost(false, false, library::sentence(noDrive));
+    else to_->setHost(to_->hostWanted(), true, "Store files as the pocket computer saves them: 8.3 names, disk form");
+    to_->setNaming(way_ == Receive);
+    from_->show(from, p["from"].toObject());
+    to_->show(to, p["to"].toObject());
+    const QJsonValue back = pairs(to, from)["problem"];
+    channel_->setSwap(!busy() && !back.isObject(), back.isObject() ? library::sentence(back) : QString("Swap From and To"));
+    if (way_ != Convert && way_ != Receive) to_->tree()->setResults({});
+    settling_ = false;
+    showPicked();
+    tabs_.start();
 }
 
-void TransferPage::chooseFolder() {
-    if (running()) return;
-    const QString d = QFileDialog::getExistingDirectory(
-        this, direction_ == Put ? "Choose the folder of the file to send" : "Choose the folder to save to", folder_);
-    if (!d.isEmpty()) setFolder(d);
-}
-
-// What was dropped: one folder, or for a Put one file.
-static QString dropped(const QMimeData* data, bool put) {
-    const QList<QUrl> urls = data->urls();
-    if (urls.size() != 1 || !urls.first().isLocalFile()) return {};
-    const QFileInfo f(urls.first().toLocalFile());
-    return f.isDir() || (put && f.isFile()) ? f.filePath() : QString();
-}
-
-void TransferPage::dragEnterEvent(QDragEnterEvent* e) {
-    if (!running() && !dropped(e->mimeData(), direction_ == Put).isEmpty()) e->acceptProposedAction();
-}
-
-void TransferPage::dropEvent(QDropEvent* e) {
-    const QString path = dropped(e->mimeData(), direction_ == Put);
-    if (path.isEmpty()) return;
-    e->acceptProposedAction();
-    if (QFileInfo(path).isDir()) setFolder(path);
-    else setFile(path);
-}
-
-void TransferPage::setRecent(int keep, bool forget) {
-    keep_ = keep;
-    while (recent_.size() > (forget ? 1 : keep)) recent_.removeLast();
-    showFolder();
-}
-
-void TransferPage::restore(const QSettings& s) {
-    recent_ = s.value(direction_ == Put ? "put/folders" : "get/recent").toStringList();
-    recent_.removeIf([](const QString& f) { return !QFileInfo(f).isDir(); });
-    setFolder(recent_.value(0, QDir::homePath()));   // a file to send is picked each time
-}
-
-void TransferPage::save(QSettings& s) const { s.setValue(direction_ == Put ? "put/folders" : "get/recent", recent_); }
-
-TransferPage::Channel* TransferPage::channel(const QString& key) {
-    for (Channel& c : channels_)
-        if (c.key == key) return &c;
-    return nullptr;
-}
-
-bool TransferPage::has(const QJsonValue& computer, const QString& link) const {
-    return computer["links"].toArray().contains(link);
-}
-
-QString TransferPage::nameOf(const QString& computer) const { return links_->computer(computer)["name"].toString(); }
-
-QString TransferPage::link() const { return link_.isEmpty() ? plan_.value("link").toString() : link_; }
-
-// Put: those the file fits. Get, and before a file is chosen: all.
-QJsonArray TransferPage::fits() const {
-    const QJsonArray all = links_->now()["computers"].toArray();
-    const QJsonArray of = examined_.value("devices").toArray();
-    if (of.isEmpty()) return all;
-    QJsonArray some;
-    for (const QJsonValue& c : all)
-        for (const QJsonValue& d : of)
-            if (c["key"] == d["key"]) some.append(c);
-    return some;
-}
-
-// Those the library offers for the file, the computer and the link.
-QJsonArray TransferPage::forms() const {
-    if (direction_ == Put) return plan_.value("forms").toArray();
-    const auto form = [](const char* format, const char* title, const char* about) {
-        return QJsonObject{{"form", format}, {"format", format}, {"title", title}, {"about", about}};
-    };
-    return {form("ascii", "Listing you can edit", "Machine code keeps its header"),
-            form("binary", "As received, with header", "Can be sent back unchanged"),
-            form("wav", "Cassette recording", "A clean tape of what arrived")};
-}
-
-QJsonObject TransferPage::form() const {
-    const QString key = plan_.value(direction_ == Put ? "form" : "format").toString();
-    const QJsonArray all = forms();
-    for (const QJsonValue& f : all)
-        if (f["form"] == key) return f.toObject();
-    return {};
-}
-
-QJsonObject TransferPage::request() const {
-    QJsonObject r;
-    if (direction_ == Put) r["put"] = file_;
-    else r["get"] = name_->text().trimmed().isEmpty() ? folder_ : QDir(folder_).filePath(name_->text().trimmed());
-    if (!device_.isEmpty()) r["device"] = device_;
-    if (!link_.isEmpty()) r["link"] = link_;
-    for (const Channel& c : channels_) {
-        if (c.port && c.port->currentIndex() > 0 && c.key == link_) r["port"] = c.port->currentData().toString();
-    }
-    if (flow_ && link() == "serial") r["flow_control"] = *flow_;
-    const QJsonObject chosen = chosenForm_.value(file_);
-    if (chosen.value("format").isString()) r["format"] = chosen.value("format");
-    if (chosen.value("raw").toBool()) r["raw"] = true;
-    // Both, if one is not the file's own: a new header has no other source for them.
-    const auto load = selection::parseAddress(load_.value_or(QString())), run = selection::parseAddress(run_.value_or(QString()));
-    if (load && !r.contains("raw") && (*load_ != ownLoad_ || *run_ != ownRun_)) {
-        r["start_address"] = qint64(*load);
-        if (run) r["run_address"] = qint64(*run);
-    }
-    return r;
-}
-
-// What is wrong with the address fields.
-QString TransferPage::addressError() const {
-    const QJsonObject f = form();
-    if (f.value("addresses").toString("none") == "none") return {};
-    const QString bad = selection::addressError(load_.value_or(QString()), run_.value_or(QString()));
-    if (!bad.isEmpty()) return bad;
-    if (load_.value_or(QString()).trimmed().isEmpty()) {
-        if (f.value("needs_load").toBool()) return "The file has no header: give its load address under Channel.";
-        if (load_ && !run_->trimmed().isEmpty() && *run_ != ownRun_) return "A run address needs a load address.";
-    }
-    return {};
-}
-
-QString TransferPage::fileName() const { return QFileInfo(file_).fileName(); }
-
-// ── From the choices to the plan ──────────────────────────────────────────
-
-bool TransferPage::dropMisfits() {
-    const QJsonArray those = fits();
-    const auto any = [&](auto test) { return std::any_of(those.begin(), those.end(), test); };
-    const bool device = !device_.isEmpty() && !any([&](const QJsonValue& c) { return c["key"] == device_; });
-    const bool link = !link_.isEmpty() && !any([&](const QJsonValue& c) { return has(c, link_); });
-    // Only the PC-1600 has RTS/CTS.
-    const QString now = plan_.value("device").toString();
-    const bool flow = flow_ && !now.isEmpty() && !links_->computer(now)["flow_control"].isBool();
-    if (device) device_.clear();
-    if (link) link_.clear();
-    if (flow) flow_.reset();
-    return device || link || flow;
-}
-
-QString TransferPage::brief(QString s) const {
-    for (const QString& near : {QFileInfo(file_).path(), QFileInfo(plan_.value("port").toString()).path()})
-        if (near.size() > 1) s.remove(near + '/');
-    return s;
+void TransferPage::refresh() {
+    if (settling_ || busy()) return;
+    apply(pairs(from_->where(), to_->where()));
+    look();
 }
 
 void TransferPage::look() {
-    if (running()) return;
+    if (settling_ || busy()) return;
     typing_.stop();
-    ready_ = false;
-    reset();
+    looking_.cancel();
+    planning_.cancel();
+    ready_ = report_ = false;
+    state_ = Idle;
+    serves_ ? showServe() : way_ == Convert ? lookConvert() : lookTransfer();
+    tabs_.start();
+}
 
-    if (links_->now().isEmpty() || (direction_ == Put && file_.isEmpty()) || (direction_ == Get && folder_.isEmpty())) {
-        looking_.cancel();
-        planned({}, {}, {}, {});
+void TransferPage::resetLink() {
+    link_.clear();
+    port_.clear();
+    flow_.reset();
+    whole_ = false;
+}
+
+void TransferPage::pickLink(const QString& key) {
+    if (busy() || way_ == Convert) return;
+    if (key != link()) {
+        port_.clear();
+        flow_.reset();
+    }
+    link_ = shownLink_ = key;
+    linkFor_ = deviceKey();
+    channel_->showMade({});
+    const bool whole = std::exchange(whole_, whole_ && key == "interface");
+    whole != whole_ ? refresh() : look();
+}
+
+void TransferPage::setWhole(bool on) {
+    if (busy() || way_ != Send) return;
+    channel_->showMade({});
+    if (on && !serves_) deviceOf_[QString()] = deviceKey();
+    whole_ = on;
+    if (on && link_ != "interface") {
+        linkFor_ = deviceKey();
+        link_ = "interface";
+    }
+    refresh();
+}
+
+void TransferPage::swap() {
+    if (busy() || pairs(to_->where(), from_->where())["problem"].isObject()) return;
+    const Where f = from_->where(), t = to_->where();
+    settling_ = true;
+    from_->exchange(to_);
+    settling_ = false;
+    want_[0] = t;
+    want_[1] = f;
+    last_ = PlacePanel::To;
+    resetLink();
+    channel_->showMade({});
+    resolve();
+}
+
+void TransferPage::setFolder(PlacePanel::Side side, const QString& folder) {
+    if (busy()) return;
+    panel(side)->setFolder(folder);
+    panel(side)->where() == Where::Folder ? refresh() : pick(side, Where::Folder);
+}
+
+void TransferPage::setImage(PlacePanel::Side side, const QString& image, int disk) {
+    if (busy()) return;
+    panel(side)->setImage(image, disk);
+    panel(side)->where() == Where::Floppy ? refresh() : pick(side, Where::Floppy);
+}
+
+void TransferPage::setFile(const QString& path) {
+    if (busy()) return;
+    const QFileInfo f(path);
+    if (whole_) setWhole(false);
+    setFolder(PlacePanel::From, f.absolutePath());
+    from_->tree()->choose({f.fileName()});
+}
+
+void TransferPage::chooseFrom() {
+    if (!busy()) from_->chooseEither(!from_->hasImage() || !pairs(Where::Floppy, to_->where())["problem"].isObject());
+}
+
+void TransferPage::chooseTo() {
+    if (!busy()) to_->chooseEither(!pairs(from_->where(), Where::Floppy)["problem"].isObject());
+}
+
+void TransferPage::newImage() {
+    if (busy()) return;
+    const QString suffix = kImageSuffix;
+    const auto side = pairs(from_->where(), Where::Floppy)["problem"].isObject() ? PlacePanel::From : PlacePanel::To;
+    QString f = QFileDialog::getSaveFileName(this, "New floppy image", QDir(panel(side)->folder()).filePath("Disk" + suffix),
+                                             "Floppy images (*.floppy.yaml)", nullptr, QFileDialog::DontConfirmOverwrite);
+    if (f.isEmpty()) return;
+    if (!f.endsWith(suffix, Qt::CaseInsensitive)) {
+        if (f.endsWith(".yaml", Qt::CaseInsensitive)) f.chop(5);
+        f += suffix;
+    }
+    const QJsonObject a = library::drive({{"create", f}});
+    if (!a.value("ok").toBool()) {
+        QMessageBox::warning(this, "New floppy image", library::sentence(a.value("error")) + '.');
         return;
     }
-    QJsonObject r = asked_ = request();
-    const bool put = direction_ == Put;
-    if (put) r["dry_run"] = true;
-    const bool known = !examined_.isEmpty();
-    looking_.start([this, r, put, known, examined = examined_](const Jobs::Task& task) {
-        QJsonObject x = examined;
-        if (put && !known) x = library::examine({{"input", r["put"]}, {"brief", true}}, task.canceller());
-        QStringList log;
-        const auto keep = [&](const QJsonObject& e) {
-            const QString name = e["event"].toString();
-            if (name == "diagnostics" || name == "status" || name == "warning") log += library::lines(e);
-        };
-        // A Put is tried as a dry run, so that what can't be sent shows now. A Get is only planned.
-        const library::Done t = library::transfer(r, !put, task.canceller(), keep, keep);
-        task.post([=, this] { planned(x, t.plan, t.run, log); });
-    });
-    showButtons();
+    setImage(side, f, 0);
 }
 
-void TransferPage::planned(const QJsonObject& examined, const QJsonObject& plan, const QJsonObject& run, const QStringList& log) {
-    examined_ = examined;
-    plan_ = plan["ok"].toBool() ? plan : QJsonObject();
-    dry_ = run;
-    // The folders are shown already: the file's, and the emulator's.
-    lines_.clear();
-    for (const QString& l : log) lines_.append(brief(l));
-    // What was asked may depend on the answer: RTS/CTS is only for a serial cable.
-    if (!plan.isEmpty() && (dropMisfits() || request() != asked_)) return look();
+// ── What is shown for all of them ─────────────────────────────────────────
 
-    QJsonObject error;
-    if (plan.contains("error")) error = plan["error"].toObject();
-    else if (run.contains("error")) error = run["error"].toObject();
-    // Raw bytes can't go onto a tape: back to the usual form.
-    if (error.value("code") == "put.not-for-tape" && chosenForm_.remove(file_)) return look();
-
-    if (!plan_.isEmpty()) {
-        if (chosenForm_.value(file_).isEmpty()) usualForm_ = form().value("form").toString();
-        if (!asked_.contains("start_address")) {
-            const auto own = [&](const char* key) {
-                return plan_.value(key).isDouble() ? selection::formatAddress(quint32(plan_.value(key).toInteger())) : QString();
-            };
-            ownLoad_ = own("load");
-            ownRun_ = own("run");
-        }
+QString TransferPage::brief(QString text) const {
+    for (const PlacePanel* p : {from_, to_}) {
+        if (isDevice(p->where())) continue;
+        const Place& at = p->tree()->place();
+        // On Windows the library may use either separator.
+        if (at.floppy()) text.remove(at.address()).remove(QDir::toNativeSeparators(at.address()));
+        if (at.folder.size() > 1)
+            for (const QString& folder : {at.folder, QDir::toNativeSeparators(at.folder)}) text.remove(folder + '/').remove(folder + QDir::separator());
     }
-    const QString bad = addressError();
-    const bool unreachable = error.isEmpty() && plan_.value("unreachable").isObject();
-    if (unreachable) error = plan_.value("unreachable").toObject();
-    ready_ = !plan_.isEmpty() && error.isEmpty() && bad.isEmpty();
-    if (direction_ == Get && ready_)
-        lines_ = {QString("%1 → %2 → %3 → %4").arg(plan_.value("port_name").toString(), computerName(),
-                                                  form().value("title").toString().toLower(), shownPath(asked_["get"].toString()))};
-    showFile();
-    showChannels();
-    showForms();
-    showAddresses();
-    showComputer();
-    showSteps();
-    reset();
-    const QString text = library::sentence(error);
-    if (!bad.isEmpty()) result_->show(ResultBox::Warning, "An address is needed", bad);
-    else if (unreachable) result_->show(ResultBox::Warning, "Not connected", text + '.');
-    else if (!error.isEmpty())
-        result_->show(ResultBox::Error, direction_ == Put ? "This can't be sent" : "This can't be received", text + '.');
-    if (!bad.isEmpty() || !error.isEmpty()) {
-        what_->setText("Not ready");
-        lines_.removeAll(text);   // said at the right
-        lcd_->setPlainText(lines_.join('\n'));
-    }
-    showButtons();
-    QString s;
-    if (direction_ == Put && file_.isEmpty()) s = "Pick a file to send";
-    else if (ready_) s = direction_ == Put ? "Ready to send " + fileName() + " to the " + computerName()
-                                           : "Ready to receive from the " + computerName();
-    else if (result_->isVisibleTo(this)) s = result_->title();
-    emit status(s);
+    return text;
 }
 
-void TransferPage::showFolder() {
-    folderBox_->clear();
-    for (const QString& r : std::as_const(recent_)) folderBox_->addItem(shownPath(r), r);
-    folderBox_->setCurrentIndex(0);
-    folderBox_->setToolTip(folder_);
-}
-
-void TransferPage::showFile() {
-    if (direction_ == Get) {
-        about_->setText(name_->text().trimmed().isEmpty() ? "The file gets the name in its header, or “unnamed”." : "");
-        from_->setText(computerName().isEmpty() ? "—" : computerName());
-        to_->setText(plan_.isEmpty() ? "—" : form().value("title").toString());
-        return;
-    }
-    const QString kind = library::sentence(examined_.value("kind"));
-    from_->setText(file_.isEmpty() ? "No file" : kind.isEmpty() ? "Other file" : kind);
-    from_->setToolTip(from_->text());
-    to_->setText(computerName().isEmpty() ? "—" : computerName());
-    about_->setText(file_.isEmpty() ? "Pick the file to send, or drop it here."
-                                    : QString("%1 · %2, %3").arg(fileName(), from_->text(), FileTree::sizeText(QFileInfo(file_).size())));
-}
-
-void TransferPage::showArriving(const QString& name) {
-    if (direction_ == Put) return;
-    const QString typed = name_->text().trimmed();
-    Result r;
-    r.name = !name.isEmpty() ? name : typed.isEmpty() ? "(from header)" : typed;
-    r.state = FileRow::Arriving;
-    r.tip = "The file that is received next";
-    tree_->setResults({r});
-}
-
-void TransferPage::showPorts() {
-    const QJsonObject& now = links_->now();
-    const auto fill = [](QComboBox* box, const QString& first, const QList<std::pair<QString, QString>>& names) {
-        const QString was = box->currentIndex() > 0 ? box->currentData().toString() : QString();
-        box->clear();
-        box->addItem(first);
-        for (const auto& [text, data] : names) box->addItem(text, data);
-        // One that is gone falls back to the settings' choice.
-        box->setCurrentIndex(was.isEmpty() ? 0 : qMax(0, box->findData(was)));
-    };
-    QList<std::pair<QString, QString>> ports, devices;
-    for (const QJsonValue& p : now["ports"].toArray()) {
-        const QStringList owners = library::strings(p["computers"]);
-        ports.append({p["name"].toString() + (owners.isEmpty() ? "" : " (" + owners.join(", ") + ")"), p["port"].toString()});
-    }
-    fill(channel("serial")->port, "Automatic", ports);
-    const bool put = direction_ == Put;
-    for (const QJsonValue& d : now[put ? "outputs" : "inputs"].toArray()) devices.append({d["name"].toString(), d["name"].toString()});
-    const QString set = now[put ? "output" : "input"].toString();
-    fill(channel("audio")->port, set.isEmpty() ? "System default" : set + " (settings)", devices);
-    QList<std::pair<QString, QString>> interfaces;
-    for (const QJsonValue& i : now["interfaces"].toArray()) interfaces.append({i["name"].toString(), i["port"].toString()});
-    fill(channel("interface")->port, "Automatic", interfaces);
-    showChannels();
-}
-
-void TransferPage::showChannels() {
-    const QJsonArray those = fits();
-    const QJsonObject& now = links_->now();
-    const QString used = link();
-    const bool put = direction_ == Put;
-    for (Channel& c : channels_) {
-        // For the computer in use, else the first one this link reaches now, else one that has it.
-        QJsonObject k = links_->computer(plan_.value("device").toString());
-        if (!has(k, c.key)) {
-            k = {};
-            for (const QJsonValue& d : those) {
-                if (!has(d, c.key)) continue;
-                const bool there = c.key == "serial" ? d["port"].isString() : c.key != "emulator" || d["emulator"].toBool();
-                if (there || k.isEmpty()) k = d.toObject();
-                if (there) break;
-            }
-        }
-        c.card->setEnabled(!k.isEmpty());
-        const QString name = k.value("name").toString();
-        const bool own = plan_.value("link") == c.key && plan_.value("device") == k.value("key");
-        if (k.isEmpty()) {
-            c.card->show("", false, "", now.isEmpty() ? "" : "Not for a pocket computer this file fits");
-        } else if (c.key == "serial") {
-            const QString port = own ? plan_.value("port_name").toString() : k.value("port_name").toString();
-            const QString detail = QString("%1%2 baud").arg(port.isEmpty() ? "" : port + " · ").arg(k.value("baud").toInt());
-            const bool flow = flow_.value_or(k.value("flow_control").toBool());
-            const QString about = "For the " + name + (k.value("flow_control").isNull() ? "" : flow ? " · RTS/CTS" : " · without RTS/CTS");
-            if (!port.isEmpty()) c.card->show("Plugged in", true, detail, about);
-            else if (k.value("port_problem").isObject()) c.card->show("Choose a port", false, detail, library::sentence(k.value("port_problem")));
-            else c.card->show("Not plugged in", false, detail, about);
-        } else if (c.key == "emulator") {
-            const bool there = k.value("emulator").toBool();
-            const QString what = k.value("key") == "pc1500" ? "with its CE-158 powered" : "with the " + name;
-            c.card->show(there ? "Running" : "Not running", there, shownPath(k.value("socket").toString()),
-                         there ? "Connected as the " + name : "Start the emulator " + what + " to use it");
-        } else if (c.key == "interface") {
-            const QJsonArray all = now["interfaces"].toArray();
-            const QString port = own ? plan_.value("port_name").toString() : all.first()["name"].toString();
-            c.card->show(all.isEmpty() ? "Not plugged in" : "Plugged in", !all.isEmpty(), port,
-                         "Needs the Sharp Pocket Interface on the " + name + "'s 11-pin port");
-        } else {
-            QString device = own ? plan_.value("port_name").toString() : QString();
-            if (device.isEmpty()) device = k.value(put ? "audio_output" : "audio_input").toString();
-            const QString set = now[put ? "output" : "input"].toString();
-            const bool there = !device.isEmpty();
-            c.card->show(there ? "Available" : "Not connected", there,
-                         (put ? "Output: " : "Input: ") + (device.isEmpty() ? set.isEmpty() ? "none" : set : device),
-                         "Needs the " + k.value("cassette").toString() + " cassette interface");
-        }
-        if (c.key == used) {
-            c.card->setChecked(true);
-            // What "automatic" comes to.
-            const QString port = plan_.value("port_name").toString();
-            if (c.port && c.port->currentIndex() == 0)
-                c.port->setItemText(0, !port.isEmpty() ? port + " (auto)" : c.key == "serial" ? "No port plugged in" : c.key == "interface" ? "Not plugged in" : "No device");
-            settings_->setCurrentIndex(int(&c - channels_.data()));
-        }
-        if (c.key == "serial") {
-            const bool can = k.value("flow_control").isBool();
-            flowBox_->setEnabled(can);
-            flowBox_->setChecked(can && flow_.value_or(k.value("flow_control").toBool()));
-            flowBox_->setToolTip(can ? "The pocket computer holds the transfer off while its buffer is full"
-                                     : "Only the PC-1600 has these lines");
-        }
-        if (c.key == "emulator")
-            socket_->setText("Socket folder: " + shownPath(QFileInfo(k.value("socket").toString()).path()) + " (setting emulator.dir)");
-    }
-    if (used.isEmpty()) {   // nothing is checked yet
-        channelGroup_->setExclusive(false);
-        for (Channel& c : channels_) c.card->setChecked(false);
-        channelGroup_->setExclusive(true);
-    }
-}
-
-static void empty(QLayout* l) {
-    while (QLayoutItem* i = l->takeAt(0)) {
-        if (QWidget* w = i->widget()) {
-            w->hide();
-            w->deleteLater();   // it may be the one that was clicked
-        }
-        delete i;
-    }
-}
-
-void TransferPage::showForms() {
-    const QJsonArray all = forms();
-    const QString used = form().value("form").toString();
-    if (all != shownForms_) {
-        shownForms_ = all;
-        empty(forms_);
-        for (const QJsonValue& f : all) {
-            const bool refused = f["refused"].isObject();
-            const auto said = [](const QJsonValue& v) { return v.isString() ? v.toString() : library::sentence(v); };
-            auto* card = new OfferCard(said(f["title"]), said(f[refused ? "refused" : "about"]));
-            card->setProperty("form", f["form"].toString());
-            card->setLines(direction_ == Put ? 2 : 1);
-            const QString format = f["format"].toString();
-            if (f["raw"].toBool()) card->setHint("--raw");
-            else if (f["form"] != usualForm_ && !format.isEmpty()) card->setHint("-f " + format);
-            card->setEnabled(!refused);
-            formGroup_->addButton(card);
-            forms_->addWidget(card);
-            card->show();   // not only with the next event
-            connect(card, &QAbstractButton::clicked, this, [this, f = f.toObject()] {
-                if (f.value("form") == usualForm_) chosenForm_.remove(file_);
-                else chosenForm_[file_] = f;
-                look();
-            });
-        }
-    }
-    for (QAbstractButton* b : formGroup_->buttons())
-        if (b->property("form") == used) b->setChecked(true);
-}
-
-void TransferPage::showAddresses() {
-    const QJsonObject f = form();
-    const QString takes = f.value("addresses").toString("none");
-    addresses_->setVisible(takes != "none");
-    if (takes == "none") return;
-    const auto show = [](QLineEdit* field, const QString& text) {
-        if (field->text() != text) field->setText(text);
-    };
-    const bool needs = f.value("needs_load").toBool();
-    show(loadField_, load_.value_or(ownLoad_));
-    show(runField_, run_.value_or(ownRun_));
-    loadField_->setPlaceholderText(needs ? "required, hex" : "");
-    runField_->setEnabled(takes == "load-run");
-    runField_->setPlaceholderText(takes == "load-run" ? "none (no auto-start)" : "—");
-    runField_->setToolTip(takes == "load-run" ? "" : "The tape has no place for it");
-    addressNote_->setText(needs ? "The file has no header: give its load address."
-                          : f.value("form") == "assembled" ? "From the source. Another address changes only the header, not the code."
-                                                           : "From the file's header. Another address changes only the header, not the code.");
-}
-
-void TransferPage::showComputer() {
-    const bool put = direction_ == Put;
-    const QString key = plan_.value("device").toString();
-    QJsonArray those = put && file_.isEmpty() ? QJsonArray() : fits();
-    computer_->clear();
-    for (const QJsonValue& c : those) computer_->addItem(c["name"].toString(), c["key"].toString());
-    if (!key.isEmpty() && computer_->findData(key) < 0) computer_->addItem(nameOf(key), key);
-    computer_->setCurrentIndex(computer_->findData(key));
-    computer_->setEnabled(computer_->count() > 1);
-    fixed_->setText(key.isEmpty() ? "" : computer_->count() > 1 ? "Can be changed" : "Fixed by the file");
-    plates_->show(key.isEmpty() ? QList<Faceplates::Plate>() : QList<Faceplates::Plate>{{key, nameOf(key)}});
-    QString why;
-    if (key.isEmpty()) why = put && file_.isEmpty() ? "Shown when a file is picked." : "";
-    else if (!device_.isEmpty()) why = "Chosen here.";
-    else if (put) why = fileName() + ": " + library::text(plan_.value("device_why")) + '.';
-    else why = nameOf(key) + " (" + library::text(plan_.value("device_why")) + "). It must be the one that sends.";
-    why_->setText(why);
-    stepsTitle_->setText(key.isEmpty() ? "On the pocket computer" : "On the " + nameOf(key));
-}
-
-void TransferPage::showSteps() {
-    empty(rows_);
-    const QJsonArray steps = plan_.value("steps").toArray();
-    if (steps.isEmpty()) return;
-    int n = 0;
-    const auto row = [&](const QString& text, const QStringList& typed = {}, const QString& more = {}) {
-        auto* w = new QWidget;
-        auto* g = new QGridLayout(w);
-        g->setContentsMargins(0, 0, 0, 0);
-        g->setHorizontalSpacing(8);
-        g->setVerticalSpacing(4);
-        g->setColumnStretch(1, 1);
-        QLabel* cap = label("cap", theme::keycap(12));
-        cap->setText(QString::number(++n));
-        cap->setAlignment(Qt::AlignCenter);
-        cap->setFixedSize(20, 20);
-        g->addWidget(cap, 0, 0, Qt::AlignTop);
-        QLabel* t = label("step", theme::body(12));
-        t->setText(text);
-        t->setMinimumHeight(20);
-        t->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
-        // One short command stands behind its step, anything longer below it.
-        const bool behind = typed.size() == 1 && typed.first().size() <= 12;
-        g->addWidget(t, 0, 1, 1, behind ? 1 : 2);
-        if (!typed.isEmpty()) {
-            QLabel* l = label("lcd", theme::mono(12));
-            l->setText(typed.join('\n'));
-            l->setTextInteractionFlags(Qt::TextSelectableByMouse);
-            if (behind) {
-                l->setProperty("inline", true);
-                l->setWordWrap(false);
-                g->addWidget(l, 0, 2);
-            } else {
-                g->addWidget(l, 1, 1, 1, 2);
-            }
-        }
-        if (!more.isEmpty()) {
-            QLabel* l = label("small", theme::body(12));
-            l->setText(more);
-            g->addWidget(l, 2, 1, 1, 2);
-        }
-        rows_->addWidget(w);
-        w->show();
-    };
-    const bool put = direction_ == Put;
-    const bool lent = link() == "interface";   // the file is there before the command is typed
-    for (const QJsonValue& s : steps) {
-        const QString action = s["action"].toString(), text = s["text"].toString();
-        const QStringList typed = library::strings(s["typed"]);
-        if (action == "connect") row("Connect " + text + '.');
-        else if (action == "set-up") row("Set up the port (after each power-on):", typed);
-        else {
-            if (!put) row("Press Start listening here first.");
-            else if (lent) row("Press Send here first.");
-            row(put ? "Type the load command, then wait:" : "Then save on the pocket computer:", typed,
-                text.isEmpty() ? "" : put ? text : "Or: " + text);
-        }
-    }
-    if (put && !lent) row(link() == "audio" ? "Press Play tape here." : "Press Send here.");
-}
-
-// What the dry run says would be sent.
-static QJsonObject tried(const QJsonObject& run) {
-    return run.value("report").toArray().last().toObject()["values"].toObject();
-}
-
-QString TransferPage::startText() const {
-    if (direction_ == Get) return state_ == Idle || state_ == Running ? "Start listening" : "Listen again";
-    const bool tape = link() == "audio";
-    if (state_ == Done || state_ == Cancelled) return tape ? "Play again" : "Send again";
-    if (state_ == Failed) return "Try again";
-    if (tape) return "Play tape";
-    const QJsonObject t = tried(dry_);
-    if (ready_ && t.contains("lines")) return QString("Send %1 lines").arg(number(t["lines"].toInteger()));
-    if (ready_ && t.contains("bytes")) return "Send " + bytes(t["bytes"].toInteger());
-    return "Send";
+void TransferPage::showPicked() {
+    if (isDevice(from_->where())) return;
+    const FileTree* t = from_->tree();
+    const QList<FileRow> files = t->chosen();
+    const auto names = [](int n) { return QString("%1 %2 unreadable").arg(n).arg(n == 1 ? "name" : "names"); };
+    if (serves_) from_->setNote(serving() ? "Served as drive X: until Stop" : "All of them, as drive X:");
+    else if (way_ != Convert) from_->setNote(files.isEmpty() ? "Pick one file" : "1 file: " + files.first().name);
+    else from_->setNote(QString("%1 of %2 selected").arg(files.size()).arg(t->fileCount()));
+    const int bad = serves_ ? t->unreadable() : 0;
+    if (!t->trouble().isEmpty()) from_->setFoot(t->trouble() + '.', true);
+    else if (bad) from_->setFoot(names(bad) + ": not 8.3, so not on drive X:. Rename " + (bad == 1 ? "it" : "them") + " in the File menu.", true);
+    else from_->setFoot(t->freeBytes() >= 0 ? FileTree::sizeText(t->freeBytes()) + " free" : QString(), false);
 }
 
 void TransferPage::showButtons() {
-    const bool busy = running();
-    for (QWidget* w : std::as_const(choices_)) w->setEnabled(!busy);
-    go_->setText(busy ? direction_ == Get ? "Stop listening" : "Cancel" : startText());
-    go_->setEnabled(busy || ready_);
-    if (dryRun_) dryRun_->setEnabled(!busy && !plan_.isEmpty());
-    command_->setEnabled(!busy && !plan_.isEmpty());
+    const bool busy = this->busy();
+    from_->setBusy(busy);
+    to_->setBusy(busy);
+    channel_->setBusy(busy);
+    if (busy) channel_->setSwap(false, "Not while a transfer runs");
+    bottom_->showGo(goText(), canGo(), canGo() ? QString() : goTip_);
+    bottom_->showDry(canDry(), way_ == Convert || way_ == Receive || serves_ ? "Dry run is for sending"
+                               : busy                                       ? "Not while a transfer runs"
+                               : canDry()                                   ? "Do everything but send"
+                                                                            : "Pick a file first");
     emit changed();
 }
 
-// ── The transfer ──────────────────────────────────────────────────────────
+bool TransferPage::canDry() const { return (way_ == Send || way_ == Load) && !serves_ && !busy() && !plan_.isEmpty(); }
 
-static void setPhase(QLabel* l, const QString& text, bool done) {
-    l->setText((done ? "✓ " : "") + l->accessibleName() + '\n' + text);
-    l->setToolTip(text);
-    theme::set(l, "done", done);
-}
-
-void TransferPage::reset() {
-    state_ = Idle;
-    done_ = total_ = 0;
-    lcd_->setPlainText(direction_ == Put && file_.isEmpty() ? "Nothing selected: pick a file to send." : lines_.join('\n'));
-    result_->hide();
-    tape_->setVisible(direction_ == Get && link() == "audio");
-    for (QLabel* l : {leadIn_, header_, data_}) setPhase(l, "", false);
-    level_->setValue(level_->minimum());
-    levelText_->clear();
-    bar_->setLook(Meter::Busy);
-    bar_->setValue(0);
-    const QJsonObject t = tried(dry_);
-    what_->setText(direction_ == Get ? "Not started" : file_.isEmpty() ? "Nothing to send yet" : "Nothing sent yet");
-    count_->setText(direction_ == Put && t.contains("bytes") && link() != "audio" ? "0 / " + bytes(t["bytes"].toInteger())
-                    : t.contains("seconds") ? QString("0 / %1 s").arg(t["seconds"].toDouble(), 0, 'f', 1) : "");
-    showArriving();
-}
-
-void TransferPage::say(const QString& line) { lcd_->appendPlainText(line); }
-
-void TransferPage::start() {
-    if (!canStart()) return;
-    reset();
-    state_ = Running;
-    what_->setText(direction_ == Put ? "Sending" : "Waiting for the " + computerName());
-    showButtons();
-    links_->pause(true);
-    emit status(direction_ == Put ? QString("Sending %1 to the %2…").arg(fileName(), computerName())
-                                  : "Waiting for the " + computerName() + "…");
-
-    // Exactly what is shown: the same computer and channel, whatever was unplugged since.
-    QJsonObject r = request();
-    r["device"] = plan_.value("device");
-    r["link"] = plan_.value("link");
-    // Received into a folder of its own, so that nothing half-done or unasked lands in the user's.
-    std::shared_ptr<QTemporaryDir> into;
-    if (direction_ == Get) {
-        into = std::make_shared<QTemporaryDir>();
-        const QString name = name_->text().trimmed();
-        r["get"] = name.isEmpty() ? into->path() : into->filePath(name);
-    }
-    const bool put = direction_ == Put;
-    running_.start([this, r, into, put](const Jobs::Task& task) {
-        QElapsedTimer last;
-        const auto show = [&](const QJsonObject& e) {
-            const QString name = e["event"].toString();
-            if (name == "diagnostics") return;   // already in the preview
-            if (name == "note" || name == "detail") return;
-            if (name == "sent" || name == "received" || name == "tape" || name == "playing") {
-                // As often as the eye can follow.
-                if (last.isValid() && last.elapsed() < 50 && e["done"] != e["total"]) return;
-                last.start();
-            }
-            task.post([this, e] { progress(e); });
-        };
-        const library::Done t = library::transfer(
-            r, false, task.canceller(), [&](const QJsonObject& e) { if (!put) show(e); }, show);
-        const QJsonObject a = t.answer();
-        task.post([=, this] {
-            if (a["ok"].toBool() && into) received(into->path());
-            finish(a["ok"].toBool() ? Done : Failed, a);
+void TransferPage::orderTabs() {
+    QList<QWidget*> order;
+    for (QWidget* panel : std::initializer_list<QWidget*>{from_, to_, channel_}) {
+        QList<QWidget*> in;
+        for (QWidget* w : panel->findChildren<QWidget*>())
+            if ((w->focusPolicy() & Qt::TabFocus) && !w->focusProxy() && w->isVisibleTo(this)) in.append(w);
+        // As they are read: by rows, then from the left.
+        std::stable_sort(in.begin(), in.end(), [&](const QWidget* a, const QWidget* b) {
+            const QPoint p = a->mapTo(panel, a->rect().center()), q = b->mapTo(panel, b->rect().center());
+            return qAbs(p.y() - q.y()) > 6 ? p.y() < q.y() : p.x() < q.x();
         });
-    });
-}
-
-void TransferPage::progress(const QJsonObject& e) {
-    const QString name = e["event"].toString();
-    if (name == "sent" || name == "received") {
-        done_ = e["done"].toInteger();
-        total_ = e["total"].toInteger();
-        if (name == "received") what_->setText("Receiving");
-        count_->setText(total_ ? number(done_) + " / " + bytes(total_) : bytes(done_));
-        if (total_) bar_->setValue(int(1000 * done_ / total_));
-        if (total_)
-            emit status(QString("%1… %2 %").arg(name == "sent" ? "Sending to the " + computerName() : "Receiving from the " + computerName())
-                            .arg(100 * done_ / total_));
-    } else if (name == "playing") {
-        const double done = e["done"].toDouble(), seconds = e["seconds"].toDouble();
-        what_->setText("Playing");
-        count_->setText(QString("%1 / %2 s").arg(done * seconds, 0, 'f', 1).arg(seconds, 0, 'f', 1));
-        bar_->setValue(int(1000 * done));
-        done_ = qint64(done * 1000);
-    } else if (name == "tape") {
-        const bool level = e["level"].isDouble();
-        level_->setValue(level ? qBound(-60, qRound(e["level"].toDouble()), 0) : -60);
-        levelText_->setText(level ? QString("%1 dBFS").arg(qRound(e["level"].toDouble())) : "silence");
-        const bool found = e["found"].toBool(), header = e["done"].isDouble();
-        setPhase(leadIn_, found ? "tone found" : "", found);
-        QString what = library::text(e["kind"]);
-        if (const QString n = e["name"].toString(); !n.isEmpty()) what += (what.isEmpty() ? "" : " ") + ("“" + n + "”");
-        setPhase(header_, header ? what : "", header);
-        if (header) {
-            done_ = e["done"].toInteger();
-            setPhase(data_, bytes(done_), false);
-            showArriving(name_->text().trimmed().isEmpty() ? e["name"].toString() : QString());
-            count_->setText(bytes(done_));
-            emit status("Receiving " + (what.isEmpty() ? "from tape" : what) + "… " + bytes(done_));
-        }
-        if (found) what_->setText("Receiving");
-    } else if (e.contains("message")) {
-        say(brief(library::sentence(e["message"])));
+        order += in;
     }
+    order.append(bottom_->tabs());
+    for (qsizetype i = 1; i < order.size(); ++i) QWidget::setTabOrder(order[i - 1], order[i]);
 }
 
-void TransferPage::cancel() {
-    if (!running()) return;
-    running_.cancel();   // what it still reports is dropped
-    finish(Cancelled, {});
+// ── Addresses ─────────────────────────────────────────────────────────────
+
+static QString pathOf(const QList<selection::File>& files, const QString& name) {
+    for (const selection::File& f : files)
+        if (f.name == name) return f.path;
+    return {};
 }
 
-void TransferPage::finish(State state, const QJsonObject& answer) {
-    state_ = state;
-    links_->pause(false);
-    tape_->hide();   // the result takes its place
-    const bool put = direction_ == Put;
-    const QString name = "the " + computerName();
-    const QString file = fileName();
-    if (state == Done) {
-        bar_->setLook(Meter::Good);
-        bar_->setValue(bar_->maximum());
-        what_->setText("Done");
-        if (put) {
-            for (const QJsonValue& m : answer["report"].toArray()) say(brief(library::sentence(m)));
-            const QStringList typed = library::strings(plan_.value("start"));
-            result_->show(ResultBox::Good, "Sent to " + name,
-                          typed.isEmpty() ? "" : "It is machine code. To start it, type:", typed);
-            emit status(file + " sent to " + name);
-        }
-    } else if (state == Cancelled) {
-        bar_->setLook(Meter::Stopped);
-        what_->setText("Cancelled");
-        say("Cancelled");
-        if (put) {
-            result_->show(ResultBox::Warning, "The " + computerName() + " may still be waiting",
-                          done_ ? "It got part of the file. Press BREAK on it before sending again; what it loaded so far is incomplete."
-                                : "Nothing was sent. Press BREAK on it to end the load command.");
-            emit status("Cancelled: " + name + " may still be waiting");
-        } else {
-            result_->show(ResultBox::Warning, "Nothing was saved",
-                          done_ ? "The file was not complete. If " + name + " is still saving, press BREAK on it." : "");
-            emit status("Stopped: nothing was saved");
-        }
-    } else {
-        bar_->setLook(Meter::Bad);
-        what_->setText("Failed");
-        const QString why = library::sentence(answer["error"]) + '.';
-        QString title = put ? "It was not sent" : "Nothing was saved";
-        if (put && done_) title = link() == "audio" ? "The tape was not played to its end" : QString("Only %1 of %2 were sent").arg(number(done_), bytes(total_));
-        result_->show(ResultBox::Error, title, why);
-        emit status("Failed: " + title.left(1).toLower() + title.mid(1));
-    }
+void TransferPage::addressTyped(const QString& load, const QString& run) {
+    channel_->showMade({});
+    typed_[way_ == Convert ? pathOf(files_, addresses_.name) : file_] = {load, run};
+    ready_ = false;
+    way_ == Convert ? showConvertAddresses() : showTransferAddresses();
+    goTip_ = "Looking at it…";
     showButtons();
+    typing_.start();   // not after each key
 }
 
-// A name that is taken: asked, since what was received can't be had again without another save.
-void TransferPage::received(const QString& from) {
-    QStringList saved, failed;
-    for (const QFileInfo& f : QDir(from).entryInfoList(QDir::Files, QDir::Name)) {
-        const QDir to(folder_);
-        QString name = f.fileName();
-        if (to.exists(name)) {
-            QMessageBox ask(QMessageBox::Question, "Get", QString("%1 is already in %2.").arg(name, shownPath(folder_)),
-                            QMessageBox::NoButton, this);
-            ask.setInformativeText("Replace it with the file received now, or keep both?");
-            auto* replace = ask.addButton("Replace", QMessageBox::DestructiveRole);
-            auto* both = ask.addButton("Keep Both", QMessageBox::AcceptRole);
-            ask.setDefaultButton(both);
-            ask.setEscapeButton(both);
-            ask.exec();
-            if (ask.clickedButton() == replace) {
-                // The old one goes only once the new one is there.
-                QFile got(f.filePath());
-                QSaveFile there(to.filePath(name));
-                const bool ok = got.open(QIODevice::ReadOnly) && there.open(QIODevice::WriteOnly)
-                    && there.write(got.readAll()) == got.size() && there.commit();
-                (ok ? saved : failed).append(name);
-                if (ok) got.remove();   // else it is there still for another folder
-                continue;
-            }
-            for (int i = 2; to.exists(name); ++i)
-                name = QString("%1 %2%3").arg(f.completeBaseName()).arg(i).arg(f.suffix().isEmpty() ? "" : '.' + f.suffix());
-        }
-        if (QFile::rename(f.filePath(), to.filePath(name))) saved.append(name);
-        else failed.append(name);
-    }
-    tree_->reload();
-    QList<Result> rows;
-    for (const QString& n : std::as_const(saved)) {
-        say("Saved " + n);
-        Result r;
-        r.name = n;
-        r.state = FileRow::Written;
-        r.size = QFileInfo(QDir(folder_).filePath(n)).size();
-        rows.append(r);
-    }
-    tree_->setResults(rows);
-    if (failed.isEmpty()) {
-        result_->show(ResultBox::Good, "Saved " + saved.join(", "), "In " + shownPath(folder_) + '.');
-        emit status(saved.join(", ") + " saved");
-    } else {
-        // Not lost: it stays where it was received until it can be saved.
-        QMessageBox::warning(this, "Get", failed.join(", ") + " can't be written to " + shownPath(folder_) + ". Choose another folder.");
-        const QString d = QFileDialog::getExistingDirectory(this, "Choose the folder to save to", QDir::homePath());
-        if (!d.isEmpty()) {
-            folder_ = QDir::cleanPath(d);
-            remember(recent_, folder_, keep_);
-            showFolder();
-            tree_->setPlace(Place::in(folder_));
-            return received(from);
-        }
-        result_->show(ResultBox::Error, "Nothing was saved", failed.join(", ") + " could not be written.");
-    }
+void TransferPage::moveRun() {
+    Typed& t = typed_[way_ == Convert ? pathOf(files_, addresses_.name) : file_];
+    t.run = t.load;
+    way_ == Convert ? showConvertAddresses() : showTransferAddresses();
+    way_ == Convert ? planConvert() : look();
 }
 
-// ── The dry run and the command ───────────────────────────────────────────
+// ── The main button ───────────────────────────────────────────────────────
 
-void TransferPage::dryRun() {
-    if (running() || plan_.isEmpty()) return;
-    QJsonObject r = request();
-    r["dry_run"] = true;
-    reset();
-    looking_.start([this, r](const Jobs::Task& task) {
-        QStringList log;
-        const auto keep = [&](const QJsonObject& e) {
-            const QStringList lines = library::lines(e);
-            for (const QString& l : lines) log += (e["event"] == "detail" ? "  " : "") + l;
-        };
-        const library::Done t = library::transfer(r, false, task.canceller(), keep, keep);
-        for (const QJsonValue& m : t.run["report"].toArray()) log += library::sentence(m);
-        const QJsonValue error = t.plan.contains("error") ? t.plan["error"] : t.run["error"];
-        if (error.isObject()) log += library::sentence(error);
-        task.post([=, this] {
-            lcd_->setPlainText(log.join('\n'));
-            what_->setText("Dry run: nothing was sent");
-        });
-    });
+void TransferPage::go() {
+    if (busy()) return cancel();
+    // A name being edited counts: the preview shows it first.
+    if (way_ == Convert && to_->tree()->finishEditing()) return;
+    if (!ready_) return;
+    serves_ ? serve() : way_ == Convert ? convert() : start();
 }
 
-QString TransferPage::command() const {
-    const QJsonObject r = request();
-    const bool put = direction_ == Put;
-    QStringList c{put ? "sde put" : "sde get"};
-    const auto add = [&](const QString& option, const QString& value) { c.append(option + ' ' + selection::shellPath(value)); };
-    const QString device = plan_.value("device").toString(), link = plan_.value("link").toString();
-    // A link or a computer that was chosen needs its options; the rest sde finds as it was found here.
-    const bool chosen = r.contains("link"), emulator = link == "emulator";
-    if (chosen || r.contains("device")) add("-d", device + (chosen && emulator ? "emul" : ""));
-    if (r.contains("port")) add("-p", plan_.value("port_name").toString());
-    if (chosen && plan_.value("setting").isString()) c.append("--set " + plan_.value("setting").toString());
-    if (put && chosen && link == "audio") add("-f", "wav");
-    else if (r.contains("format")) add("-f", r["format"].toString());
-    if (r.contains("raw")) c.append("--raw");
-    if (r.contains("start_address")) add("--start-address", selection::formatAddress(quint32(r["start_address"].toInteger())));
-    if (r.contains("run_address")) add("--run-address", selection::formatAddress(quint32(r["run_address"].toInteger())));
-    if (r.contains("flow_control")) {
-        if (!r["flow_control"].toBool()) c.append("--no-flowcontrol");
-        else if (!links_->computer(device)["flow_control"].toBool()) c.append("--set no-flowcontrol=false");
-    }
-    c.append(selection::shellPath(put ? file_ : r["get"].toString()));
-    return c.join(' ');
-}
-
-void TransferPage::showCommand() {
-    if (running() || plan_.isEmpty()) return;
-    const QString c = command();
-    if (!lcd_->toPlainText().endsWith("$ " + c)) say("$ " + c);
-    QGuiApplication::clipboard()->setText(c);
+void TransferPage::copyCommand() {
+    if (bottom_->command().isEmpty()) return;
+    QApplication::clipboard()->setText(bottom_->command());
     emit status("The command was copied");
+}
+
+// ── What is kept for the next time ────────────────────────────────────────
+
+void TransferPage::setRecent(int keep, bool forget) {
+    for (PlacePanel* p : {from_, to_}) p->setRecent(keep, forget);
+}
+
+void TransferPage::restore(QSettings& s) {
+    settling_ = true;
+    from_->restore(s, "convert/source");
+    to_->restore(s, "convert/target");
+    settling_ = false;
+    columns_->restoreState(s.value("transfer/columns").toByteArray());
+    rows_->restoreState(s.value("transfer/rows").toByteArray());
+    refresh();
+}
+
+void TransferPage::save(QSettings& s) const {
+    from_->save(s, "convert/source");
+    to_->save(s, "convert/target");
+    s.setValue("transfer/columns", columns_->saveState());
+    s.setValue("transfer/rows", rows_->saveState());
+}
+
+// ── Dropping ──────────────────────────────────────────────────────────────
+
+// One folder, image or file.
+static QString dropped(const QMimeData* data) {
+    const QList<QUrl> urls = data->urls();
+    return urls.size() == 1 && urls.first().isLocalFile() ? urls.first().toLocalFile() : QString();
+}
+
+void TransferPage::dragEnterEvent(QDragEnterEvent* e) {
+    if (!busy() && !dropped(e->mimeData()).isEmpty()) e->acceptProposedAction();
+}
+
+void TransferPage::dropEvent(QDropEvent* e) {
+    const QString path = dropped(e->mimeData());
+    if (path.isEmpty() || busy()) return;
+    e->acceptProposedAction();
+    const bool right = to_->rect().contains(to_->mapFrom(this, e->position().toPoint())) && !isDevice(to_->where());
+    const auto side = right ? PlacePanel::To : PlacePanel::From;
+    if (QFileInfo(path).isDir()) setFolder(side, path);
+    else if (path.endsWith(kImageSuffix, Qt::CaseInsensitive)) setImage(side, path, 0);
+    else setFile(path);
+}
+
+// ── Files ─────────────────────────────────────────────────────────────────
+
+FileTree* TransferPage::active() const {
+    return !isDevice(to_->where()) && (to_->tree()->hasFocus() || isDevice(from_->where())) ? to_->tree() : from_->tree();
+}
+
+void TransferPage::selectAll() { if (way_ == Convert) from_->tree()->selectAll(); }
+void TransferPage::selectNone() { if (!isDevice(from_->where())) from_->tree()->clearSelection(); }
+
+// Info and Rename are for one file: the one clicked last, whatever else is selected.
+std::optional<FileRow> TransferPage::oneFile() const {
+    if (const FileRow* r = active()->current()) return *r;
+    const QList<FileRow> f = active()->chosen();
+    return f.size() == 1 ? std::optional(f[0]) : std::nullopt;
+}
+
+void TransferPage::info() {
+    const auto f = oneFile();
+    if (!f) return;
+    library::Log log;
+    const QJsonObject x = library::examine({{"input", f->path}, {"brief", true}}, nullptr, &log);
+    const selection::File file{f->name, f->path, x};
+    QStringList t{f->path, QString(), file.kind(), FileTree::sizeText(f->size)};
+    QStringList fits;
+    for (const auto& d : file.devices()) fits.append(d.name);
+    if (!fits.isEmpty()) t.append("Fits " + fits.join(", "));
+    if (x["device_why"].isObject()) t.append("Converted for " + library::text(x["device_why"]));
+    if (!x["load"].isNull() && x.contains("load")) t.append("Load address &" + selection::formatAddress(quint32(x["load"].toDouble())));
+    if (!x["run"].isNull() && x.contains("run")) t.append("Run address &" + selection::formatAddress(quint32(x["run"].toDouble())));
+    const QJsonValue problem = x["ok"].toBool() ? x["problem"] : x["error"];
+    if (problem.isObject()) t.append(library::sentence(problem));
+    QMessageBox box(QMessageBox::NoIcon, f->name, f->name, QMessageBox::Ok, this);
+    box.setInformativeText(t.join('\n').trimmed());
+    if (!log.lines.isEmpty()) box.setDetailedText(log.lines.join('\n'));
+    box.exec();
+}
+
+void TransferPage::rename() {
+    FileTree* tree = active();
+    // Both would write the image.
+    if (serving() && tree->place().floppy()) return emit status("Stop serving the floppy image to rename its files");
+    if (tree == to_->tree() && tree->editName()) return;
+    const auto f = oneFile();
+    if (!f) return;
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, "Rename", "New name of " + f->name, QLineEdit::Normal,
+                                               f->unreadable ? f->proposal : f->name, &ok).trimmed();
+    if (ok && !name.isEmpty() && name != f->name) renameFile(tree, *f, name);
+}
+
+void TransferPage::renameFile(FileTree* tree, const FileRow& file, const QString& name) {
+    const Place place = tree->place();
+    if (place.floppy()) {
+        const QJsonObject a = library::drive({{"rename", file.path}, {"to", name}});
+        if (!a.value("ok").toBool()) {
+            QMessageBox::warning(this, "Rename", file.name + " was not renamed. " + library::sentence(a.value("error")) + '.');
+            return;
+        }
+        tree->reload();
+        if (!serves_) tree->choose({name.toUpper()});
+        return;
+    }
+    const QDir dir(place.folder);
+    // Another case of the same name is the same file on macOS and Windows.
+    const bool sameButCase = !name.compare(file.name, Qt::CaseInsensitive);
+    QString why;
+    if (name.contains('/') || name.contains('\\')) why = "A file name has no slashes.";
+    else if (dir.exists(name) && !sameButCase) why = name + " already exists.";
+    else if (!QFile::rename(file.path, dir.filePath(name))) why = "The system refused the name " + name + '.';
+    if (!why.isEmpty()) {
+        QMessageBox::warning(this, "Rename", file.name + " was not renamed. " + why);
+        return;
+    }
+    tree->reload();
+    if (!serves_) tree->choose({name});
+}
+
+void TransferPage::remove() {
+    FileTree* tree = active();
+    QStringList failed;
+    const QList<FileRow> files = tree->chosen();
+    if (files.isEmpty()) return;
+    // A disk has no trash (D11).
+    const bool floppy = tree->place().floppy();
+    const QString count = plural(files.size(), "file", "files"), where = tree->place().shown();
+    // Files stay selected until they are clicked again: not all may be in sight.
+    if (floppy || files.size() > 1 || askDelete_) {
+        QStringList names;
+        for (const FileRow& f : files.first(qMin(files.size(), qsizetype(10)))) names.append(f.name);
+        if (files.size() > names.size()) names.append("…");
+        if (floppy) names.append("\nA floppy image has no trash: this can’t be undone.");
+        QMessageBox ask(QMessageBox::Question, "Delete",
+                        floppy ? "Delete " + count + " from " + where + '?' : "Move " + count + " to the trash?", QMessageBox::Cancel, this);
+        ask.setInformativeText(names.join('\n'));
+        QPushButton* yes = ask.addButton(floppy ? "Delete" : "Move to Trash", QMessageBox::DestructiveRole);
+        ask.setDefaultButton(QMessageBox::Cancel);
+        ask.exec();
+        if (ask.clickedButton() != yes) return;
+    }
+    for (const FileRow& f : files)
+        if (!(floppy ? library::drive({{"delete", f.path}}).value("ok").toBool() : QFile::moveToTrash(f.path))) failed.append(f.name);
+    tree->reload();
+    if (!failed.isEmpty()) QMessageBox::warning(this, "Delete", (floppy ? "Not deleted: " : "Not moved to the trash: ") + failed.join(", "));
+    else emit status(count + (floppy ? " deleted from " + where : " moved to the trash"));
 }

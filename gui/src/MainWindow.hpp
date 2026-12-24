@@ -4,22 +4,16 @@
 
 #include "Settings.hpp"
 
-class ConvertPage;
 class Links;
 class TransferPage;
-class QStackedWidget;
 class QLabel;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
     MainWindow();
-    enum Mode { Convert, Put, Get };
-    ConvertPage* convertPage() const { return convert_; }
-    TransferPage* putPage() const { return put_; }
-    TransferPage* getPage() const { return get_; }
+    TransferPage* page() const { return page_; }
     Links* links() const { return links_; }
-    void setMode(Mode mode);
     void openSettings();
     void restore();   // the window and folders of the last time
 
@@ -31,10 +25,8 @@ private:
     void buildKeyBar();
     void setCommanderKeys(bool on);
     void apply(const OwnSettings& own, bool forgetRecent);
-    void showActions();   // those of the mode, and whether a transfer runs
+    void showActions();
     void showLinks();
-    bool busy() const;   // a transfer runs, or the drive is served
-    TransferPage* transfer() const;   // the page in front, unless it is Convert
 
     struct Key {
         QAction* action;
@@ -45,20 +37,14 @@ private:
     };
     QList<Key> keys_;
     OwnSettings own_;
-    Mode mode_ = Convert;
     Links* links_;
-    QStackedWidget* pages_;
-    ConvertPage* convert_;
-    TransferPage *put_, *get_;
-    QList<QAction*> modes_, convertOnly_;
-    QAction *open_ = nullptr, *go_ = nullptr, *swap_ = nullptr, *target_ = nullptr;
-    QString said_[3];
-    bool canConvert_ = false;
+    TransferPage* page_;
+    QList<QAction*> places_;   // choose another folder or image: not while a transfer runs
+    QAction *go_ = nullptr, *swap_ = nullptr, *dry_ = nullptr, *command_ = nullptr;
     QLabel* goCap_ = nullptr;
     QLabel *serial_, *emulator_, *interface_, *audio_;
     QWidget* keyBar_;
     QLabel* status_;
     QAction* commander_ = nullptr;
     QAction* settings_ = nullptr;
-    QAction* plan_ = nullptr;
 };

@@ -1,9 +1,10 @@
 // The files of a folder or a floppy side: name, what each holds, size, and the computers it is for (source) or
-// what will become of it (target). Put picks one file of such a list.
+// what will become of it (target). For a device one file is picked, else any number.
 #pragma once
 
 #include <QAbstractTableModel>
 #include <QDateTime>
+#include <QHash>
 #include <QFileSystemWatcher>
 #include <QTimer>
 #include <QTreeView>
@@ -20,6 +21,7 @@ struct FileRow {
     QString holds;       // "BASIC listing"; empty until it was looked into
     QString holdsCode;   // "kind.listing"
     QString computers;   // "PC-1600", "any of 6"
+    QStringList fits;    // their keys
     bool needsAddress = false;
     bool unreadable = false;   // on a host drive, a name the pocket computer can't see (D27)
     QString proposal;          // then: a name it could see
@@ -55,7 +57,11 @@ public:
     void reset(QList<FileRow> r);
     void rowChanged(int row) { emit dataChanged(index(row, 0), index(row, Columns - 1)); }
     QList<FileRow> rows;
-    bool choosing = true;   // as in FileTree
+    bool choosing = true, single = false;   // as in FileTree
+    bool served = false;
+    QHash<QString, QDateTime> before;       // the files of a drive when it was first served
+
+    bool saved(const FileRow& r) const { return served && !before.isEmpty() && before.value(r.name) != r.modified; }
 
 signals:
     void nameEdited(const FileRow& row, const QString& name);
@@ -67,7 +73,7 @@ private:
 class FileTree : public QTreeView {
     Q_OBJECT
 public:
-    enum Role { Source, Target, Pick };   // Pick: as Source, but one file, without checkboxes
+    enum Role { Source, Target };
     explicit FileTree(Role role, QWidget* parent = nullptr);
 
     const Place& place() const { return place_; }
@@ -82,6 +88,12 @@ public:
     void choose(const QStringList& names);
     // Off: the whole source is meant, not some of its files. The selection comes back with it.
     void setChoosing(bool on);
+    // One file, without checkboxes: the one clicked last. The others come back with `false`.
+    void setSingle(bool on);
+    // As the pocket computer sees it: X:NAME, unreadable, or saved by it since `noteServed`.
+    void setServed(bool on);
+    void noteServed();
+    QList<QStringList> chosenFits() const;   // the computers of the selected files, the one clicked last first
     void setResults(const QList<Result>& results);
     // The name of the current target row is edited in place, if it is planned.
     bool editName();
@@ -92,6 +104,7 @@ public:
     static QString sizeText(qint64 bytes);
 
 signals:
+    void lookedInto();       // a file's kind and computers are known now
     void chosenChanged();    // other files are selected, or a selected one has changed
     void filesChanged();
     void nameEdited(const FileRow& row, const QString& name);
@@ -116,6 +129,7 @@ private:
     QList<Result> results_;
     QList<FileRow> lastChosen_;
     QStringList kept_;           // selected before choosing went off
+    QStringList many_;           // selected before only one could be
     bool settling_ = false;
     bool active_ = true, stale_ = false;
     bool late_ = false;          // the rows have changed while a name was edited
