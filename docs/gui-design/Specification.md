@@ -1,6 +1,6 @@
 # Sharp-Data-Exchange GUI: specification
 
-Status: 2026-12-19, one open item (O19). The one place for decisions and open items. [README.md](README.md)
+Status: 2026-12-24, one open item (O19). The one place for decisions and open items. [README.md](README.md)
 describes the screens and follows these decisions; where the two differ, this document wins.
 
 A new question goes under "Open items" and moves up to "Decisions" once it is settled. "(was O…)"
@@ -242,6 +242,22 @@ without checkboxes. The channel panel holds the link and the form together: "Sen
 in Get, with the choices the library offers for the file, machine and link. A listing is sent tokenized
 unless "As text" is picked. The pocket computer's steps and the decision line follow the form. Drawn in
 `put-get-light`; the dark version still shows the earlier layout.
+
+### D34. Guided by defaults and keyboard order, not by locking panels
+
+Every panel is usable from the start: the source, the target and the channel always hold a choice (the last
+folder, a folder, the default the settings give for the pair), so no panel waits for another to be filled in
+first. Grey stays for what cannot be done, with the reason as tooltip; nothing is greyed out only because it
+comes later. Three things guide instead:
+
+- **Keyboard order follows the decisions.** Tab goes source, target, channel, then the main button
+  (`QWidget::setTabOrder`), while the panels keep their order on screen: the channel stays in the middle.
+- **Only what has nothing to decide on says so.** With no file selected, the channel and the bottom panel
+  say "Select files on the left" instead of offering choices.
+- **A change the GUI made by itself is named.** When a change of the source or target resets the channel or
+  the form, one line in the channel panel says what it now is and why ("Carried by: Serial cable, the default
+  for the PC-1600"). The line stays until the next click there; no animation. A screen reader hears the
+  bottom panel's decision line after such a change.
 
 ## Open items
 
