@@ -56,6 +56,7 @@ fn what_the_rom_stored_lists_back() {
             let text = list(d, &lines);
             assert_same(&format!("{m}/{stem}"), &tokenize(d, text.as_bytes()).unwrap(), &lines);
         }
+        // windows: ok, only opens a fixture
         assert_eq!(list(d, &fixture(&format!("{m}/keywords.lines.bin"))).as_bytes(), fixture(&format!("{m}/keywords.bas")));
     }
 }
