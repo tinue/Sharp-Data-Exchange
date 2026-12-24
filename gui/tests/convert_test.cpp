@@ -22,6 +22,13 @@ class ConvertTest : public Screen {
     }
     void plugged(const QStringList& interfaces) { connected({{"interfaces", QJsonArray::fromStringList(interfaces)}}); }
     QString driveCommand(const Place& p) const { return library::command({{"drive", QJsonObject{{"x", p.address()}}}}); }
+    // The folder at the right as the last word of a command, as this system's shell takes it.
+    QString intoOut() const {
+        const QString start = "sde convert a ";
+        const QString c = library::command({{"convert", QJsonArray{QJsonObject{{"input", "a"}, {"dir", at("out")}}}}});
+        if (!c.startsWith(start)) qFatal("not a conversion: %s", qPrintable(c));
+        return c.mid(start.size() - 1);
+    }
     void editName(const QString& from, const QString& to) {
         auto* m = page->to()->tree()->model();
         for (int i = 0; i < m->rowCount(); ++i) {
@@ -176,7 +183,7 @@ private slots:
         choose({"hello.bas"});
         QCOMPARE(offered().first(), QString("tokenize"));
         QCOMPARE(states(), QStringList{"hello.bbas new"});
-        QVERIFY(command().startsWith("sde convert ") && command().endsWith("out/"));
+        QVERIFY2(command().startsWith("sde convert ") && command().endsWith(intoOut()), qPrintable(command()));
         QVERIFY(!QFile::exists(out("hello.bbas")));
         shot("listing");
         go()->click();
@@ -513,7 +520,7 @@ private slots:
         choose({"MON.BIN"});
         QCOMPARE(load()->text(), QString("E030"));
         pick("copy");
-        QVERIFY2(command().contains(" --raw ") || command().endsWith("out/"), qPrintable(command()));
+        QVERIFY2(command().contains(" --raw ") && command().endsWith(intoOut()), qPrintable(command()));
         go()->click();
         settle();
         QVERIFY(read(out("MON.BIN")).startsWith("\xFF\x20"));
