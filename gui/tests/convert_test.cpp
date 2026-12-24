@@ -60,6 +60,108 @@ private slots:
         library::pretendConnected({});
     }
 
+    // ── The list with the subfolders ──────────────────────────────────────
+
+    QStringList listed() const {
+        QStringList s;
+        const auto* m = page->from()->tree()->model();
+        for (int i = 0; i < m->rowCount(); ++i) s.append(m->index(i, FileModel::Name).data().toString());
+        return s;
+    }
+    static QStringList shown(QStringList names) {   // with the separators of this system
+        for (QString& n : names) n = shownPath(n);
+        return names;
+    }
+    void folders() {
+        for (const char* d : {"tree/a/deep", "tree/b/deep", "tree/1/2/3/4/5/6"}) QDir(dir->path()).mkpath(d);
+        write(at("tree/z.bas"), "10 CLS\n");
+        write(at("tree/readme.md"), "Not for a pocket computer.\n");
+        write(at("tree/a/one.BBAS"), "10 CLS\n");
+        write(at("tree/b/one.asm"), "rtn\n");
+        write(at("tree/a/deep/x.bas"), "10 CLS\n");
+        write(at("tree/b/deep/y.bas"), "10 CLS\n");
+        write(at("tree/1/2/3/4/5/five.bas"), "10 CLS\n");
+        write(at("tree/1/2/3/4/5/6/six.bas"), "10 CLS\n");
+        page->setFolder(From, at("tree"));
+        settle();
+    }
+
+private slots:
+    void subfolders_level_by_level() {
+        folders();
+        const QStringList all = shown({"z.bas", "a/one.BBAS", "b/one.asm", "a/deep/x.bas", "b/deep/y.bas", "1/2/3/4/5/five.bas"});
+        QCOMPARE(listed(), all);
+        shot("subfolders");
+        page->setLimits(5, 4);
+        settle();
+        QCOMPARE(listed(), all.first(4));   // a part of the second level
+        QVERIFY(page->from()->tree()->missing().startsWith("Only the first 4 files"));
+        // A selected file isn't pushed out by one that comes in before it.
+        choose({"a/deep/x.bas"});
+        write(at("tree/new.bas"), "10 CLS\n");
+        page->from()->tree()->reload();
+        settle();
+        QCOMPARE(listed(), shown({"new.bas", "z.bas", "a/one.BBAS", "b/one.asm", "a/deep/x.bas"}));
+        QCOMPARE(page->from()->tree()->chosen().size(), 1);
+        page->from()->tree()->clearSelection();
+        page->setLimits(0, 20);
+        settle();
+        QCOMPARE(listed(), QStringList({"new.bas", "z.bas"}));
+        QVERIFY(page->from()->tree()->missing().isEmpty());
+    }
+
+    void all_files() {
+        folders();
+        page->setLimits(5, 3);
+        checkBox("All files")->click();
+        settle();
+        QCOMPARE(listed(), shown({"readme.md", "z.bas", "a/one.BBAS"}));   // the limit stays
+        checkBox("All files")->click();
+        settle();
+        QCOMPARE(listed(), shown({"z.bas", "a/one.BBAS", "b/one.asm"}));
+        // One that is opened is shown whatever it is called.
+        page->setFile(at("tree/readme.md"));
+        settle();
+        QVERIFY(listed().contains("readme.md"));
+        QCOMPARE(page->from()->tree()->chosen().size(), 1);
+        // The user's own endings count.
+        library::useSettings("ext.md = basic\n");
+        page->setFolder(From, at("in"));
+        page->setFolder(From, at("tree"));
+        settle();
+        QCOMPARE(listed().first(), "readme.md");
+        library::useSettings("");
+    }
+
+    // They go to the target itself, and two of one name don't replace each other.
+    void files_of_subfolders() {
+        folders();
+        write(at("tree/b/x.bas"), "10 CLS\n");
+        page->from()->tree()->reload();
+        choose({"b/x.bas", "a/deep/x.bas"});
+        pick("tokenize");
+        QVERIFY2(outcome().startsWith("1 of 2"), qPrintable(outcome()));
+        choose({"a/deep/x.bas"});
+        go()->click();
+        settle();
+        QVERIFY(QFile::exists(at("out/x.bbas")));
+        QCOMPARE(page->from()->tree()->chosen().size(), 1);
+    }
+
+    // The home folder is where the application starts: only its own files.
+    void not_below_home() {
+        folders();
+        const QByteArray home = qgetenv("HOME");
+        qputenv("HOME", at("tree").toUtf8());
+        const bool moved = QDir::homePath() == at("tree");   // not on Windows
+        page->from()->tree()->reload();
+        const QStringList files = listed();
+        qputenv("HOME", home);
+        if (!moved) QSKIP("the home folder is not from HOME");
+        QCOMPARE(files, QStringList{"z.bas"});
+        QVERIFY(page->from()->tree()->missing().startsWith("Subfolders are not searched"));
+    }
+
     void nothingSelected() {
         QVERIFY(offered().isEmpty());
         QVERIFY(!go()->isEnabled());
@@ -423,7 +525,7 @@ private slots:
         write(in("a.dat"), QByteArray(30000, 'a'));
         write(in("b.dat"), QByteArray(30000, 'b'));
         write(in("c.dat"), QByteArray(30000, 'c'));
-        page->from()->tree()->reload();
+        checkBox("All files")->click();   // .dat isn't an ending of ours
         page->setImage(To, image, 0);
         choose({"a.dat", "b.dat", "c.dat"});
         QCOMPARE(states(), (QStringList{"A.DAT new", "B.DAT new", "C.DAT refused"}));

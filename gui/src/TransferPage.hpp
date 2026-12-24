@@ -50,6 +50,7 @@ public:
     void settingsChanged() { refresh(); }      // those shared with `sde`
     void setAskDelete(bool on) { askDelete_ = on; }
     void setRecent(int keep, bool forget);
+    void setLimits(int levels, int most) { from_->setLimits(levels, most); }
     QStringList recent() const { return from_->recent() + to_->recent(); }
     void restore(QSettings& s);
     void save(QSettings& s) const;

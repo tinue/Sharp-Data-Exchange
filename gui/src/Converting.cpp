@@ -28,7 +28,7 @@ QString plural(qsizetype n, const char* one, const char* many) { return QString(
 void TransferPage::lookConvert() {
     previews_.clear();
     QList<File> files;
-    for (const FileRow& r : from_->tree()->chosen()) files.append({r.name, r.path, {}});
+    for (const FileRow& r : from_->tree()->chosen()) files.append({shownPath(r.name), r.path, {}});
     channel_->showCarriers({{"here", "This computer", "", "", "Converts the files.", true, true, true, ""}}, true);
     if (files.isEmpty()) {
         files_.clear();
@@ -243,7 +243,8 @@ void TransferPage::showPreview(const QList<Preview>& previews) {
             lines.append(start + " → " + title + ": refused, " + brief(library::text(p.answer.value("error"))));
             for (const QString& l : std::as_const(p.log)) lines.append("    " + brief(l));
             Result r;
-            r.name = p.name.isEmpty() ? f.name : p.name;
+            // A file of a subfolder is written without it.
+            r.name = p.name.isEmpty() ? QDir::fromNativeSeparators(f.name).section('/', -1) : p.name;
             r.input = f.path;
             r.holds = f.kind();
             r.holdsCode = f.examined["kind"]["code"].toString();

@@ -43,6 +43,7 @@ public:
     void chooseEither(bool images);
     void setHost(bool on, bool can, const QString& why);   // the checkbox, or drive rules for a served folder
     bool hostWanted() const { return host_; }
+    void setLimits(int levels, int most);        // as FileTree
     void setServed(bool on);                     // the pocket computer sees only names in 8.3
     void setNote(const QString& text);           // beside "Files"
     void setFoot(const QString& text, bool alarm);
@@ -98,12 +99,12 @@ private:
     PlaceBox* box_ = nullptr;
     QPushButton* browse_ = nullptr;
     FileTree* tree_ = nullptr;
-    QCheckBox* hostBox_ = nullptr;
+    QCheckBox *hostBox_ = nullptr, *allBox_ = nullptr;
     QLineEdit* name_ = nullptr;
     QLabel *note_ = nullptr, *foot_ = nullptr;
     QStringList folders_, images_;               // recent ones, the last one first
     int disk_ = 0;                               // the image's side
-    bool host_ = false;
+    bool host_ = false, allFiles_ = false;
     int keep_ = 10;
 
     Faceplates* plate_ = nullptr;

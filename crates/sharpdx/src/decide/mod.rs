@@ -227,19 +227,38 @@ impl ExtKind {
 }
 
 /// The built-in extension table.
+const BUILTIN_EXT: [(&str, ExtKind); 11] = [
+    ("bas", ExtKind::Basic),
+    ("bbas", ExtKind::BasicTokenized),
+    ("bin", ExtKind::Machine),
+    ("tap", ExtKind::TapeImage),
+    ("img", ExtKind::BareBasic),
+    ("wav", ExtKind::Wav),
+    ("sdar", ExtKind::Reserve),
+    ("bsdar", ExtKind::Reserve),
+    ("sdav", ExtKind::Variables),
+    ("bsdav", ExtKind::Variables),
+    ("txt", ExtKind::Text),
+];
+
 fn builtin_ext(ext: &str) -> Option<ExtKind> {
-    Some(match ext {
-        "bas" => ExtKind::Basic,
-        "bbas" => ExtKind::BasicTokenized,
-        "bin" => ExtKind::Machine,
-        "tap" => ExtKind::TapeImage,
-        "img" => ExtKind::BareBasic,
-        "wav" => ExtKind::Wav,
-        "sdar" | "bsdar" => ExtKind::Reserve,
-        "sdav" | "bsdav" => ExtKind::Variables,
-        "txt" => ExtKind::Text,
-        _ => return None,
-    })
+    BUILTIN_EXT.iter().find(|(e, _)| *e == ext).map(|(_, k)| *k)
+}
+
+/// The extensions of files for pocket computers, in lower case without the dot: the built-in
+/// table, `asm`, and those of the settings `ext.<extension>`. For a list of files; what a file
+/// holds is decided by [`ext_kind`] and its content.
+pub fn known_extensions(config: &Config) -> Vec<String> {
+    let mut all: Vec<String> = BUILTIN_EXT.iter().map(|(e, _)| e.to_string()).collect();
+    all.push("asm".into());
+    for (key, _, _) in config.list() {
+        if let Some(e) = key.strip_prefix("ext.").map(str::to_ascii_lowercase) {
+            if !all.contains(&e) {
+                all.push(e);
+            }
+        }
+    }
+    all
 }
 
 /// The kind the extension of `path` names, after the settings `detect.extension` and

@@ -250,12 +250,20 @@ private slots:
                 if (b->text().contains("Norton")) b->click();
             for (auto* b : d->findChildren<QCheckBox*>())
                 if (b->text() == "Also for a single file") b->click();
+            for (auto* b : d->findChildren<QComboBox*>()) {
+                const int at = b->accessibleName() == "Levels of subfolders" ? b->findData(2) : b->accessibleName() == "Files shown at most" ? b->findData(50) : -1;
+                if (at < 0) continue;
+                b->setCurrentIndex(at);
+                emit b->activated(at);
+            }
             d->accept();
         });
         action->trigger();
         QVERIFY(action->shortcuts().contains(QKeySequence("F9")));
         const OwnSettings kept = OwnSettings::read(QSettings());
         QVERIFY(kept.commander && kept.askDelete);
+        QCOMPARE(kept.levels, 2);
+        QCOMPARE(kept.most, 50);
         QCOMPARE(kept.appearance, QString("system"));
     }
 };

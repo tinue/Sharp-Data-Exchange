@@ -13,7 +13,7 @@ change (C ABI and Rust API included) raises the major version. The `release` com
   turn into other keywords.
 - **The desktop application has one screen,** From · Channel · To, in place of Convert, Put and Get. It also loads files
   into the running Calc-U-1600 (macOS). The C library answers what goes where, and the `sde` command for it.
-  It also has pictures of the PC-1261, PC-1350 and PC-1475.
+  It also has pictures of the PC-1261, PC-1350 and PC-1475, and lists the files of subfolders.
 
 ## [1.3.0] - 2026-12-22
 - **PC-1460 and PC-1260, PC-1261, PC-1262** (`-d pc1460`, `pc1261`): BASIC, machine code and tapes, and disk files for the

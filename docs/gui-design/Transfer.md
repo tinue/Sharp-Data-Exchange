@@ -52,6 +52,7 @@ Both sides have the same selector: **Folder | Floppy image | Pocket computer | E
 
 - **Folder:** the location picker and the listing (Name, Holds, Size, For). The row under the picker is
   kept for the catalog's "Programs | Files" switch (see Catalog-Handover.md); today it shows the count.
+  From also lists the files of subfolders, up to a limit, with "All files" under the list (D38).
   In To: the files there plus the results to come (new, replaces, refused, unreadable) and "Host drive
   rules" (D26). When receiving, the arriving file is on top, with a File name field.
 - **Floppy image:** the image, its side, its files. As From it selects files like a folder (D36); between

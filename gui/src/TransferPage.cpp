@@ -301,7 +301,7 @@ void TransferPage::setFile(const QString& path) {
     const QFileInfo f(path);
     if (whole_) setWhole(false);
     setFolder(PlacePanel::From, f.absolutePath());
-    from_->tree()->choose({f.fileName()});
+    from_->tree()->reveal(f.fileName());
 }
 
 void TransferPage::chooseFrom() {
@@ -351,12 +351,12 @@ void TransferPage::showPicked() {
     const QList<FileRow> files = t->chosen();
     const auto names = [](int n) { return QString("%1 %2 unreadable").arg(n).arg(n == 1 ? "name" : "names"); };
     if (serves_) from_->setNote(serving() ? "Served as drive X: until Stop" : "All of them, as drive X:");
-    else if (way_ != Convert) from_->setNote(files.isEmpty() ? "Pick one file" : "1 file: " + files.first().name);
+    else if (way_ != Convert) from_->setNote(files.isEmpty() ? "Pick one file" : "1 file: " + shownPath(files.first().name));
     else from_->setNote(QString("%1 of %2 selected").arg(files.size()).arg(t->fileCount()));
     const int bad = serves_ ? t->unreadable() : 0;
     if (!t->trouble().isEmpty()) from_->setFoot(t->trouble() + '.', true);
     else if (bad) from_->setFoot(names(bad) + ": not 8.3, so not on drive X:. Rename " + (bad == 1 ? "it" : "them") + " in the File menu.", true);
-    else from_->setFoot(t->freeBytes() >= 0 ? FileTree::sizeText(t->freeBytes()) + " free" : QString(), false);
+    else from_->setFoot(t->freeBytes() >= 0 ? FileTree::sizeText(t->freeBytes()) + " free" : t->missing(), false);
 }
 
 void TransferPage::showButtons() {
@@ -500,7 +500,8 @@ void TransferPage::info() {
     if (!f) return;
     library::Log log;
     const QJsonObject x = library::examine({{"input", f->path}, {"brief", true}}, nullptr, &log);
-    const selection::File file{f->name, f->path, x};
+    const QString shown = shownPath(f->name);
+    const selection::File file{shown, f->path, x};
     QStringList t{f->path, QString(), file.kind(), FileTree::sizeText(f->size)};
     QStringList fits;
     for (const auto& d : file.devices()) fits.append(d.name);
@@ -510,7 +511,7 @@ void TransferPage::info() {
     if (!x["run"].isNull() && x.contains("run")) t.append("Run address &" + selection::formatAddress(quint32(x["run"].toDouble())));
     const QJsonValue problem = x["ok"].toBool() ? x["problem"] : x["error"];
     if (problem.isObject()) t.append(library::sentence(problem));
-    QMessageBox box(QMessageBox::NoIcon, f->name, f->name, QMessageBox::Ok, this);
+    QMessageBox box(QMessageBox::NoIcon, shown, shown, QMessageBox::Ok, this);
     box.setInformativeText(t.join('\n').trimmed());
     if (!log.lines.isEmpty()) box.setDetailedText(log.lines.join('\n'));
     box.exec();
@@ -524,9 +525,10 @@ void TransferPage::rename() {
     const auto f = oneFile();
     if (!f) return;
     bool ok = false;
-    const QString name = QInputDialog::getText(this, "Rename", "New name of " + f->name, QLineEdit::Normal,
-                                               f->unreadable ? f->proposal : f->name, &ok).trimmed();
-    if (ok && !name.isEmpty() && name != f->name) renameFile(tree, *f, name);
+    const QString own = f->name.section('/', -1);   // it stays in its subfolder
+    const QString name = QInputDialog::getText(this, "Rename", "New name of " + shownPath(f->name), QLineEdit::Normal,
+                                               f->unreadable ? f->proposal : own, &ok).trimmed();
+    if (ok && !name.isEmpty() && name != own) renameFile(tree, *f, name);
 }
 
 void TransferPage::renameFile(FileTree* tree, const FileRow& file, const QString& name) {
@@ -541,19 +543,19 @@ void TransferPage::renameFile(FileTree* tree, const FileRow& file, const QString
         if (!serves_) tree->choose({name.toUpper()});
         return;
     }
-    const QDir dir(place.folder);
+    const QDir dir = QFileInfo(file.path).dir();
+    const QString own = file.name.section('/', -1), subfolder = file.name.chopped(own.size());
     // Another case of the same name is the same file on macOS and Windows.
-    const bool sameButCase = !name.compare(file.name, Qt::CaseInsensitive);
+    const bool sameButCase = !name.compare(own, Qt::CaseInsensitive);
     QString why;
     if (name.contains('/') || name.contains('\\')) why = "A file name has no slashes.";
     else if (dir.exists(name) && !sameButCase) why = name + " already exists.";
     else if (!QFile::rename(file.path, dir.filePath(name))) why = "The system refused the name " + name + '.';
     if (!why.isEmpty()) {
-        QMessageBox::warning(this, "Rename", file.name + " was not renamed. " + why);
+        QMessageBox::warning(this, "Rename", shownPath(file.name) + " was not renamed. " + why);
         return;
     }
-    tree->reload();
-    if (!serves_) tree->choose({name});
+    serves_ ? tree->reload() : tree->reveal(subfolder + name);
 }
 
 void TransferPage::remove() {
@@ -567,7 +569,7 @@ void TransferPage::remove() {
     // Files stay selected until they are clicked again: not all may be in sight.
     if (floppy || files.size() > 1 || askDelete_) {
         QStringList names;
-        for (const FileRow& f : files.first(qMin(files.size(), qsizetype(10)))) names.append(f.name);
+        for (const FileRow& f : files.first(qMin(files.size(), qsizetype(10)))) names.append(shownPath(f.name));
         if (files.size() > names.size()) names.append("…");
         if (floppy) names.append("\nA floppy image has no trash: this can’t be undone.");
         QMessageBox ask(QMessageBox::Question, "Delete",
@@ -579,7 +581,7 @@ void TransferPage::remove() {
         if (ask.clickedButton() != yes) return;
     }
     for (const FileRow& f : files)
-        if (!(floppy ? library::drive({{"delete", f.path}}).value("ok").toBool() : QFile::moveToTrash(f.path))) failed.append(f.name);
+        if (!(floppy ? library::drive({{"delete", f.path}}).value("ok").toBool() : QFile::moveToTrash(f.path))) failed.append(shownPath(f.name));
     tree->reload();
     if (!failed.isEmpty()) QMessageBox::warning(this, "Delete", (floppy ? "Not deleted: " : "Not moved to the trash: ") + failed.join(", "));
     else emit status(count + (floppy ? " deleted from " + where : " moved to the trash"));

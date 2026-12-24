@@ -1,4 +1,4 @@
-// The files of a folder or a floppy side: name, what each holds, size, and the computers it is for (source) or
+// The files of a folder and its subfolders, or of a floppy side: name, what each holds, size, and the computers it is for (source) or
 // what will become of it (target). For a device one file is picked, else any number.
 #pragma once
 
@@ -14,7 +14,7 @@
 
 struct FileRow {
     enum State { There, New, Replaces, Refused, Written, Arriving };
-    QString name;
+    QString name;        // from the folder shown: "HELLO.BAS", "games/MAZE.BAS"
     QString path;
     qint64 size = -1;
     QDateTime modified;
@@ -79,6 +79,13 @@ public:
     const Place& place() const { return place_; }
     void setPlace(const Place& place);
     void reload();                        // what changed there
+    // A source folder's list: how many levels of subfolders are searched, and how many files are
+    // shown, those nearest to the folder first. A folder used as a drive has all its own files.
+    void setLimits(int levels, int most);
+    void setAllFiles(bool on);            // also those without an ending of a pocket computer's file
+    // Shows this file whatever the limits and endings say, and selects it.
+    void reveal(const QString& name);
+    const QString& missing() const { return missing_; }   // what the list leaves out, or empty
     // Off, on a page that isn't shown: files aren't looked into, and changes wait until it is on again.
     void setActive(bool on);
     int unreadable() const;
@@ -117,6 +124,7 @@ protected:
     void resizeEvent(QResizeEvent* e) override;
 
 private:
+    QList<FileRow> search();
     void showRows();
     void look();
     void noteChosen();
@@ -124,7 +132,10 @@ private:
     FileModel* model_;
     Place place_;
     qint64 free_ = -1;
-    QString trouble_;
+    QString trouble_, missing_;
+    int levels_ = 5, most_ = 20;
+    bool allFiles_ = false;
+    QString revealed_;           // its path
     QList<FileRow> files_;       // what is there
     QList<Result> results_;
     QList<FileRow> lastChosen_;

@@ -292,6 +292,23 @@ For an `.asm` source whose run address equals its load address, changing the loa
 in one line under the field, to move the run address with it ("Move the run address too"). Nothing
 moves by itself; with different addresses there is no offer.
 
+### D38. The list at the left shows the subfolders, too
+
+A folder in From lists its files and those of its subfolders, each with its path from the folder
+(`games/MAZE.BAS`). To, floppy images and a folder served as drive X: show only their own files, all of them.
+
+- **Two limits,** in Settings, Folders: 5 levels of subfolders below the folder, and 20 files. The list is
+  filled level by level, so the folder's own files come first and the deepest level is the one cut. The line
+  under the list says when files are left out.
+- **Only files with a known ending:** the extension table of `sde` with the user's own `ext.*`, and `.asm`. The
+  library names them (`sde_io_settings`, `extensions`). **All files**, under the list, drops this filter; the
+  limits stay.
+- A selected file, and one that was dropped on the window, stays in the list whatever the limits say.
+- Links to folders, hidden folders and macOS bundles are not searched, and never more than 1000 folders. From the home folder, or
+  one above it, only its own files are listed: the application starts there, and macOS would ask for each
+  private folder.
+- A file of a subfolder is written to the target itself, without its path.
+
 ## Open items
 
 ### O19. When is a saved file converted back?

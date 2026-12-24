@@ -159,6 +159,8 @@ OwnSettings OwnSettings::read(const QSettings& s) {
     o.askDelete = s.value("convert/askDelete", o.askDelete).toBool();
     o.startHome = s.value("window/startHome", o.startHome).toBool();
     o.recent = qBound(1, s.value("window/recent", o.recent).toInt(), 50);
+    o.levels = qBound(0, s.value("files/levels", o.levels).toInt(), 50);
+    o.most = qBound(1, s.value("files/most", o.most).toInt(), 10000);
     o.commander = s.value("keys/commander", o.commander).toBool();
     return o;
 }
@@ -168,6 +170,8 @@ void OwnSettings::write(QSettings& s) const {
     s.setValue("convert/askDelete", askDelete);
     s.setValue("window/startHome", startHome);
     s.setValue("window/recent", recent);
+    s.setValue("files/levels", levels);
+    s.setValue("files/most", most);
     s.setValue("keys/commander", commander);
 }
 
@@ -243,7 +247,7 @@ SettingsDialog::SettingsDialog(const OwnSettings& own, const QStringList& recent
         {"General", "How the application behaves", generalPage()},
         {"Machines", "Which machine a file is for, and how each is reached", machinesPage()},
         {"Links and devices", "Ports, audio and the emulator", devicesPage()},
-        {"Folders", "Host drives and recent folders", foldersPage()},
+        {"Folders", "Host drives, the list of files and recent folders", foldersPage()},
         {"Keyboard", "Shortcuts of the menus", keyboardPage()},
     };
     for (const auto& p : five) {
@@ -422,6 +426,8 @@ void SettingsDialog::restoreDefaults() {
         own_.startHome = fresh.startHome;
     } else if (page == Folders) {
         own_.recent = fresh.recent;
+        own_.levels = fresh.levels;
+        own_.most = fresh.most;
     } else if (page == Keyboard) {
         own_.commander = fresh.commander;
     }
@@ -1004,6 +1010,37 @@ QWidget* SettingsDialog::foldersPage() {
     g->addWidget(small("Choosing one of these folders as a target ticks “Host drive rules” in Convert, and host: alone stands for it in sde."),
                  g->rowCount(), 1, 1, 3);
     v->addWidget(drives);
+
+    auto* list = new Panel("Files on the left");
+    auto* f = new QGridLayout(list);
+    f->setContentsMargins(12, 10, 12, 12);
+    f->setHorizontalSpacing(10);
+    f->setColumnMinimumWidth(0, 210);
+    f->setColumnStretch(2, 1);
+    // A number stored by hand that isn't offered is listed too.
+    const auto number = [&](const QString& name, const QList<std::pair<QString, int>>& offered, int OwnSettings::*field, const QString& note) {
+        auto* c = new QComboBox;
+        for (const auto& [text, n] : offered) c->addItem(text, n);
+        c->setAccessibleName(name);
+        refresh_.append([this, c, field] {
+            const int n = own_.*field;
+            if (c->findData(n) < 0) c->addItem(QString::number(n), n);
+            c->setCurrentIndex(c->findData(n));
+        });
+        connect(c, &QComboBox::activated, this, [this, c, field] { own_.*field = c->currentData().toInt(); showOrigins(); });
+        auto* l = new QLabel(name);
+        l->setBuddy(c);
+        const int r = f->rowCount();
+        f->addWidget(l, r, 0);
+        f->addWidget(c, r, 1);
+        f->addWidget(small(note), r, 2);
+        f->addWidget(ownOrigin(field), r, 3, Qt::AlignLeft);
+    };
+    number("Levels of subfolders", {{"None", 0}, {"1", 1}, {"2", 2}, {"3", 3}, {"4", 4}, {"5", 5}, {"10", 10}}, &OwnSettings::levels,
+           "The files of a folder's subfolders are listed with it");
+    number("Files shown at most", {{"10", 10}, {"20", 20}, {"50", 50}, {"100", 100}, {"200", 200}, {"500", 500}}, &OwnSettings::most,
+           "Those nearest to the chosen folder come first");
+    v->addWidget(list);
 
     auto* recent = new Panel("Recent folders and floppy images");
     recent->setCorner(ownOrigin(&OwnSettings::recent));

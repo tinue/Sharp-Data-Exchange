@@ -96,6 +96,14 @@ fn an_extension_that_does_not_fit_is_ignored() {
 }
 
 #[test]
+fn extensions_for_a_list_of_files() {
+    let all = known_extensions(&cfg("ext.b16 = basic\next.txt = none\n"));
+    for e in ["bas", "bbas", "bin", "tap", "asm", "txt", "b16"] {
+        assert_eq!(all.iter().filter(|x| *x == e).count(), 1, "{e}");
+    }
+}
+
+#[test]
 fn extension_table_setting() {
     let c = cfg("ext.b16 = basic\n");
     let loose = b"      10 PRINT 1\n      20 GOTO 10\n";

@@ -96,6 +96,14 @@ QWidget* PlacePanel::files() {
 
     tree_ = new FileTree(side_ == From ? FileTree::Source : FileTree::Target);
     v->addWidget(tree_, 1);
+    if (side_ == From) {
+        allBox_ = new QCheckBox("All files");
+        connect(allBox_, &QCheckBox::clicked, this, [this](bool on) {
+            allFiles_ = on;
+            tree_->setAllFiles(on);
+        });
+        v->addWidget(allBox_);
+    }
     if (side_ == To) {
         hostBox_ = new QCheckBox("Host drive rules: 8.3 names, disk form");
         connect(hostBox_, &QCheckBox::clicked, this, [this](bool on) {
@@ -250,6 +258,13 @@ void PlacePanel::showPlace() {
         box_->setCurrentIndex(0);
     }
     box_->setToolTip(p.floppy() ? p.image : p.folder);
+    if (allBox_) {
+        allBox_->setChecked(allFiles_ || p.drive());
+        allBox_->setEnabled(!busy_ && !p.drive());
+        allBox_->setToolTip(p.floppy() ? "All files of the floppy image are shown"
+                            : p.drive() ? "All files of the folder itself are shown, as drive X: has them"
+                                        : "Also files without an ending such as .bas, .bbas, .bin, .asm, .tap or .wav");
+    }
     tree_->setPlace(p);
 }
 
@@ -305,10 +320,14 @@ void PlacePanel::setHost(bool on, bool can, const QString& why) {
 void PlacePanel::setServed(bool on) {
     if (on == served_) return;
     served_ = on;
-    tree_->setChoosing(!on);
+    // The selection is kept and comes back in the list with the subfolders.
+    if (on) tree_->setChoosing(false);
     tree_->setServed(on);
     if (!isDevice(where_)) showPlace();
+    if (!on) tree_->setChoosing(true);
 }
+
+void PlacePanel::setLimits(int levels, int most) { tree_->setLimits(levels, most); }
 
 void PlacePanel::setNote(const QString& text) {
     note_->setText(text);
@@ -432,6 +451,10 @@ void PlacePanel::restore(QSettings& s, const QString& key) {
     images_.removeIf([](const QString& f) { return !QFile::exists(f); });
     disk_ = s.value(key + "Side", 0).toInt();
     if (side_ == To) host_ = s.value("convert/host", isHostDrive(folders_.first())).toBool();
+    else {
+        allFiles_ = s.value("convert/allFiles", false).toBool();
+        tree_->setAllFiles(allFiles_);
+    }
     showPlace();
 }
 
@@ -439,5 +462,5 @@ void PlacePanel::save(QSettings& s, const QString& key) const {
     s.setValue(key, folders_);
     s.setValue(key + "Images", images_);
     s.setValue(key + "Side", disk_);
-    if (side_ == To) s.setValue("convert/host", host_);
+    side_ == To ? s.setValue("convert/host", host_) : s.setValue("convert/allFiles", allFiles_);
 }

@@ -234,6 +234,7 @@ void MainWindow::apply(const OwnSettings& own, bool forgetRecent) {
     setCommanderKeys(own.commander);
     page_->setAskDelete(own.askDelete);
     page_->setRecent(own.recent, forgetRecent);
+    page_->setLimits(own.levels, own.most);
 }
 
 // The GUI's own settings; those shared with `sde` are in ~/.sderc (D13).
