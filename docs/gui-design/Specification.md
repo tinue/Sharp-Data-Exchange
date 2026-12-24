@@ -1,6 +1,6 @@
 # Sharp-Data-Exchange GUI: specification
 
-Status: 2026-12-24, one open item (O19). The one place for decisions and open items. [README.md](README.md)
+Status: 2026-12-24, three open items (O19 to O21). The one place for decisions and open items. [README.md](README.md)
 describes the screens and follows these decisions; where the two differ, this document wins.
 
 A new question goes under "Open items" and moves up to "Decisions" once it is settled. "(was O…)"
@@ -166,6 +166,8 @@ README's table gives examples.
 
 ### D25. The window as drawn for Qt
 
+The mode toolbar and the separate screens are superseded by D35.
+
 A QMainWindow: the menu bar (at the top of the screen on macOS, in the window on Windows and Linux), a
 mode toolbar with Convert, Put and Get, the central widget and a status bar. The status bar shows the
 current action and the state of each link: serial port and its machine, emulator, audio device,
@@ -237,6 +239,8 @@ code. [library.md](../../library.md#converting-files-feature-io) has the form of
 
 ### D33. Put · Get: a folder listing, and the form in the channel
 
+The mode toolbar and the separate screens are superseded by D35.
+
 The panel of the file is a folder listing like Convert's source; Put picks one file by selecting its row,
 without checkboxes. The channel panel holds the link and the form together: "Send as" in Put, "Write as"
 in Get, with the choices the library offers for the file, machine and link. A listing is sent tokenized
@@ -259,6 +263,35 @@ comes later. Three things guide instead:
   for the PC-1600"). The line stays until the next click there; no animation. A screen reader hears the
   bottom panel's decision line after such a change.
 
+### D35. One screen, Transfer, in place of Convert and Put · Get
+
+The window has one screen, Transfer: three panels, **From**, **Channel** and **To**, and the bottom
+panel under them. It replaces Convert, Put and Get, so there is no mode toolbar; the menu bar gets a
+Transfer menu (send, dry run, show command, swap). From and To each choose a place: Folder, Floppy
+image, Pocket computer or Emulator (Calc-U-1600). The pair decides what happens: folder to folder or
+floppy converts, to the pocket computer or the emulator sends, from them receives. A pair that is not
+possible is disabled, the reason as its tooltip; Swap exchanges the sides. From has a brown top edge,
+To an orange one. The channel lists, top to bottom: what goes where, Carried by (the link, or "This
+computer" for a conversion), its settings, then the form (Send as, Convert to, Write as) and the
+addresses. The bottom panel holds the decision lines, the command with Copy, the progress, and the main
+button with Dry run. [Transfer.md](Transfer.md) describes the screen; this decision wins where they
+differ. It supersedes D25's mode toolbar and the two screens of D33; their panels live on in From,
+Channel and To.
+
+### D36. Selecting files on a floppy; the channel never changes a side
+
+- A floppy image as From lists its files, and they are selected like a folder's (a click toggles,
+  Shift-click adds a range).
+- The channel never changes From or To. When the target changes, the channel goes back to that
+  target's default, which comes from the settings through `sde` (the machine's links in order); the
+  default link is tagged DEFAULT. A link the target does not have is disabled with its reason.
+
+### D37. A changed load address offers to move the run address
+
+For an `.asm` source whose run address equals its load address, changing the load address offers,
+in one line under the field, to move the run address with it ("Move the run address too"). Nothing
+moves by itself; with different addresses there is no offer.
+
 ## Open items
 
 ### O19. When is a saved file converted back?
@@ -266,3 +299,15 @@ comes later. Three things guide instead:
 With "Convert on the fly" (D30), a file the pocket computer saves is converted back into your
 computer's form. To settle: when (probably once the pocket computer has closed the file), what happens
 if the folder already holds a file of that name, and what happens with a file that does not convert.
+
+### O20. What the Holds column says in the result list
+
+The To list shows, for each result, what it will hold (Tokenized program, Cassette recording, …). To
+settle after a look at the screens: the wording, and whether a conversion's result needs more than its
+kind (the machine, the form on a disk).
+
+### O21. `sde drive` for one file
+
+Disk drive X: (a served host drive) sends or receives one file through a folder that holds only it.
+`sde drive <folder>` serves a whole folder. To settle: whether `sde drive` takes a single file (and a
+folder to save into), or the GUI keeps a temporary folder as in "SharpManager" in the README.

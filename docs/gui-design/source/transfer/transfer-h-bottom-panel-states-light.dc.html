@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Transfer — bottom panel states</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&amp;family=Barlow+Condensed:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#7d8288}
+.c16{font-family:"Archivo","Helvetica Neue",Arial,sans-serif;font-size:13px;color:#161616;-webkit-font-smoothing:antialiased}
+.c16 *{box-sizing:border-box}
+.mono{font-family:"IBM Plex Mono",Menlo,Consolas,monospace}
+.gb{position:relative;background:#dcdfe2;border:1px solid #9a9ea3;border-radius:6px;padding:18px 12px 10px}
+.gbt{position:absolute;top:-9px;left:10px;padding:0 6px;background:#bcc1c6;font-weight:700;font-size:12px;letter-spacing:.1em;text-transform:uppercase;line-height:16px}
+.le{background:#eef0f2;border:1px solid #9a9ea3;border-radius:4px;color:#161616;padding:4px 8px;font:500 13px "Archivo",sans-serif;height:28px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 12px;border-radius:5px;border:1px solid #7f848a;background:linear-gradient(180deg,#e8eaec,#c6c9cc);color:#161616;font:600 12px "Archivo",sans-serif;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;text-decoration:none}
+.btn.primary{border-color:#9e4a22;background:linear-gradient(180deg,#e0784a,#c85e30);color:#151210;font-weight:700}
+.btn.dark{border-color:#000;background:linear-gradient(180deg,#2a2622,#151210);color:#f4f2ee}
+.k{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:22px;padding:0 6px;border-radius:5px;font:700 12px "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.k.blk{background:linear-gradient(180deg,#2c2723,#151210);color:#f4f2ee;border:1px solid #000}
+.k.gry{background:linear-gradient(180deg,#a7a9ac,#94969a);color:#101010;border:1px solid #686a6d}
+.k.org{background:linear-gradient(180deg,#e0784a,#d4683a);color:#151210;border:1px solid #8a3e18}
+.lcd{background:#a6b19e;color:#202818;border:4px solid #80858a;border-radius:6px;font-family:"IBM Plex Mono",Menlo,monospace}
+.hdr{display:grid;gap:8px;padding:4px 8px;background:#443a31;color:#ecebe7;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.tb a,.tb button{display:flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:5px;border:0;background:none;color:#ecebe7;font:600 12px "Archivo",sans-serif;letter-spacing:.08em;text-transform:uppercase;text-decoration:none;cursor:pointer}
+.tb .on{background:rgba(212,104,58,.22);border-bottom:2px solid #d4683a;border-radius:5px 5px 0 0}
+.dot{width:8px;height:8px;border-radius:99px;display:inline-block}
+</style>
+</helmet>
+<div class="c16" style="min-height: 960px; background: #7d8288; padding: 22px 24px 28px; display: flex; flex-direction: column; gap: 16px">
+<header style="display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap"><div style="display: flex; flex-direction: column; gap: 4px"><span style="font: 700 12px 'Barlow Condensed', sans-serif; letter-spacing: .16em; text-transform: uppercase; color: #2b2f33">Transfer · sheet H</span><h1 style="margin: 0; font-size: 22px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase">The bottom panel in each state</h1></div><p style="margin: 0; flex: 1 1 520px; font-size: 13px; line-height: 1.5">Same layout every time: the LCD and the command on the left; progress, the outcome and the main button on the right. The main button keeps its place and names the action; while something runs it is Cancel (Stop for drive X:).</p></header>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px"><article aria-label="Running" style="display: flex; flex-direction: column; border: 1px solid #5c6168; border-radius: 8px; overflow: hidden; background: #bcc1c6">
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #443a31; color: #ecebe7"><span class="dot" style="background: #d4683a"></span><span style="font: 700 13px 'Barlow Condensed', sans-serif; letter-spacing: .1em; color: #c9c2b8">1</span><strong style="font: 700 14px 'Barlow Condensed', sans-serif; letter-spacing: .1em; text-transform: uppercase">Running</strong><span style="margin-left: auto; font-size: 11px; color: #c9c2b8">folder → PC-1600 · serial</span></div>
+<section class="gb" aria-label="Transfer" style="margin: 16px 12px 12px; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(250px, 1fr); gap: 12px">
+<span class="gbt">Transfer</span>
+<div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div class="lcd" role="log" style="height: 70px; overflow: hidden; padding: 5px 10px; font-size: 12px; line-height: 1.45; border-width: 3px; white-space: pre-line">globe.bas → PC-1600 over cu.usbserial-FTD4RJIR, 9600 baud
+CTS raised: sending</div>
+<div style="display: flex; align-items: center; gap: 8px; min-height: 26px"><span style="font-size: 12px; color: #3a3e43">Same as</span><input class="le mono" readonly value="sde put globe.bas" aria-label="Command line" style="flex: 1 1 0; min-width: 0; height: 26px; font-size: 12px"><button class="btn" style="height: 26px">Copy</button></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; justify-content: space-between">
+
+<div style="display: flex; align-items: center; gap: 8px"><span style="font-size: 12px; color: #2b2f33; white-space: nowrap">Sending</span><div role="progressbar" aria-label="Progress" style="flex-grow: 1; height: 12px; border: 1px solid #7f848a; border-radius: 4px; background: #eef0f2; overflow: hidden"><div style="height: 100%; width: 46%; background: #d4683a"></div></div><span class="mono" style="font-size: 12px; white-space: nowrap">512 / 1,104 B</span></div>
+<div role="status" style="min-height: 18px; font-size: 12px; line-height: 1.4; color: #161616; background: transparent; padding: 0; border-radius: 4px">The panels above are disabled but stay readable.</div>
+<div style="display: flex; gap: 6px"><button class="btn" style="flex: 1 1 160px; height: 34px; font-size: 13px; white-space: nowrap">Cancel</button><button class="btn" disabled style="height: 34px; opacity: .45">Dry run</button></div>
+</div>
+</section>
+</article><article aria-label="Receiving a tape" style="display: flex; flex-direction: column; border: 1px solid #5c6168; border-radius: 8px; overflow: hidden; background: #bcc1c6">
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #443a31; color: #ecebe7"><span class="dot" style="background: #d4683a"></span><span style="font: 700 13px 'Barlow Condensed', sans-serif; letter-spacing: .1em; color: #c9c2b8">2</span><strong style="font: 700 14px 'Barlow Condensed', sans-serif; letter-spacing: .1em; text-transform: uppercase">Receiving a tape</strong><span style="margin-left: auto; font-size: 11px; color: #c9c2b8">PC-1500 → folder · cassette</span></div>
+<section class="gb" aria-label="Transfer" style="margin: 16px 12px 12px; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(250px, 1fr); gap: 12px">
+<span class="gbt">Transfer</span>
+<div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div class="lcd" role="log" style="height: 70px; overflow: hidden; padding: 5px 10px; font-size: 12px; line-height: 1.45; border-width: 3px; white-space: pre-line">Listening on CalDigit Thunderbolt 3 Audio
+Header: BASIC program “LANDER”, 2,431 bytes, PC-1500</div>
+<div style="display: flex; align-items: center; gap: 8px; min-height: 26px"><span style="font-size: 12px; color: #3a3e43">Same as</span><input class="le mono" readonly value="sde get -d pc1500 --set pc1500.link=audio ~/sharp/progs/" aria-label="Command line" style="flex: 1 1 0; min-width: 0; height: 26px; font-size: 12px"><button class="btn" style="height: 26px">Copy</button></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; justify-content: space-between">
+<div style="display: flex; flex-direction: column; gap: 6px"><ol style="margin: 0; padding: 0; list-style: none; display: flex; gap: 4px">
+<li style="flex: 1; padding: 4px 6px; border-radius: 4px; border: 1px solid #9a9ea3; background: #dfe8d9; font-size: 11px"><strong style="font: 700 11px 'Barlow Condensed', sans-serif; letter-spacing: .08em; text-transform: uppercase">✓ Lead-in</strong><br>Tone found</li>
+<li style="flex: 1; padding: 4px 6px; border-radius: 4px; border: 1px solid #9a9ea3; background: #dfe8d9; font-size: 11px"><strong style="font: 700 11px 'Barlow Condensed', sans-serif; letter-spacing: .08em; text-transform: uppercase">✓ Header</strong><br>BASIC “LANDER”</li>
+<li style="flex: 1; padding: 4px 6px; border-radius: 4px; border: 1px solid #d4683a; background: #f3d9c9; font-size: 11px"><strong style="font: 700 11px 'Barlow Condensed', sans-serif; letter-spacing: .08em; text-transform: uppercase">▸ Data</strong><br>Block 5 of 16</li></ol>
+<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #2b2f33">Input level<span style="flex-grow: 1; height: 10px; border: 1px solid #7f848a; border-radius: 2px; background: linear-gradient(90deg, #3d6b2f 0 58%, #eef0f2 58%)"></span><span class="mono">−14 dBFS</span></div></div>
+<div style="display: flex; align-items: center; gap: 8px"><span style="font-size: 12px; color: #2b2f33; white-space: nowrap">Decoding</span><div role="progressbar" aria-label="Progress" style="flex-grow: 1; height: 12px; border: 1px solid #7f848a; border-radius: 4px; background: #eef0f2; overflow: hidden"><div style="height: 100%; width: 31%; background: #d4683a"></div></div><span class="mono" style="font-size: 12px; white-space: nowrap">768 / 2,431 B</span></div>
+<div role="status" style="min-height: 18px; font-size: 12px; line-height: 1.4; color: #161616; background: transparent; padding: 0; border-radius: 4px"></div>
+<div style="display: flex; gap: 6px"><button class="btn" style="flex: 1 1 160px; height: 34px; font-size: 13px; white-space: nowrap">Cancel</button><button class="btn" disabled style="height: 34px; opacity: .45">Dry run</button></div>
+</div>
+</section>
+</article><article aria-label="Finished" style="display: flex; flex-direction: column; border: 1px solid #5c6168; border-radius: 8px; overflow: hidden; background: #bcc1c6">
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #443a31; color: #ecebe7"><span class="dot" style="background: #3d6b2f"></span><span style="font: 700 13px 'Barlow Condensed', sans-serif; letter-spacing: .1em; color: #c9c2b8">3</span><strong style="font: 700 14px 'Barlow Condensed', sans-serif; letter-spacing: .1em; text-transform: uppercase">Finished</strong><span style="margin-left: auto; font-size: 11px; color: #c9c2b8">folder → PC-1600 · serial</span></div>
+<section class="gb" aria-label="Transfer" style="margin: 16px 12px 12px; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(250px, 1fr); gap: 12px">
+<span class="gbt">Transfer</span>
+<div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div class="lcd" role="log" style="height: 70px; overflow: hidden; padding: 5px 10px; font-size: 12px; line-height: 1.45; border-width: 3px; white-space: pre-line">globe.bas → PC-1600 over cu.usbserial-FTD4RJIR
+Sent 1,104 bytes in 2 s</div>
+<div style="display: flex; align-items: center; gap: 8px; min-height: 26px"><span style="font-size: 12px; color: #3a3e43">Same as</span><input class="le mono" readonly value="sde put globe.bas" aria-label="Command line" style="flex: 1 1 0; min-width: 0; height: 26px; font-size: 12px"><button class="btn" style="height: 26px">Copy</button></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; justify-content: space-between">
+
+<div style="display: flex; align-items: center; gap: 8px"><span style="font-size: 12px; color: #2b2f33; white-space: nowrap">Done</span><div role="progressbar" aria-label="Progress" style="flex-grow: 1; height: 12px; border: 1px solid #7f848a; border-radius: 4px; background: #eef0f2; overflow: hidden"><div style="height: 100%; width: 100%; background: #3d6b2f"></div></div><span class="mono" style="font-size: 12px; white-space: nowrap">1,104 B</span></div>
+<div role="status" style="min-height: 18px; font-size: 12px; line-height: 1.4; color: #2f5e24; background: #dfe8d9; padding: 4px 6px; border-radius: 4px">Sent to the PC-1600. Type RUN to start it.</div>
+<div style="display: flex; gap: 6px"><button class="btn primary" style="flex: 1 1 160px; height: 34px; font-size: 13px; white-space: nowrap">Send 1,104 bytes</button><button class="btn"  style="height: 34px; opacity: 1">Dry run</button></div>
+</div>
+</section>
+</article><article aria-label="Loaded into the emulator" style="display: flex; flex-direction: column; border: 1px solid #5c6168; border-radius: 8px; overflow: hidden; background: #bcc1c6">
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #443a31; color: #ecebe7"><span class="dot" style="background: #3d6b2f"></span><span style="font: 700 13px 'Barlow Condensed', sans-serif; letter-spacing: .1em; color: #c9c2b8">4</span><strong style="font: 700 14px 'Barlow Condensed', sans-serif; letter-spacing: .1em; text-transform: uppercase">Loaded into the emulator</strong><span style="margin-left: auto; font-size: 11px; color: #c9c2b8">folder → Calc-U-1600 · load directly</span></div>
+<section class="gb" aria-label="Transfer" style="margin: 16px 12px 12px; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(250px, 1fr); gap: 12px">
+<span class="gbt">Transfer</span>
+<div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div class="lcd" role="log" style="height: 70px; overflow: hidden; padding: 5px 10px; font-size: 12px; line-height: 1.45; border-width: 3px; white-space: pre-line">mon.asm: assembled, 412 bytes
+Loaded at &1C000 into the running PC-1600</div>
+<div style="display: flex; align-items: center; gap: 8px; min-height: 26px"><span style="font-size: 12px; color: #3a3e43">Same as</span><span style="flex: 1 1 0; font-size: 12px; color: #3a3e43">Loading directly has no command line.</span><button class="btn" disabled style="height: 26px">Copy</button></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; justify-content: space-between">
+
+<div style="display: flex; align-items: center; gap: 8px"><span style="font-size: 12px; color: #2b2f33; white-space: nowrap">Done</span><div role="progressbar" aria-label="Progress" style="flex-grow: 1; height: 12px; border: 1px solid #7f848a; border-radius: 4px; background: #eef0f2; overflow: hidden"><div style="height: 100%; width: 100%; background: #3d6b2f"></div></div><span class="mono" style="font-size: 12px; white-space: nowrap">412 B</span></div>
+<div role="status" style="min-height: 18px; font-size: 12px; line-height: 1.4; color: #2f5e24; background: #dfe8d9; padding: 4px 6px; border-radius: 4px">Loaded into Calc-U-1600. It started at &1C000 by itself.</div>
+<div style="display: flex; gap: 6px"><button class="btn primary" style="flex: 1 1 160px; height: 34px; font-size: 13px; white-space: nowrap">Load into Calc-U-1600</button><button class="btn" disabled style="height: 34px; opacity: .45">Dry run</button></div>
+</div>
+</section>
+</article><article aria-label="Cancelled" style="display: flex; flex-direction: column; border: 1px solid #5c6168; border-radius: 8px; overflow: hidden; background: #bcc1c6">
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #443a31; color: #ecebe7"><span class="dot" style="background: #ee9820"></span><span style="font: 700 13px 'Barlow Condensed', sans-serif; letter-spacing: .1em; color: #c9c2b8">5</span><strong style="font: 700 14px 'Barlow Condensed', sans-serif; letter-spacing: .1em; text-transform: uppercase">Cancelled</strong><span style="margin-left: auto; font-size: 11px; color: #c9c2b8">folder → PC-1600 · serial</span></div>
+<section class="gb" aria-label="Transfer" style="margin: 16px 12px 12px; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(250px, 1fr); gap: 12px">
+<span class="gbt">Transfer</span>
+<div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div class="lcd" role="log" style="height: 70px; overflow: hidden; padding: 5px 10px; font-size: 12px; line-height: 1.45; border-width: 3px; white-space: pre-line">globe.bas → PC-1600 over cu.usbserial-FTD4RJIR
+Cancelled after 640 of 1,104 bytes</div>
+<div style="display: flex; align-items: center; gap: 8px; min-height: 26px"><span style="font-size: 12px; color: #3a3e43">Same as</span><input class="le mono" readonly value="sde put globe.bas" aria-label="Command line" style="flex: 1 1 0; min-width: 0; height: 26px; font-size: 12px"><button class="btn" style="height: 26px">Copy</button></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; justify-content: space-between">
+
+<div style="display: flex; align-items: center; gap: 8px"><span style="font-size: 12px; color: #2b2f33; white-space: nowrap">Cancelled</span><div role="progressbar" aria-label="Progress" style="flex-grow: 1; height: 12px; border: 1px solid #7f848a; border-radius: 4px; background: #eef0f2; overflow: hidden"><div style="height: 100%; width: 58%; background: #9a9ea3"></div></div><span class="mono" style="font-size: 12px; white-space: nowrap">640 / 1,104 B</span></div>
+<div role="status" style="min-height: 18px; font-size: 12px; line-height: 1.4; color: #6b4300; background: #f6e2c0; padding: 4px 6px; border-radius: 4px">The PC-1600 may still be waiting: press BREAK on it before sending again.</div>
+<div style="display: flex; gap: 6px"><button class="btn primary" style="flex: 1 1 160px; height: 34px; font-size: 13px; white-space: nowrap">Send 1,104 bytes</button><button class="btn"  style="height: 34px; opacity: 1">Dry run</button></div>
+</div>
+</section>
+</article><article aria-label="Failed" style="display: flex; flex-direction: column; border: 1px solid #5c6168; border-radius: 8px; overflow: hidden; background: #bcc1c6">
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #443a31; color: #ecebe7"><span class="dot" style="background: #c5353c"></span><span style="font: 700 13px 'Barlow Condensed', sans-serif; letter-spacing: .1em; color: #c9c2b8">6</span><strong style="font: 700 14px 'Barlow Condensed', sans-serif; letter-spacing: .1em; text-transform: uppercase">Failed</strong><span style="margin-left: auto; font-size: 11px; color: #c9c2b8">folder → PC-1600 · serial</span></div>
+<section class="gb" aria-label="Transfer" style="margin: 16px 12px 12px; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(250px, 1fr); gap: 12px">
+<span class="gbt">Transfer</span>
+<div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div class="lcd" role="log" style="height: 70px; overflow: hidden; padding: 5px 10px; font-size: 12px; line-height: 1.45; border-width: 3px; white-space: pre-line">Waiting for CTS on cu.usbserial-FTD4RJIR…
+No CTS within the time-out: nothing was sent</div>
+<div style="display: flex; align-items: center; gap: 8px; min-height: 26px"><span style="font-size: 12px; color: #3a3e43">Same as</span><input class="le mono" readonly value="sde put globe.bas" aria-label="Command line" style="flex: 1 1 0; min-width: 0; height: 26px; font-size: 12px"><button class="btn" style="height: 26px">Copy</button></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; justify-content: space-between">
+
+<div style="display: flex; align-items: center; gap: 8px"><span style="font-size: 12px; color: #2b2f33; white-space: nowrap">Not started</span><div role="progressbar" aria-label="Progress" style="flex-grow: 1; height: 12px; border: 1px solid #7f848a; border-radius: 4px; background: #eef0f2; overflow: hidden"><div style="height: 100%; width: 0%; background: #d4683a"></div></div><span class="mono" style="font-size: 12px; white-space: nowrap">0 / 1,104 B</span></div>
+<div role="status" style="min-height: 18px; font-size: 12px; line-height: 1.4; color: #8f2a22; background: #f1dcd7; padding: 4px 6px; border-radius: 4px">The PC-1600 never raised CTS. Check the cable, that SETCOM ran after power-on, and that LOAD "COM1:" was typed.</div>
+<div style="display: flex; gap: 6px"><button class="btn primary" style="flex: 1 1 160px; height: 34px; font-size: 13px; white-space: nowrap">Send 1,104 bytes</button><button class="btn"  style="height: 34px; opacity: 1">Dry run</button></div>
+</div>
+</section>
+</article></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 960}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
