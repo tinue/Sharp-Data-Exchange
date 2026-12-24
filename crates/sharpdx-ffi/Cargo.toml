@@ -29,7 +29,7 @@ sharpdx-messages.workspace = true
 # request (`cuasm_assemble`, JSON in and out: cuasm's feature `request`). cuasm writes
 # the plain bytes only; the loadable files (`.tap`, CE-158, PC-1600) are sharpdx's
 # (`sharpdx::loadable`), built here from the answer's `program`.
-cuasm = { git = "https://github.com/tinue/Calc-U-Asm", rev = "b6c796861ff0a3fbec78bbaa8e566bdb97049857", default-features = false, features = ["request"], optional = true } # v1.2.0
+cuasm = { git = "https://github.com/tinue/Calc-U-Asm", rev = "917890fbd6c15ba87f354328644b53038cb74553", default-features = false, features = ["request"], optional = true } # v1.3.0
 # Reads and edits cuasm's answer for the loadable files (only with `asm`).
 serde_json = { version = "1", optional = true }
 # Conversions of files and transfers for the GUI (`sde_io_*`, src/io.rs and src/transfer.rs),
