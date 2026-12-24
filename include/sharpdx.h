@@ -1262,6 +1262,33 @@ char *sde_io_transfer_run(sde_io_transfer *transfer,
 void sde_io_transfer_free(sde_io_transfer *transfer);
 
 /*
+ From where to where files can go. `request_json` has `"from"` and `"to"` (`"folder"`,
+ `"floppy"`, `"pocket"`, `"emulator"`) and may have `"files"` and `"emulator"`; library.md,
+ "From where to where", has them and the answer: what the pair does, and for every place on
+ either side why it doesn't go with the other side as it is. Asks the system nothing. Only in
+ a library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ `request_json` is NULL or a NUL-terminated string.
+ */
+char *sde_io_pairs(const char *request_json);
+
+/*
+ The `sde` command that does the same as a conversion or as serving a drive. `request_json` has
+ `"convert"`, a list of requests of `sde_io_plan`, or `"drive"`, a request of `sde_io_serve`;
+ library.md, "The command of sde", has the rest. That of a transfer is in the answer of
+ `sde_io_transfer_plan`. Only in a library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ `request_json` is NULL or a NUL-terminated string.
+ */
+char *sde_io_command(const char *request_json);
+
+/*
  Give a PC-1403, PC-1425, PC-1460, PC-1360 or PC-1475 the disk drive X: through the Sharp Pocket Interface, as `sde drive`
  does it, until `cancel` ends it. Every byte passes as it is stored. `request_json` needs
  `"x"`, a floppy side or a host drive; library.md, "Serving a disk drive", has the other

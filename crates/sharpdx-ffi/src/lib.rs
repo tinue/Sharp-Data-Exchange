@@ -41,6 +41,8 @@ mod settings;
 #[cfg(feature = "io")]
 mod transfer;
 #[cfg(feature = "io")]
+mod places;
+#[cfg(feature = "io")]
 mod serve;
 #[cfg(feature = "io")]
 mod message_json;

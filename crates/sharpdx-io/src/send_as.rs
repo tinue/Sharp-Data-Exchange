@@ -82,6 +82,23 @@ impl Form {
     }
 }
 
+/// What a `get` writes a program as.
+#[derive(Clone, Debug)]
+pub struct Written {
+    pub format: Output,
+    pub title: Message,
+    pub about: Message,
+}
+
+/// The formats of a `get`, the usual one first.
+pub fn written() -> Vec<Written> {
+    vec![
+        Written { format: Output::Ascii, title: msg::receive_listing(), about: msg::receive_listing_about() },
+        Written { format: Output::Binary, title: msg::receive_unchanged(), about: msg::receive_unchanged_about() },
+        Written { format: Output::Wav, title: msg::receive_tape(), about: msg::receive_tape_about() },
+    ]
+}
+
 /// A form to choose.
 #[derive(Clone, Debug)]
 pub struct Offer {

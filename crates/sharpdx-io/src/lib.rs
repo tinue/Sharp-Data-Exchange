@@ -9,6 +9,10 @@ pub use monitor::{Event, Monitor};
 
 /// `.asm` sources for `convert` and `put`, assembled by the cuasm library.
 pub mod asm;
+/// What can carry a file to and from a pocket computer or the emulator.
+pub mod carriers;
+/// The `sde` commands that do the same as a request.
+pub mod command;
 /// `convert` of a file of your computer to a folder or file.
 pub mod convert;
 /// `dir`/`del`, and `convert` onto and off floppy images and host drives.
@@ -21,6 +25,8 @@ pub mod link;
 pub mod examine;
 /// Floppy image and host drive addresses.
 pub mod location;
+/// From where to where files can go.
+pub mod pairs;
 /// Filesystem glue (extension rules, output-path derivation).
 pub mod paths;
 /// What a conversion writes, made before it is written.
@@ -50,6 +56,9 @@ pub mod sound_check;
 /// `get` from start to end.
 #[cfg(all(feature = "serial", feature = "audio"))]
 pub mod get;
+/// A file handed to Calc-U-1600.
+#[cfg(all(feature = "serial", feature = "audio"))]
+pub mod load;
 /// `put` from start to end.
 #[cfg(all(feature = "serial", feature = "audio"))]
 pub mod put;

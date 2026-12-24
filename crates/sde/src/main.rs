@@ -840,6 +840,7 @@ fn run_get_command(mut a: GetArgs, config: &Config) -> Result<()> {
         no_flow_control: a.no_flowcontrol.then_some(true),
         hints: a.hints.given(),
         output: args.first().cloned(),
+        place: None,
     };
     let to_tape = request.check(config)?;
     if let Some(cmd) = disk_command_for(&args, false) {
@@ -888,6 +889,7 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
         dry_run: a.dry_run,
         no_flow_control: a.no_flowcontrol.then_some(true),
         hints: a.hints.given(),
+        place: None,
     };
     let term = &mut Terminal::new(a.verbosity.resolve(config));
     put::plan(request, config, &link::RealProbe::default(), term)?.run(term)?;

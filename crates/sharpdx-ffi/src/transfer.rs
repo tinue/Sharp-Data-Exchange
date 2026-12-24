@@ -14,12 +14,17 @@ use sharpdx::config::Config;
 use sharpdx::decide::{computer_key, computer_name};
 use sharpdx::registry::Device;
 use sharpdx::{bail, msg, Result};
+use sharpdx_io::carriers::{self, Carrier, Carry};
+use sharpdx_io::command::{self, Reach};
 use sharpdx_io::get::{self, GetPlan};
 use sharpdx_io::hints::{cassette_interface, Steps};
-use sharpdx_io::link::{self, Link, Probe, RealProbe, Route};
+use sharpdx_io::link::{self, EmulatorApp, Inbox, Link, Probe, RealProbe, Route};
+use sharpdx_io::load::{self, LoadPlan};
+use sharpdx_io::monitor::Silent;
+use sharpdx_io::pairs::Place;
 use sharpdx_io::pocket_device::PocketDevice;
-use sharpdx_io::put::{self, PutPlan};
-use sharpdx_io::send_as::{Form, Offer};
+use sharpdx_io::put::{self, PutPlan, Same};
+use sharpdx_io::send_as::{self, Form, Offer};
 use sharpdx_io::settings::Output;
 use sharpdx_io::{Event, Monitor};
 
@@ -27,6 +32,7 @@ use crate::io::{
     answer, config_of, device_of, eol_of, format_key, format_of, sde_io_canceller, sde_io_event_fn, tape_of, CMonitor, text,
 };
 use crate::message_json::to_json;
+use crate::places::{place_of, style_of};
 
 /// A transfer that is decided but not started, made by `sde_io_transfer_plan`. It may move to
 /// another thread.
@@ -35,6 +41,7 @@ pub struct sde_io_transfer(Plan);
 enum Plan {
     Put(Box<PutPlan>),
     Get(Box<GetPlan>),
+    Load(Box<LoadPlan>),
 }
 
 // A caller plans on one thread and runs on another.
@@ -55,9 +62,19 @@ pub(crate) struct Pretend {
     inputs: Vec<String>,
     #[serde(default)]
     interfaces: Vec<String>,
+    /// Calc-U-1600 runs, and a file for it goes into this folder.
+    #[serde(default)]
+    emulator: Option<std::path::PathBuf>,
 }
 
 impl Probe for Pretend {
+    fn emulator_app(&self) -> EmulatorApp {
+        match &self.emulator {
+            Some(folder) => EmulatorApp::Running(Inbox::Folder(folder.clone())),
+            None => EmulatorApp::NotRunning,
+        }
+    }
+
     fn interfaces(&self) -> Vec<String> {
         self.interfaces.clone()
     }
@@ -102,8 +119,12 @@ struct Request {
     /// The file or folder to receive into.
     #[serde(default)]
     get: Option<String>,
+    /// `"pocket"` or `"emulator"`.
+    #[serde(default)]
+    place: Option<String>,
     #[serde(default)]
     device: Option<String>,
+    /// `"direct"` too, into the emulator.
     #[serde(default)]
     link: Option<String>,
     #[serde(default)]
@@ -132,6 +153,9 @@ struct Request {
     flow_control: Option<bool>,
     #[serde(default)]
     dry_run: bool,
+    /// Whose quoting the command has.
+    #[serde(default)]
+    shell: Option<String>,
     #[serde(default)]
     settings: Option<String>,
     #[serde(default)]
@@ -185,8 +209,9 @@ pub unsafe extern "C" fn sde_io_transfer_plan(
             bail!(msg::request_null());
         }
         let mut mon = CMonitor { event, ctx, cancel: cancel.as_ref() };
-        let (p, config) = plan(text(request_json)?, &mut mon)?;
-        let v = describe(&p, &config);
+        let (p, command) = plan(text(request_json)?, &mut mon)?;
+        let mut v = describe(&p);
+        v["command"] = json!(command);
         *out = Box::into_raw(Box::new(sde_io_transfer(p)));
         Ok(v)
     })
@@ -216,6 +241,7 @@ pub unsafe extern "C" fn sde_io_transfer_run(
         let mut mon = CMonitor { event, ctx, cancel: cancel.as_ref() };
         let report = match plan {
             Plan::Get(p) => p.run(&mut mon)?,
+            Plan::Load(p) => vec![p.run(&mut mon)?],
             Plan::Put(p) => {
                 // `sde` prints its outcome as an event; here it is the report.
                 let mut mon = Reporting { mon, report: Vec::new() };
@@ -258,16 +284,23 @@ impl Monitor for Reporting<'_> {
     }
 }
 
-fn plan(request: &str, mon: &mut dyn Monitor) -> Result<(Plan, Config)> {
+/// The plan, and the command of `sde` that does the same.
+fn plan(request: &str, mon: &mut dyn Monitor) -> Result<(Plan, Option<String>)> {
     let r: Request = serde_json::from_str(request).map_err(msg::request_not_json)?;
     let config = config_of(r.settings.as_deref())?;
     let probe = probe(r.connected);
     let device = device_of(r.device)?;
-    let link = r.link.map(|l| Link::from_key(&l).ok_or_else(|| msg::request_unknown_link(&l))).transpose()?;
+    let place = place_of(r.place)?;
+    let style = style_of(r.shell)?;
+    let direct = r.link.as_deref() == Some(Carry::Direct.key());
+    let link = r.link.filter(|_| !direct);
+    let link = link.map(|l| Link::from_key(&l).ok_or_else(|| msg::request_unknown_link(&l))).transpose()?;
     let format = format_of(r.format)?;
     let tape = tape_of(r.name, r.sample_rate, r.leader)?;
     let no_flow_control = r.flow_control.map(|on| !on);
-    let plan = match (r.put, r.get) {
+    let port = r.port.clone();
+    let flow_control = |d| r.flow_control.map(|on| (on, command::flow_control_set(d, &config)));
+    let done = match (r.put, r.get) {
         (Some(input), None) => {
             let request = put::Request {
                 input,
@@ -284,8 +317,20 @@ fn plan(request: &str, mon: &mut dyn Monitor) -> Result<(Plan, Config)> {
                 dry_run: r.dry_run,
                 no_flow_control,
                 hints: Some(true),
+                place,
             };
-            Plan::Put(Box::new(put::plan(request, &config, &*probe, mon)?))
+            if direct || (place == Some(Place::Emulator) && link.is_none()) {
+                let p = load::plan(request.clone(), &config, &*probe, &mut Silent)?;
+                if direct || carriers::usual(&p.carriers) == Some(Carry::Direct) {
+                    return Ok((Plan::Load(Box::new(p)), None));
+                }
+            }
+            let asked = request.clone();
+            let p = put::plan(request, &config, &*probe, mon)?;
+            let format = if p.same.tape { Some(Output::Wav) } else { asked.format };
+            let reach = reach(&p.same, port.as_deref(), flow_control(p.decision.device.device));
+            let command = command::put(&asked.input, &reach, format, asked.raw, (asked.start_address, asked.run_address), &style);
+            (Plan::Put(Box::new(p)), Some(command))
         }
         (None, Some(output)) => {
             let request = get::Request {
@@ -300,21 +345,58 @@ fn plan(request: &str, mon: &mut dyn Monitor) -> Result<(Plan, Config)> {
                 dry_run: r.dry_run,
                 no_flow_control,
                 hints: Some(true),
-                output: Some(output),
+                output: Some(output.clone()),
+                place,
             };
-            Plan::Get(Box::new(get::plan(request, &config, &*probe, mon)?))
+            let p = get::plan(request, &config, &*probe, mon)?;
+            let reach = reach(&p.same, port.as_deref(), flow_control(p.device));
+            let command = command::get(&output, &reach, format, r.raw, &style);
+            (Plan::Get(Box::new(p)), Some(command))
         }
         _ => bail!(msg::request_put_or_get()),
     };
-    Ok((plan, config))
+    Ok(done)
 }
 
-fn describe(plan: &Plan, config: &Config) -> Value {
-    let (device, why, route, steps, unreachable) = match plan {
+fn reach<'a>(same: &Same, port: Option<&'a str>, flow_control: Option<(bool, bool)>) -> Reach<'a> {
+    Reach { device: same.device, emulator: same.emulator, port, setting: same.setting.clone(), flow_control }
+}
+
+fn describe_load(p: &LoadPlan) -> Value {
+    let d = p.decision.device.device;
+    let file = p.file();
+    json!({
+        "ok": true,
+        "device": computer_key(d),
+        "device_why": to_json(&p.decision.device.term()),
+        "link": Carry::Direct.key(),
+        "kind": to_json(&p.decision.kind.term()),
+        "form": p.form.key(),
+        "forms": p.forms.iter().map(describe_form).collect::<Vec<_>>(),
+        "carriers": describe_carriers(&p.carriers),
+        "load": p.addresses.map(|a| a.0),
+        "run": p.addresses.and_then(|a| a.1),
+        "size": file.as_ref().ok().map(|f| f.1),
+        "steps": describe_steps(&p.steps),
+        "next": p.next.as_ref().map(to_json),
+        "start": p.start,
+        "unreachable": p.problem.as_ref().map(|e| to_json(e.message())),
+        "problem": file.err().map(|e| to_json(e.message())),
+    })
+}
+
+fn describe_carriers(all: &[Carrier]) -> Vec<Value> {
+    all.iter().map(|c| json!({"link": c.by.key(), "usual": c.usual, "refused": c.refused.as_ref().map(to_json)})).collect()
+}
+
+fn describe(plan: &Plan) -> Value {
+    let (device, why, route, steps, unreachable, same, carriers) = match plan {
         Plan::Put(p) => {
-            (p.decision.device.device, p.decision.device.term(), &p.route, &p.steps, &p.unreachable)
+            let d = &p.decision.device;
+            (d.device, d.term(), &p.route, &p.steps, &p.unreachable, &p.same, &p.carriers)
         }
-        Plan::Get(p) => (p.device, p.how.clone(), &p.route, &p.steps, &p.unreachable),
+        Plan::Get(p) => (p.device, p.how.clone(), &p.route, &p.steps, &p.unreachable, &p.same, &p.carriers),
+        Plan::Load(p) => return describe_load(p),
     };
     let mut v = json!({
         "ok": true,
@@ -322,7 +404,8 @@ fn describe(plan: &Plan, config: &Config) -> Value {
         "device_why": to_json(&why),
         "steps": steps.as_ref().map(describe_steps).unwrap_or_default(),
         "unreachable": unreachable.as_ref().map(|e| to_json(e.message())),
-        "setting": needed_setting(plan, device, route.link(), config),
+        "setting": same.setting,
+        "carriers": describe_carriers(carriers),
     });
     let o = v.as_object_mut().expect("an object");
     o.extend(describe_route(route));
@@ -337,7 +420,12 @@ fn describe(plan: &Plan, config: &Config) -> Value {
         }
         Plan::Get(p) => {
             o.insert("format".into(), json!(format_key(p.format)));
+            let forms = send_as::written();
+            o.insert("forms".into(), forms.iter().map(|w| {
+                json!({"format": format_key(w.format), "title": to_json(&w.title), "about": to_json(&w.about)})
+            }).collect());
         }
+        Plan::Load(_) => unreachable!("described above"),
     }
     v
 }
@@ -366,15 +454,6 @@ fn describe_route(route: &Route) -> serde_json::Map<String, Value> {
         Value::Object(o) => o,
         _ => unreachable!("an object"),
     }
-}
-
-/// The setting `sde` needs to take the same link: it has an option for the emulator, and for a
-/// tape with `put`; else the first link of the settings counts.
-fn needed_setting(plan: &Plan, device: Device, link: Link, config: &Config) -> Option<String> {
-    let by_option = link == Link::Emulator || (link == Link::Audio && matches!(plan, Plan::Put(_)));
-    // The interface isn't there if it wasn't taken, unless a tape was asked for.
-    let first = link::links_for(device, config).into_iter().find(|l| *l != Link::Interface || link == *l);
-    (!by_option && first != Some(link)).then(|| format!("{}.link={}", computer_key(device), link.key()))
 }
 
 fn describe_links(c: &link::Connected, config: &Config) -> Value {
@@ -422,7 +501,14 @@ fn describe_links(c: &link::Connected, config: &Config) -> Value {
     };
     let interfaces: Vec<Value> =
         c.interfaces.iter().map(|p| json!({"port": p, "name": link::port_basename(p)})).collect();
+    let direct = match c.emulator_app {
+        EmulatorApp::Unsupported => Some(msg::carrier_not_from_here()),
+        EmulatorApp::NotRunning => Some(msg::pair_emulator_not_running()),
+        EmulatorApp::Running(_) => None,
+    };
+    let models: Vec<&str> = c.emulator.models.iter().map(|d| computer_key(*d)).collect();
     json!({"ok": true, "computers": computers, "ports": ports, "outputs": devices(&c.outputs),
+           "emulator": {"running": c.emulator.running, "models": models, "direct": direct.as_ref().map(to_json)},
            "inputs": devices(&c.inputs), "interfaces": interfaces,
            "output": config.get("audio.output"), "input": config.get("audio.input"),
            "output_name": c.output, "input_name": c.input})
@@ -523,6 +609,51 @@ mod tests {
         unsafe { sde_io_transfer_free(t) };
         r["dry_run"] = json!(false);
         assert_eq!(plan_of(r).0["error"]["code"], "link.unreachable");
+    }
+
+    #[test]
+    fn a_place_decides_the_link_and_the_command() {
+        let d = scratch("place");
+        let f = d.join("p.bas");
+        std::fs::write(&f, "10 PRINT 1\n").unwrap();
+        let inbox = d.join("inbox");
+        std::fs::create_dir(&inbox).unwrap();
+        // The PC-1600 of the emulator is there; a file stands for its socket.
+        std::fs::write(d.join("calcu1600-rs232c.serial"), "").unwrap();
+        let settings = format!("emulator.dir = {}\npc1600.link = emulator, serial\n", d.display());
+        let ask = |more: Value| {
+            let mut r = json!({"put": f, "dry_run": true, "settings": settings, "shell": "unix",
+                               "connected": {"ports": ["/dev/cu.usbserial-A"], "emulator": inbox}});
+            r.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            let (v, t) = plan_of(r);
+            unsafe { sde_io_transfer_free(t) };
+            v
+        };
+        let usual = |v: &Value| v["carriers"].as_array().unwrap().iter().find(|c| c["usual"] == true).unwrap()["link"].clone();
+        let v = ask(json!({"place": "pocket", "device": "pc1600"}));
+        assert_eq!((&v["link"], usual(&v)), (&json!("serial"), json!("serial")), "{v}");
+        let command = v["command"].as_str().unwrap();
+        assert!(command.starts_with("sde put -d pc1600 --set pc1600.link=serial "), "{command}");
+        let v = ask(json!({"place": "emulator"}));
+        assert_eq!((&v["link"], usual(&v), &v["command"]), (&json!("direct"), json!("direct"), &json!(null)), "{v}");
+        assert_eq!((&v["steps"][0]["action"], &v["next"]["code"]), (&json!("prepare"), &json!("load.run")));
+        let v = ask(json!({"place": "emulator", "link": "emulator"}));
+        assert_eq!((&v["link"], usual(&v)), (&json!("emulator"), json!("direct")), "{v}");
+        assert!(v["command"].as_str().unwrap().starts_with("sde put -d pc1600emul "));
+
+        let r = json!({"put": f, "place": "emulator", "settings": settings, "connected": {"emulator": inbox}});
+        let (_, t) = plan_of(r);
+        let (v, _) = run(t, std::ptr::null());
+        assert_eq!(v["report"][0]["code"], "load.handed", "{v}");
+        assert!(inbox.join("p.bas").exists());
+
+        let (v, t) = plan_of(json!({"get": d, "place": "emulator", "settings": settings, "connected": {}}));
+        unsafe { sde_io_transfer_free(t) };
+        assert_eq!((&v["device"], &v["link"], &v["forms"][1]["format"]), (&json!("pc1600"), &json!("emulator"), &json!("binary")));
+        assert_eq!(plan_of(json!({"get": d, "place": "moon"})).0["error"]["code"], "request.unknown-place");
+        let v = take(unsafe { sde_io_links(c_string(json!({"settings": settings, "connected": {}})).as_ptr()) });
+        assert_eq!(v["emulator"]["models"], json!(["pc1600"]));
+        assert_eq!(v["emulator"]["direct"]["code"], "pair.emulator-not-running");
     }
 
     #[test]

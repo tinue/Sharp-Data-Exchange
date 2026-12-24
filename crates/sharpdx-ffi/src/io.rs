@@ -253,6 +253,7 @@ fn describe_examined(x: &Examined) -> Value {
         "device_why": x.device_why.as_ref().map(to_json),
         "load": x.addresses.map(|a| a.0),
         "run": x.addresses.and_then(|a| a.1),
+        "run_is_load": x.run_is_load,
         "bare_bytes": x.bare_bytes,
         "offers": offers,
         "problem": x.problem.as_ref().map(to_json),

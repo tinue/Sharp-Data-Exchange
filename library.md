@@ -727,10 +727,10 @@ void sde_io_canceller_free(sde_io_canceller *cancel);
 - **Examining** (`sde_io_examine`) says what can be done with a file. The request is the same without `dir` and `file`;
   with `drive` the offers are those onto that drive, and `device` is a computer that has one;
   `"brief": true` leaves out `offers`, which are planned one by one and take longer. The answer is `{"ok": true, "kind",
-  "devices", "device", "device_why", "load", "run", "bare_bytes", "offers", "problem"}`. `devices` are all the
+  "devices", "device", "device_why", "load", "run", "run_is_load", "bare_bytes", "offers", "problem"}`. `devices` are all the
   computers the file fits (`{"key": "pc1600", "name": "PC-1600", "drive": true}`, `drive`: it has a disk drive), `device` the one it is converted for (`device` in the request chooses among them). `load` and
   `run` are the addresses of an assembly source with one output, of machine code with a header or of a tape with one
-  file, else `null`; `run` is also `null` without an auto-start. `bare_bytes` are bytes without a header. `kind` is `null` for a file that
+  file, else `null`; `run` is also `null` without an auto-start; `run_is_load`: a source that starts where it loads. `bare_bytes` are bytes without a header. `kind` is `null` for a file that
   is too large for a pocket computer. `problem` is `null`, or the message why the default conversion doesn't work.
 - **An offer** is a conversion that works on the file, the default one first, `copy` last: `{"conversion", "title",
   "about", "format", "device", "addresses", "keeps", "needs_load", "proposed", "writes": [{"name", "what", "device", "size"}]}`. `format`, and `device` unless it is `null`, go into the
@@ -775,7 +775,7 @@ void  sde_io_transfer_free(sde_io_transfer *transfer);   /* one that was not run
 Answers, messages, events and cancelling work as for conversions.
 
 - **What is connected** (`sde_io_links`, request `{}`): `{"ok": true, "computers", "ports", "outputs", "inputs", "interfaces",
-  "output", "input", "output_name", "input_name"}`. A computer is `{"key", "name", "links", "usual", "port", "port_name", "port_why", "port_problem", "baud",
+  "emulator", "output", "input", "output_name", "input_name"}`. A computer is `{"key", "name", "links", "usual", "port", "port_name", "port_why", "port_problem", "baud",
   "flow_control", "socket", "emulator", "cassette", "audio_output", "audio_input"}`: `links` are the links it has (`"serial"`, `"emulator"`, `"audio"`, `"interface"`),
   `usual` the first one used; `port` is the serial port it would use now, `port_problem` the message why none can be
   chosen; `flow_control` says whether the settings use RTS/CTS, `null` without such lines; `emulator` whether its `socket`
@@ -783,19 +783,28 @@ Answers, messages, events and cancelling work as for conversions.
   would use now, `null` if the one of the settings isn't there. `ports` are the USB serial ports (`{"port", "name", "computers"}`, the
   computers they are assigned to), `interfaces` the Sharp Pocket Interfaces (`{"port", "name"}`),
   `outputs` and `inputs` the audio devices (`{"name", "default"}`), `output` and `input`
-  the settings that name one, or `null`, `output_name` and `input_name` the devices in use by them.
+  the settings that name one, or `null`, `output_name` and `input_name` the devices in use by them. `emulator` is
+  `{"running", "models", "direct"}` for Calc-U-1600: the computers whose serial port it has open (none while it runs one
+  without), and `null` or the message why it can't be handed a file, which works on macOS only.
 - **The request of a transfer** has `put`, the file to send, or `get`, the file or folder to write to. Further keys:
-  `device`, `link` (without it the first link that is there), `port` (the serial port, the socket or the audio device),
+  `place` (`"pocket"` for a real computer, `"emulator"`; without it as `sde` decides), `device`, `link` (without it the
+  usual one for the place, else the first that is there; `"direct"` hands the file to Calc-U-1600), `port` (the serial port, the socket or the audio device),
   `flow_control` (`true`, `false`), `dry_run`, `settings`, and as for a conversion `format`, `eol`, `start_address`,
   `run_address`, `name`, `sample_rate`, `leader`, `include_dirs`, and `raw` (`true`: without a header). A dry run of a `put` sends nothing; a dry run of a `get`
   receives and writes nothing.
 - **The plan's answer:** `{"ok": true, "device", "device_why", "link", "port", "port_name", "port_why", "steps",
-  "unreachable", "setting"}`, for a `put` also `kind`, `start`, `form`, `forms`, `load` and `run`, for a `get` also
-  `format`, what a program is written as. `steps` is what to do on the pocket computer, in order:
-  `{"action": "connect" | "set-up" | "type", "text", "typed"}`, `typed` being the lines to type, `text` what to connect or
+  "unreachable", "setting", "carriers", "command"}`, for a `put` also `kind`, `start`, `form`, `forms`, `load` and `run`,
+  for a `get` also `format`, what a program is written as, and `forms`, what it could be (`{"format", "title", "about"}`). `steps` is what to do on the pocket computer, in order:
+  `{"action": "connect" | "set-up" | "type" | "prepare", "text", "typed"}`, `typed` being the lines to type, `text` what to connect or
   a remark. `start` is what to type to start machine code afterwards. `unreachable` is the message why the computer can't
   be reached now: for a `get`, or a `put` with `dry_run`; without `dry_run` it is the error of a `put`. `setting`
-  (`"pc1500.link=audio"` or `null`) is what `sde` needs as `--set` to take the same link.
+  (`"pc1500.link=audio"` or `null`) is what `sde` needs as `--set` to take the same link, and `command` the whole
+  command, quoted for `shell` (`"unix"`, `"windows"`; without it that of this system).
+- **What could carry the file,** in the answer for a `place`: `carriers` is a list of `{"link", "usual", "refused"}` in a fixed
+  order, `refused` being `null` or the message why not. The usual one follows the settings and the file.
+- **Into the emulator's memory:** with the link `"direct"` the plan has no port and no command. `next` is the message
+  what comes after, `start` what to type for it, `size` the bytes, `problem` why the file can't be made, such as a missing load address.
+  Running it hands the file over; Calc-U-1600 opens it by itself and reports nothing back.
 - **What a file can be sent as:** `forms`, the usual one first, for this computer and link; `form` names the one in use.
   Each is `{"form", "title", "about", "format", "raw", "addresses", "needs_load", "refused"}`. `form` is `tokenized`,
   `text`, `as-is`, `assembled`, `add-header`, `raw`, `decoded` or `sharp-text`; `format` and `raw` are what a request
@@ -809,7 +818,25 @@ Answers, messages, events and cancelling work as for conversions.
   second while a tape is received `{"event": "tape", "found", "name", "kind", "done", "seconds", "level"}`: `found` once
   the lead-in is recognized, `done` the bytes read once the header is, `level` in dBFS or `null` for silence.
 - **For tests,** `"connected": {"ports": [], "outputs": [], "inputs": [], "interfaces": []}` in either request takes the place of the devices
-  that are plugged in.
+  that are plugged in; with `"emulator"`, a folder, Calc-U-1600 runs and its files go there.
+
+### From where to where
+
+```c
+char *sde_io_pairs(const char *request_json);
+char *sde_io_command(const char *request_json);
+```
+
+Both only calculate: they can be called on the thread of a user interface.
+
+- **Pairs of places** (`sde_io_pairs`): the request has `from` and `to`, each `"folder"`, `"floppy"`, `"pocket"` or
+  `"emulator"`, and can have `files`, for each selected file the keys of the computers it fits, and `emulator` of the answer
+  of `sde_io_links`. The answer is `{"ok": true, "way", "problem", "from", "to"}`: `way` is `"convert"`, `"send"`, `"load"`,
+  `"receive"` or `null`, and `problem` then the message why. `from` and `to` have a key for each place: `null`, or the message
+  why it doesn't go with the other side.
+- **The command of `sde`** (`sde_io_command`): the request has `convert`, a list of requests of `sde_io_plan`, each with
+  `"replaces": true` if it replaces a file, or `drive`, with `x`, `y` and `port` as for `sde_io_serve`; and `shell` as for a
+  transfer. The answer is `{"ok": true, "command"}`, `null` when `sde` has nothing to do (a copy between folders).
 
 ### Serving a disk drive
 

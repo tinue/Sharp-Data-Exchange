@@ -77,7 +77,7 @@ pub fn alias_of(name: &str) -> Option<&'static str> {
 }
 
 /// The home folder: `$HOME`, on Windows `%USERPROFILE%`.
-fn home_dir() -> Option<PathBuf> {
+pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
 

@@ -180,6 +180,8 @@ pub struct Examined {
     /// The addresses of an assembly source with one output, of machine code with a header
     /// or of a tape with one file: load, run (`None`: no auto-start, or no place for one).
     pub addresses: Option<(u32, Option<u32>)>,
+    /// An assembly source that starts where it loads: a new load address may be meant for both.
+    pub run_is_load: bool,
     /// Bytes without a header: they need a load address.
     pub bare_bytes: bool,
     /// What works, the default conversion first, the copy last.
@@ -287,6 +289,7 @@ fn source(input: &str, onto: bool, r: &Request, config: &Config, mon: &mut dyn M
         }
     };
     x.addresses = start.addresses;
+    x.run_is_load = matches!(start.addresses, Some((load, Some(run))) if run == load);
     // The tape is for the first computer, the file may be for another.
     let device = start.file_device();
     if let Some(d) = device {

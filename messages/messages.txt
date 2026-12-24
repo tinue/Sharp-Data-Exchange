@@ -352,8 +352,33 @@ text   = cpu: {cpu}
 values = cpu:text
 text   = the code looks like {cpu} code
 
+[clue.emulator]
+text   = Calc-U-1600
+
 [clue.port]
 text   = port
+
+[carrier.no-serial]
+values = computer:text
+text   = the {computer} has no serial port
+
+[carrier.no-tape]
+values = computer:text
+text   = the {computer} has no cassette interface
+
+[carrier.no-drive]
+values = computer:text
+text   = the {computer} has no disk drive X:
+
+[carrier.serve-instead]
+text   = to let the pocket computer save on drive X:, serve a folder from the left
+
+[carrier.not-from-here]
+text   = on this system only Calc-U-1600 itself can open a file: drop it on its window
+
+[carrier.port-closed]
+values = computer:text
+text   = Calc-U-1600 has no serial port open as a {computer}
 
 [content.listing]
 text   = ASCII BASIC
@@ -1785,6 +1810,33 @@ text   = ; leader level {level} dBFS
 values = level:dec0, snr:dec0
 text   = ; leader level {level} dBFS, {snr} dB above the noise
 
+[load.direct]
+text   = loaded directly into Calc-U-1600
+
+[load.only-over-serial]
+text   = only over a serial port: this has no header to load it by
+
+[load.run]
+text   = type RUN to start it
+
+[load.starts]
+values = address:text
+text   = Calc-U-1600 starts it at {address} by itself
+
+[load.call]
+text   = start it with CALL and its address
+
+[load.type]
+text   = to start it, type
+
+[load.handed]
+values = file:text, bytes:int
+text   = handed {file} to Calc-U-1600 ({bytes} bytes)
+
+[load.failed]
+values = reason:text
+text   = Calc-U-1600 did not take the file: {reason}
+
 [loadable.none-for]
 values = machine:text, cpu:text
 text   = no loadable file for machine {machine} with cpu {cpu}
@@ -2014,6 +2066,40 @@ values = port:text, firmware:text
 text   = Printer on {port} (firmware {firmware})
 sde    = Printer on {port} (firmware {firmware}); Ctrl-C ends it
 
+[pair.two-devices]
+text   = there is a device on the other side already
+
+[pair.emulator-not-running]
+text   = Calc-U-1600 is not running
+
+[pair.emulator-cannot-send]
+text   = Calc-U-1600 sends through its serial port: only its PC-1600, and its PC-1500 with the CE-158, have one
+
+[pair.emulator-to-floppy]
+text   = the emulator sends through its serial port into a folder
+
+[pair.floppy-to-emulator]
+text   = insert the floppy image in the emulator’s drive instead
+
+[pair.pocket-to-floppy]
+text   = a pocket computer reaches a floppy image only as its disk drive X:, served from the left
+
+[pair.no-drive]
+values = computer:text
+text   = the {computer} has no disk drive
+
+[pair.not-emulated]
+values = computer:text
+text   = Calc-U-1600 has no {computer}
+
+[pair.other-model]
+values = running:text, wanted:text
+text   = Calc-U-1600 runs a {running}: switch it to the {wanted} first
+
+[pair.runs]
+values = computer:text
+text   = Calc-U-1600 runs a {computer}
+
 [put.other-computer]
 values = device:text
 text   = file has a PC-1500/CE-158 header, but the computer is {device}
@@ -2164,6 +2250,24 @@ text   = a tape always needs a header
 values = device:text
 text   = only the PC-1600 takes text, over a serial link, not the {device}
 
+[receive.listing]
+text   = Listing you can edit
+
+[receive.listing-about]
+text   = Machine code keeps its header
+
+[receive.unchanged]
+text   = As received, with header
+
+[receive.unchanged-about]
+text   = Can be sent back unchanged
+
+[receive.tape]
+text   = Cassette recording
+
+[receive.tape-about]
+text   = A clean tape of what arrived
+
 [request.null]
 text   = request: NULL
 
@@ -2185,6 +2289,14 @@ text   = request: give one of `put` and `get`
 
 [request.output-or-input]
 text   = request: give one of `output` and `input`
+
+[request.unknown-place]
+values = place:text
+text   = there is no place "{place}"
+
+[request.unknown-shell]
+values = shell:text
+text   = there is no shell "{shell}"
 
 [request.unknown-link]
 values = link:text

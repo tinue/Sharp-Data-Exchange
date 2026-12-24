@@ -9,6 +9,8 @@ use sharpdx::config::{Config, CE158EMUL_SOCKET_FILENAME, PC1600EMUL_SOCKET_FILEN
 use sharpdx::decide::{computer_key, computer_name, Clue, COMPUTERS};
 use sharpdx::registry::Device;
 
+use crate::pairs::Emulator;
+
 pub use sharpdx::registry::Link;
 
 /// What is connected right now.
@@ -23,6 +25,59 @@ pub trait Probe {
     fn exists(&self, path: &str) -> bool;
     /// The audio outputs (or `inputs`), the system default marked `true`.
     fn audio_devices(&self, inputs: bool) -> Result<Vec<(String, bool)>>;
+    /// Whether Calc-U-1600 runs and takes a file.
+    fn emulator_app(&self) -> EmulatorApp {
+        EmulatorApp::Unsupported
+    }
+}
+
+/// Calc-U-1600 as a program that opens a file while it runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EmulatorApp {
+    /// On this system no other program can hand it a file: a file given to it starts another one.
+    Unsupported,
+    NotRunning,
+    Running(Inbox),
+}
+
+/// Where a file for it goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Inbox {
+    /// To the program, through the system.
+    App,
+    /// Into this folder: for tests.
+    Folder(std::path::PathBuf),
+}
+
+/// What of Calc-U-1600 can be seen: the program, and the serial ports of the model it runs.
+pub fn emulator(config: &Config, probe: &dyn Probe) -> (Emulator, EmulatorApp) {
+    let there = |d: &Device| emulator_socket(*d, config).is_some_and(|s| probe.exists(&s));
+    // A PC-1600 can have a CE-158 too: it is the PC-1600 that runs then.
+    let models: Vec<Device> = [Device::Pc1600, Device::Pc1500].into_iter().filter(there).collect();
+    let app = probe.emulator_app();
+    (Emulator { running: !models.is_empty() || matches!(app, EmulatorApp::Running(_)), models }, app)
+}
+
+/// The macOS name of Calc-U-1600.
+#[cfg(target_os = "macos")]
+const EMULATOR_BUNDLE: &str = "ch.erzberger.CalcU1600Qt";
+
+/// Have the running Calc-U-1600 open `file`, as the Finder's "Open With" does.
+pub fn open_in_emulator(file: &std::path::Path) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let done = std::process::Command::new("/usr/bin/open").arg("-b").arg(EMULATOR_BUNDLE).arg(file).output();
+        match done {
+            Ok(o) if o.status.success() => Ok(()),
+            Ok(o) => bail!(msg::load_failed(String::from_utf8_lossy(&o.stderr).trim())),
+            Err(e) => bail!(msg::load_failed(e.to_string())),
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = file;
+        bail!(msg::carrier_not_from_here())
+    }
 }
 
 /// Whether the serial link of `d` has RTS/CTS lines.
@@ -231,10 +286,11 @@ fn available(
     }
 }
 
-/// The `ports` clue for `put`: the computers none of whose links (`forced`: that link) is
-/// there now are ruled out. `None` when every computer can be reached.
+/// The `ports` clue for `put`: the computers none of whose links (`forced`: that link; `real`:
+/// any but the emulator) is there now are ruled out. `None` when every computer can be reached.
 pub fn ports_clue(
     forced: Option<Link>,
+    real: bool,
     typed_port: Option<&str>,
     config: &Config,
     probe: &dyn Probe,
@@ -248,7 +304,7 @@ pub fn ports_clue(
                 Some(l) => d.links().available.contains(&l).then_some(l).into_iter().collect(),
                 None => links_for(*d, config),
             };
-            links.iter().any(|l| available(*d, *l, typed_port, config, &plugged, probe))
+            links.iter().filter(|l| !real || **l != Link::Emulator).any(|l| available(*d, *l, typed_port, config, &plugged, probe))
         })
         .collect();
     if keeps.len() == COMPUTERS.len() {
@@ -473,6 +529,8 @@ pub struct Connected {
     pub inputs: Result<Vec<(String, bool)>>,
     /// The ports of the Sharp Pocket Interfaces.
     pub interfaces: Vec<String>,
+    pub emulator: Emulator,
+    pub emulator_app: EmulatorApp,
     /// The audio output and input in use for a computer without its own; `None`: not there.
     pub output: Option<String>,
     pub input: Option<String>,
@@ -514,7 +572,10 @@ pub fn connected(config: &Config, probe: &dyn Probe) -> Connected {
         output: audio(Some(d), false),
         input: audio(Some(d), true),
     };
+    let (emulator, emulator_app) = emulator(config, probe);
     Connected {
+        emulator,
+        emulator_app,
         computers: COMPUTERS.iter().copied().map(reach).collect(),
         ports: plugged.iter().map(|p| (p.clone(), assigned_to(p, config, &plugged))).collect(),
         interfaces: probe.interfaces(),
@@ -614,6 +675,22 @@ impl Probe for RealProbe {
             let _ = inputs;
             Ok(Vec::new())
         }
+    }
+
+    fn emulator_app(&self) -> EmulatorApp {
+        #[cfg(target_os = "macos")]
+        {
+            let asked = std::process::Command::new("/usr/bin/lsappinfo")
+                .args(["find", &format!("bundleid={EMULATOR_BUNDLE}")])
+                .output();
+            // It names the program's ASN, or nothing.
+            match asked {
+                Ok(o) if o.stdout.starts_with(b"ASN:") => EmulatorApp::Running(Inbox::App),
+                _ => EmulatorApp::NotRunning,
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        EmulatorApp::Unsupported
     }
 }
 
@@ -867,34 +944,34 @@ mod tests {
         let tape: Vec<Device> = sharpdx::decide::COMPUTERS.into_iter().filter(|d| d.is_sc61860()).collect();
         let with = |first: &[Device]| [first, &tape].concat();
         // No serial port: only the tape computers (audio) are left.
-        let clue = ports_clue(None, None, &cfg(""), &fake(&[])).unwrap();
+        let clue = ports_clue(None, false, None, &cfg(""), &fake(&[])).unwrap();
         assert_eq!(
             clue.keeps,
             with(&[])
         );
         // One port, unassigned: everyone can be reached.
-        assert!(ports_clue(None, None, &cfg(""), &fake(&[A])).is_none());
+        assert!(ports_clue(None, false, None, &cfg(""), &fake(&[A])).is_none());
         // The only port is the PC-1600's: the PC-1500 is out.
         let c = cfg("pc1500.port = D30IUOSH\npc1600.port = FTD4RJIR\n");
         assert_eq!(
-            ports_clue(None, None, &c, &fake(&[B])).unwrap().keeps,
+            ports_clue(None, false, None, &c, &fake(&[B])).unwrap().keeps,
             with(&[Device::Pc1600])
         );
         // The emulator's RS-232C socket keeps the PC-1600, its CE-158 the PC-1500.
         let mut p = fake(&[]);
         p.sockets = vec![RS232C];
         assert_eq!(
-            ports_clue(None, None, &cfg(""), &p).unwrap().keeps,
+            ports_clue(None, false, None, &cfg(""), &p).unwrap().keeps,
             with(&[Device::Pc1600])
         );
         p.sockets = vec![CE158];
         assert_eq!(
-            ports_clue(None, None, &cfg(""), &p).unwrap().keeps,
+            ports_clue(None, false, None, &cfg(""), &p).unwrap().keeps,
             with(&[Device::Pc1500])
         );
         // Both (a PC-1600 with its CE-158 powered): the clue leaves both.
         p.sockets = vec![RS232C, CE158];
-        assert!(ports_clue(None, None, &cfg(""), &p).is_none());
+        assert!(ports_clue(None, false, None, &cfg(""), &p).is_none());
     }
 
     #[test]
