@@ -349,6 +349,29 @@ Not checked yet, from the GUI's build plan and the design of the detection:
         its `.bin` is listed; whether the CLI gets the catalog too.
       - Parked on 2026-12-22 until the GUI has its single Transfer page:
         [Catalog-Handover.md](docs/gui-design/Catalog-Handover.md) has the findings and the design prompt.
+- [ ] **The emulator's mounted media as targets** (2026-12-24; assessed by reading the code of both repos, nothing tried).
+      With the emulator as the target, offer the media its machine has mounted: `X:` on a PC-1600, `S3:` (host drive),
+      perhaps `S1:`/`S2:`. It saves the long way of today: start the emulator, initialize and save a floppy image, fill it
+      with `sde`, insert it again. Feasible; most of the work is in Calc-U. Do `S3:` and `X:` first.
+      - **`S3:` is easy:** a live host folder, which `sde` already writes to. The emulator only has to report the folder (its
+        control state has it). Until then, pointing `sde` at the mounted folder already works.
+      - **`X:` always goes through the emulator,** also when the floppy is a `.floppy.yaml` on disk: Calc-U reads the file
+        once at insert and autosaves the whole image after the machine's next write, so a change made to the file by `sde`
+        would not be seen and then be overwritten. In-memory and on-disk floppies are thus the same case.
+      - **How:** `sde` reads the image with its revision number, adds the files with its existing code (formatting the side
+        if needed) and sends it back; the emulator refuses if the revision has changed or the drive is running.
+      - **Missing in Calc-U, a channel that answers:** today a file is handed over through macOS, without a reply. A small
+        local socket: list media, read image, replace image. Not the harness attach (test builds, POSIX only, full remote
+        control) nor the debugger port (one client, which VS Code would take). Not for the Web version.
+      - **Missing in Calc-U, a command that replaces a disk's content in place:** `media.open-file` swaps the disk, which goes
+        back to side 0 and loses its name and file. Autosave then writes an on-disk floppy as usual.
+      - **To test on the running machine:** `LOAD`, `SAVE` and open files after a replacement. The ROM rereads the FAT when the
+        drive signals "disk changed" (the emulator raises that at insert); with files open it gives error 163 if the FAT
+        differs. The commented CE-1600P ROM (bank 5, `518FH`) marks a bug in a "disk changed" reread path.
+      - **`S1:`/`S2:` later, if missed:** a RAM disk has its own geometry (boot sector, cluster size, end mark `FF`), which
+        `diskfs` doesn't know, and it means writing into the running machine's module RAM; what the ROM caches there is
+        not checked.
+      - The PC-1403's CE-140F has the same disk format and drive interface in Calc-U, so it should mostly come along.
 
 ## 13. PC-G850 and PC-E500 tapes are taken for a PC-1600's (2026-12-23)
 
