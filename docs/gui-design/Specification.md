@@ -1,6 +1,6 @@
 # Sharp-Data-Exchange GUI: specification
 
-Status: 2026-12-19, one open item (O19). The one place for decisions and open items. [README.md](README.md)
+Status: 2026-12-24, five open items (O19 to O23). The one place for decisions and open items. [README.md](README.md)
 describes the screens and follows these decisions; where the two differ, this document wins.
 
 A new question goes under "Open items" and moves up to "Decisions" once it is settled. "(was O…)"
@@ -166,6 +166,8 @@ README's table gives examples.
 
 ### D25. The window as drawn for Qt
 
+The mode toolbar and the separate screens are superseded by D35.
+
 A QMainWindow: the menu bar (at the top of the screen on macOS, in the window on Windows and Linux), a
 mode toolbar with Convert, Put and Get, the central widget and a status bar. The status bar shows the
 current action and the state of each link: serial port and its machine, emulator, audio device,
@@ -237,11 +239,75 @@ code. [library.md](../../library.md#converting-files-feature-io) has the form of
 
 ### D33. Put · Get: a folder listing, and the form in the channel
 
+The mode toolbar and the separate screens are superseded by D35.
+
 The panel of the file is a folder listing like Convert's source; Put picks one file by selecting its row,
 without checkboxes. The channel panel holds the link and the form together: "Send as" in Put, "Write as"
 in Get, with the choices the library offers for the file, machine and link. A listing is sent tokenized
 unless "As text" is picked. The pocket computer's steps and the decision line follow the form. Drawn in
 `put-get-light`; the dark version still shows the earlier layout.
+
+### D34. Guided by defaults and keyboard order, not by locking panels
+
+Every panel is usable from the start: the source, the target and the channel always hold a choice (the last
+folder, a folder, the default the settings give for the pair), so no panel waits for another to be filled in
+first. Grey stays for what cannot be done, with the reason as tooltip; nothing is greyed out only because it
+comes later. Three things guide instead:
+
+- **Keyboard order follows the decisions.** Tab goes source, target, channel, then the main button
+  (`QWidget::setTabOrder`), while the panels keep their order on screen: the channel stays in the middle.
+- **Only what has nothing to decide on says so.** With no file selected, the channel and the bottom panel
+  say "Select files on the left" instead of offering choices.
+- **A change the GUI made by itself is named.** When a change of the source or target resets the channel or
+  the form, one line in the channel panel says what it now is and why ("Carried by: Serial cable, the default
+  for the PC-1600"). The line stays until the next click there; no animation. A screen reader hears the
+  bottom panel's decision line after such a change.
+
+### D35. One screen, Transfer, in place of Convert and Put · Get
+
+The window has one screen, Transfer: three panels, **From**, **Channel** and **To**, and the bottom
+panel under them. It replaces Convert, Put and Get, so there is no mode toolbar; the menu bar gets a
+Transfer menu (send, dry run, show command, swap). From and To each choose a place: Folder, Floppy
+image, Pocket computer or Emulator (Calc-U-1600). The pair decides what happens: folder to folder or
+floppy converts, to the pocket computer or the emulator sends, from them receives. A pair that is not
+possible is disabled, the reason as its tooltip; Swap exchanges the sides. From has a brown top edge,
+To an orange one. The channel lists, top to bottom: what goes where, Carried by (the link, or "This
+computer" for a conversion), its settings, then the form (Send as, Convert to, Write as) and the
+addresses. The bottom panel holds the decision lines, the command with Copy, the progress, and the main
+button with Dry run. [Transfer.md](Transfer.md) describes the screen; this decision wins where they
+differ. It supersedes D25's mode toolbar and the two screens of D33; their panels live on in From,
+Channel and To.
+
+### D36. Selecting files on a floppy; the channel never changes a side
+
+- A floppy image as From lists its files, and they are selected like a folder's (a click toggles,
+  Shift-click adds a range).
+- The channel never changes From or To. When the target changes, the channel goes back to that
+  target's default, which comes from the settings through `sde` (the machine's links in order); the
+  default link is tagged DEFAULT. A link the target does not have is disabled with its reason.
+
+### D37. A changed load address offers to move the run address
+
+For an `.asm` source whose run address equals its load address, changing the load address offers,
+in one line under the field, to move the run address with it ("Move the run address too"). Nothing
+moves by itself; with different addresses there is no offer.
+
+### D38. The list at the left shows the subfolders, too
+
+A folder in From lists its files and those of its subfolders, each with its path from the folder
+(`games/MAZE.BAS`). To, floppy images and a folder served as drive X: show only their own files, all of them.
+
+- **Two limits,** in Settings, Folders: 5 levels of subfolders below the folder, and 20 files. The list is
+  filled level by level, so the folder's own files come first and the deepest level is the one cut. The line
+  under the list says when files are left out.
+- **Only files with a known ending:** the extension table of `sde` with the user's own `ext.*`, and `.asm`. The
+  library names them (`sde_io_settings`, `extensions`). **All files**, under the list, drops this filter; the
+  limits stay.
+- A selected file, and one that was dropped on the window, stays in the list whatever the limits say.
+- Links to folders, hidden folders and macOS bundles are not searched, and never more than 1000 folders. From the home folder, or
+  one above it, only its own files are listed: the application starts there, and macOS would ask for each
+  private folder.
+- A file of a subfolder is written to the target itself, without its path.
 
 ## Open items
 
@@ -250,3 +316,32 @@ unless "As text" is picked. The pocket computer's steps and the decision line fo
 With "Convert on the fly" (D30), a file the pocket computer saves is converted back into your
 computer's form. To settle: when (probably once the pocket computer has closed the file), what happens
 if the folder already holds a file of that name, and what happens with a file that does not convert.
+
+### O20. What the Holds column says in the result list
+
+The To list shows, for each result, what it will hold (Tokenized program, Cassette recording, …). To
+settle after a look at the screens: the wording, and whether a conversion's result needs more than its
+kind (the machine, the form on a disk).
+
+### O21. `sde drive` for one file
+
+Disk drive X: (a served host drive) sends or receives one file through a folder that holds only it.
+`sde drive <folder>` serves a whole folder. To settle: whether `sde drive` takes a single file (and a
+folder to save into), or the GUI keeps a temporary folder as in "SharpManager" in the README.
+
+As built (2026-12-24): sending one file runs `sde put`, which lends that file as drive X: until it has been read.
+`sde drive` is unchanged, and receiving one file over drive X: is off, with its reason.
+
+### O22. What "Load directly" can know
+
+The file is handed to Calc-U-1600 with macOS's `open`, as if dropped on its window. To settle:
+
+- Windows and Linux, where it is off with the reason, as there is no such way yet.
+- Calc-U-1600 reports nothing back, so the screen says "Handed … to Calc-U-1600", not "loaded".
+- Which model it runs is known only from its open serial port. With that closed, the computer is taken from the
+  file and the settings, and a wrong one is not noticed.
+
+### O23. The computer a conversion is for
+
+The Convert screen let the user choose the computer when a file fits several. The design of Transfer has no place for
+it. As built, the row under "Carried by: This computer" holds it, named "For". To settle: whether it stays there.

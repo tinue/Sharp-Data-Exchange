@@ -273,6 +273,7 @@ fn build_disk_put_pc1403(
         Content::Pc1403Basic if pc1360 => Some("PC-1403"),
         Content::Pc1403Machine if pc1360 && disk::is_disk_file(raw) => Some("PC-1403"),
         Content::Pc1360Basic | Content::Pc1360Machine if !pc1360 => Some("PC-1360"),
+        Content::Pc1250Basic | Content::Pc1250Machine => Some("PC-1250"),
         _ => None,
     };
     if let Some(other) = other {
@@ -287,17 +288,17 @@ fn build_disk_put_pc1403(
         _ if ours && disk::is_disk_file(raw) => {
             Ok(PutBytes { bytes: raw.to_vec(), header_len: disk::HEADER_LEN, kind: PutKind::AsIs })
         }
-        Content::Pc1403Basic | Content::Pc1360Basic => Ok(PutBytes {
+        Content::Pc1403Basic | Content::Pc1360Basic | Content::Pc1250Basic => Ok(PutBytes {
             bytes: disk::from_tap(raw, series)?,
             header_len: disk::HEADER_LEN,
             kind: PutKind::TokenizedBasic,
         }),
-        Content::Pc1403Machine | Content::Pc1360Machine => Ok(PutBytes {
+        Content::Pc1403Machine | Content::Pc1360Machine | Content::Pc1250Machine => Ok(PutBytes {
             bytes: disk::from_tap(raw, series)?,
             header_len: disk::HEADER_LEN,
             kind: PutKind::MachineWrapped,
         }),
-        Content::Pc1403Data => bail!(msg::disk_tape_data()),
+        Content::Pc1403Data | Content::Pc1250Data => bail!(msg::disk_tape_data()),
         _ if spec.start_address.is_some() => {
             let start = spec.start_address.unwrap_or_default();
             let run = spec.run_address;
@@ -310,15 +311,11 @@ fn build_disk_put_pc1403(
         _ if spec.run_address.is_some() => bail!(msg::address_run_without_start()),
         Content::AsciiBasic if spec.format == Some(Format::Ascii) => {
             let text = decode_host_text(raw)?;
-            Ok(PutBytes { bytes: disk::ascii_listing_for(series, &text)?, header_len: 0, kind: PutKind::AsciiListing })
+            Ok(PutBytes { bytes: disk::ascii_listing(spec.device, &text)?, header_len: 0, kind: PutKind::AsciiListing })
         }
         _ if content == Content::AsciiBasic || forced_basic(content, spec) => {
             let text = decode_host_text(raw)?;
-            let lines = if pc1360 {
-                crate::pc1360::basic::tokenize_as(spec.device == Device::Pc1360K, &text)?
-            } else {
-                crate::pc1403::basic::tokenize(&text)?
-            };
+            let lines = crate::convert::tokenize_lines(spec.device, &text)?;
             if lines.is_empty() {
                 bail!(msg::basic_no_numbered_lines());
             }
@@ -336,7 +333,7 @@ fn build_disk_put_pc1403(
             })
         }
         Content::Text => Ok(PutBytes {
-            bytes: disk::text_from_host_for(series, &decode_host_text(raw)?)?,
+            bytes: disk::text_from_host(spec.device, &decode_host_text(raw)?)?,
             header_len: 0,
             kind: PutKind::Text,
         }),
@@ -511,8 +508,8 @@ pub fn extract(raw: &[u8], spec: &GetSpec) -> Result<Extracted> {
 }
 
 /// [`extract`] with the computer a PC-1403-format BASIC file is listed for: one of
-/// the PC-1403 family, whose tapes look alike. `None` (or another computer): the first of
-/// those whose BASIC fits the tokens ([`crate::decide::new_series_basic_devices`]).
+/// a family whose tapes look alike. `None` (or another computer): the first of
+/// those whose BASIC fits the tokens ([`crate::decide::basic_devices`]).
 pub fn extract_for(raw: &[u8], spec: &GetSpec, device: Option<Device>) -> Result<Extracted> {
     let header = header::find(raw);
     let mut content = crate::detect::detect_from_header(header.as_ref(), raw);
@@ -631,17 +628,13 @@ fn extract_pc1403(
     let mut notes = Vec::new();
     let (bytes, ext) = match format {
         Format::Ascii if basic => {
-            let device = if content == Content::Pc1360Basic {
-                Device::Pc1360
-            } else {
-                let fits = crate::decide::new_series_basic_devices(&f.payload);
-                wanted.filter(|d| fits.contains(d)).unwrap_or(fits[0])
-            };
+            let fits = crate::decide::basic_devices(f.series, &f.payload);
+            let device = wanted.filter(|d| fits.contains(d)).unwrap_or(fits[0]);
             let text = crate::convert::detokenize_payload(&f.payload, device, spec.eol)?;
             (text.into_bytes(), filename::BASIC_ASCII_EXT)
         }
         Format::Ascii => bail!(msg::convert_not_as_text(content.term())),
-        Format::Binary if spec.skip_header && content == Content::Pc1403Data => {
+        Format::Binary if spec.skip_header && content.is_tape_data() => {
             bail!(msg::convert_data_without_header())
         }
         Format::Binary if spec.skip_header => {
@@ -879,6 +872,18 @@ mod tests {
         assert_eq!(out.kind, PutKind::AsciiListing);
         assert_eq!(out.bytes, b"10 PRINT \"HI\"\r\n\x1A");
         assert_eq!(classify_disk_file(&out.bytes), DiskFileKind::AsciiBasic);
+    }
+
+    /// A listing put on a CE-140F disk gets the tokens of the computer it is for.
+    #[test]
+    fn disk_put_uses_the_computers_own_keywords() {
+        for (device, line, token) in [
+            (Device::Pc1460, "10 TEXT\n", &[0xED][..]),
+            (Device::Pc1425, "10 ERASE A\n", &[0xEF, 0xC0, b'A']),
+        ] {
+            let p = disk_put(line.as_bytes(), &PutSpec { device, ..disk_spec("X.BAS") }).unwrap();
+            assert_eq!(p.bytes[16..], [&[0xFF, 0, 10, token.len() as u8 + 1], token, &[13, 0xFF]].concat());
+        }
     }
 
     #[test]

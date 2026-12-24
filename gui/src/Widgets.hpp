@@ -1,21 +1,21 @@
 // The design's own parts (D6), painted: the panel with its title on the frame, the
-// conversion card, the faceplates.
+// conversion card, the faceplate.
 #pragma once
 
 #include <QComboBox>
 #include <QGroupBox>
+#include <QLabel>
 #include <QListWidget>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
 
-class QLabel;
 
 // A group box with its title on the frame; `corner` sits on the frame at the right.
 class Panel : public QGroupBox {
     Q_OBJECT
 public:
-    enum Kind { Plain, Target, Nested };
+    enum Kind { Plain, Source, Target, Nested };
     explicit Panel(const QString& title, Kind kind = Plain, QWidget* parent = nullptr);
     void setCorner(QWidget* corner);
 
@@ -49,15 +49,16 @@ private:
     int lines_ = 1;
 };
 
-// One link of Put and Get: a radio button drawn as a card, with a dot for its state. The rest
-// is in its tooltip.
+// One link: a radio button drawn as a card, with a dot, a tag on the default one and its state. The
+// rest is in its tooltip.
 class LinkCard : public QRadioButton {
     Q_OBJECT
 public:
     explicit LinkCard(const QString& title, QWidget* parent = nullptr);
     void show(const QString& state, bool there, const QString& detail, const QString& about);
+    void setUsual(bool usual);   // tagged DEFAULT
+    bool usual() const { return usual_; }
     const QString& state() const { return state_; }
-    const QString& detail() const { return detail_; }
     QSize sizeHint() const override { return {170, 32}; }
     QSize minimumSizeHint() const override { return {130, 32}; }
 
@@ -66,8 +67,19 @@ protected:
     bool hitButton(const QPoint& p) const override { return rect().contains(p); }
 
 private:
-    QString state_, detail_;
-    bool there_ = false;
+    QString state_;
+    bool there_ = false, usual_ = false;
+};
+
+// One line, cut with "…" where there is no more room for it.
+class CutLabel : public QLabel {
+    Q_OBJECT
+public:
+    using QLabel::QLabel;
+    QSize minimumSizeHint() const override { return {0, QLabel::minimumSizeHint().height()}; }
+
+protected:
+    void paintEvent(QPaintEvent*) override;
 };
 
 // A progress bar of the design, also the level of an audio input.
@@ -85,42 +97,20 @@ private:
     Look look_ = Busy;
 };
 
-// How a transfer ended: a mark, a title, what it means, and what to type next, with a Copy button.
-class ResultBox : public QWidget {
+// The faceplate of a computer, or its name if there is no picture.
+class Faceplate : public QWidget {
     Q_OBJECT
 public:
-    enum Kind { Good, Warning, Error };
-    explicit ResultBox(QWidget* parent = nullptr);
-    void show(Kind kind, const QString& title, const QString& text, const QStringList& typed = {});
-    QString title() const;
-    QString text() const;
-    QString typed() const;
-
-protected:
-    void paintEvent(QPaintEvent*) override;
-
-private:
-    Kind kind_ = Good;
-    QLabel *title_, *text_, *typed_;
-    QPushButton* copy_;
-};
-
-// Up to three faceplates side by side, each with its name when there are several.
-class Faceplates : public QWidget {
-    Q_OBJECT
-public:
-    struct Plate {
-        QString key, name;
-    };
-    explicit Faceplates(QWidget* parent = nullptr);
-    void show(const QList<Plate>& plates);
+    explicit Faceplate(QWidget* parent = nullptr);
+    void show(const QString& computer, const QString& name);
     QSize sizeHint() const override { return {220, 74}; }
 
 protected:
     void paintEvent(QPaintEvent*) override;
 
 private:
-    QList<std::pair<Plate, QPixmap>> plates_;
+    QString name_;
+    QPixmap picture_;
 };
 
 // Where a setting's value comes from, with a button back to the default when there is one.
@@ -205,5 +195,9 @@ QString stateText(bool there, const QString& text);
 QPixmap faceplate(const QString& computer);
 // A button of the design: "plain", "primary", or "left" and "right" of a pair.
 QPushButton* button(const QString& text, const char* look = "plain");
+// Takes all widgets out and deletes them later: one may be what was clicked.
+void clearLayout(QLayout* layout);
+// "1 file", "3 files".
+QString plural(qsizetype n, const char* one, const char* many);
 // A label of a named style ("lcd", "small", "pill", "warning") that wraps.
 QLabel* label(const char* style, const QFont& font);

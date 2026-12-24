@@ -52,7 +52,7 @@ void Panel::paintEvent(QPaintEvent*) {
     const auto& c = theme::colours();
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(kind_ == Target ? c.targetEdge : c.hair);
+    p.setPen(kind_ == Target ? c.targetEdge : kind_ == Source ? c.band : c.hair);
     p.setBrush(kind_ == Nested ? c.statusBar : c.panel);
     p.drawRoundedRect(QRectF(0.5, kTop + 0.5, width() - 1, height() - kTop - 1), 6, 6);
     const QFont f = theme::heading(kind_ == Nested ? 11 : 12);
@@ -134,11 +134,15 @@ LinkCard::LinkCard(const QString& title, QWidget* parent) : QRadioButton(title, 
 void LinkCard::show(const QString& state, bool there, const QString& detail, const QString& about) {
     state_ = state;
     there_ = there;
-    detail_ = detail;
     QStringList all{state, detail, about};
     all.removeAll(QString());
     setAccessibleDescription(all.join(", "));
     setToolTip(all.join('\n'));
+    update();
+}
+
+void LinkCard::setUsual(bool usual) {
+    usual_ = usual;
     update();
 }
 
@@ -151,10 +155,27 @@ void LinkCard::paintEvent(QPaintEvent*) {
     p.setBrush(there_ ? c.newDot : c.edge);
     p.drawEllipse(QRectF(10, middle - 4, 8, 8));
     const QRect in = rect().adjusted(26, 0, -10, 0);
-    const QFont f = theme::body(12, QFont::DemiBold);
+    const QFont f = theme::body(13, QFont::Bold);
     p.setFont(f);
     p.setPen(c.fg);
-    p.drawText(in, Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(f).elidedText(text(), Qt::ElideRight, in.width()));
+    p.drawText(in, Qt::AlignLeft | Qt::AlignVCenter, text());
+    int left = in.left() + QFontMetrics(f).horizontalAdvance(text()) + 8;
+    if (usual_) {
+        const QFont small = theme::body(10, QFont::Bold);
+        const QRect tag(left, middle - 7, QFontMetrics(small).horizontalAdvance("DEFAULT") + 10, 15);
+        p.setPen(c.hair);
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(QRectF(tag).adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
+        p.setFont(small);
+        p.setPen(c.fg2);
+        p.drawText(tag, Qt::AlignCenter, "DEFAULT");
+        left = tag.right() + 8;
+    }
+    const QFont of = theme::body(12);
+    p.setFont(of);
+    p.setPen(c.fg2);
+    const QRect room(left, 0, in.right() - left, height());
+    p.drawText(room, Qt::AlignRight | Qt::AlignVCenter, QFontMetrics(of).elidedText(state_, Qt::ElideRight, room.width()));
 }
 
 Meter::Meter(int height, QWidget* parent) : QProgressBar(parent) {
@@ -189,110 +210,33 @@ void Meter::paintEvent(QPaintEvent*) {
     p.drawPath(frame);
 }
 
-ResultBox::ResultBox(QWidget* parent) : QWidget(parent) {
-    auto* v = new QVBoxLayout(this);
-    v->setContentsMargins(36, 8, 10, 8);
-    v->setSpacing(3);
-    title_ = new QLabel;
-    title_->setFont(theme::body(13, QFont::Bold));
-    text_ = new QLabel;
-    text_->setFont(theme::body(12));
-    for (QLabel* l : {title_, text_}) {
-        l->setWordWrap(true);
-        l->setTextFormat(Qt::PlainText);
-        l->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        v->addWidget(l);
-    }
-    auto* h = new QHBoxLayout;
-    typed_ = label("lcd", theme::mono(13));
-    typed_->setWordWrap(false);
-    typed_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    copy_ = button("Copy");
-    connect(copy_, &QPushButton::clicked, this, [this] { QGuiApplication::clipboard()->setText(typed_->text()); });
-    h->addWidget(typed_);
-    h->addWidget(copy_);
-    h->addStretch(1);
-    v->addLayout(h);
-}
-
-void ResultBox::show(Kind kind, const QString& title, const QString& text, const QStringList& typed) {
-    kind_ = kind;
-    title_->setText(title);
-    text_->setText(text);
-    text_->setVisible(!text.isEmpty());
-    typed_->setText(typed.join('\n'));
-    typed_->setVisible(!typed.isEmpty());
-    copy_->setVisible(!typed.isEmpty());
-    setVisible(true);
-    update();
-}
-
-QString ResultBox::title() const { return title_->text(); }
-QString ResultBox::text() const { return text_->text(); }
-QString ResultBox::typed() const { return typed_->text(); }
-
-void ResultBox::paintEvent(QPaintEvent*) {
-    const auto& c = theme::colours();
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    const QColor dot = kind_ == Good ? c.newDot : kind_ == Warning ? c.warnDot : c.errDot;
-    p.setPen(dot);
-    p.setBrush(kind_ == Good ? c.newBg : kind_ == Warning ? c.warnBg : c.errBg);
-    p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
-    const QRectF mark(10, 9, 18, 18);
-    p.setPen(Qt::NoPen);
-    p.setBrush(dot);
-    p.drawEllipse(mark);
-    p.setPen(c.panel);
-    p.setFont(theme::body(12, QFont::Bold));
-    p.drawText(mark, Qt::AlignCenter, kind_ == Good ? "✓" : kind_ == Warning ? "!" : "×");
-}
-
-Faceplates::Faceplates(QWidget* parent) : QWidget(parent) {
+Faceplate::Faceplate(QWidget* parent) : QWidget(parent) {
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 }
 
-void Faceplates::show(const QList<Plate>& plates) {
-    plates_.clear();
-    QStringList names;
-    for (const Plate& p : plates) {
-        names.append(p.name);
-        if (plates_.size() == 3) continue;
-        plates_.append({p, faceplate(p.key)});
-    }
-    setAccessibleName(names.join(", "));
+void Faceplate::show(const QString& computer, const QString& name) {
+    name_ = name;
+    picture_ = computer.isEmpty() ? QPixmap() : faceplate(computer);
+    setAccessibleName(name);
     update();
 }
 
-void Faceplates::paintEvent(QPaintEvent*) {
-    if (plates_.isEmpty()) return;
+void Faceplate::paintEvent(QPaintEvent*) {
     const auto& c = theme::colours();
     QPainter p(this);
     p.setRenderHints(QPainter::SmoothPixmapTransform | QPainter::Antialiasing);
-    const int n = int(plates_.size());
-    const int caption = n > 1 ? 16 : 0;
-    const int cell = width() / n;
-    p.setFont(theme::body(11, QFont::DemiBold));
-    for (int i = 0; i < n; ++i) {
-        const auto& [plate, picture] = plates_[i];
-        const QRect room(i * cell + 4, 1, cell - 8, height() - 2 - caption);
-        if (picture.isNull()) {   // no picture of this computer: its name
-            p.setPen(c.fg);
-            p.drawText(room, Qt::AlignCenter, plate.name);
-            continue;
-        }
-        const QSize s = picture.size().scaled(room.size(), Qt::KeepAspectRatio);
-        const QRect r(room.center().x() - s.width() / 2, room.center().y() - s.height() / 2, s.width(), s.height());
-        const qreal dpr = devicePixelRatioF();
-        QPixmap scaled = picture.scaled(s * dpr, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-        p.drawPixmap(r, scaled);
-        p.setPen(c.edge);
-        p.drawRect(r);
-        if (caption) {
-            p.setPen(c.fg);
-            p.drawText(QRect(i * cell, height() - caption, cell, caption), Qt::AlignCenter, plate.name);
-        }
+    const QRect room(4, 1, width() - 8, height() - 2);
+    if (picture_.isNull()) {
+        p.setFont(theme::body(11, QFont::DemiBold));
+        p.setPen(c.fg);
+        p.drawText(room, Qt::AlignCenter, name_);
+        return;
     }
+    const QSize s = picture_.size().scaled(room.size(), Qt::KeepAspectRatio);
+    const QRect r(room.center().x() - s.width() / 2, room.center().y() - s.height() / 2, s.width(), s.height());
+    p.drawPixmap(r, picture_.scaled(s * devicePixelRatioF(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+    p.setPen(c.edge);
+    p.drawRect(r);
 }
 
 static const QFont& chipFont() {
@@ -570,6 +514,18 @@ QPushButton* button(const QString& text, const char* look) {
     return b;
 }
 
+void clearLayout(QLayout* layout) {
+    while (QLayoutItem* i = layout->takeAt(0)) {
+        if (QWidget* w = i->widget()) {
+            w->hide();
+            w->deleteLater();
+        }
+        delete i;
+    }
+}
+
+QString plural(qsizetype n, const char* one, const char* many) { return QString("%1 %2").arg(n).arg(QLatin1String(n == 1 ? one : many)); }
+
 QLabel* label(const char* style, const QFont& font) {
     auto* l = new QLabel;
     l->setObjectName(QLatin1String(style));
@@ -577,4 +533,10 @@ QLabel* label(const char* style, const QFont& font) {
     l->setWordWrap(true);
     l->setTextFormat(Qt::PlainText);
     return l;
+}
+
+void CutLabel::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setPen(palette().color(QPalette::WindowText));
+    p.drawText(contentsRect(), int(alignment()), fontMetrics().elidedText(text(), Qt::ElideRight, contentsRect().width()));
 }

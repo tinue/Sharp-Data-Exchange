@@ -5,9 +5,11 @@ use sharpdx::message::Context as _;
 use sharpdx::{bail, msg, Error, Message, Result};
 
 use crate::asm::{self, AsmOptions, StartInfo};
+use crate::carriers::{self, Carrier, Carry};
 use crate::hints::{self, Steps, What};
 use crate::link::{self, Link, Probe, Route};
 use crate::monitor::{Event, Monitor};
+use crate::pairs::Place;
 use crate::plan::Decision;
 use crate::pocket_device::{no_flow_control, pocket_device, serial_link};
 use crate::send_as::{self, Form, Offer};
@@ -42,6 +44,9 @@ pub struct Request {
     pub no_flow_control: Option<bool>,
     /// Say what to do on the pocket computer, and wait until it is ready.
     pub hints: Option<bool>,
+    /// To a real pocket computer or to the emulator: without a link, over the usual one of
+    /// [`carriers`]. `None`: as `link` and the settings say.
+    pub place: Option<Place>,
 }
 
 /// What will be sent, and how.
@@ -54,16 +59,48 @@ pub struct PutPlan {
     /// The load and run address of machine code, as it is sent.
     pub addresses: Option<(u32, Option<u32>)>,
     pub route: Route,
+    /// What could carry the file, if a place was asked for.
+    pub carriers: Vec<Carrier>,
+    /// The options with which `sde` does the same.
+    pub same: Same,
     /// What to do on the pocket computer before sending; `None` without hints.
     pub steps: Option<Steps>,
     /// What to type there to start machine code once it is sent.
     pub start: Vec<String>,
+    /// What to do once a program is sent.
+    pub next: Option<Message>,
     /// The lines that say so; empty without hints.
     after: Vec<String>,
     /// Why the computer can't be reached now; only a dry run gets this far then.
     pub unreachable: Option<Error>,
     dry_run: bool,
     send: Send,
+}
+
+/// What of a request `sde` has to be told, once it is decided.
+#[derive(Clone, Debug, Default)]
+pub struct Same {
+    /// `-d`: chosen, or `sde` would find another.
+    pub device: Option<Device>,
+    pub emulator: bool,
+    /// A tape, which `put` takes as `-f wav`.
+    pub tape: bool,
+    /// The setting that makes `sde` take the same link.
+    pub setting: Option<String>,
+}
+
+impl Same {
+    /// For `d` over `link`, where `sde` would take `by_itself`.
+    pub(crate) fn of(chosen: Option<Device>, d: Device, link: Link, by_itself: Option<Link>, put: bool) -> Same {
+        let other = by_itself != Some(link);
+        let (emulator, tape) = (link == Link::Emulator, put && link == Link::Audio && other);
+        Same {
+            device: chosen.or((other || emulator).then_some(d)),
+            emulator,
+            tape,
+            setting: (other && !emulator && !tape).then(|| format!("{}.link={}", decide::computer_key(d), link.key())),
+        }
+    }
 }
 
 enum Send {
@@ -89,27 +126,34 @@ pub fn plan(
     let kind = decide::kind_of(Some(&source.path), &source.bytes, config);
     // The computers that could have written a recording's file.
     let certain = source.files.as_ref().map(|f| f[0].devices()).unwrap_or_default();
-    let forced = if r.format == Some(Output::Wav) {
-        Some(Link::Audio)
-    } else {
-        r.link
+    let mut forced = match (r.format, r.link, r.place) {
+        (Some(Output::Wav), ..) => Some(Link::Audio),
+        (_, None, Some(Place::Emulator)) => Some(Link::Emulator),
+        (_, link, _) => link,
     };
-    let clues: Vec<decide::Clue> = match (r.device, certain.is_empty()) {
-        (None, true) => link::ports_clue(forced, r.port.as_deref(), config, probe)
-            .into_iter()
-            .collect(),
+    let decided = |forced, real| {
+        let clues: Vec<decide::Clue> = match (r.device, certain.is_empty()) {
+            (None, true) => link::ports_clue(forced, real, r.port.as_deref(), config, probe).into_iter().collect(),
+            _ => Vec::new(),
+        };
+        decide::decide_device(&kind, &source.bytes, r.device, &certain, &decide::COMPUTERS, &clues, config)
+    };
+    let d = decided(forced, r.place == Some(Place::Pocket))?;
+    let device = d.device;
+    let carriers = match r.place {
+        Some(Place::Pocket) => {
+            let forms = |l| Some(send_as::offers(&kind, assembled, device, l));
+            carriers::to_pocket(device, forms, config, link::has_interface(None, probe))
+        }
+        Some(Place::Emulator) => {
+            let (emulator, app) = link::emulator(config, probe);
+            carriers::to_emulator(Some(device), None, &app, &emulator, config)
+        }
         _ => Vec::new(),
     };
-    let d = decide::decide_device(
-        &kind,
-        &source.bytes,
-        r.device,
-        &certain,
-        &decide::COMPUTERS,
-        &clues,
-        config,
-    )?;
-    let device = d.device;
+    if let (None, Some(Place::Pocket), Some(Carry::Link(l))) = (forced, r.place, carriers::usual(&carriers)) {
+        forced = Some(l);
+    }
     let s = Settings::of(config, device);
     let format = s.format(r.format);
     let dry_run = s.flag(r.dry_run, "dry-run");
@@ -118,6 +162,20 @@ pub fn plan(
         Some(l) => link::check_link(device, l)?,
         None => link::check_links(device, config)?,
     }
+    let same = {
+        let link = |r: &Result<Route>| r.as_ref().ok().map(Route::link);
+        // What sde would do with neither computer nor link given.
+        let by_itself = link(&link::route(device, None, None, config, probe))
+            .or_else(|| link::links_for(device, config).into_iter().find(|l| *l != Link::Interface));
+        let taken = forced.or(by_itself).unwrap_or(Link::Serial);
+        // `-f wav` is asked for as a format, not as a link.
+        let taken_by_itself = if r.format == Some(Output::Wav) { Some(taken) } else { by_itself };
+        let mut same = Same::of(r.device, device, taken, taken_by_itself, true);
+        if same.device.is_none() && !decided(None, false).is_ok_and(|d| d.device == device) {
+            same.device = Some(device);
+        }
+        same
+    };
     let (route, unreachable) = match link::route(device, forced, r.port.as_deref(), config, probe) {
         Ok(route) => (route, None),
         Err(e) if dry_run => (unreachable_route(device, forced, config), Some(e)),
@@ -150,6 +208,9 @@ pub fn plan(
     }
     for l in &d.detail {
         mon.detail(l.clone());
+    }
+    if !r.raw {
+        mon.listing_warnings(kind.content, &source.bytes, device);
     }
 
     let show_hints = s.hints(r.hints);
@@ -255,8 +316,11 @@ pub fn plan(
         forms,
         addresses,
         route,
+        carriers,
+        same,
         steps,
         start: hints::start(hinted, what, entry, &start.usage),
+        next: matches!(what, What::Basic | What::AsciiListing).then(msg::load_run),
         after,
         unreachable,
         dry_run,
@@ -320,36 +384,61 @@ fn drive_file(
     config: &Config,
     mon: &mut dyn Monitor,
 ) -> Result<(FileName, Vec<u8>, What)> {
-    use sharpdx::transfer::{self, DiskFileKind, Endpoint, PutSpec};
+    use sharpdx::transfer::{self, DiskFileKind, Endpoint};
+    let (input, content, out) = built(source, r, device, format, Endpoint::Disk, config, mon)?;
+    let hint = msg::drive_rename_first();
+    let (name, _) = crate::disk_cmd::default_disk_name(&input, out.kind, &out.bytes, &hint, true)?;
+    let what = match transfer::classify_disk_file(&out.bytes) {
+        DiskFileKind::Basic { .. } => What::Basic,
+        DiskFileKind::Machine { .. } => What::Machine,
+        DiskFileKind::AsciiBasic if content != sharpdx::detect::Content::Text => What::AsciiListing,
+        _ => What::Other,
+    };
+    Ok((name, out.bytes, what))
+}
+
+/// The bytes for `endpoint`, with the name and the content of what they are made from.
+fn built(
+    source: Source,
+    r: &Request,
+    device: Device,
+    format: Option<Output>,
+    endpoint: sharpdx::transfer::Endpoint,
+    config: &Config,
+    mon: &mut dyn Monitor,
+) -> Result<(String, sharpdx::detect::Content, sharpdx::transfer::PutBytes)> {
     let file = source.name.clone();
     let (raw, tape_name) = source.into_image(mon)?;
     let input = tape_name.unwrap_or(file);
     let kind = decide::kind_of(None, &raw, config);
-    let spec = PutSpec {
+    let spec = sharpdx::transfer::PutSpec {
         source_name: &input,
         device,
         format: format.and_then(Output::file_format),
         start_address: r.start_address,
         run_address: r.run_address,
         raw: r.raw,
-        endpoint: Endpoint::Disk,
+        endpoint,
     };
-    let out = transfer::build_put(&raw, sharpdx::header::find(&raw).as_ref(), kind.content, &spec)
+    let out = sharpdx::transfer::build_put(&raw, sharpdx::header::find(&raw).as_ref(), kind.content, &spec)
         .with_context(|| msg::file_in(&input))?;
-    let hint = msg::drive_rename_first();
-    let (name, _) = crate::disk_cmd::default_disk_name(&input, out.kind, &out.bytes, &hint, true)?;
-    let what = match transfer::classify_disk_file(&out.bytes) {
-        DiskFileKind::Basic { .. } => What::Basic,
-        DiskFileKind::Machine { .. } => What::Machine,
-        DiskFileKind::AsciiBasic if kind.content != sharpdx::detect::Content::Text => What::AsciiListing,
-        _ => What::Other,
-    };
-    Ok((name, out.bytes, what))
+    Ok((input, kind.content, out))
+}
+
+/// The file as Calc-U-1600 opens it: tokenized or machine code, with the header of `device`. Its
+/// name says what it is; the content is what counts.
+pub(crate) fn loadable(source: Source, r: &Request, device: Device, config: &Config, mon: &mut dyn Monitor) -> Result<(String, Vec<u8>)> {
+    use sharpdx::transfer::Endpoint;
+    let endpoint = if device.is_sc61860() { Endpoint::Disk } else { Endpoint::Serial };
+    let (input, _, out) = built(source, r, device, None, endpoint, config, mon)?;
+    let name = sharpdx::filename::base_stem(std::path::Path::new(&input)).to_string();
+    let ext = if crate::examine::own_addresses(&out.bytes).is_some() { "bin" } else { "bas" };
+    Ok((format!("{name}.{ext}"), out.bytes))
 }
 
 /// The input, read. An assembly source is sent as its loadable file, assembled in memory
 /// (on an error nothing is sent); `--raw` sends the text.
-fn read_source(r: &mut Request, mon: &mut dyn Monitor) -> Result<(Source, StartInfo)> {
+pub(crate) fn read_source(r: &mut Request, mon: &mut dyn Monitor) -> Result<(Source, StartInfo)> {
     let assemble = asm::is_source(&r.input) && !r.raw;
     if !r.include_dirs.is_empty() && !assemble {
         bail!(msg::convert_includes_only_source());
@@ -402,7 +491,8 @@ fn with_addresses(source: &Source, start: u32, run: Option<u32>) -> Result<Optio
 /// For a dry run, which still answers "what would you do?" when the computer can't be
 /// reached now: the route it would take.
 fn unreachable_route(d: Device, forced: Option<Link>, config: &Config) -> Route {
-    let link = forced.or_else(|| link::links_for(d, config).into_iter().find(|l| *l != Link::Interface));
+    let links = link::links_for(d, config);
+    let link = forced.or_else(|| links.iter().copied().find(|l| *l != Link::Interface)).or(links.first().copied());
     let link = link.unwrap_or(Link::Serial);
     match link::emulator_socket(d, config).filter(|_| link == Link::Emulator) {
         Some(socket) => Route::Emulator { socket },
@@ -447,7 +537,7 @@ fn put_what(
         c if c.is_basic() => What::Basic,
         c if c.is_machine() => What::Machine,
         Content::Ce158Reserve => What::Reserve,
-        Content::Ce158Variables | Content::Pc1403Data => What::Data,
+        Content::Ce158Variables | Content::Pc1403Data | Content::Pc1250Data => What::Data,
         _ => What::Other,
     }
 }

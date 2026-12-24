@@ -1,0 +1,456 @@
+#include "PlacePanel.hpp"
+
+#include <QCheckBox>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QGridLayout>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QScrollArea>
+#include <QSettings>
+#include <QStackedWidget>
+#include <QVBoxLayout>
+
+#include "FileTree.hpp"
+#ifdef Q_OS_MACOS
+#include "FolderOrImage.hpp"
+#endif
+#include "Library.hpp"
+#include "Theme.hpp"
+
+QString keyOf(Where w) { return QStringList{"folder", "floppy", "pocket", "emulator"}[int(w)]; }
+
+PlacePanel::PlacePanel(Side side, QWidget* parent)
+    : Panel(side == From ? "From" : "To", side == From ? Panel::Source : Panel::Target, parent), side_(side) {
+    setMinimumWidth(330);
+    auto* v = new QVBoxLayout(this);
+    v->setContentsMargins(10, 12, 10, 8);
+    v->setSpacing(8);
+    auto* row = new QHBoxLayout;
+    row->setSpacing(0);
+    const QStringList names{"Folder", "Floppy image", "Pocket computer", "Emulator"};
+    for (int i = 0; i < 4; ++i) {
+        QPushButton* b = button(names[i], i == 0 ? "left" : i == 3 ? "right" : "mid");
+        b->setProperty("place", true);
+        if (side == From) b->setProperty("side", "source");
+        b->setCheckable(true);
+        b->setAutoExclusive(true);
+        b->setAccessibleName(title() + ": " + names[i]);
+        b->setFont(theme::body(11, QFont::DemiBold));
+        connect(b, &QPushButton::clicked, this, [this, i] {
+            if (Where(i) != where_) emit picked(Where(i));
+            places_[int(where_)]->setChecked(true);   // unless it could be taken
+        });
+        row->addWidget(b, 1);
+        places_.append(b);
+    }
+    v->addLayout(row);
+    pages_ = new QStackedWidget;
+    pages_->addWidget(files());
+    pages_->addWidget(device());
+    v->addWidget(pages_, 1);
+    show(Where::Folder, {});
+}
+
+QWidget* PlacePanel::files() {
+    auto* w = new QWidget;
+    auto* v = new QVBoxLayout(w);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(6);
+    location_ = new QWidget;
+    auto* h = new QHBoxLayout(location_);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(6);
+    box_ = new PlaceBox(title() + ": location");
+    box_->setMinimumWidth(90);
+    h->addWidget(box_, 1);
+    browse_ = button("…");
+    browse_->setAccessibleName(title() + ": choose a folder or a floppy image");
+    browse_->setToolTip("Choose a folder or a floppy image");
+    browse_->setFixedWidth(34);
+    h->addWidget(browse_);
+    v->addWidget(location_);
+    connect(browse_, &QPushButton::clicked, this, [this] { chooseEither(places_[int(Where::Floppy)]->isEnabled() || where_ == Where::Floppy); });
+    connect(box_, &QComboBox::activated, this, [this](int i) {
+        const QString path = box_->itemData(i).toString();
+        where_ == Where::Floppy ? setImage(path, box_->itemData(i, Qt::UserRole + 1).toInt()) : setFolder(path);
+        emit placed();
+    });
+
+    // The row that is kept for the catalog's switch, "Programs | Files".
+    auto* row = new QHBoxLayout;
+    auto* head = new QLabel("Files");
+    head->setFont(theme::heading(11));
+    row->addWidget(head);
+    note_ = label("small", theme::body(12));
+    note_->setWordWrap(false);
+    note_->setFixedHeight(22);
+    note_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    note_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    row->addWidget(note_, 1);
+    v->addLayout(row);
+
+    tree_ = new FileTree(side_ == From ? FileTree::Source : FileTree::Target);
+    v->addWidget(tree_, 1);
+    if (side_ == From) {
+        allBox_ = new QCheckBox("All files");
+        connect(allBox_, &QCheckBox::clicked, this, [this](bool on) {
+            allFiles_ = on;
+            tree_->setAllFiles(on);
+        });
+        v->addWidget(allBox_);
+    }
+    if (side_ == To) {
+        hostBox_ = new QCheckBox("Host drive rules: 8.3 names, disk form");
+        connect(hostBox_, &QCheckBox::clicked, this, [this](bool on) {
+            host_ = on;
+            showPlace();
+            emit placed();
+        });
+        v->addWidget(hostBox_);
+        auto* named = new QHBoxLayout;
+        auto* l = new QLabel("File &name");
+        name_ = new QLineEdit;
+        name_->setAccessibleName("File name");
+        name_->setFont(theme::mono(12));
+        l->setBuddy(name_);
+        named->addWidget(l);
+        named->addWidget(name_, 1);
+        v->addLayout(named);
+        connect(name_, &QLineEdit::textEdited, this, &PlacePanel::nameTyped);
+        setNaming(false);
+    }
+    foot_ = label("small", theme::body(12));
+    foot_->setFixedHeight(32);   // two lines, always
+    foot_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    v->addWidget(foot_);
+    return w;
+}
+
+QWidget* PlacePanel::device() {
+    auto* w = new QWidget;
+    auto* v = new QVBoxLayout(w);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(6);
+    auto* head = new QHBoxLayout;
+    what_ = new QLabel;
+    what_->setFont(theme::heading(11));
+    chip_ = label("small", theme::body(12, QFont::DemiBold));
+    chip_->setWordWrap(false);
+    head->addWidget(what_);
+    head->addStretch(1);
+    head->addWidget(chip_);
+    v->addLayout(head);
+    plate_ = new Faceplate;
+    v->addWidget(plate_);
+    machine_ = new QComboBox;
+    machine_->setAccessibleName(title() + ": pocket computer");
+    connect(machine_, &QComboBox::activated, this, [this](int i) { emit machinePicked(machine_->itemData(i).toString()); });
+    v->addWidget(machine_);
+    state_ = new QLabel;
+    state_->setFont(theme::body(12));
+    state_->setTextFormat(Qt::RichText);
+    state_->setFixedHeight(18);
+    v->addWidget(state_);
+    why_ = label("small", theme::body(12));
+    why_->setFixedHeight(32);
+    why_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    v->addWidget(why_);
+    title_ = new QLabel;
+    title_->setFont(theme::heading(11));
+    v->addWidget(title_);
+    auto* area = new QScrollArea;
+    area->setObjectName("steps");
+    area->setFrameShape(QFrame::NoFrame);
+    area->setWidgetResizable(true);
+    area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    area->setFocusPolicy(Qt::NoFocus);
+    auto* list = new QWidget;
+    auto* lv = new QVBoxLayout(list);
+    lv->setContentsMargins(0, 0, 4, 0);
+    rows_ = new QVBoxLayout;
+    rows_->setSpacing(8);
+    lv->addLayout(rows_);
+    lv->addStretch(1);
+    area->setWidget(list);
+    v->addWidget(area, 1);
+    return w;
+}
+
+void PlacePanel::resizeEvent(QResizeEvent* e) {
+    plate_->setFixedHeight(qBound(56, height() * 22 / 100, 150));
+    Panel::resizeEvent(e);
+}
+
+void PlacePanel::show(Where w, const QJsonObject& reasons) {
+    where_ = w;
+    reasons_ = reasons;
+    for (int i = 0; i < places_.size(); ++i) {
+        const QJsonValue why = reasons[keyOf(Where(i))];
+        const bool off = why.isObject() && Where(i) != w;
+        places_[i]->setChecked(Where(i) == w);
+        places_[i]->setEnabled(!busy_ && !off);
+        places_[i]->setToolTip(busy_ ? "Not while a transfer runs" : off ? library::sentence(why) : QString());
+    }
+    pages_->setCurrentIndex(isDevice(w));
+    tree_->setActive(!isDevice(w));
+    if (!isDevice(w)) showPlace();
+}
+
+void PlacePanel::setBusy(bool busy) {
+    if (busy == busy_) return;
+    busy_ = busy;
+    show(where_, reasons_);
+    location_->setEnabled(!busy);
+    // Its list can still be scrolled while drive X: is served.
+    machine_->setEnabled(!busy && machine_->count() > 1);
+    if (hostBox_) hostBox_->setEnabled(!busy && hostCan_);
+    if (name_) name_->setEnabled(!busy && naming_);
+}
+
+// ── Folder and floppy image ───────────────────────────────────────────────
+
+static bool isHostDrive(const QString& folder) {
+    const QJsonArray drives = library::drive({{"host-drives", true}}).value("host_drives").toArray();
+    return std::any_of(drives.begin(), drives.end(), [&](const QJsonValue& d) { return QFileInfo(d["folder"].toString()) == QFileInfo(folder); });
+}
+
+void PlacePanel::setFolder(const QString& folder) {
+    const QString path = QDir::cleanPath(folder);
+    remember(folders_, path, keep_);
+    // The folder the settings name as a host drive has its rules (D26).
+    if (side_ == To) host_ = isHostDrive(path);
+    if (where_ == Where::Folder) showPlace(true);
+}
+
+void PlacePanel::setImage(const QString& image, int disk) {
+    remember(images_, QDir::cleanPath(image), keep_);
+    disk_ = disk;
+    if (where_ == Where::Floppy) showPlace(true);
+}
+
+Place PlacePanel::place(Where w) const {
+    if (w == Where::Floppy) return hasImage() ? Place::on(images_.first(), disk_) : Place();
+    // Without a disk drive for the files the rules rest; the choice stays.
+    return Place::in(folders_.value(0), side_ == To ? host_ && hostCan_ && !naming_ : served_);
+}
+
+void PlacePanel::showPlace(bool again) {
+    const Place p = place(where_);
+    box_->clear();
+    if (where_ == Where::Floppy) {
+        for (const QString& image : std::as_const(images_))
+            for (int d : {0, 1}) {
+                box_->addItem(Place::on(image, d).shown(), image);
+                box_->setItemData(box_->count() - 1, d, Qt::UserRole + 1);
+                box_->setItemData(box_->count() - 1, image, Qt::ToolTipRole);
+            }
+        box_->setCurrentIndex(disk_);
+    } else {
+        for (const QString& f : std::as_const(folders_)) {
+            box_->addItem(shownPath(f), f);
+            box_->setItemData(box_->count() - 1, f, Qt::ToolTipRole);
+        }
+        box_->setCurrentIndex(0);
+    }
+    box_->setToolTip(p.floppy() ? p.image : p.folder);
+    if (allBox_) {
+        allBox_->setChecked(allFiles_ || p.drive());
+        allBox_->setEnabled(!busy_ && !p.drive());
+        allBox_->setToolTip(p.floppy() ? "All files of the floppy image are shown"
+                            : p.drive() ? "All files of the folder itself are shown, as drive X: has them"
+                                        : "Also files without an ending such as .bas, .bbas, .bin, .asm, .tap or .wav");
+    }
+    again && tree_->place() == p ? tree_->reload() : tree_->setPlace(p);
+}
+
+bool PlacePanel::chooseFolder() {
+    const QString d = QFileDialog::getExistingDirectory(this, title() + ": folder", folder());
+    if (d.isEmpty()) return false;
+    setFolder(d);
+    return true;
+}
+
+bool PlacePanel::chooseImage() {
+    const QString f = QFileDialog::getOpenFileName(this, title() + ": floppy image", hasImage() ? images_.first() : folder(),
+                                                   "Floppy images (*.floppy.yaml)");
+    if (f.isEmpty()) return false;
+    setImage(f, 0);
+    return true;
+}
+
+// A folder or a floppy image; which of them it is now doesn't matter.
+void PlacePanel::chooseEither(bool images) {
+    const auto done = [this](Where w) { w == where_ ? emit placed() : emit picked(w); };
+    if (!images) {
+        if (chooseFolder()) done(Where::Folder);
+        return;
+    }
+#ifdef Q_OS_MACOS
+    if (QGuiApplication::platformName() == "cocoa") {
+        const QString chosen = chooseFolderOrImage(title() + ": choose a folder or a floppy image (.floppy.yaml)",
+                                                   where_ == Where::Floppy ? QFileInfo(images_.value(0)).path() : folder());
+        if (chosen.isEmpty()) return;
+        const bool isFolder = QFileInfo(chosen).isDir();
+        isFolder ? setFolder(chosen) : setImage(chosen, 0);
+        done(isFolder ? Where::Folder : Where::Floppy);
+        return;
+    }
+#endif
+    // The dialogs of the other systems offer one or the other.
+    QMenu menu(this);
+    const QAction* one = menu.addAction("Folder…");
+    const QAction* other = menu.addAction("Floppy image…");
+    const QAction* kind = menu.exec(browse_->mapToGlobal(QPoint(0, browse_->height())));
+    if (kind == one && chooseFolder()) done(Where::Folder);
+    if (kind == other && chooseImage()) done(Where::Floppy);
+}
+
+void PlacePanel::setHost(bool on, bool can, const QString& why) {
+    hostCan_ = can || on;
+    hostBox_->setChecked(on);
+    hostBox_->setEnabled(can && !busy_);
+    hostBox_->setToolTip(why);
+}
+
+void PlacePanel::setServed(bool on) {
+    if (on == served_) return;
+    served_ = on;
+    // The selection is kept and comes back in the list with the subfolders.
+    if (on) tree_->setChoosing(false);
+    tree_->setServed(on);
+    if (!isDevice(where_)) showPlace();
+    if (!on) tree_->setChoosing(true);
+}
+
+void PlacePanel::setLimits(int levels, int most) { tree_->setLimits(levels, most); }
+
+void PlacePanel::setNote(const QString& text) {
+    note_->setText(text);
+    note_->setToolTip(text);
+}
+
+void PlacePanel::setFoot(const QString& text, bool alarm) {
+    foot_->setText(text);
+    foot_->setToolTip(text);
+    theme::set(foot_, "alarm", alarm);
+}
+
+QString PlacePanel::fileName() const { return name_->text().trimmed(); }
+
+void PlacePanel::setNaming(bool on) {
+    naming_ = on;
+    name_->setEnabled(on && !busy_);
+    name_->setPlaceholderText(on ? "from the header, e.g. LANDER.bas" : "");
+    name_->setToolTip(on ? "Empty: the name in the header" : "To change a name, click the pencil beside it in the list");
+}
+
+void PlacePanel::exchange(PlacePanel* other) {
+    std::swap(folders_, other->folders_);
+    std::swap(images_, other->images_);
+    std::swap(disk_, other->disk_);
+    for (PlacePanel* p : {this, other})
+        if (p->side_ == To) p->host_ = isHostDrive(p->folder());
+}
+
+// ── Pocket computer and emulator ──────────────────────────────────────────
+
+void PlacePanel::showDevice(const Device& d) {
+    what_->setText(where_ == Where::Emulator ? "Calc-U-1600" : "Pocket computer");
+    chip_->setText(d.chip);
+    plate_->show(d.key, d.name);
+    machine_->clear();
+    for (const auto& [key, name] : d.choice) machine_->addItem(name, key);
+    if (d.choice.isEmpty()) machine_->addItem(d.name.isEmpty() ? "—" : d.name, d.key);
+    machine_->setCurrentIndex(qMax(0, machine_->findData(d.key)));
+    machine_->setEnabled(!busy_ && d.choice.size() > 1);
+    machine_->setToolTip(d.why);
+    state_->setText(d.state);
+    why_->setText(d.why);
+    why_->setToolTip(d.why);
+    title_->setText(d.title);
+    showSteps(d.steps);
+}
+
+void PlacePanel::showSteps(const QList<Step>& steps) {
+    if (steps == steps_) return;
+    steps_ = steps;
+    clearLayout(rows_);
+    int n = 0;
+    for (const Step& s : steps) {
+        auto* w = new QWidget;
+        auto* g = new QGridLayout(w);
+        g->setContentsMargins(0, 0, 0, 0);
+        g->setHorizontalSpacing(8);
+        g->setVerticalSpacing(4);
+        g->setColumnStretch(1, 1);
+        QLabel* cap = label("cap", theme::keycap(12));
+        cap->setText(QString::number(++n));
+        cap->setAlignment(Qt::AlignCenter);
+        cap->setFixedSize(20, 20);
+        g->addWidget(cap, 0, 0, Qt::AlignTop);
+        QLabel* t = label("step", theme::body(12));
+        t->setText(s.text);
+        t->setMinimumHeight(20);
+        t->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+        // One short command stands behind its step, anything longer below it.
+        const bool behind = s.typed.size() == 1 && s.typed.first().size() <= 12;
+        g->addWidget(t, 0, 1, 1, behind ? 1 : 2);
+        if (!s.typed.isEmpty()) {
+            QLabel* l = label("lcd", theme::mono(12));
+            l->setText(s.typed.join('\n'));
+            l->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            if (behind) {
+                l->setProperty("inline", true);
+                l->setWordWrap(false);
+                g->addWidget(l, 0, 2);
+            } else {
+                g->addWidget(l, 1, 1, 1, 2);
+            }
+        }
+        if (!s.more.isEmpty()) {
+            QLabel* l = label("small", theme::body(12));
+            l->setText(s.more);
+            g->addWidget(l, 2, 1, 1, 2);
+        }
+        rows_->addWidget(w);
+        w->show();
+    }
+}
+
+// ── What is kept ──────────────────────────────────────────────────────────
+
+void PlacePanel::setRecent(int keep, bool forget) {
+    keep_ = keep;
+    // The first one is in use.
+    const auto trim = [](QStringList& l, qsizetype n) { l = l.first(qMin(l.size(), n)); };
+    trim(folders_, forget ? 1 : keep);
+    trim(images_, !forget ? keep : where_ == Where::Floppy ? 1 : 0);
+    if (!isDevice(where_)) showPlace();
+}
+
+void PlacePanel::restore(QSettings& s, const QString& key) {
+    folders_ = s.value(key).toStringList();
+    folders_.removeIf([](const QString& d) { return !QDir(d).exists(); });
+    if (folders_.isEmpty()) folders_.append(QDir::homePath());
+    images_ = s.value(key + "Images").toStringList();
+    images_.removeIf([](const QString& f) { return !QFile::exists(f); });
+    disk_ = s.value(key + "Side", 0).toInt();
+    if (side_ == To) host_ = s.value("convert/host", isHostDrive(folders_.first())).toBool();
+    else {
+        allFiles_ = s.value("convert/allFiles", false).toBool();
+        tree_->setAllFiles(allFiles_);
+    }
+    showPlace();
+}
+
+void PlacePanel::save(QSettings& s, const QString& key) const {
+    s.setValue(key, folders_);
+    s.setValue(key + "Images", images_);
+    s.setValue(key + "Side", disk_);
+    side_ == To ? s.setValue("convert/host", host_) : s.setValue("convert/allFiles", allFiles_);
+}

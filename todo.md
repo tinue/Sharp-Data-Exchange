@@ -22,16 +22,6 @@ Research needed:
   inserted into the per-letter match order when the peripheral is attached, and how that
   affects abbreviation resolution (e.g. does `L.` change meaning with a CE-150 present?).
 
-## 3. PC-1600 abbreviations + keyword ordering
-
-`Pc1600Keywords.java` (the upstream keyword source) defines no abbreviations ("not
-documented in the manuals"), so our PC-1600 path currently expands nothing. But the
-PC-1600 **does**
-support abbreviations. Same research as item 2, for the PC-1600:
-- Recover the PC-1600 keyword table order (no PC-1600 ROM source in the corpus — needs a
-  PC-1600 ROM dump / PockEmul, or hardware observation).
-- Determine the CE-150 / CE-158 interaction for the PC-1600 match order.
-
 ## 4. Manual follow-ups (trigger yourself)
 
 - [ ] PC-1600 ROM dump using the Rust version; once successful, update the PC-1600 ROM
@@ -42,8 +32,17 @@ support abbreviations. Same research as item 2, for the PC-1600:
       hardware; store this information in an easy-to-reach location (real hardware: S2-Card).
 - [ ] PC-1360 on real hardware: `put`/`get` through a CE-126P, and a CE-140F disk (the emulator
       checks are done).
-- [ ] PC-1475 and PC-1280: same tape IDs as the PC-1360 (72/76); add them once Sharp-BASIC-Ref
-      has their keyword tables.
+- [ ] PC-1280: same tape IDs as the PC-1360 (72/76); add it once Sharp-BASIC-Ref has its keyword
+      table.
+- [ ] The computers added in 1.4.0 (PC-1450, 1425, 1475, 1350, 2500, 1250, 1245, 1253) on real hardware:
+      nothing is tried yet; a `PRINT#` recording of a PC-125x is missing too.
+- [ ] `.asm` sources for them: cuasm has no `.machine` for any of the eight.
+- [ ] A listing with a line number over 999 should rule out the PC-1250, PC-1245 and PC-1253.
+- [ ] PC-1360 tokenizer, two differences from its ROM (seen by running `TOKEN_LINE`, B0:5478, in the
+      SC61860 core of PC-1403-ROM-Dev): the limit is 80 bytes with the digits of the line number and
+      the `0D`, so 77 behind a two-digit number, not always 78 (`MAX_BODY`); and `OP. $` stays `OPEN`
+      and `$`. sde does both right for the PC-1475 (`pc1360/basic.rs`); try them in Calc-U-1403 and
+      drop the difference.
 
 ## 5. Disk/card images: open items
 
@@ -56,8 +55,8 @@ settled ROM facts are in `crates/sharpdx/src/diskfs/` and `PC-1600-Filesystem.md
       banks still needs pinning down. Program modules (`"P"`) and PC-1500 cards have no
       filesystem — fail cleanly.
 - [ ] **Use it in Calc-U-1600**: refresh the vendored libsharpdx and, e.g., let a preset
-      put a `.bas` file straight onto a disk (`sde_disk_put`). Nothing in Calc-U-1600
-      calls the `sde_disk_*` functions yet (also tracked in its `TODO.md`).
+      put a `.bas` file straight onto a disk (`sde_disk_put`). In Calc-U-1600 only the
+      CE-140F calls the `sde_disk_*` functions so far (also tracked in its `TODO.md`).
 - [ ] `#SEGMENT` programs on disk: sde stores the in-memory form (bare `FF`); confirm
       with a ROM `SAVE` of a segmented program.
 - [ ] Machine code in a bank other than 0: sde writes run address `<bank>:FFFF` for "no
@@ -89,17 +88,8 @@ implement correctly; XON/XOFF is broken on macOS for binary data.
       `RCVSTAT "COM1:",28,0` / `SNDSTAT "COM1:",24,0` on macOS and Linux (file larger than the `INIT`
       buffer, binary with 0x11/0x13); `put --no-flowcontrol`; CTS wire disconnected →
       PC-1600 hangs in `LOAD`, sde fails after ~5 s with the cable hint.
-  - [x] 2026-10-10, macOS: `put --device pc1600` (RTS/CTS, unpaced) of a 54603-byte
-        file with `INIT "COM1:",1024` and `RCVSTAT "COM1:",28,0` loaded perfectly.
-        (A first try without `--device pc1600` sent a headerless file as `pc1500`,
-        19200 baud → immediate `ERROR 142`; user error, not flow control.)
-- [x] RTS/CTS is the default for `--device pc1600` again (`--no-flowcontrol` opts out
-      and paces); `--flowcontrol` removed. `pc1600emul` / PC-1500 unchanged.
-- [x] Clear error when CTS never asserts (stall-tolerant write + progress-based drain,
-      `serial::STALL_TIMEOUT`). Optional CTS pre-check via `read_clear_to_send` not done.
-- [x] README: recommended setup `RCVSTAT`/`SNDSTAT "COM1:",28,0` (RCVSTAT is a filter,
-      not flow control; `,0` = no timeout, so no ERROR 142), hang troubleshooting;
-      HardwareNotes advises against FTDI's macOS VCP driver.
+  Done on macOS (2026-10-10): `put` of a 54603-byte file, unpaced.
+- [ ] Optional: check CTS before sending (`read_clear_to_send`).
 
 ## 7. Code-quality follow-ups (skipped by the 2026-10-04 `/simplify` pass)
 
@@ -262,10 +252,6 @@ alone, for the same reasons as §7.
 
 - [ ] `sde put X.tap --run-address …` asks for `--start-address` too, although the tape carries its load address.
 - [ ] The tree is not rustfmt-clean; nothing checks it.
-- [ ] To decide: `docs/Autodetection-Design.md` (a design record: as-is, proposal, decisions 2026-12-02): delete it
-      (Manual.md is the spec; its "Still open" items into this file first), keep it as a record, or rewrite it.
-- [ ] To decide: `tools/e2e_floppy.sh` drives the old `../Calc-U-1600` checkout (`pc1600_cli`): port it to Calc-U's
-      harness or delete it (and reword `diskfs/mod.rs`'s reference).
 - [ ] To decide: compatibility code (`pc1600emul.port`, the `yes` key, `computer_from_key("pc1600emul")`, floppy
       format versions 1–2): drop any in a release? sde is public.
 
@@ -297,8 +283,8 @@ alone, for the same reasons as §7.
 
 ## 11. Found with the GUI (2026-12-19): recorded, not fixed yet
 
-The first two are in `sde` 1.2.0 as of commit 170f2db. The files are in `~/Downloads`; keep copies as fixtures
-before that folder is cleaned up.
+The first two are in `sde` 1.2.0 as of commit 170f2db. The PC-1360 files they name were in `~/Downloads` and are gone
+(2026-12-23): record or make them again.
 
 - [ ] **A PC-1360 cassette WAV is not recognized.** `CHANGER1360-play.wav` (48 kHz, 16-bit, mono, 39.6 s, -16.3 dBFS)
       should be seen as a PC-1360 file; `convert` and `info` both decode 0 files. Cause not looked into.
@@ -320,9 +306,6 @@ before that folder is cleaned up.
       then fails, although only the PC-1600 takes text.
 - [ ] **A listing with `99999` lines sent as text loads only its first program:** the PC-1600 ends the load at `99999`.
       Tokenized, all programs arrive. `put -f ascii` should say so. Seen with `39-ZEICH.BAS` (three programs).
-- [x] **ERROR 112 on a real PC-1600** with `39-ZEICH.BAS` from the GUI, over RTS/CTS. Solved on 2026-12-19 by unplugging
-      the USB/UART adapter and plugging it in again; neither the program nor the GUI was at fault. Why the adapter lost
-      bytes is unknown. In the manual's troubleshooting table.
 - [ ] **Wish, not specified:** the GUI's source list grays out files that are no Sharp files at all. Today a PDF is
       "Binary data, no header" that "needs address", like machine code without a header.
 - [ ] **Messages name a computer as the code does:** "Converted hello.bas -> hello.bbas (tokenized, Pc1500)", which should
@@ -331,6 +314,17 @@ before that folder is cleaned up.
 - [ ] **`sde config set` can empty `~/.sderc`:** `Config::set` and `Config::unset` (`config.rs`) take a file they cannot
       read for an empty one (`read_to_string(…).unwrap_or_default()`) and then write it with the one key. One byte that is
       not UTF-8 is enough. Found by reading the code. The GUI's `Config::change_file` reports the error instead.
+
+Not checked yet, from the GUI's build plan and the design of the detection:
+
+- [ ] **Put and Get in the GUI with real hardware**, over a cable and over audio; the tests use a pseudo-terminal and
+      made-up devices.
+- [ ] **Settings:** the test tone and the input level with a real audio device.
+- [ ] **Installation** on a real Windows and on a Linux desktop, there also with a serial port and sound.
+- [ ] **The icon** is a proposal: to be confirmed.
+- [ ] **Settings and the transfer states** are drawn in light only.
+- [ ] **`CLOAD` on a real PC-1403H** of a WAV recorded by the emulator, through EAR (level and polarity).
+- [ ] **Output levels:** whether the CE-126P, CE-150 and CE-1600P differ (`-v` shows it); it only matters for the warnings.
 
 ## 12. Ideas for further work (2026-12-21): recorded, not designed
 
@@ -355,3 +349,34 @@ before that folder is cleaned up.
         its `.bin` is listed; whether the CLI gets the catalog too.
       - Parked on 2026-12-22 until the GUI has its single Transfer page:
         [Catalog-Handover.md](docs/gui-design/Catalog-Handover.md) has the findings and the design prompt.
+- [ ] **The emulator's mounted media as targets** (2026-12-24; assessed by reading the code of both repos, nothing tried).
+      With the emulator as the target, offer the media its machine has mounted: `X:` on a PC-1600, `S3:` (host drive),
+      perhaps `S1:`/`S2:`. It saves the long way of today: start the emulator, initialize and save a floppy image, fill it
+      with `sde`, insert it again. Feasible; most of the work is in Calc-U. Do `S3:` and `X:` first.
+      - **`S3:` is easy:** a live host folder, which `sde` already writes to. The emulator only has to report the folder (its
+        control state has it). Until then, pointing `sde` at the mounted folder already works.
+      - **`X:` always goes through the emulator,** also when the floppy is a `.floppy.yaml` on disk: Calc-U reads the file
+        once at insert and autosaves the whole image after the machine's next write, so a change made to the file by `sde`
+        would not be seen and then be overwritten. In-memory and on-disk floppies are thus the same case.
+      - **How:** `sde` reads the image with its revision number, adds the files with its existing code (formatting the side
+        if needed) and sends it back; the emulator refuses if the revision has changed or the drive is running.
+      - **Missing in Calc-U, a channel that answers:** today a file is handed over through macOS, without a reply. A small
+        local socket: list media, read image, replace image. Not the harness attach (test builds, POSIX only, full remote
+        control) nor the debugger port (one client, which VS Code would take). Not for the Web version.
+      - **Missing in Calc-U, a command that replaces a disk's content in place:** `media.open-file` swaps the disk, which goes
+        back to side 0 and loses its name and file. Autosave then writes an on-disk floppy as usual.
+      - **To test on the running machine:** `LOAD`, `SAVE` and open files after a replacement. The ROM rereads the FAT when the
+        drive signals "disk changed" (the emulator raises that at insert); with files open it gives error 163 if the FAT
+        differs. The commented CE-1600P ROM (bank 5, `518FH`) marks a bug in a "disk changed" reread path.
+      - **`S1:`/`S2:` later, if missed:** a RAM disk has its own geometry (boot sector, cluster size, end mark `FF`), which
+        `diskfs` doesn't know, and it means writing into the running machine's module RAM; what the ROM caches there is
+        not checked.
+      - The PC-1403's CE-140F has the same disk format and drive interface in Calc-U, so it should mostly come along.
+
+## 13. PC-G850 and PC-E500 tapes are taken for a PC-1600's (2026-12-23)
+
+- [ ] Both families use the PC-1600's tape signal and 48-byte header, with another header block before the program
+      ([Supported-Machines.md](docs/Supported-Machines.md)). `convert` turns a PC-G850 WAV into the useless line `65280`
+      without an error; a PC-E500 WAV stops with "malformed payload", but is named a PC-1600 tape. Recognize both and
+      refuse them by name until they are supported. Seen with sde 1.3.0 and WAVs made by PocketTools' `bin2wav`
+      (`-p G850`, `-p E500`), not with recordings of the machines.

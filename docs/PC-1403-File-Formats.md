@@ -89,8 +89,8 @@ library with the PC-1401's when it gets `SDE_DEVICE_PC1401`.
 
 The PC-1360 row is checked against the PC-1360 ROM in Calc-U-1403 (`crates/sharpdx/tests/fixtures/pc1360/`): its
 `CSAVE` writes 72 (73 with a password), and its `CSAVE M` and `PRINT#` tapes are the PC-1403's 76 and 74 byte for
-byte, framing included, so they load on either machine. sde reads and writes the PC-1360's tapes; the PC-1475 and
-PC-1280 share the IDs but not yet a keyword table in sde. On a CE-140F disk the PC-1360 writes the PC-1403's
+byte, framing included, so they load on either machine. sde reads and writes the PC-1360's tapes; the PC-1475
+shares the IDs and is told apart by its tokens, and the PC-1280 shares them too but has no keyword table in sde yet. On a CE-140F disk the PC-1360 writes the PC-1403's
 16-byte header with `30` in byte 1 (`FF 30 …`), and its `LOAD` refuses the PC-1403's `FF 20 …` with `ERROR 9`. PT's default load addresses for a `76` file
 without `-a`: PC-1403 E030, PC-1401 3800 (old ROM) / 2000, PC-1350 2030.
 

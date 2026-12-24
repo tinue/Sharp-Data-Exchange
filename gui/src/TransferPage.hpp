@@ -1,6 +1,8 @@
-// Put and Get (D33): a folder's files, the channel with the form a file is sent or written in, the
-// pocket computer with the steps to type on it, and the transfer (docs/gui-design/README.md).
-// One page for each direction.
+// The Transfer screen (D35): From, Channel and To, and the bottom panel under them. This class
+// holds what was chosen and asks the library what follows from it; the panels only show it.
+//   TransferPage.cpp   the places, the channel and the file actions
+//   Converting.cpp     files to files
+//   Sending.cpp        to and from a pocket computer or the emulator, and the disk drive X:
 #pragma once
 
 #include <QHash>
@@ -11,61 +13,75 @@
 #include <QWidget>
 #include <optional>
 
+#include "BottomPanel.hpp"
+#include "ChannelPanel.hpp"
+#include "FileTree.hpp"
 #include "Jobs.hpp"
+#include "PlacePanel.hpp"
+#include "Selection.hpp"
 
-class Faceplates;
-class FileTree;
-class LinkCard;
 class Links;
-class Meter;
-class OfferCard;
-class Panel;
-class QButtonGroup;
-class QCheckBox;
-class QComboBox;
-class QLabel;
-class QLineEdit;
-class QPlainTextEdit;
-class QPushButton;
-class QStackedWidget;
-class QVBoxLayout;
-class ResultBox;
+class QSplitter;
 
 class TransferPage : public QWidget {
     Q_OBJECT
 public:
-    enum Direction { Put, Get };
-    TransferPage(Direction direction, Links* links, QWidget* parent = nullptr);
+    explicit TransferPage(Links* links, QWidget* parent = nullptr);
+    ~TransferPage() override;
 
-    void setFile(const QString& path);       // Put: shows its folder and picks it
-    void setFolder(const QString& folder);   // of the files to send, or to save to
-    const QString& folder() const { return folder_; }
-    FileTree* files() const { return tree_; }
-    void setActive(bool on);                  // whether the page is in front: only then it plans
-    void settingsChanged();                   // those shared with `sde`
-    void setRecent(int keep, bool forget);    // how many folders the list keeps
-    const QStringList& recent() const { return recent_; }
-    void restore(const QSettings& s);
+    enum Way { Convert, Send, Load, Receive };
+    Way way() const { return way_; }
+    PlacePanel* from() const { return from_; }
+    PlacePanel* to() const { return to_; }
+    ChannelPanel* channel() const { return channel_; }
+    BottomPanel* bottom() const { return bottom_; }
+
+    // As clicked. A place that makes the other side impossible turns that into a folder, until
+    // it is possible again.
+    void pick(PlacePanel::Side side, Where w);
+    void setFolder(PlacePanel::Side side, const QString& folder);
+    void setImage(PlacePanel::Side side, const QString& image, int disk);
+    void setFile(const QString& path);         // shows its folder at the left and selects it
+    void pickLink(const QString& key);
+    void setWhole(bool on);                    // the folder as drive X:, not one file
+    bool whole() const { return serves_; }
+
+    FileTree* active() const;                  // the list the file actions work on
+    void settingsChanged();                    // those shared with `sde`
+    void setAskDelete(bool on) { askDelete_ = on; }
+    void setRecent(int keep, bool forget);
+    void setLimits(int levels, int most) { from_->setLimits(levels, most); }
+    QStringList recent() const { return from_->recent() + to_->recent(); }
+    void restore(QSettings& s);
     void save(QSettings& s) const;
 
-    bool running() const { return state_ == Running; }
-    bool canStart() const { return ready_ && !running(); }
-    QString startText() const;   // "Send 1,104 bytes", "Play tape", "Start listening"
-    // For the tests: nothing is being looked at or transferred.
-    bool idle() const { return !looking_.busy() && !running_.busy() && !typing_.isActive(); }
+    bool busy() const { return state_ == Running; }
+    bool serving() const { return stop_ != nullptr; }
+    bool canGo() const { return busy() ? !stopping() : ready_; }
+    bool canDry() const;
+    QString goText() const;                    // the main button
+    // For the tests: nothing is being looked at, planned or transferred.
+    bool idle() const { return !looking_.busy() && !planning_.busy() && !running_.busy() && !typing_.isActive(); }
     void progress(const QJsonObject& event);   // an event of the transfer (library.md)
 
 public slots:
-    void choose();         // the file to send, or the folder to save to
-    void chooseFolder();
-    void start();
+    void go();             // or cancels, or stops the drive
     void cancel();
     void dryRun();
-    void showCommand();   // in the log, and on the clipboard
+    void swap();
+    void copyCommand();
+    void chooseFrom();
+    void chooseTo();
+    void newImage();
+    void info();
+    void rename();
+    void remove();
+    void selectAll();
+    void selectNone();
 
 signals:
     void status(const QString& text);
-    void changed();   // running(), canStart() or startText() is another
+    void changed();        // busy(), canGo(), goText() or way() is another
 
 protected:
     void dragEnterEvent(QDragEnterEvent* e) override;
@@ -73,102 +89,137 @@ protected:
 
 private:
     enum State { Idle, Running, Done, Cancelled, Failed };
-    struct Channel {
-        QString key;
-        LinkCard* card = nullptr;
-        QComboBox* port = nullptr;   // the first entry: chosen by the settings
-    };
 
-    Panel* filePanel();
-    Panel* channelPanel();
-    Panel* computerPanel();
-    Panel* transferPanel();
-
-    void picked();        // another file, or the same one changed
-    bool dropMisfits();   // choices that the file doesn't allow; whether there were any
-    void look();          // examines the file and plans its transfer
-    void planned(const QJsonObject& examined, const QJsonObject& plan, const QJsonObject& run, const QStringList& log);
-    void showFolder();
-    void showFile();
-    void showChannels();
-    void showPorts();
-    void showForms();
-    void showAddresses();
-    void showComputer();
-    void showSteps();
+    // ── TransferPage.cpp
+    PlacePanel* panel(PlacePanel::Side s) const { return s == PlacePanel::From ? from_ : to_; }
+    QJsonObject pairs(Where from, Where to) const;
+    void resolve();                            // the places in effect, after one was picked
+    void apply(const QJsonObject& pairs);      // shows them
+    void refresh();                            // other files or links: the sides stay
+    void look();                               // what follows from the choices
+    void resetLink();                          // to the target's default (D36)
     void showButtons();
-    void showArriving(const QString& name = {});   // Get: the row of the file to come
-    void reset();         // back to "nothing sent yet"
-    void say(const QString& line);
-    void finish(State state, const QJsonObject& answer);
-    void received(const QString& from);   // moves the files from there to the folder
+    void showPicked();                         // the line over the list at the left
+    void orderTabs();                          // From, To, Channel, main button (D34)
+    QString brief(QString text) const;         // without the folders, which are shown
+    std::optional<FileRow> oneFile() const;
+    void renameFile(FileTree* tree, const FileRow& file, const QString& name);
+    void addressTyped(const QString& load, const QString& run);
+    void moveRun();                            // D37
 
-    Channel* channel(const QString& key);
-    QJsonObject request() const;          // as chosen by the user
-    QJsonArray fits() const;              // the computers to choose from
-    QJsonArray forms() const;             // a file can be sent, or written, in
-    QJsonObject form() const;             // the one in use
-    QString addressError() const;
+    // ── Converting.cpp
+    struct Preview {                           // one selected file's outcome, as planned
+        QJsonObject request, answer;
+        QStringList log;
+        QString name;                          // in the target, if not the usual one
+        bool typed = false;                    // by the user, else proposed
+        bool refused = false;
+    };
+    struct Conflict {
+        QString why;
+        bool exists = false;                   // it is only the file there that is in the way
+    };
+    void lookConvert();
+    void showConvert();
+    void showConvertAddresses();
+    void planConvert();
+    void showPreview(const QList<Preview>& previews);
+    Conflict conflict(const QJsonArray& writes, const QHash<QString, QString>& claimed, bool full) const;
+    void showConvertCounts();
+    void convert();
+    selection::Offer offer() const;            // the one in use; empty if there is none
+    QString conversion() const;                // its name
+    selection::Choice convertChoice() const;   // with the addresses as typed, else the source's
+    QString convertAddressError() const;
+    QString nameKey(const QString& input) const;
+    void nameEdited(const FileRow& row, const QString& name);
+
+    // ── Sending.cpp
+    QString file() const;                      // to send
     QString fileName() const;
-    bool has(const QJsonValue& computer, const QString& link) const;
+    QJsonObject request() const;               // as chosen by the user
+    struct Given {
+        QString ownLoad, ownRun;               // in the file
+        QString load, run;                     // as typed, else its own
+    };
+    Given given() const;                       // the addresses of the file to send
+    bool dropMisfits();                        // choices that no longer fit; whether there were any
+    void lookTransfer();
+    void planned(const QJsonObject& examined, const QJsonObject& plan, const QJsonObject& run, const QStringList& log);
+    void showTransfer();
+    void showCarriers();
+    void showForms();
+    void showTransferAddresses();
+    void showDevice();
+    QList<PlacePanel::Step> steps() const;
+    void showArriving(const QString& name = {});
+    QString deviceKey() const;                 // the computer in use, also before there is a plan
+    QString deviceName() const;
     QString nameOf(const QString& computer) const;
-    QString computerName() const { return nameOf(plan_["device"].toString()); }
-    QString link() const;                 // the channel in use
-    QString command() const;
-    QString brief(QString text) const;   // without the folders, which are shown
+    QJsonArray choice() const;                 // the computers to choose from
+    QJsonArray carriers() const;
+    QString link() const;                      // in use
+    QJsonObject form() const;                  // in use
+    QString transferAddressError() const;
+    void start();
+    void finish(State state, const QJsonObject& answer);
+    void received(const QString& from);        // moves the files from there to the folder
 
-    const Direction direction_;
+    void showServe();
+    QString servePort() const;
+    QString serveProblem() const;
+    void serve();
+    void heard(const QJsonObject& event);
+    void served(const QJsonObject& answer);
+    bool stopping() const { return stop_ && stop_->cancelled(); }
+
     Links* links_;
+    PlacePanel *from_, *to_;
+    ChannelPanel* channel_;
+    BottomPanel* bottom_;
+    QSplitter *columns_, *rows_;
+
+    Where want_[2] = {Where::Folder, Where::Folder};
+    PlacePanel::Side last_ = PlacePanel::To;
+    Way way_ = Convert;
+    QList<QStringList> fits_;                  // the computers of the selected files, as far as known
+    QString problem_;                          // why this pair doesn't work with what is selected now
+    bool serves_ = false, whole_ = false;
     State state_ = Idle;
-    bool ready_ = false;
-    bool active_ = true, stale_ = false;
+    bool ready_ = false;                       // the main button does what is shown
+    QString goTip_;                            // why not
+    bool settling_ = false;
+    bool report_ = false;                      // the bottom panel tells what has happened
+    bool askDelete_ = false;
 
-    QString file_, folder_;
-    int keep_ = 10;
-    QStringList recent_;   // folders, the last one first
     // The user's choices; empty: as the library decides.
-    QString device_, link_;
+    QString link_, port_;
     std::optional<bool> flow_;
-    QHash<QString, QJsonObject> chosenForm_;   // per file; a Get has one
-    QString usualForm_;                        // without a choice
-    std::optional<QString> load_, run_;        // as typed
-    QString ownLoad_, ownRun_;                 // the file's own
+    QString linkFor_, shownLink_, shownFor_;   // the computer the link was chosen for; what was shown last
+    struct Typed {
+        std::optional<QString> load, run;
+    };
+    QHash<QString, Typed> typed_;              // addresses, per file
+    QHash<QString, QString> deviceOf_;         // per file to send; "" without one
+    QHash<QString, QJsonObject> formOf_;       // per file to send
+    QString receiver_, writeAs_;               // to receive: the computer and the form
+    QHash<QString, QString> names_;            // typed for the target, by nameKey
+    QString conversion_, machine_;             // kept while they are offered
 
-    QJsonObject examined_, plan_, dry_, asked_;
-    QStringList lines_;           // the preview's
+    // Converting
+    QList<selection::File> files_;
+    QList<selection::Offer> offers_;           // for files_
+    selection::Computers computers_;
+    selection::Addresses addresses_;
+    QList<Preview> previews_;
+
+    // Sending and receiving
+    QString file_;
+    QJsonObject examined_, plan_, dry_, asked_, error_;
+    QStringList lines_;
     qint64 done_ = 0, total_ = 0;
+    std::shared_ptr<Canceller> stop_;          // of the drive; not the Jobs' own, which would drop its answer
 
-    FileTree* tree_ = nullptr;
-    QComboBox* folderBox_ = nullptr;
-    QLabel* about_ = nullptr;          // the file picked
-    QLineEdit* name_ = nullptr;        // Get: of the file to come
-    QLabel *from_ = nullptr, *to_ = nullptr;
-    QButtonGroup *channelGroup_ = nullptr, *formGroup_ = nullptr;
-    QList<Channel> channels_;
-    QStackedWidget* settings_ = nullptr;
-    QCheckBox* flowBox_ = nullptr;
-    QLabel* socket_ = nullptr;
-    QVBoxLayout* forms_ = nullptr;
-    QJsonArray shownForms_;
-    QWidget* addresses_ = nullptr;
-    QLineEdit *loadField_ = nullptr, *runField_ = nullptr;
-    QLabel* addressNote_ = nullptr;
-    QLabel* fixed_ = nullptr;          // who decides the computer
-    Faceplates* plates_ = nullptr;
-    QComboBox* computer_ = nullptr;
-    QLabel *why_ = nullptr, *stepsTitle_ = nullptr;
-    QVBoxLayout* rows_ = nullptr;
-    QPlainTextEdit* lcd_ = nullptr;
-    QWidget* tape_ = nullptr;     // what a tape being received shows
-    QLabel *leadIn_ = nullptr, *header_ = nullptr, *data_ = nullptr;
-    Meter* level_ = nullptr;
-    QLabel* levelText_ = nullptr;
-    QLabel *what_ = nullptr, *count_ = nullptr;
-    Meter* bar_ = nullptr;
-    ResultBox* result_ = nullptr;
-    QPushButton *go_ = nullptr, *dryRun_ = nullptr, *command_ = nullptr;
-    QList<QWidget*> choices_;     // disabled while a transfer runs
-
-    QTimer typing_;
-    Jobs looking_, running_;      // last: they end before the widgets
+    QTimer typing_, tabs_;
+    Jobs looking_, planning_, running_, serving_;   // last: they end before the widgets
 };

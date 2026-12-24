@@ -3,12 +3,15 @@
 
 use sharpdx::{bail, msg, Error, Message, Result};
 
+use crate::carriers::{self, Carrier, Carry};
 use crate::disk_cmd::{self, DiskFile, DiskGetOptions};
 use crate::get_cmd::{self, GetOptions};
 use crate::hints::{self, Steps};
 use crate::link::{self, Link, Probe, Route};
 use crate::monitor::{Event, Monitor};
+use crate::pairs::Place;
 use crate::pocket_device::{no_flow_control, pocket_device, serial_link};
+use crate::put::Same;
 use crate::settings::{Output, Settings, TapeRequest};
 use crate::wav_cmd::{self, AudioGetOptions, TapeOptions, WavGetOptions};
 use sharpdx::config::Config;
@@ -37,6 +40,10 @@ pub struct Request {
     pub hints: Option<bool>,
     /// The file or folder to write to; `None`: the current folder.
     pub output: Option<String>,
+    /// From a real pocket computer or the emulator: without a link, over the usual one of
+    /// [`carriers`]; without a computer, the first of the setting `device` or the one the
+    /// emulator runs. `None`: as `link` and the settings say.
+    pub place: Option<Place>,
 }
 
 /// The options whose settings depend on the computer.
@@ -91,6 +98,10 @@ pub struct GetPlan {
     /// How the computer was found.
     pub how: Message,
     pub route: Route,
+    /// What could carry the file, if a place was asked for.
+    pub carriers: Vec<Carrier>,
+    /// The options with which `sde` does the same.
+    pub same: Same,
     /// What to do on the pocket computer; `None` without hints.
     pub steps: Option<Steps>,
     /// Why the computer can't be reached now: the error of [`GetPlan::run`].
@@ -110,6 +121,54 @@ fn written_as(g: &Settled) -> Output {
 
 /// Decide everything about a `get`; nothing is opened yet.
 pub fn plan(
+    mut r: Request,
+    config: &Config,
+    probe: &dyn Probe,
+    mon: &mut dyn Monitor,
+) -> Result<GetPlan> {
+    let (chosen, port) = (r.device, r.port.is_some());
+    let (mut how, mut carriers) = (None, Vec::new());
+    if let Some(place) = r.place {
+        let (emulator, _) = link::emulator(config, probe);
+        let from_emulator = place == Place::Emulator;
+        let device = *r.device.get_or_insert_with(|| {
+            let running = emulator.models.first().filter(|_| from_emulator);
+            how = Some(match running {
+                Some(_) => msg::clue_emulator(),
+                None => msg::link_setting("device"),
+            });
+            running.copied().unwrap_or_else(|| {
+                link::first_in_order(config, |d| !from_emulator || link::emulator_socket(d, config).is_some())
+            })
+        });
+        carriers = match from_emulator {
+            true => carriers::from_emulator(device, &emulator, config),
+            false => carriers::from_pocket(device, config),
+        };
+        if let (None, Some(Carry::Link(l))) = (r.link, carriers::usual(&carriers)) {
+            r.link = Some(l);
+        }
+    }
+    let asked = r.link;
+    let mut p = decide_all(r, config, probe, mon)?;
+    p.how = how.unwrap_or(p.how);
+    p.carriers = carriers;
+    let link = p.route.link();
+    // What sde would do with the computer alone.
+    let by_itself = match (asked, chosen, p.carriers.is_empty()) {
+        (None, ..) => Some(link),
+        (_, None, true) => Some(Link::Serial),
+        _ => link::first_link(p.device, None, config, probe),
+    };
+    p.same = Same::of(chosen, p.device, link, by_itself, false);
+    // Without a computer sde goes by the port; what is shown here stays the same.
+    if !p.carriers.is_empty() || port {
+        p.same.device = Some(p.device);
+    }
+    Ok(p)
+}
+
+fn decide_all(
     r: Request,
     config: &Config,
     probe: &dyn Probe,
@@ -199,6 +258,8 @@ fn plan_drive(
     Ok(GetPlan {
         device: d,
         format: written_as(&g),
+        carriers: Vec::new(),
+        same: Same::default(),
         how,
         route,
         steps: s.hints(r.hints).then(|| hints::get_from_drive(d)),
@@ -227,6 +288,8 @@ fn plan_audio(
     Ok(GetPlan {
         device: d,
         format: written_as(&g),
+        carriers: Vec::new(),
+        same: Same::default(),
         how,
         unreachable,
         receive: Receive::Audio(AudioGetOptions {
@@ -268,6 +331,8 @@ fn plan_serial(
     Ok(GetPlan {
         device: d,
         format: written_as(&g),
+        carriers: Vec::new(),
+        same: Same::default(),
         how,
         steps: s.hints(r.hints).then(|| hints::get(d, link, flow)),
         unreachable,

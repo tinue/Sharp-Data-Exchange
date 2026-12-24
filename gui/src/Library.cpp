@@ -1,5 +1,6 @@
 #include "Library.hpp"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonValue>
 #include <sharpdx.h>
@@ -74,6 +75,10 @@ QJsonObject storeSettings(const QJsonObject& changes) {
     return a;
 }
 
+QJsonObject pairs(const QJsonObject& r) { return take(sde_io_pairs(json(r).constData())); }
+
+QString command(const QJsonObject& r) { return take(sde_io_command(json(r).constData()))["command"].toString(); }
+
 QJsonObject soundCheck(const QJsonObject& device, const sde_io_canceller* cancel, const Events& events) {
     return take(sde_io_sound_check(json(device).constData(), &forward, const_cast<Events*>(&events), cancel));
 }
@@ -131,5 +136,13 @@ QStringList lines(const QJsonObject& e) {
 }
 
 QStringList strings(const QJsonValue& list) { return list.toVariant().toStringList(); }
+
+QJsonValue entry(const QJsonValue& list, const char* key, const QString& value) {
+    for (const QJsonValue& v : list.toArray())
+        if (v[QLatin1String(key)] == value) return v;
+    return {};
+}
+
+QJsonValue problem(const QJsonObject& examined) { return examined[QLatin1String(examined["ok"].toBool() ? "problem" : "error")]; }
 
 }  // namespace library

@@ -24,6 +24,8 @@ struct OwnSettings {
     bool askDelete = false;          // before a single file, too
     bool startHome = false;          // not with the folders of the last time
     int recent = 10;                 // places the lists keep
+    int levels = 5;                  // of subfolders in the list at the left
+    int most = 20;                   // files in it
     bool commander = false;          // Norton Commander keys
     static OwnSettings read(const QSettings& s);
     void write(QSettings& s) const;

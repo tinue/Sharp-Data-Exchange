@@ -46,6 +46,11 @@ QJsonObject links(const QString& settings);
 QJsonObject trySettings(const QJsonObject& changes);
 QJsonObject storeSettings(const QJsonObject& changes);
 
+// `sde_io_pairs`: from where to where files can go, and why not. `sde_io_command`: the command of
+// `sde` that does the same. Both only calculate.
+QJsonObject pairs(const QJsonObject& request);
+QString command(const QJsonObject& request);
+
 // Gets each event of a transfer, on the thread of the call.
 using Events = std::function<void(const QJsonObject& event)>;
 // `sde_io_transfer_plan`, and unless `planOnly` `sde_io_transfer_run`: one Put or Get. The
@@ -66,5 +71,9 @@ QString sentence(const QJsonValue& message);
 // What an event says: the assembler's own lines, or its message.
 QStringList lines(const QJsonObject& event);
 QStringList strings(const QJsonValue& list);
+// The one of `list` with this value.
+QJsonValue entry(const QJsonValue& list, const char* key, const QString& value);
+// Why an examined file can't be used, or only in part; null if there is nothing to say.
+QJsonValue problem(const QJsonObject& examined);
 
 }  // namespace library

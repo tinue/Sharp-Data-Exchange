@@ -1,10 +1,7 @@
 //! Device-scoped keyword registry.
 //!
-//! The vocabularies: PC-1500 family, PC-1600 family, PC-1403, PC-1401, PC-1421, PC-1460, PC-1261,
-//! PC-1360 and PC-1360K.
-//! Each is built from a static pool (`keywords::PC1500_SET` … `PC1360K_SET`)
-//! already in the
-//! intended lookup order,
+//! One vocabulary per [`Device`], each built from a static pool
+//! ([`Device::keyword_set`]) already in the intended lookup order,
 //! so inserting in slice order with "later wins" reproduces the correct name/code
 //! lookup semantics on collisions.
 
@@ -40,6 +37,28 @@ pub enum Device {
     /// PC-1360K / PC-1365K: the PC-1360 whose tokenizer also takes the eight kanji-model
     /// words (`PC1360K_SET`); everything else as [`Device::Pc1360`].
     Pc1360K,
+    /// PC-1450 / EL-5520: the PC-1403's line and tape formats, with its own keywords
+    /// (`PC1450_SET`, no `EF` table). No disk drive.
+    Pc1450,
+    /// PC-1350: the PC-1403's line and tape formats, with its own keywords (`PC1350_SET`),
+    /// which only capitals make. No disk drive.
+    Pc1350,
+    /// PC-2500: the PC-1350's keywords and `TEST` (`PC2500_SET`). No disk drive.
+    Pc2500,
+    /// PC-1425: a PC-1403 with more keywords (`PC1425_SET`), in the same line, tape and disk
+    /// formats.
+    Pc1425,
+    /// PC-1475: the PC-1360's line, tape and disk formats, with its own keywords (`PC1475_SET`),
+    /// which small letters make too ([`crate::pc1360::basic::Model`]).
+    Pc1475,
+    /// PC-1250 / PC-1251 / PC-1255: the old series, with a character code, line format and tape
+    /// format of its own (`PC1250_SET`, [`crate::pc1250`]). No disk drive.
+    Pc1250,
+    /// PC-1245: the PC-1250 without `SETCOM` (`PC1245_SET`).
+    Pc1245,
+    /// PC-1252 / PC-1253: they only run programs made on another machine, a PC-1250's without
+    /// `ERROR` (`PC1253_SET`).
+    Pc1253,
 }
 
 /// A way to reach a pocket computer.
@@ -97,12 +116,25 @@ impl Device {
                 built_in: &[Serial, Emulator],
             },
             // The interface counts only while it is plugged in.
-            Device::Pc1403 | Device::Pc1460 | Device::Pc1360 | Device::Pc1360K => Links {
+            Device::Pc1403
+            | Device::Pc1460
+            | Device::Pc1425
+            | Device::Pc1360
+            | Device::Pc1360K
+            | Device::Pc1475 => Links {
                 available: &[Interface, Audio],
                 built_in: &[Interface, Audio],
             },
-            // Their port has no lines for a disk drive (the PC-1261: no commands for one).
-            Device::Pc1401 | Device::Pc1421 | Device::Pc1261 => Links {
+            // No disk drive: their port has no lines for one, or their BASIC no commands.
+            Device::Pc1401
+            | Device::Pc1421
+            | Device::Pc1261
+            | Device::Pc1450
+            | Device::Pc1350
+            | Device::Pc2500
+            | Device::Pc1250
+            | Device::Pc1245
+            | Device::Pc1253 => Links {
                 available: &[Audio],
                 built_in: &[Audio],
             },
@@ -113,12 +145,24 @@ impl Device {
     /// variant); `None` for the PC-1500 and PC-1600.
     pub fn tape_series(self) -> Option<Series> {
         match self {
-            Device::Pc1403 | Device::Pc1401 | Device::Pc1421 | Device::Pc1460 | Device::Pc1261 => {
-                Some(Series::New)
-            }
-            Device::Pc1360 | Device::Pc1360K => Some(Series::Pc1360),
+            Device::Pc1403
+            | Device::Pc1401
+            | Device::Pc1421
+            | Device::Pc1460
+            | Device::Pc1261
+            | Device::Pc1450
+            | Device::Pc1350
+            | Device::Pc2500
+            | Device::Pc1425 => Some(Series::New),
+            Device::Pc1360 | Device::Pc1360K | Device::Pc1475 => Some(Series::Pc1360),
+            Device::Pc1250 | Device::Pc1245 | Device::Pc1253 => Some(Series::Old),
             Device::Pc1500 | Device::Pc1600 => None,
         }
+    }
+
+    /// A PC-1245 or PC-125x: the old line, character and tape formats.
+    pub fn is_old_series(self) -> bool {
+        self.tape_series() == Some(Series::Old)
     }
 
     /// An SC61860 computer: tape files, the CE-126P, no serial transfer.
@@ -126,9 +170,14 @@ impl Device {
         self.tape_series().is_some()
     }
 
+    /// A model of Calc-U-1600.
+    pub fn is_emulated(self) -> bool {
+        matches!(self, Device::Pc1500 | Device::Pc1600 | Device::Pc1403 | Device::Pc1401 | Device::Pc1360)
+    }
+
     /// Has a CE-140F floppy drive (and Calc-U-1403's host drive, which stands in for it).
     pub fn has_ce140f(self) -> bool {
-        matches!(self, Device::Pc1403 | Device::Pc1460 | Device::Pc1360 | Device::Pc1360K)
+        self.links().available.contains(&Link::Interface)
     }
 
     /// Has a disk drive: the PC-1600's CE-1600F or a CE-140F.
@@ -148,6 +197,14 @@ impl Device {
             Device::Pc1261 => keywords::PC1261_SET,
             Device::Pc1360 => keywords::PC1360_SET,
             Device::Pc1360K => keywords::PC1360K_SET,
+            Device::Pc1450 => keywords::PC1450_SET,
+            Device::Pc1350 => keywords::PC1350_SET,
+            Device::Pc2500 => keywords::PC2500_SET,
+            Device::Pc1425 => keywords::PC1425_SET,
+            Device::Pc1475 => keywords::PC1475_SET,
+            Device::Pc1250 => keywords::PC1250_SET,
+            Device::Pc1245 => keywords::PC1245_SET,
+            Device::Pc1253 => keywords::PC1253_SET,
         }
     }
 
@@ -157,6 +214,7 @@ impl Device {
         match self.tape_series() {
             Some(Series::New) => "PC-1403 tape",
             Some(Series::Pc1360) => "PC-1360 tape",
+            Some(Series::Old) => "PC-1250 tape",
             None if self == Device::Pc1600 => "PC-1600",
             None => "CE-158",
         }
@@ -192,8 +250,8 @@ pub struct Registry {
 
 impl Registry {
     pub fn for_device(device: Device) -> &'static Registry {
-        static CELLS: [OnceLock<Registry>; Device::Pc1360K as usize + 1] =
-            [const { OnceLock::new() }; Device::Pc1360K as usize + 1];
+        const COUNT: usize = Device::Pc1253 as usize + 1;
+        static CELLS: [OnceLock<Registry>; COUNT] = [const { OnceLock::new() }; COUNT];
         CELLS[device as usize].get_or_init(|| Registry::build(device))
     }
 
@@ -341,10 +399,45 @@ mod tests {
     }
 
     #[test]
-    fn pc1600_has_no_abbreviations() {
+    fn pc1600_abbreviations() {
+        for (short, name, code) in [
+            ("P.", "PRINT", 0xF097),
+            ("S.", "SAVE", 0xF299),
+            ("ST.", "STOP", 0xF1AC),
+            ("TI.", "TIME$", 0xF258),
+            ("PE.", "PEEK#", 0xF26E),
+            ("PO.", "POKE", 0xF28C),
+            ("XP.", "XPEEK#", 0xF16E),
+            ("XPO.", "XPOKE#", 0xF1A0),
+            // The PC-1600's own codes, not the CE-150's F0B7 and E683.
+            ("LIN.", "LINE", 0xF099),
+            ("LC.", "LCURSOR", 0xF0A5),
+            ("LCU.", "LCURSOR", 0xF0A5),
+        ] {
+            let kw = pc1600().lookup(short).unwrap();
+            assert_eq!((kw.name, kw.code), (name, code), "{short}");
+        }
+        for (short, name) in [("S.", "STOP"), ("TI.", "TIME"), ("PO.", "POKE#")] {
+            assert_eq!(pc1500().lookup(short).unwrap().name, name, "{short}");
+        }
+        for name in ["PEEK", "XPEEK", "XPOKE", "TIME"] {
+            let kw = pc1600().lookup(name).unwrap();
+            assert_eq!((kw.name, kw.abbrev), (name, name));
+        }
+    }
+
+    /// Every abbreviation of the PC-1600's own table, and every longer form of it, gives its
+    /// keyword: no CE-150 or CE-158 entry of the pool takes it over.
+    #[test]
+    fn pc1600_native_abbreviations_win() {
         let r = pc1600();
-        assert!(r.lookup("P.").is_none());
-        assert_eq!(r.lookup("PRINT").unwrap().code, 0xF097);
+        let native = || keywords::PC1600_SET.iter().filter(|k| k.category == keywords::Category::Pc1600);
+        assert!(native().count() > 100);
+        for kw in native() {
+            for short in all_abbreviations(kw) {
+                assert_eq!(r.lookup(&short).unwrap().code, kw.code, "{short} {}", kw.name);
+            }
+        }
     }
 
     #[test]

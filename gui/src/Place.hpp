@@ -1,6 +1,7 @@
 // Where files are: a folder, a folder used as a host drive, or one side of a floppy image (D26).
 #pragma once
 
+#include <QDir>
 #include <QString>
 #include <QStringList>
 
@@ -23,6 +24,9 @@ struct Place {
 };
 
 QString shownPath(const QString& path);          // with ~ for the home folder
+// `text` without the folder or image `at` in its paths, which are written with `/` or `separator`: on
+// Windows the library may use either.
+QString withoutPlace(QString text, const Place& at, QChar separator = QDir::separator());
 // Puts a place first in a list of recent ones, which keeps `keep`.
 void remember(QStringList& recent, const QString& path, int keep);
 inline constexpr char kImageSuffix[] = ".floppy.yaml";

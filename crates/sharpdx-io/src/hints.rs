@@ -44,6 +44,8 @@ pub enum Action {
     SetUp,
     /// The command that loads or saves.
     Type,
+    /// The machine, before a program is put into its memory.
+    Prepare,
 }
 
 impl Action {
@@ -52,6 +54,7 @@ impl Action {
             Action::Connect => "connect",
             Action::SetUp => "set-up",
             Action::Type => "type",
+            Action::Prepare => "prepare",
         }
     }
 }
@@ -86,6 +89,7 @@ impl Steps {
                     out.push("  Set up (after each power-on):".into());
                     out.extend(s.typed.iter().map(|l| format!("    {l}")));
                 }
+                Action::Prepare => out.push(format!("  In PRO mode, type: {}", s.typed.join(" "))),
                 Action::Type => {
                     let cmd = s.typed.join(" ");
                     let what = match (s.text.is_empty(), self.put) {
@@ -116,6 +120,17 @@ pub fn get(device: Device, link: Link, flow_control: bool) -> Steps {
     let (cmd, text) = save_command(device, link);
     steps.push(Step { action: Action::Type, text: text.into(), typed: vec![cmd.into()] });
     Steps { device, steps, put: false }
+}
+
+/// What to do in Calc-U-1600 before it puts a file into the memory of its `device`: a program
+/// there is cleared.
+pub fn load(device: Device, what: What) -> Steps {
+    let clear = if device.is_sc61860() { "NEW" } else { "NEW0" };
+    let steps = match what {
+        What::Basic => vec![Step { action: Action::Prepare, text: String::new(), typed: vec![clear.into()] }],
+        _ => Vec::new(),
+    };
+    Steps { device, steps, put: true }
 }
 
 /// The command that loads `name` from drive X:, where `sde` has put it.

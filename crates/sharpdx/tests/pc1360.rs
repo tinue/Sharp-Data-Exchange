@@ -152,11 +152,11 @@ fn rom_recordings_decode_to_the_rom_bytes() {
         let got: Vec<Vec<u8>> = r.files.iter().map(|f| to_image(f).unwrap()).collect();
         assert_eq!(got, split_taps(&std::fs::read(p.with_extension("tap")).unwrap()), "{p:?}");
         for f in &r.files {
-            let want = match f.header[0] {
-                0x72 | 0x73 => vec![Device::Pc1360],
-                _ => sharpdx::decide::shared_tape(),
-            };
-            assert_eq!(f.devices(), want, "{p:?}");
+            // The PC-1475 has the same IDs, and most of the keywords.
+            match f.header[0] {
+                0x72 | 0x73 => assert_eq!(f.device(), Device::Pc1360, "{p:?}"),
+                _ => assert_eq!(f.devices(), sharpdx::decide::shared_tape(), "{p:?}"),
+            }
         }
         seen += 1;
     }
@@ -183,8 +183,8 @@ fn write_encoded_fixture_tapes() {
     }
 }
 
-/// Bare program lines (`.img`) with `FE xx` tokens are the PC-1360's; `-d pc1365k` is a
-/// PC-1360K.
+/// Bare program lines (`.img`) with `FE xx` tokens are the PC-1360's, or the PC-1475's if they
+/// don't hold a word it lacks: then the setting decides. `-d pc1365k` is a PC-1360K.
 #[test]
 fn bare_lines_and_names_decide_the_pc1360() {
     use sharpdx::decide::{computer_from_key, decide_device, kind_of, COMPUTERS};
@@ -195,7 +195,11 @@ fn bare_lines_and_names_decide_the_pc1360() {
         let k = kind_of(Some(std::path::Path::new("p.img")), &img, &c);
         assert!(k.bare_basic, "{stem}");
         let d = decide_device(&k, &img, None, &[], &COMPUTERS, &[], &c).unwrap();
-        assert_eq!(d.term(), sharpdx::msg::device_clues("PC-1360", [sharpdx::msg::clue_structure()]), "{stem}");
+        let want = match stem {
+            "quirks" => sharpdx::msg::device_setting("PC-1360"),
+            _ => sharpdx::msg::device_clues("PC-1360", [sharpdx::msg::clue_structure()]),
+        };
+        assert_eq!(d.term(), want, "{stem}");
     }
     assert_eq!(computer_from_key("pc1365"), Some(Device::Pc1360));
     assert_eq!(computer_from_key("pc1365k"), Some(Device::Pc1360K));

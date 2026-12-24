@@ -127,7 +127,7 @@ enum Command {
         port: Option<String>,
     },
 
-    /// Give a PC-1403, PC-1460 or PC-1360 the disk drive X: through the Sharp Pocket Interface, until
+    /// Give a PC-1403, PC-1425, PC-1460, PC-1360 or PC-1475 the disk drive X: through the Sharp Pocket Interface, until
     /// Ctrl-C: `sde drive host:<folder>:`, `sde drive <image>.floppy.yaml:<side>:`. Files pass
     /// as they are stored; `convert` brings them onto such a drive and off it. What the pocket
     /// computer prints meanwhile is shown.
@@ -390,6 +390,32 @@ enum DeviceArg {
     Pc1365,
     /// PC-1365K: a PC-1360K.
     Pc1365k,
+    /// PC-1450: tapes as the PC-1403 (CE-126P, `.tap`); no disk drive.
+    Pc1450,
+    /// EL-5520: a PC-1450.
+    El5520,
+    /// PC-1425: the PC-1403 with more keywords (CE-126P tapes, CE-140F disks, `.tap`).
+    Pc1425,
+    /// PC-1350: tapes as the PC-1403 (`.tap`); no disk drive.
+    Pc1350,
+    /// PC-2500: tapes as the PC-1403 (`.tap`); no disk drive.
+    Pc2500,
+    /// PC-1475: as the PC-1360 (CE-126P tapes, CE-140F disks, `.tap`), with its own keywords.
+    Pc1475,
+    /// PC-1250: `.tap` in the old tape format, small character set; no disk drive.
+    Pc1250,
+    /// PC-1250A: a PC-1250.
+    Pc1250a,
+    /// PC-1251: a PC-1250.
+    Pc1251,
+    /// PC-1255: a PC-1250.
+    Pc1255,
+    /// PC-1245: the PC-1250 without SETCOM.
+    Pc1245,
+    /// PC-1253: runs programs of the PC-1250 (without ERROR).
+    Pc1253,
+    /// PC-1252: a PC-1253.
+    Pc1252,
 }
 
 impl DeviceArg {
@@ -814,6 +840,7 @@ fn run_get_command(mut a: GetArgs, config: &Config) -> Result<()> {
         no_flow_control: a.no_flowcontrol.then_some(true),
         hints: a.hints.given(),
         output: args.first().cloned(),
+        place: None,
     };
     let to_tape = request.check(config)?;
     if let Some(cmd) = disk_command_for(&args, false) {
@@ -862,6 +889,7 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
         dry_run: a.dry_run,
         no_flow_control: a.no_flowcontrol.then_some(true),
         hints: a.hints.given(),
+        place: None,
     };
     let term = &mut Terminal::new(a.verbosity.resolve(config));
     put::plan(request, config, &link::RealProbe::default(), term)?.run(term)?;

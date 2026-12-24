@@ -13,7 +13,6 @@
 #include <QTest>
 #include <QTimer>
 
-#include "ConvertPage.hpp"
 #include "Library.hpp"
 #include "Links.hpp"
 #include "MainWindow.hpp"
@@ -123,11 +122,16 @@ private slots:
         QVERIFY(dialog->changes().isEmpty());
     }
 
+    void faceplates_of_the_machines() {
+        for (const char* key : {"pc1261", "pc1350", "pc1360", "pc1360k", "pc1401", "pc1403", "pc1421", "pc1475", "pc1500", "pc1600"})
+            QVERIFY2(!faceplate(key).isNull(), key);
+    }
+
     void the_order_of_the_machines() {
         open("device = pc1403, pc1402\n");
         dialog->showPage(SettingsDialog::Machines);
         QCOMPARE(order()->ticked(), (QStringList{"pc1403", "pc1402"}));
-        QCOMPARE(order()->count(), 8);
+        QCOMPARE(order()->count(), library::trySettings({})["computers"].toArray().size());
         order()->select("pc1402");
         order()->move(-1);
         settle();
@@ -246,12 +250,20 @@ private slots:
                 if (b->text().contains("Norton")) b->click();
             for (auto* b : d->findChildren<QCheckBox*>())
                 if (b->text() == "Also for a single file") b->click();
+            for (auto* b : d->findChildren<QComboBox*>()) {
+                const int at = b->accessibleName() == "Levels of subfolders" ? b->findData(2) : b->accessibleName() == "Files shown at most" ? b->findData(50) : -1;
+                if (at < 0) continue;
+                b->setCurrentIndex(at);
+                emit b->activated(at);
+            }
             d->accept();
         });
         action->trigger();
         QVERIFY(action->shortcuts().contains(QKeySequence("F9")));
         const OwnSettings kept = OwnSettings::read(QSettings());
         QVERIFY(kept.commander && kept.askDelete);
+        QCOMPARE(kept.levels, 2);
+        QCOMPARE(kept.most, 50);
         QCOMPARE(kept.appearance, QString("system"));
     }
 };

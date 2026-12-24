@@ -1,7 +1,5 @@
 #include "Selection.hpp"
 
-#include <QDir>
-#include <QFileInfo>
 #include <QJsonArray>
 #include <QRegularExpression>
 #include <QSet>
@@ -14,9 +12,7 @@ namespace selection {
 namespace {
 
 QJsonObject offerOf(const File& f, const QString& conversion) {
-    for (const QJsonValue& o : f.examined["offers"].toArray())
-        if (o["conversion"].toString() == conversion) return o.toObject();
-    return {};
+    return library::entry(f.examined["offers"], "conversion", conversion).toObject();
 }
 
 }  // namespace
@@ -32,12 +28,6 @@ bool File::isSource() const { return examined["kind"]["code"].toString() == "kin
 QString File::kind() const {
     const QString k = library::sentence(examined["kind"]);
     return k.isEmpty() ? QString("Other file") : k;
-}
-
-QString File::driveless() const {
-    const QList<Device> d = devices();
-    const bool none = !d.isEmpty() && std::none_of(d.begin(), d.end(), [](const Device& x) { return x.drive; });
-    return none ? d.first().name : QString();
 }
 
 Computers computers(const QList<File>& files, const QString& chosen, bool onDrive) {
@@ -60,12 +50,8 @@ Computers computers(const QList<File>& files, const QString& chosen, bool onDriv
         const QList<Device> d = f.devices();
         QString want;
         if (d.size() > 1) {
-            if (fixed && d.contains(fixed->devices().first())) {
-                want = fixed->devices().first().key;
-                c.followed = fixed->name;
-            } else if (!fixed && valid) {
-                want = chosen;
-            }
+            if (fixed && d.contains(fixed->devices().first())) want = fixed->devices().first().key;
+            else if (!fixed && valid) want = chosen;
         }
         c.wanted.append(want);
     }
@@ -125,10 +111,7 @@ Addresses addresses(const QList<File>& files, const QString& conversion) {
         if (f.isSource() || f.bareBytes()) open.append(&f);
         else if (f.examined["load"].isDouble()) own.append(&f);
     }
-    const auto hex = [](const File* f, const char* key) {
-        const QJsonValue v = f->examined[QLatin1String(key)];
-        return v.isDouble() ? formatAddress(quint32(v.toDouble())) : QString();
-    };
+    const auto hex = [](const File* f, const char* key) { return formatAddress(f->examined[QLatin1String(key)]); };
     if (open.isEmpty() && own.isEmpty()) {
         if (files.size() > 1) a.why = "These files have no addresses";
         else if (files.size() == 1) {
@@ -141,7 +124,8 @@ Addresses addresses(const QList<File>& files, const QString& conversion) {
     if (open.isEmpty()) {
         a.why = fate(own, conversion);
         if (own.size() == 1) {
-            a.name = own[0]->name;
+            a.name = own[0]->shown();
+            a.path = own[0]->path;
             a.ownLoad = hex(own[0], "load");
             a.ownRun = hex(own[0], "run");
             if (files.size() > 1) a.why = a.name + ": " + a.why;
@@ -154,7 +138,9 @@ Addresses addresses(const QList<File>& files, const QString& conversion) {
     }
     const File* code = open[0];
     const QString held = offerOf(*code, conversion)["addresses"].toString();
-    a.name = code->name;
+    a.name = code->shown();
+    a.path = code->path;
+    a.runIsLoad = code->examined["run_is_load"].toBool();
     a.load = held == "load" || held == "load-run";
     a.run = held == "load-run";
     a.required = a.load && code->bareBytes();
@@ -194,6 +180,14 @@ QString addressError(const QString& load, const QString& run) {
 }
 
 QString formatAddress(quint32 address) { return QString("%1").arg(address, 4, 16, QChar('0')).toUpper(); }
+QString formatAddress(const QJsonValue& address) { return address.isDouble() ? formatAddress(quint32(address.toInteger())) : QString(); }
+
+bool isOther(const QString& typed, const QString& own) { return !typed.trimmed().isEmpty() && parseAddress(typed) != parseAddress(own); }
+
+QString runToOffer(const QString& load, const QString& run, const QString& ownRun) {
+    const auto to = parseAddress(load);
+    return to && parseAddress(run) == parseAddress(ownRun) ? formatAddress(*to) : QString();
+}
 
 QStringList names(const QList<File>& files, const QString& conversion, const QStringList& typed, const Place& target) {
     QStringList result = typed;
@@ -228,7 +222,7 @@ QJsonObject request(const File& file, const QString& wanted, const Choice& choic
     if (offer["format"].isString()) r["format"] = offer["format"];
     if (offer["device"].isString()) r["device"] = offer["device"];
     if (!wanted.isEmpty() && !file.isSource()) r["device"] = wanted;
-    if (file.name == a.name) {
+    if (file.path == a.path) {
         const auto given = [](const QString& typed, const QString& own) {
             const auto v = parseAddress(typed);
             return v && v != parseAddress(own) ? v : std::nullopt;
@@ -239,76 +233,6 @@ QJsonObject request(const File& file, const QString& wanted, const Choice& choic
             if (const auto v = given(choice.run, a.runDefault)) r["run_address"] = qint64(*v);
     }
     return r;
-}
-
-QString shellPath(const QString& path) {
-    QString p = path;
-#ifdef Q_OS_WIN
-    p = QDir::toNativeSeparators(p);
-    static const QRegularExpression plain("^[\\w\\-.,:\\\\/~+@]+$", QRegularExpression::UseUnicodePropertiesOption);
-    if (plain.match(p).hasMatch()) return p;
-    // A folder's last separator is a slash there: a backslash would take the closing quote for a character.
-    if (p.endsWith('\\')) p.back() = '/';
-    return '"' + p + '"';
-#else
-    // The shell expands `~` only outside quotes.
-    QString home;
-    if (p.startsWith(QDir::homePath() + '/')) {
-        home = "~/";
-        p = p.mid(QDir::homePath().size() + 1);
-    }
-    static const QRegularExpression plain("^[\\w\\-.,:/+@]*$", QRegularExpression::UseUnicodePropertiesOption);
-    if (!plain.match(p).hasMatch()) p = '\'' + p.replace('\'', "'\\''") + '\'';
-    return home + p;
-#endif
-}
-
-// The target as an argument of sde, with the file's name if it isn't the usual one.
-static QString destination(const Place& target, const QString& name) {
-    if (target.floppy()) return shellPath(target.address() + name);
-    if (!target.host) return shellPath((target.folder.endsWith('/') ? target.folder : target.folder + '/') + name);
-    // sde reads the ~ itself: the shell doesn't, after `host:`.
-    QString to = "host:" + shownPath(target.folder) + ':' + name;
-    static const QRegularExpression plain("^[\\w\\-.,:/\\\\+@~]*$", QRegularExpression::UseUnicodePropertiesOption);
-    if (plain.match(to).hasMatch()) return to;
-#ifdef Q_OS_WIN
-    return '"' + to + '"';
-#else
-    return '\'' + to.replace('\'', "'\\''") + '\'';
-#endif
-}
-
-QString driveArgument(const Place& drive) { return destination(drive, {}); }
-
-QString command(const QList<QJsonObject>& requests, const Place& target, const QList<bool>& force) {
-    QStringList options, inputs;   // in step
-    for (qsizetype i = 0; i < requests.size(); ++i) {
-        const QJsonObject& r = requests[i];
-        const bool fromFloppy = r["input"].toString().contains(QString(kImageSuffix) + ':', Qt::CaseInsensitive);
-        const bool copy = r["copy"].toBool();
-        if (copy && !target.drive() && !fromFloppy) continue;   // no sde needed
-        QString o;
-        // From drive to drive a file is copied anyway.
-        if (copy && !(target.drive() && fromFloppy)) o += " --raw";
-        if (r.contains("format")) o += " -f " + r["format"].toString();
-        if (r.contains("device")) o += " -d " + r["device"].toString();
-        if (r.contains("start_address")) o += " --start-address " + formatAddress(quint32(r["start_address"].toDouble()));
-        if (r.contains("run_address")) o += " --run-address " + formatAddress(quint32(r["run_address"].toDouble()));
-        if (force.value(i) && target.drive()) o += " --force";
-        const QString name = target.drive() ? r["drive"].toString().mid(target.address().size()) : QFileInfo(r["file"].toString()).fileName();
-        o += ' ' + destination(target, name);
-        const QString in = ' ' + shellPath(r["input"].toString());
-        const qsizetype at = options.indexOf(o);
-        if (at < 0) {
-            options.append(o);
-            inputs.append(in);
-        } else {
-            inputs[at] += in;
-        }
-    }
-    QStringList commands;
-    for (qsizetype i = 0; i < options.size(); ++i) commands.append("sde convert" + inputs[i] + options[i]);
-    return commands.join(" && ");
 }
 
 }  // namespace selection

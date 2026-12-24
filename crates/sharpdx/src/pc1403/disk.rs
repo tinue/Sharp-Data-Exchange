@@ -7,7 +7,8 @@
 //! ```
 //!
 //! Byte 1 names the computer: the PC-1403's `LOAD` takes 20–27, the PC-1360's 30–37 (it
-//! answers ERROR 9 to a PC-1403 file; checked on Calc-U-1403 with the PC-1360 ROM).
+//! answers ERROR 9 to a PC-1403 file; checked on Calc-U-1403 with the PC-1360 ROM). The PC-1475
+//! writes 33 and takes 30–37 too (its ROM, B5:4DF6 and B5:5228).
 //!
 //! `type` is `21` for `SAVE` (a program; every field after it `00`) and `10` for `SAVE M`
 //! (machine code: length, start and entry address low byte first, entry `0000` for none).
@@ -19,6 +20,8 @@
 
 use crate::bail;
 use crate::message::{msg, Result};
+
+use crate::registry::Device;
 
 use super::basic::END_MARKER;
 use super::tape::{self, Series, TapeType};
@@ -43,7 +46,8 @@ pub enum DiskFile {
 /// Header byte 1 of the files `series` writes.
 fn id(series: Series) -> u8 {
     match series {
-        Series::New => 0x20,
+        // The old series has no drive: its machine code only borrows the file as a container.
+        Series::New | Series::Old => 0x20,
         Series::Pc1360 => 0x30,
     }
 }
@@ -165,7 +169,7 @@ pub fn to_tap(file: &DiskFile, name: &str, series: Series) -> Result<(Vec<u8>, O
     match file {
         DiskFile::Basic(lines) => Ok((super::basic_tape_for(series, lines, Some(name))?, None)),
         DiskFile::Machine { code, start, entry } => Ok((
-            super::machine_tape(code, Some(name), *start as u32, None)?,
+            super::machine_tape_for(series, code, Some(name), *start as u32, None)?,
             *entry,
         )),
     }
@@ -223,22 +227,19 @@ pub fn text_to_host(data: &[u8], eol: &str) -> Result<String> {
     Ok(out)
 }
 
-/// Disk text (as `PRINT#` writes it) from host text: the characters of `series`'
-/// computers, CR LF line ends, no `1A`.
-pub fn text_from_host_for(series: Series, text: &str) -> Result<Vec<u8>> {
-    let mut out = ascii_listing_for(series, text)?;
+/// Disk text (as `PRINT#` writes it) from host text: the characters of `device`, CR LF line
+/// ends, no `1A`.
+pub fn text_from_host(device: Device, text: &str) -> Result<Vec<u8>> {
+    let mut out = ascii_listing(device, text)?;
     out.pop();
     Ok(out)
 }
 
-/// A listing for `SAVE …,A`: the characters of `series`' computers, CR LF after each
-/// line, `1A` at the end. Lines are taken as they are (not re-listed).
-pub fn ascii_listing_for(series: Series, listing: &str) -> Result<Vec<u8>> {
-    let to_byte: fn(char) -> Option<u8> = match series {
-        Series::New => super::basic::char_to_byte,
-        Series::Pc1360 => crate::pc1360::basic::char_to_byte,
-    };
-    let computer = series.computer();
+/// A listing for `SAVE …,A`: the characters of `device`, CR LF after each line, `1A` at the
+/// end. Lines are taken as they are (not re-listed).
+pub fn ascii_listing(device: Device, listing: &str) -> Result<Vec<u8>> {
+    let to_byte = |c| crate::convert::sc61860_char(device, c);
+    let computer = crate::decide::computer_name(device);
     let mut out = Vec::new();
     for (i, line) in listing.lines().enumerate() {
         for c in line.chars() {
@@ -366,9 +367,9 @@ mod tests {
         );
         let cala = read("disk/CALA.BAS");
         let text = text_to_host(&cala, "\n").unwrap();
-        assert_eq!(ascii_listing_for(Series::Pc1360, &text).unwrap(), cala);
-        assert!(ascii_listing_for(Series::Pc1360, "10 PRINT \"♥\"").is_err());
-        assert!(ascii_listing_for(Series::New, "10 PRINT \"♥\"").is_ok());
+        assert_eq!(ascii_listing(Series::Pc1360.device(), &text).unwrap(), cala);
+        assert!(ascii_listing(Series::Pc1360.device(), "10 PRINT \"♥\"").is_err());
+        assert!(ascii_listing(Series::New.device(), "10 PRINT \"♥\"").is_ok());
     }
 
     #[test]
@@ -384,18 +385,18 @@ mod tests {
         // What the ROM's `SAVE "X:CALA",A` wrote (it lists `REM` with a space after it).
         let rom = b"10 REM  CAL\r\n20 INPUT \"A=\";A\r\n30 PRINT A*A\r\n40 GOTO 20\r\n\x1a";
         let listing = "10 REM  CAL\n20 INPUT \"A=\";A\n30 PRINT A*A\n40 GOTO 20\n";
-        assert_eq!(ascii_listing_for(Series::New, listing).unwrap(), rom);
+        assert_eq!(ascii_listing(Series::New.device(), listing).unwrap(), rom);
         assert_eq!(
-            ascii_listing_for(Series::New, "10 PRINT \"√\"\n").unwrap(),
+            ascii_listing(Series::New.device(), "10 PRINT \"√\"\n").unwrap(),
             b"10 PRINT \"\xfc\"\r\n\x1a"
         );
-        assert!(ascii_listing_for(Series::New, "10 PRINT \"ü\"\n").is_err());
+        assert!(ascii_listing(Series::New.device(), "10 PRINT \"ü\"\n").is_err());
         assert_eq!(text_to_host(rom, "\n").unwrap(), listing);
         assert_eq!(
             text_to_host(b"10 PRINT \"\xfc\"\r\n\x1a", "\n").unwrap(),
             "10 PRINT \"√\"\n"
         );
-        assert_eq!(text_from_host_for(Series::New, "AB\n12\n").unwrap(), b"AB\r\n12\r\n");
+        assert_eq!(text_from_host(Series::New.device(), "AB\n12\n").unwrap(), b"AB\r\n12\r\n");
     }
 
     #[test]

@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use sharpdx::config::{self, Config, Source, ValueType};
-use sharpdx::decide::{computer_from_key, computer_key, computer_name, COMPUTERS};
+use sharpdx::decide::{computer_from_key, computer_key, computer_name, known_extensions, COMPUTERS};
 use sharpdx::{bail, msg, Result};
 use sharpdx_io::link::{self, Probe};
 use sharpdx_io::{location, sound_check};
@@ -105,6 +105,7 @@ fn describe(config: &Config) -> Value {
         .filter_map(|w| computer_from_key(w).map(|d| json!({"word": w, "key": computer_key(d), "name": computer_name(d)})))
         .collect();
     json!({"ok": true, "settings": all, "computers": computers, "order": order,
+           "extensions": known_extensions(config),
            "problems": config.problems().iter().map(to_json).collect::<Vec<_>>()})
 }
 
@@ -182,6 +183,7 @@ mod tests {
         let v2 = ask(json!({"settings": "device = pc1402\n"}));
         assert_eq!(v2["order"], json!([{"word": "pc1402", "key": "pc1401", "name": "PC-1401"}]));
         assert_eq!(v["problems"][0]["code"], "setting.ignored");
+        assert_eq!(v["extensions"][0], "bas");
     }
 
     #[test]

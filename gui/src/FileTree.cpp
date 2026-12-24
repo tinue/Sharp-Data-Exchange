@@ -19,6 +19,32 @@
 namespace {
 
 constexpr int kRow = 26;
+constexpr int kMostFolders = 1000;   // searched for one list: it is read again whenever the window is activated
+constexpr int kMostWatched = 100;    // the others are read again then, too
+
+// The home folder is where the application starts, and those above it hold it: searching them
+// takes long, and macOS asks for each private folder in it.
+bool holdsHome(const QString& folder) {
+    return (QDir::homePath() + '/').startsWith(folder.endsWith('/') ? folder : folder + '/');
+}
+
+QCollator nameOrder() {
+    // Without a locale (C) Qt compares character by character: 1360 would come before 2.
+    const QLocale locale;
+    QCollator order(locale.language() == QLocale::C ? QLocale(QLocale::English) : locale.collation());
+    order.setNumericMode(true);
+    order.setCaseSensitivity(Qt::CaseInsensitive);
+    return order;
+}
+
+FileRow rowOf(const QFileInfo& f, const QString& name) {
+    FileRow r;
+    r.name = name;
+    r.path = f.absoluteFilePath();
+    r.size = f.size();
+    r.modified = f.lastModified();
+    return r;
+}
 
 // Paints the whole row: the design's colours are the same on every platform.
 // Only a name that Convert is going to use is changed in the list.
@@ -69,7 +95,7 @@ public:
                     p->setPen(Qt::NoPen);
                     p->setBrush(dot);
                     p->drawEllipse(m, 4, 4);
-                } else {
+                } else if (!model_->single) {
                     p->setPen(sel ? c.accent : c.edge);
                     p->setBrush(sel ? QBrush(c.accent) : Qt::NoBrush);
                     p->drawRoundedRect(QRectF(m.x() - 7, m.y() - 7, 14, 14), 3, 3);
@@ -85,7 +111,8 @@ public:
                     drawPencil(p, FileTree::pencil(o.rect), sel ? c.bandInk : c.fg2);
                     in.setRight(FileTree::pencil(o.rect).left() - 1);
                 }
-                text(p, in, r.name, theme::mono(13, strong ? QFont::DemiBold : QFont::Normal), ink, Qt::ElideMiddle);
+                text(p, in, shownPath(r.name), theme::mono(13, strong ? QFont::DemiBold : QFont::Normal), ink,
+                     r.name.contains('/') ? Qt::ElideLeft : Qt::ElideMiddle);   // of a path the end counts
                 break;
             case FileModel::Holds: {
                 if (r.holds.isEmpty()) break;
@@ -105,6 +132,7 @@ public:
                 if (!sel && target_)
                     col = r.state == FileRow::Refused || (r.state == FileRow::There && r.unreadable) ? c.errInk : r.state == FileRow::Replaces || r.state == FileRow::Arriving ? c.replInk : c.okInk;
                 else if (!sel && r.unreadable) col = c.errInk;
+                else if (!sel && model_->saved(r)) col = c.okInk;
                 else if (!sel && r.needsAddress && model_->choosing) col = c.legend;
                 text(p, in, s, theme::body(12, target_ || r.unreadable || (r.needsAddress && model_->choosing) ? QFont::DemiBold : QFont::Normal), col);
                 break;
@@ -168,16 +196,17 @@ QVariant FileModel::data(const QModelIndex& i, int role) const {
             return "The pocket computer can’t see this file: its name is not 8.3 (NAME.EXT). Rename it to use it there.";
         if (!r.input.isEmpty()) return QString(r.tip + " Double-click the name to change it.").trimmed();
         if (!r.tip.isEmpty()) return r.tip;
-        return i.column() == Name ? r.name : i.column() == Holds ? r.holds : QString();
+        return i.column() == Name ? shownPath(r.name) : i.column() == Holds ? r.holds : QString();
     }
     if (role == Qt::EditRole && i.column() == Name) return r.name;
     if (role != Qt::DisplayRole && role != Qt::AccessibleTextRole) return {};
     switch (i.column()) {
-        case Name: return r.name;
+        case Name: return shownPath(r.name);
         case Holds: return r.holds;
         case Size: return FileTree::sizeText(r.size);
         case Last:
             if (!target_ && r.unreadable) return "unreadable";
+            if (served) return saved(r) ? "saved" : "X:" + r.name.toUpper();
             if (!target_) return r.needsAddress && choosing ? QString("needs address") : r.computers;
             switch (r.state) {
                 case FileRow::New: return "new";
@@ -211,7 +240,7 @@ QVariant FileModel::headerData(int section, Qt::Orientation o, int role) const {
         case Name: return "Name";
         case Holds: return "Holds";
         case Size: return "Size";
-        case Last: return target_ ? "State" : "For";
+        case Last: return target_ ? "State" : served ? "Drive X:" : "For";
         default: return {};
     }
 }
@@ -220,7 +249,7 @@ QVariant FileModel::headerData(int section, Qt::Orientation o, int role) const {
 
 FileTree::FileTree(Role role, QWidget* parent) : QTreeView(parent), role_(role), model_(new FileModel(role == Target, this)) {
     setObjectName("files");
-    setAccessibleName(role == Source ? "Source files" : role == Target ? "Target files" : "Files");
+    setAccessibleName(role == Source ? "Files on the left" : "Files on the right");
     setModel(model_);
     setItemDelegate(new RowDelegate(model_, role == Target, this));
     setRootIsDecorated(false);
@@ -228,7 +257,6 @@ FileTree::FileTree(Role role, QWidget* parent) : QTreeView(parent), role_(role),
     setAllColumnsShowFocus(true);
     setSelectionBehavior(SelectRows);
     setSelectionMode(role == Source ? ExtendedSelection : SingleSelection);
-    setColumnHidden(FileModel::Mark, role == Pick);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setContextMenuPolicy(Qt::ActionsContextMenu);
     setEditTriggers(DoubleClicked | EditKeyPressed);
@@ -243,7 +271,7 @@ FileTree::FileTree(Role role, QWidget* parent) : QTreeView(parent), role_(role),
     h->setSectionResizeMode(FileModel::Name, QHeaderView::Stretch);
     h->setSectionsClickable(false);
     setColumnWidth(FileModel::Mark, 30);
-    setColumnWidth(FileModel::Size, role == Source ? 74 : 66);
+    setColumnWidth(FileModel::Size, role == Source ? 62 : 72);
     setColumnWidth(FileModel::Last, role == Target ? 76 : 96);
 
     soon_.setSingleShot(true);
@@ -268,7 +296,7 @@ QRect FileTree::pencil(const QRect& cell) { return QRect(cell.right() - 16, cell
 
 void FileTree::mousePressEvent(QMouseEvent* e) {
     const QModelIndex from = currentIndex(), to = indexAt(e->position().toPoint());
-    if (role_ == Source && model_->choosing && e->button() == Qt::LeftButton && (e->modifiers() & Qt::ShiftModifier) && from.isValid() && to.isValid()) {
+    if (role_ == Source && model_->choosing && !model_->single && e->button() == Qt::LeftButton && (e->modifiers() & Qt::ShiftModifier) && from.isValid() && to.isValid()) {
         // From the file clicked last to this one, added to what is selected.
         const int a = std::min(from.row(), to.row()), b = std::max(from.row(), to.row());
         selectionModel()->select({model_->index(a, 0), model_->index(b, FileModel::Columns - 1)}, QItemSelectionModel::Select);
@@ -316,7 +344,9 @@ void FileTree::closeEditor(QWidget* editor, QAbstractItemDelegate::EndEditHint) 
 }
 
 void FileTree::resizeEvent(QResizeEvent* e) {
-    setColumnWidth(FileModel::Holds, qBound(90, viewport()->width() * (role_ == Target ? 23 : 30) / 100, 250));
+    // The name goes first: what is in the file is cut before it is (the tooltip has it all).
+    const int room = viewport()->width() - columnWidth(FileModel::Mark) - columnWidth(FileModel::Size) - columnWidth(FileModel::Last);
+    setColumnWidth(FileModel::Holds, qBound(44, room - qMax(role_ == Target ? 116 : 104, room * 52 / 100), 250));
     QTreeView::resizeEvent(e);
 }
 
@@ -329,6 +359,13 @@ QItemSelectionModel::SelectionFlags FileTree::selectionCommand(const QModelIndex
     if (!model_->choosing) return QItemSelectionModel::Rows;
     const bool key = e->type() == QEvent::KeyPress;
     if (!key && e->type() != QEvent::MouseButtonPress) return none;
+    if (model_->single) {
+        // Again on the same one, with Space or Ctrl: none.
+        const bool again = key ? static_cast<const QKeyEvent*>(e)->key() == Qt::Key_Space
+                               : bool(static_cast<const QMouseEvent*>(e)->modifiers() & Qt::ControlModifier);
+        if (again && selectionModel()->isRowSelected(i.row())) return QItemSelectionModel::Clear;
+        return QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows;
+    }
     if (key && static_cast<const QKeyEvent*>(e)->key() == Qt::Key_Space)
         return QItemSelectionModel::Toggle | QItemSelectionModel::Rows;
     // With Shift the files passed are added. Else only the cursor moves; with NoUpdate it
@@ -354,14 +391,56 @@ void FileTree::setChoosing(bool on) {
     viewport()->update();
 }
 
+void FileTree::setSingle(bool on) {
+    if (on == model_->single) return;
+    if (on) {
+        many_.clear();
+        for (const FileRow& r : chosen()) many_.append(r.name);
+    }
+    const FileRow* last = current();
+    const QString one = last && many_.contains(last->name) ? last->name : many_.value(0);
+    model_->single = on;
+    choose(on ? one.isEmpty() ? QStringList() : QStringList{one} : many_);
+    viewport()->update();
+}
+
+void FileTree::setServed(bool on) {
+    if (on == model_->served) return;
+    model_->served = on;
+    model_->before.clear();
+    emit model_->headerDataChanged(Qt::Horizontal, FileModel::Last, FileModel::Last);
+    header()->viewport()->update();
+    viewport()->update();
+}
+
+void FileTree::noteServed() {
+    model_->before = {{QString(), QDateTime()}};   // not empty: an empty folder is served, too
+    for (const FileRow& r : std::as_const(files_)) model_->before.insert(r.name, r.modified);
+}
+
+QList<QStringList> FileTree::chosenFits() const {
+    QList<QStringList> all;
+    const FileRow* last = current();
+    for (const FileRow& r : chosen()) {
+        if (last && last->name == r.name) all.prepend(r.fits);
+        else all.append(r.fits);
+    }
+    return all;
+}
+
 void FileTree::setPlace(const Place& place) {
-    if (place == place_) return reload();
+    if (place == place_) return;
     const bool elsewhere = place.path({}) != place_.path({});
     if (const QStringList w = watcher_.directories() + watcher_.files(); !w.isEmpty()) watcher_.removePaths(w);
     place_ = place;
     if (QDir(place.folder).exists()) watcher_.addPath(place.folder);
     results_.clear();
-    if (elsewhere) clearSelection();
+    if (elsewhere) {
+        clearSelection();
+        many_.clear();
+        kept_.clear();
+        revealed_.clear();
+    }
     reload();
 }
 
@@ -377,12 +456,110 @@ int FileTree::unreadable() const {
     return int(std::count_if(files_.begin(), files_.end(), [](const FileRow& r) { return r.unreadable; }));
 }
 
+void FileTree::setLimits(int levels, int most) {
+    if (levels == levels_ && most == most_) return;
+    levels_ = levels;
+    most_ = most;
+    reload();
+}
+
+void FileTree::setAllFiles(bool on) {
+    if (on == allFiles_) return;
+    allFiles_ = on;
+    reload();
+}
+
+void FileTree::reveal(const QString& name) {
+    revealed_ = place_.path(name);
+    reload();
+    choose({name});
+}
+
+// The files of the folder and its subfolders, level by level. A file that is selected stays in the
+// list: one that comes in before it must not push it out.
+QList<FileRow> FileTree::search() {
+    QSet<QString> kept;
+    if (!revealed_.isEmpty()) kept.insert(revealed_);
+    for (const FileRow& r : chosen()) kept.insert(r.path);
+    const QStringList endings = allFiles_ ? QStringList() : library::strings(library::trySettings({})["extensions"]);
+    const QCollator order = nameOrder();
+    const auto sort = [&](QFileInfoList& l) {
+        std::stable_sort(l.begin(), l.end(), [&](const QFileInfo& a, const QFileInfo& b) { return order.compare(a.fileName(), b.fileName()) < 0; });
+    };
+    struct Folder {
+        QString path, name;   // name: from the folder shown, with a slash at the end
+        int level;
+    };
+    const bool home = holdsHome(place_.folder);
+    const int levels = home ? 0 : levels_;
+    QList<Folder> folders{{place_.folder, {}, 0}};
+    QList<FileRow> found;
+    bool more = false, others = false, unsearched = false;
+    qsizetype at = 0;
+    for (; at < folders.size() && !more; ++at) {
+        const Folder in = folders[at];
+        // Sorted are only those that are listed: a folder can hold thousands of others.
+        QFileInfoList files = QDir(in.path).entryInfoList(QDir::Files);
+        files.removeIf([&](const QFileInfo& f) {
+            // Not a device or a pipe, like an emulator's serial port: looking into it takes bytes from it.
+            if (!f.isFile()) return true;
+            const bool other = !allFiles_ && !endings.contains(f.suffix().toLower()) && !kept.contains(f.absoluteFilePath());
+            others = others || other;
+            return other;
+        });
+        sort(files);
+        for (const QFileInfo& f : std::as_const(files)) {
+            if (found.size() >= most_ && !kept.contains(f.absoluteFilePath())) {
+                more = true;
+                continue;
+            }
+            found.append(rowOf(f, in.name + f.fileName()));
+            kept.remove(f.absoluteFilePath());
+        }
+        if (in.level >= levels || more) continue;
+        QFileInfoList subfolders = QDir(in.path).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+        sort(subfolders);
+        for (const QFileInfo& d : std::as_const(subfolders)) {
+            if (d.isBundle()) continue;   // macOS shows it as one file
+            if (folders.size() >= kMostFolders) {
+                unsearched = true;
+                break;
+            }
+            folders.append({d.absoluteFilePath(), in.name + d.fileName() + '/', in.level + 1});
+        }
+    }
+    // Those kept that lie behind the last folder searched.
+    const QString top = place_.path({});
+    const QString base = top.endsWith('/') ? top : top + '/';
+    QStringList rest(kept.begin(), kept.end());
+    rest.sort();
+    for (const QString& path : std::as_const(rest))
+        if (const QFileInfo f(path); path.startsWith(base) && f.isFile()) found.append(rowOf(f, path.mid(base.size())));
+
+    if (more) missing_ = QString("Only the first %1 files are shown. Choose a subfolder, or show more: Settings, Folders.").arg(most_);
+    else if (unsearched) missing_ = "Too many subfolders: not all were searched. Choose one of them.";
+    else if (home && levels_ > 0) missing_ = "Subfolders are not searched from here. Choose one of them.";
+    else if (found.isEmpty() && others) missing_ = "No files for a pocket computer here. “All files” shows the others.";
+
+    QStringList watch;
+    for (qsizetype i = 0; i < qMin(at, qsizetype(kMostWatched)); ++i) watch.append(folders[i].path);
+    const QStringList watched = watcher_.directories();
+    const auto without = [](QStringList l, const QStringList& other) {
+        l.removeIf([&](const QString& p) { return other.contains(p) || !QFileInfo::exists(p); });
+        return l;
+    };
+    if (const QStringList gone = without(watched, watch); !gone.isEmpty()) watcher_.removePaths(gone);
+    if (const QStringList fresh = without(watch, watched); !fresh.isEmpty()) watcher_.addPaths(fresh);
+    return found;
+}
+
 void FileTree::reload() {
     QList<FileRow> found;
     const qint64 wasFree = free_;
-    const QString hadTrouble = trouble_;
+    const QString hadTrouble = trouble_, wasMissing = missing_;
     free_ = -1;
     trouble_.clear();
+    missing_.clear();
     QJsonObject drive;
     if (place_.drive()) {
         drive = library::drive({{"list", place_.address()}});
@@ -402,6 +579,8 @@ void FileTree::reload() {
             r.modified = QFileInfo(place_.image).lastModified();
             found.append(r);
         }
+    } else if (role_ == Source && !place_.isNull() && !place_.drive()) {
+        found = search();
     } else if (!place_.isNull()) {
         // macOS spells an umlaut in two ways.
         const auto plain = [](const QString& n) { return n.normalized(QString::NormalizationForm_C); };
@@ -410,26 +589,20 @@ void FileTree::reload() {
         for (const QFileInfo& f : QDir(place_.folder).entryInfoList(QDir::Files)) {
             // Not a device or a pipe, like an emulator's serial port: looking into it takes bytes from it.
             if (!f.isFile()) continue;
-            FileRow r;
-            r.name = f.fileName();
-            r.path = f.absoluteFilePath();
-            r.size = f.size();
-            r.modified = f.lastModified();
+            FileRow r = rowOf(f, f.fileName());
             r.proposal = hidden.value(plain(r.name));
             r.unreadable = !r.proposal.isEmpty();
             found.append(r);
         }
     }
-    // Without a locale (C) Qt compares character by character: 1360 would come before 2.
-    const QLocale locale;
-    QCollator order(locale.language() == QLocale::C ? QLocale(QLocale::English) : locale.collation());
-    order.setNumericMode(true);
-    order.setCaseSensitivity(Qt::CaseInsensitive);
-    std::stable_sort(found.begin(), found.end(), [&](const FileRow& a, const FileRow& b) { return order.compare(a.name, b.name) < 0; });
+    if (role_ == Target || place_.drive()) {
+        const QCollator order = nameOrder();
+        std::stable_sort(found.begin(), found.end(), [&](const FileRow& a, const FileRow& b) { return order.compare(a.name, b.name) < 0; });
+    }
     const bool same = found.size() == files_.size()
         && std::equal(found.begin(), found.end(), files_.begin(), [](const FileRow& a, const FileRow& b) { return a.sameFile(b); });
     if (same) {
-        if (free_ != wasFree || trouble_ != hadTrouble) emit filesChanged();
+        if (free_ != wasFree || trouble_ != hadTrouble || missing_ != wasMissing) emit filesChanged();
         return;
     }
     // What was found out about an unchanged file stays.
@@ -471,13 +644,15 @@ void FileTree::look() {
             const QJsonArray d = x["devices"].toArray();
             if (d.size() == 1) r.computers = d[0]["name"].toString();
             else if (d.size() > 1) r.computers = QString("any of %1").arg(d.size());
+            for (const QJsonValue& c : d) r.fits.append(c["key"].toString());
             r.needsAddress = x["bare_bytes"].toBool();
-            r.tip = library::sentence(x["ok"].toBool() ? x["problem"] : x["error"]);
+            r.tip = library::sentence(library::problem(x));
             task.post([this, path, r] {
                 const auto fill = [&](FileRow& to) {
                     to.holds = r.holds;
                     to.holdsCode = r.holdsCode;
                     to.computers = r.computers;
+                    to.fits = r.fits;
                     to.needsAddress = r.needsAddress;
                     to.tip = r.tip;
                 };
@@ -488,6 +663,7 @@ void FileTree::look() {
                         fill(model_->rows[i]);
                         model_->rowChanged(i);
                     }
+                emit lookedInto();
             });
         }
     });

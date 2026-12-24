@@ -25,7 +25,6 @@ Colours light() {
     c.newBg = "#c9d3c2"; c.newDot = "#3d6b2f"; c.okInk = "#2f5e24";
     c.replBg = "#e8cdbd"; c.replDot = "#d4683a"; c.replInk = "#7a2418";
     c.errBg = "#efcdb8"; c.errDot = "#8f2a22"; c.errInk = "#8f2a22";
-    c.warnBg = "#efe6c4"; c.warnDot = "#a87d12";
     return c;
 }
 
@@ -40,7 +39,6 @@ Colours dark() {
     c.newBg = "#2c3a27"; c.newDot = "#7fbf6a"; c.okInk = "#8fd07a";
     c.replBg = "#4a2e20"; c.replInk = "#f0936a";
     c.errBg = "#5c2e1e"; c.errInk = "#f6c4a8";
-    c.warnBg = "#433a1c"; c.warnDot = "#d9b03c";
     return c;
 }
 
@@ -51,47 +49,42 @@ QString sheet() {
     const Colours& c = current;
     QString s = R"(
 #central { background: %ground; }
-QToolBar#modes { background: %band; border: 0; spacing: 4px; padding: 4px 8px; }
-QToolBar#modes QToolButton { color: %bandInk; background: transparent; border: 0; border-bottom: 2px solid transparent;
-    padding: 7px 16px; }
-QToolBar#modes QToolButton:hover { background: rgba(255,255,255,0.08); }
-QToolBar#modes QToolButton:checked { background: rgba(212,104,58,0.22); border-bottom: 2px solid %accent; }
-QToolBar#modes QToolButton:disabled { color: rgba(236,235,231,0.40); }
-QPushButton[look="plain"], QPushButton[look="primary"], QPushButton[look="left"], QPushButton[look="right"] {
+QPushButton[look="plain"], QPushButton[look="primary"], QPushButton[look="left"], QPushButton[look="mid"], QPushButton[look="right"] {
     color: %fg; border: 1px solid %edge; border-radius: 5px; padding: 0 12px; min-height: 26px;
     background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 %button1, stop:1 %button2); }
+QPushButton[place="true"] { padding: 0 3px; min-height: 24px; }
 QPushButton[compact="true"] { padding: 0 8px; min-height: 20px; }
 QPushButton[look="plain"]:pressed { background: %button2; }
-QPushButton[look="plain"]:focus, QPushButton[look="left"]:focus, QPushButton[look="right"]:focus { border: 1px solid %accent; }
+QPushButton[look="plain"]:focus, QPushButton[look="left"]:focus, QPushButton[look="mid"]:focus, QPushButton[look="right"]:focus { border: 1px solid %accent; }
 QPushButton[look="primary"] { color: %onAccent; border-color: %accentDeep; min-height: 34px;
     background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 %accentHi, stop:1 %accentLo); }
 QPushButton[look="primary"]:pressed { background: %accentLo; }
 QPushButton[look="primary"]:focus { border: 2px solid %accentDeep; }
 QPushButton[look="left"] { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: 0; }
+QPushButton[look="mid"] { border-radius: 0; border-right: 0; }
 QPushButton[look="right"] { border-top-left-radius: 0; border-bottom-left-radius: 0; }
-QPushButton[look="left"]:checked, QPushButton[look="right"]:checked { background: %accent; color: %onAccent; }
+QPushButton[look="left"]:checked, QPushButton[look="mid"]:checked, QPushButton[look="right"]:checked { background: %accent; color: %onAccent; }
 QPushButton[side="source"]:checked { background: %band; color: %bandInk; }
-QLabel#state { background: %panel; color: %fg3; padding: 0 4px; }
 QPushButton[look]:disabled { color: %fg3; background: %disabled; border-color: %hair; }
-QPushButton[look="left"]:checked:disabled, QPushButton[look="right"]:checked:disabled { background: %edge; color: %field; }
+QPushButton[look="left"]:checked:disabled, QPushButton[look="mid"]:checked:disabled, QPushButton[look="right"]:checked:disabled { background: %edge; color: %field; }
 QTreeView#files { background: %field; border: 1px solid %hair; outline: 0; }
 QTreeView#files QHeaderView { background: %band; }
 QTreeView#files QHeaderView::section { background: %band; color: %bandInk; border: 0; padding: 4px 8px 4px 4px; }
 QPlainTextEdit#paper { background: #f6f3ea; color: #2a2a30; border: 1px solid %edge; border-radius: 3px; padding: 3px 6px; }
-QPlainTextEdit#lcd, QLabel#lcd { background: %lcd; color: %lcdInk; border: 4px solid %lcdFrame; border-radius: 6px;
+QListWidget#lcd, QLabel#lcd { background: %lcd; color: %lcdInk; border: 4px solid %lcdFrame; border-radius: 6px;
     padding: 3px 6px; selection-background-color: %lcdInk; selection-color: %lcd; }
 QLabel#pill { background: %well; color: %fg; border: 1px solid %hair; border-radius: 4px; padding: 4px 6px; }
 QLabel#phase { background: %well; color: %fg3; border: 1px solid %hair; border-radius: 4px; padding: 4px 8px; }
 QLabel#phase[done="true"] { background: %newBg; color: %fg; border-color: %newDot; }
 QLabel#lcd[inline="true"] { border: 1px solid %lcdFrame; border-radius: 3px; padding: 1px 6px; }
-QLabel#arrow { background: %accent; color: %onAccent; border-radius: 4px; padding: 3px 8px; }
-QLabel#legend { color: %legend; }
 QFrame#rule { background: %hair; border: 0; }
 QLabel#step { color: %fg; }
 QLabel#cap { background: %band; color: %bandInk; border-radius: 4px; }
 QScrollArea#steps, QScrollArea#steps > QWidget > QWidget { background: transparent; border: 0; }
 QLabel#small { color: %fg3; }
 QLabel#small[alarm="true"] { color: %legend; }
+QLabel#outcome[alarm="true"] { color: %errInk; }
+QScrollArea#channel, QScrollArea#channel > QWidget > QWidget { background: transparent; border: 0; }
 QDialog#settings { background: %ground; }
 QListWidget#pages { background: %statusBar; border: 0; padding: 10px 6px 0 6px; border-right: 1px solid %hair; outline: 0; }
 QListWidget#pages::item { color: %fg; border-left: 3px solid transparent; border-radius: 5px; padding-left: 7px; }

@@ -10,6 +10,16 @@
 #include <stdlib.h>
 
 /*
+ The highest line number: three digits.
+ */
+#define MAX_LINE_NUMBER 999
+
+/*
+ The byte that ends a line.
+ */
+#define LINE_END 0
+
+/*
  The prefix byte of every keyword.
  */
 #define FE_PREFIX 254
@@ -20,15 +30,14 @@
 #define LINE_NUMBER_PREFIX 31
 
 /*
- The most bytes a tokenized body may have.
+ The most bytes a tokenized body may have on the PC-1360.
  */
 #define MAX_BODY 78
 
 /*
- Highest line number the PC-1403 accepts (FEFF; a first byte FF would read as the end
- marker).
+ The most bytes a line may have on the PC-1475: the digits of its number, the body, the `0D`.
  */
-#define MAX_LINE_NUMBER 65279
+#define MAX_LINE_PC1475 80
 
 /*
  The prefix byte of the second keyword table.
@@ -187,6 +196,10 @@ typedef enum {
      Tokenized BASIC in a PC-1360 tape image (`.tap`, ID 72 or 73) or disk file.
      */
     SDE_CONTENT_PC1360_BASIC = 6,
+    /*
+     Tokenized BASIC in a PC-1245 or PC-125x tape image (`.tap`, ID 20 or 21).
+     */
+    SDE_CONTENT_PC1250_BASIC = 7,
 } SdeContent;
 
 /*
@@ -227,6 +240,38 @@ typedef enum {
      keywords and characters.
      */
     SDE_DEVICE_PC1261 = 8,
+    /*
+     PC-1450: the PC-1403's line rules and tape images, its own keywords.
+     */
+    SDE_DEVICE_PC1450 = 9,
+    /*
+     PC-1350: the PC-1403's line rules and tape images, its own keywords, in capitals only.
+     */
+    SDE_DEVICE_PC1350 = 10,
+    /*
+     PC-2500: the PC-1350's keywords and `TEST`; small letters make keywords too.
+     */
+    SDE_DEVICE_PC2500 = 11,
+    /*
+     PC-1425: the PC-1403 with more keywords, in the same tape images and disk files.
+     */
+    SDE_DEVICE_PC1425 = 12,
+    /*
+     PC-1475: the PC-1360's line rules, tape images and disk files, its own keywords.
+     */
+    SDE_DEVICE_PC1475 = 13,
+    /*
+     PC-1250 / PC-1251 / PC-1255: a character code, line rules and tape images of its own.
+     */
+    SDE_DEVICE_PC1250 = 14,
+    /*
+     PC-1245: the PC-1250 without `SETCOM`.
+     */
+    SDE_DEVICE_PC1245 = 15,
+    /*
+     PC-1252 / PC-1253: the PC-1250 without `ERROR`; they only run programs.
+     */
+    SDE_DEVICE_PC1253 = 16,
 } SdeDevice;
 
 /*
@@ -843,7 +888,7 @@ int32_t sde_disk_set_attr(uint8_t *side_buf,
 
 /*
  Classify `in` as a one-word token: `basic-ascii`, `basic-pc1500`, `basic-pc1600`,
- `basic-pc1403`, `ml-lh5801`, `ml-z80`, `ml-sc61860`, `data-pc1403`, `raw-lh5801`, `raw-z80`, `raw`, `reserve`, `reserve-text`,
+ `basic-pc1403`, `basic-pc1360`, `basic-pc1250`, `ml-lh5801`, `ml-z80`, `ml-sc61860`, `data-pc1403`, `data-pc1250`, `raw-lh5801`, `raw-z80`, `raw`, `reserve`, `reserve-text`,
  `variables`, `variables-text`, `text`, `empty`, `wav-pc1500`, `wav-pc1600`, `wav-pc1403`, `wav` —
  or `damaged` if the file has a fatal problem (`SDE_PROBLEM_FATAL`). `raw-*` are
  heuristic CPU guesses. For a cassette WAV (`wav-*`) the other `SdeFileInfo` fields
@@ -1217,7 +1262,34 @@ char *sde_io_transfer_run(sde_io_transfer *transfer,
 void sde_io_transfer_free(sde_io_transfer *transfer);
 
 /*
- Give a PC-1403, PC-1460 or PC-1360 the disk drive X: through the Sharp Pocket Interface, as `sde drive`
+ From where to where files can go. `request_json` has `"from"` and `"to"` (`"folder"`,
+ `"floppy"`, `"pocket"`, `"emulator"`) and may have `"files"` and `"emulator"`; library.md,
+ "From where to where", has them and the answer: what the pair does, and for every place on
+ either side why it doesn't go with the other side as it is. Asks the system nothing. Only in
+ a library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ `request_json` is NULL or a NUL-terminated string.
+ */
+char *sde_io_pairs(const char *request_json);
+
+/*
+ The `sde` command that does the same as a conversion or as serving a drive. `request_json` has
+ `"convert"`, a list of requests of `sde_io_plan`, or `"drive"`, a request of `sde_io_serve`;
+ library.md, "The command of sde", has the rest. That of a transfer is in the answer of
+ `sde_io_transfer_plan`. Only in a library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ `request_json` is NULL or a NUL-terminated string.
+ */
+char *sde_io_command(const char *request_json);
+
+/*
+ Give a PC-1403, PC-1425, PC-1460, PC-1360 or PC-1475 the disk drive X: through the Sharp Pocket Interface, as `sde drive`
  does it, until `cancel` ends it. Every byte passes as it is stored. `request_json` needs
  `"x"`, a floppy side or a host drive; library.md, "Serving a disk drive", has the other
  fields and the events. Only in a library built with the feature `io`.

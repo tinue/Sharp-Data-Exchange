@@ -1,32 +1,6 @@
-// Put and Get end to end: real widgets and the real library. A pseudo-terminal stands in for
-// the emulator's socket; ports and audio devices are made up, so nothing real is ever opened.
-// With SDE_GUI_SHOTS=<folder> it also saves pictures of the window.
-#include <QAbstractButton>
-#include <QCheckBox>
-#include <QClipboard>
-#include <QComboBox>
-#include <QDir>
-#include <QFile>
-#include <QJsonArray>
-#include <QJsonObject>
-#include <QLabel>
-#include <QLineEdit>
-#include <QMessageBox>
-#include <QPlainTextEdit>
-#include <QPushButton>
-#include <QTemporaryDir>
-#include <QTest>
-#include <QTimer>
-
-#include "FileTree.hpp"
-#include "Library.hpp"
-#include "Links.hpp"
-#include "MainWindow.hpp"
-#include "Selection.hpp"
-#include "Theme.hpp"
-#include "TransferPage.hpp"
-#include "Widgets.hpp"
-
+// To and from a pocket computer and the emulator, end to end: the library's links with pretended
+// ports and devices, and a pseudo-terminal as the emulator's serial port.
+#include <QtGlobal>
 #ifdef Q_OS_UNIX
 #include <fcntl.h>
 #include <stdlib.h>
@@ -34,115 +8,33 @@
 #include <unistd.h>
 #endif
 
-class TransferTest : public QObject {
-    Q_OBJECT
-    std::unique_ptr<QTemporaryDir> dir;
-    std::unique_ptr<MainWindow> window;
-    TransferPage* page = nullptr;
-    int far = -1, near_ = -1;   // the pocket computer's end of the emulator's socket
+#include "Screen.hpp"
 
-    QString at(const QString& n) const { return dir->filePath(n); }
-    static void write(const QString& path, const QByteArray& data) {
-        QFile f(path);
-        if (!f.open(QIODevice::WriteOnly)) qFatal("cannot write %s", qPrintable(path));
-        f.write(data);
+class TransferTest : public Screen {
+    Q_OBJECT
+    int far = -1, near_ = -1;   // the emulator's end of the pseudo-terminal, and ours
+
+    static QJsonObject plugged(const QStringList& ports, const QStringList& interfaces = {}) {
+        return {{"ports", QJsonArray::fromStringList(ports)},
+                {"outputs", QJsonArray{"Speakers", "CalDigit Thunderbolt 3 Audio"}},
+                {"inputs", QJsonArray{"Microphone"}},
+                {"interfaces", QJsonArray::fromStringList(interfaces)}};
     }
-    static QByteArray read(const QString& path) {
-        QFile f(path);
-        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("(missing)");
+    const QStringList cable{"/dev/cu.usbserial-FTD4RJIR"};
+    void start(const QJsonObject& what) {
+        library::pretendConnected(what);
+        open(dir->path(), at("got"));
     }
-    void settle() { QTRY_VERIFY_WITH_TIMEOUT(page->idle(), 10000); }
-    void connected(const QStringList& ports, const QStringList& interfaces = {}) {
-        library::pretendConnected({{"ports", QJsonArray::fromStringList(ports)},
-                                   {"outputs", QJsonArray{"Speakers", "CalDigit Thunderbolt 3 Audio"}},
-                                   {"inputs", QJsonArray{"Microphone"}},
-                                   {"interfaces", QJsonArray::fromStringList(interfaces)}});
+    // From the folder to the pocket computer, or to the emulator.
+    void put(const QString& file, const QString& to = "Pocket computer") {
+        if (!place(To, to)->isChecked()) {
+            choose({file});
+            QTRY_VERIFY2(place(To, to)->isEnabled(), qPrintable(place(To, to)->toolTip()));
+            go(To, to);
+        }
+        choose({file});
     }
-    void open(const QStringList& ports, MainWindow::Mode mode) {
-        connected(ports);
-        window = std::make_unique<MainWindow>();
-        window->setMode(mode);
-        page = mode == MainWindow::Put ? window->putPage() : window->getPage();
-        if (mode == MainWindow::Get) page->setFolder(at("got"));
-        window->show();
-        QTRY_VERIFY(!window->links()->now().isEmpty());
-        settle();
-    }
-    void send(const QString& file) {
-        page->setFile(at(file));
-        settle();
-    }
-    LinkCard* card(const QString& title) const {
-        for (auto* c : page->findChildren<LinkCard*>())
-            if (c->text() == title) return c;
-        qFatal("no card %s", qPrintable(title));
-    }
-    template <class T> T* named(const QString& name) const {
-        for (T* w : page->findChildren<T*>())
-            if (w->accessibleName() == name) return w;
-        qFatal("no widget %s", qPrintable(name));
-    }
-    QPushButton* press(const QString& text) const {
-        for (auto* b : page->findChildren<QPushButton*>())
-            if (b->text() == text) return b;
-        qFatal("no button %s", qPrintable(text));
-    }
-    QPushButton* go() const {
-        for (auto* b : page->findChildren<QPushButton*>())
-            if (b->property("look") == "primary") return b;
-        return nullptr;
-    }
-    OfferCard* form(const QString& title) const {
-        for (auto* c : page->findChildren<OfferCard*>())
-            if (c->text() == title && c->isVisibleTo(page)) return c;
-        return nullptr;
-    }
-    QStringList forms() const {   // the one in use with a *, one refused with a !
-        QStringList s;
-        for (auto* c : page->findChildren<OfferCard*>())
-            if (c->isVisibleTo(page)) s.append(c->text() + (c->isChecked() ? "*" : "") + (c->isEnabled() ? "" : "!"));
-        return s;
-    }
-    void type(const QString& field, const QString& text) {
-        auto* f = named<QLineEdit>(field);
-        f->selectAll();
-        if (text.isEmpty()) QTest::keyClick(f, Qt::Key_Backspace);
-        else QTest::keyClicks(f, text);
-        settle();
-    }
-    QComboBox* computer() const { return named<QComboBox>("Pocket computer"); }
-    void pick(QComboBox* box, int i) {
-        box->setCurrentIndex(i);
-        emit box->activated(i);
-        settle();
-    }
-    ResultBox* result() const { return page->findChild<ResultBox*>(); }
-    QString log() const { return named<QPlainTextEdit>("Transfer log")->toPlainText(); }
-    QString command() const {
-        press("Show command")->click();
-        return QGuiApplication::clipboard()->text();
-    }
-    QStringList typed() const {   // what the steps say to type
-        QStringList s;
-        for (auto* l : page->findChildren<QLabel*>("lcd"))
-            if (l->parentWidget() != result()) s.append(l->text());
-        return s;
-    }
-    void shot(const QString& name) {
-        const QString to = qEnvironmentVariable("SDE_GUI_SHOTS");
-        QCoreApplication::processEvents();   // new rows are laid out later
-        if (!to.isEmpty()) window->grab().save(to + '/' + name + ".png");
-    }
-    // Answers the next message box with the button of this text.
-    void answer(const QString& text) {
-        QTimer::singleShot(0, this, [this, text] {
-            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-            if (!box) return answer(text);
-            for (auto* b : box->buttons())
-                if (b->text() == text) return b->click();
-            qFatal("no button %s", qPrintable(text));
-        });
-    }
+    LinkCard* card(const QString& key) const { return qobject_cast<LinkCard*>(carrier(key)); }
 #ifdef Q_OS_UNIX
     void socket() {
         far = posix_openpt(O_RDWR | O_NOCTTY);
@@ -164,6 +56,7 @@ class TransferTest : public QObject {
     }
 #endif
 
+
 private slots:
     void initTestCase() {
         theme::apply(*qApp);
@@ -180,6 +73,7 @@ private slots:
     }
     void cleanup() {
         window.reset();
+        page = nullptr;
 #ifdef Q_OS_UNIX
         if (far >= 0) ::close(far);
         if (near_ >= 0) ::close(near_);
@@ -188,273 +82,237 @@ private slots:
     }
 
     void before_a_file_is_chosen() {
-        open({"/dev/cu.usbserial-FTD4RJIR"}, MainWindow::Put);
+        start(plugged(cable));
+        go(To, "Pocket computer");
         QVERIFY(!go()->isEnabled());
-        QCOMPARE(go()->text(), "Send");
-        QCOMPARE(card("Serial cable")->state(), "Plugged in");
-        QCOMPARE(card("Calc-U-1600")->state(), "Not running");
-        QCOMPARE(card("Cassette (audio)")->state(), "Available");
-        QVERIFY(typed().isEmpty());
-        page->setFolder(dir->path());
-        settle();
-        QCOMPARE(page->files()->fileCount(), 4);
-        QVERIFY(forms().isEmpty());
-        shot("put-empty");
+        QCOMPARE(go()->toolTip(), "Select files on the left");
+        QCOMPARE(carriers().size(), 3);
+        QCOMPARE(card("audio")->state(), "Available");
+        QVERIFY(typed().isEmpty() && offered().isEmpty() && command().isEmpty());
+        QVERIFY(said().startsWith("Nothing selected"));
     }
 
     // The file decides the computer, the computer the channel.
     void the_file_decides() {
-        open({"/dev/cu.usbserial-FTD4RJIR"}, MainWindow::Put);
-        send("globe.bas");
+        start(plugged(cable));
+        put("globe.bas");
         QCOMPARE(computer()->currentText(), "PC-1600");
         QCOMPARE(computer()->count(), 2);   // and the PC-1360
-        QVERIFY(computer()->isEnabled());
-        QCOMPARE(page->files()->chosen().first().name, "globe.bas");
-        QCOMPARE(named<QLabel>("From")->text(), "BASIC listing");
-        QCOMPARE(named<QLabel>("To")->text(), "PC-1600");
-        QVERIFY(card("Serial cable")->isChecked());
-        QCOMPARE(card("Serial cable")->detail(), "cu.usbserial-FTD4RJIR · 9600 baud");
+        QCOMPARE(named<QLabel>("What goes")->text(), "BASIC listing");
+        QCOMPARE(named<QLabel>("Where it goes")->text(), "PC-1600");
+        QCOMPARE(carriers(), (QStringList{"serial*(d)", "audio", "interface!"}));
+        QCOMPARE(card("serial")->state(), "Plugged in");
         QCOMPARE(typed().size(), 2);
         QVERIFY(typed()[0].contains("OUTSTAT"));
         QCOMPARE(typed()[1], "LOAD \"COM1:\"");
         QVERIFY(go()->isEnabled());
         QVERIFY2(go()->text().startsWith("Send ") && go()->text().endsWith(" bytes"), qPrintable(go()->text()));
-        QVERIFY2(log().contains("PC-1600") && log().contains("→ tokenized → serial"), qPrintable(log()));
+        QVERIFY2(said().contains("PC-1600") && said().contains("→ tokenized → serial"), qPrintable(said()));
         QCOMPARE(named<QComboBox>("Port")->currentText(), "cu.usbserial-FTD4RJIR (auto)");
-        shot("put-serial");
-        QCOMPARE(command(), "sde put " + selection::shellPath(at("globe.bas")));
+        QVERIFY2(command().startsWith("sde put ") && command().endsWith("globe.bas"), qPrintable(command()));
+        page->copyCommand();
+        QCOMPARE(QGuiApplication::clipboard()->text(), command());
 
         // Without RTS/CTS there is no OUTSTAT to type.
-        for (auto* b : page->findChildren<QCheckBox*>())
-            if (b->text() == "RTS/CTS") b->click();
+        checkBox("RTS/CTS")->click();
         settle();
         QVERIFY(!typed()[0].contains("OUTSTAT"));
         QVERIFY(command().contains("--no-flowcontrol"));
 
         // That choice ends with the PC-1600.
-        send("mon.asm");
+        put("mon.asm");
         QCOMPARE(computer()->currentText(), "PC-1403");
         QVERIFY(!computer()->isEnabled());
-        QVERIFY(card("Cassette (audio)")->isChecked());
-        QVERIFY(!card("Serial cable")->isEnabled());
+        QCOMPARE(carriers(), (QStringList{"serial!", "audio*(d)", "interface"}));
         QCOMPARE(typed(), QStringList{"CLOAD M"});
-        QVERIFY2(go()->isEnabled(), qPrintable(result()->text()));
+        QVERIFY2(go()->isEnabled(), qPrintable(outcome()));
         QCOMPARE(go()->text(), "Play tape");
-        shot("put-tape");
+        QCOMPARE(run()->isEnabled(), false);   // no place for it on that tape
+        QVERIFY(!run()->toolTip().isEmpty());
     }
 
-    // The last choice wins: a channel takes a computer that has it, a computer a channel it has.
-    void choices() {
-        open({"/dev/cu.usbserial-FTD4RJIR", "/dev/cu.usbserial-X"}, MainWindow::Put);
-        send("hello.bas");
-        QCOMPARE(computer()->currentText(), "PC-1403");
-        QVERIFY(card("Cassette (audio)")->isChecked());
-        card("Serial cable")->click();
-        settle();
-        QCOMPARE(computer()->currentText(), "PC-1600");
-        QCOMPARE(command(), "sde put -d pc1600 " + selection::shellPath(at("hello.bas")));
-        pick(computer(), computer()->findText("PC-1403"));
-        QVERIFY(card("Cassette (audio)")->isChecked());
-        QVERIFY(!card("Serial cable")->isChecked());
-
+    void ports_and_devices() {
+        start(plugged(cable + QStringList{"/dev/cu.usbserial-X"}));
+        put("hello.bas");
         pick(computer(), computer()->findText("PC-1600"));
         pick(named<QComboBox>("Port"), 2);
-        QCOMPARE(card("Serial cable")->detail(), "cu.usbserial-X · 9600 baud");
-        QCOMPARE(command(), "sde put -d pc1600 -p cu.usbserial-X " + selection::shellPath(at("hello.bas")));
-        card("Cassette (audio)")->click();
-        settle();
+        QVERIFY2(command().startsWith("sde put -d pc1600 -p ") && command().contains("usbserial-X "), qPrintable(command()));
+        carry("audio");
         QCOMPARE(computer()->currentText(), "PC-1600");
         pick(named<QComboBox>("Output"), 2);
-        QCOMPARE(command(), "sde put -d pc1600 -p " + selection::shellPath("CalDigit Thunderbolt 3 Audio") + " -f wav " + selection::shellPath(at("hello.bas")));
+        QVERIFY2(command().contains("CalDigit Thunderbolt 3 Audio"), qPrintable(command()));
+        // The port that was chosen is gone: the usual one again.
+        carry("serial");
+        pick(named<QComboBox>("Port"), 2);
+        connected(plugged(cable));
+        QCOMPARE(named<QComboBox>("Port")->currentIndex(), 0);
+        QVERIFY(!command().contains("usbserial-X"));
     }
 
-    // The Sharp Pocket Interface: a PC-1403 takes it while it is plugged in.
-    void the_drive_of_the_interface() {
-        open({"/dev/cu.usbserial-FTD4RJIR"}, MainWindow::Put);
-        send("hello.bas");
-        QVERIFY(card("Cassette (audio)")->isChecked());
-        QCOMPARE(card("Disk drive X:")->state(), "Not plugged in");
-        connected({"/dev/cu.usbserial-FTD4RJIR"}, {"/dev/cu.usbmodem1"});
-        window->links()->refresh();
-        QTRY_COMPARE(card("Disk drive X:")->state(), "Plugged in");
-        settle();
-        card("Disk drive X:")->click();
-        settle();
+    // One file on the disk drive X: of the Sharp Pocket Interface.
+    void one_file_on_drive_x() {
+        start(plugged(cable));
+        put("hello.bas");
         QCOMPARE(computer()->currentText(), "PC-1403");
-        QVERIFY(card("Disk drive X:")->isChecked());
-        QCOMPARE(card("Disk drive X:")->detail(), "cu.usbmodem1");
-        QCOMPARE(named<QComboBox>("Interface")->currentText(), "cu.usbmodem1 (auto)");
+        QCOMPARE(carriers(), (QStringList{"serial!", "audio*(d)", "interface"}));
+        QCOMPARE(card("interface")->state(), "Not plugged in");
+        connected(plugged(cable, {"/dev/cu.usbmodem1"}));
+        QCOMPARE(carriers(), (QStringList{"serial!", "audio", "interface*(d)"}));
         QCOMPARE(typed(), QStringList{"LOAD \"X:HELLO\""});
-        QCOMPARE(forms(), (QStringList{"Tokenized*", "As text"}));
-        QVERIFY(go()->isEnabled());
-        QVERIFY2(go()->text().startsWith("Send "), qPrintable(go()->text()));
-        QCOMPARE(command(), "sde put -d pc1403 " + selection::shellPath(at("hello.bas")));
-        shot("put-drive");
-        // The PC-1600 has another drive.
-        pick(computer(), computer()->findText("PC-1600"));
-        QVERIFY(card("Serial cable")->isChecked());
-        QCOMPARE(typed().last(), "LOAD \"COM1:\"");
+        QCOMPARE(offered(), (QStringList{"tokenized", "text"}));
+        QVERIFY(go()->text().startsWith("Send "));
+        QVERIFY2(command().startsWith("sde put ") && command().endsWith("hello.bas"), qPrintable(command()));
+        QVERIFY(press("Transfer one file")->isChecked());
     }
 
-    // A click in the list picks one file; another click on another file that one.
-    void picking() {
-        open({"/dev/cu.usbserial-FTD4RJIR"}, MainWindow::Put);
-        page->setFolder(dir->path());
-        FileTree* t = page->files();
-        const auto click = [&](int row) {
-            QTest::mouseClick(t->viewport(), Qt::LeftButton, {}, t->visualRect(t->model()->index(row, FileModel::Name)).center());
-            settle();
-        };
-        click(0);   // globe, hello, mon, notes
-        QCOMPARE(go()->text().left(5), "Send ");
-        click(2);
-        QCOMPARE(t->chosen().size(), 1);
-        QCOMPARE(named<QLabel>("From")->text(), "Assembly source");
-        // It is gone: nothing to send.
-        QFile::remove(at("mon.asm"));
-        t->reload();
-        settle();
-        QVERIFY(!go()->isEnabled());
-        QCOMPARE(named<QLabel>("From")->text(), "No file");
-    }
-
-    // A listing goes tokenized unless "As text" is picked; a tape has no text.
+    // A listing goes tokenized unless text is picked; a tape has no text.
     void send_as() {
-        open({"/dev/cu.usbserial-FTD4RJIR"}, MainWindow::Put);
-        send("globe.bas");
-        QCOMPARE(forms(), (QStringList{"Tokenized*", "As text"}));
-        form("As text")->click();
-        settle();
-        QCOMPARE(forms(), (QStringList{"Tokenized", "As text*"}));
+        start(plugged(cable));
+        put("globe.bas");
+        QCOMPARE(offered(), (QStringList{"tokenized", "text"}));
+        QCOMPARE(form(), "tokenized");
+        pick("text");
+        QCOMPARE(form(), "text");
         QCOMPARE(go()->text(), "Send 3 lines");
-        QVERIFY2(log().contains("→ as text →"), qPrintable(log()));
-        QCOMPARE(command(), "sde put -f ascii " + selection::shellPath(at("globe.bas")));
-        shot("put-as-text");
-        card("Cassette (audio)")->click();
-        settle();
-        QCOMPARE(forms(), (QStringList{"Tokenized*", "As text!"}));
+        QVERIFY2(command().startsWith("sde put -f ascii "), qPrintable(command()));
+        carry("audio");
+        QCOMPARE(offered(), (QStringList{"tokenized", "text!"}));
         // Another file has its own choice, and this one keeps it.
-        send("hello.bas");
-        QCOMPARE(forms().first(), "Tokenized*");
-        send("globe.bas");
-        card("Serial cable")->click();
-        settle();
-        QCOMPARE(forms(), (QStringList{"Tokenized", "As text*"}));
-        form("Tokenized")->click();
-        settle();
-        QCOMPARE(command(), "sde put -d pc1600 " + selection::shellPath(at("globe.bas")));
+        put("hello.bas");
+        QCOMPARE(form(), "tokenized");
+        put("globe.bas");
+        carry("serial");
+        QCOMPARE(form(), "text");
+        pick("tokenized");
+        QVERIFY(!command().contains(" -f "));
     }
 
     void addresses() {
         write(at("raw.bin"), QByteArray::fromHex("3e01c900ff8007"));
         write(at("run.asm"), ".cpu z80\n.machine pc1600\n.org 0xC100\n.entry go\ngo: ret\n");
-        open({"/dev/cu.usbserial-FTD4RJIR"}, MainWindow::Put);
-        send("raw.bin");
+        start(plugged(cable));
+        put("raw.bin");
         pick(computer(), computer()->findText("PC-1600"));
-        QCOMPARE(forms(), (QStringList{"Add a header*", "Bytes as they are"}));
+        QCOMPARE(form(), "add-header");
         QVERIFY(!go()->isEnabled());
-        QCOMPARE(result()->title(), "An address is needed");
-        shot("put-needs-address");
+        QCOMPARE(go()->toolTip(), "Give the load address first");
+        QCOMPARE(outcome(), "raw.bin has no header: give the load address.");
         type("Load address", "C100");
-        QVERIFY2(go()->isEnabled(), qPrintable(result()->text()));
+        QVERIFY2(go()->isEnabled(), qPrintable(outcome()));
         QVERIFY(command().contains("--start-address C100 "));
         QCOMPARE(typed().last(), "BLOAD \"COM1:\"");
         type("Load address", "xyz");
-        QVERIFY(!go()->isEnabled());
-        form("Bytes as they are")->click();
-        settle();
-        QVERIFY(go()->isEnabled());
+        QVERIFY(!go()->isEnabled() && command().isEmpty());
+        pick("raw");
         QCOMPARE(go()->text(), "Send 7 bytes");
-        QVERIFY(command().contains(" --raw "));
-        card("Cassette (audio)")->click();   // which can't have them
-        settle();
-        QCOMPARE(forms(), (QStringList{"Add a header*", "Bytes as they are!"}));
+        QVERIFY(command().contains(" --raw ") && !load()->isEnabled());
+        carry("audio");   // which can't have them
+        QCOMPARE(offered(), (QStringList{"add-header", "raw!"}));
 
-        // Those of a source can be replaced.
-        send("run.asm");
-        card("Serial cable")->click();
-        settle();
-        QCOMPARE(forms(), QStringList{"Assemble*"});
-        QCOMPARE(named<QLineEdit>("Load address")->text(), "C100");
-        QCOMPARE(named<QLineEdit>("Run address")->text(), "C100");
+        // Those of a source can be replaced; those of a listing there are none.
+        put("run.asm");
+        QCOMPARE(load()->text() + ' ' + run()->text(), "C100 C100");
         QVERIFY(!command().contains("address"));
         type("Load address", "C200");
-        QVERIFY(command().contains("--start-address C200 --run-address C100 "));
-        QVERIFY2(go()->isEnabled(), qPrintable(result()->text()));
-        shot("put-assemble");
-        send("globe.bas");
-        QVERIFY(!named<QLineEdit>("Load address")->isVisible());
+        QVERIFY2(command().contains("--start-address C200 --run-address C100 "), qPrintable(command()));
+        put("globe.bas");
+        QVERIFY(load()->isVisible() && !load()->isEnabled() && load()->text().isEmpty() && !load()->toolTip().isEmpty());
+        // And what was typed comes back with its file.
+        put("run.asm");
+        QCOMPARE(load()->text(), "C200");
     }
 
     void what_cannot_be_sent() {
-        open({}, MainWindow::Put);
-        send("notes.txt");
-        QVERIFY(!go()->isEnabled());
-        QCOMPARE(result()->title(), "This can't be sent");
-        send("globe.bas");
-        card("Serial cable")->click();
-        settle();
-        QCOMPARE(result()->title(), "Not connected");
+        start(plugged({}));
+        put("globe.bas");
+        pick(computer(), computer()->findText("PC-1600"));
+        carry("serial");
+        QVERIFY2(outcome().startsWith("Not connected"), qPrintable(outcome()));
         QVERIFY(!go()->isEnabled());
         QCOMPARE(typed().size(), 2);   // still says what to do
-        shot("put-not-connected");
+        QVERIFY(command().startsWith("sde put "));
         // The cable is plugged in.
-        connected({"/dev/cu.usbserial-FTD4RJIR"});
-        window->links()->refresh();
-        QTRY_VERIFY_WITH_TIMEOUT(go()->isEnabled(), 5000);
+        connected(plugged(cable));
+        QTRY_VERIFY(go()->isEnabled());
+        put("notes.txt");
+        QVERIFY(!go()->isEnabled() && !outcome().isEmpty());
     }
 
     void dry_run() {
-        open({"/dev/cu.usbserial-FTD4RJIR"}, MainWindow::Put);
-        send("globe.bas");
+        start(plugged(cable));
+        QVERIFY(!press("Dry run")->isEnabled());
+        QCOMPARE(press("Dry run")->toolTip(), "Dry run is for sending");
+        put("globe.bas");
         press("Dry run")->click();
         settle();
-        QVERIFY2(log().contains("nothing transmitted"), qPrintable(log()));
+        QVERIFY2(said().contains("nothing transmitted"), qPrintable(said()));
         QVERIFY(go()->isEnabled());
+    }
+
+    // Handed over as if dropped on its window: here into a folder.
+    void into_the_emulator_directly() {
+        QDir(dir->path()).mkdir("inbox");
+        QJsonObject running = plugged(cable);
+        running["emulator"] = at("inbox");
+        start(running);
+        put("hello.bas", "Emulator");
+        QCOMPARE(carriers(), (QStringList{"direct*", "emulator!"}));
+        QCOMPARE(go()->text(), "Load into Calc-U-1600");
+        QCOMPARE(typed(), QStringList{"NEW"});   // on the PC-1403, the first of the settings
+        QVERIFY(command().isEmpty());
+        QCOMPARE(named<QLineEdit>("The same as a command of sde")->placeholderText(), "Loading directly has no command line.");
+        press("Dry run")->click();
+        settle();
+        QVERIFY(QDir(at("inbox")).isEmpty());
+        go()->click();
+        settle();
+        QCOMPARE(QDir(at("inbox")).entryList(QDir::Files).size(), 1);
+        QVERIFY2(outcome().startsWith("Handed ") && outcome().contains("RUN"), qPrintable(outcome()));
     }
 
 #ifdef Q_OS_UNIX
     void sent_through_the_emulator_and_back() {
         socket();
-        open({}, MainWindow::Put);
-        send("globe.bas");
-        QCOMPARE(page->files()->fileCount(), 4);   // without the port, which is in the same folder
-        QVERIFY(card("Calc-U-1600")->isChecked());
-        QCOMPARE(card("Calc-U-1600")->state(), "Running");
+        QDir(dir->path()).mkdir("inbox");
+        QJsonObject running = plugged({});
+        running["emulator"] = at("inbox");
+        start(running);
+        put("globe.bas", "Emulator");
+        QCOMPARE(page->from()->tree()->fileCount(), 4);   // without the port, which is in the same folder
+        carry("emulator");
+        QVERIFY2(command().startsWith("sde put ") && command().contains("pc1600emul"), qPrintable(command()));
         go()->click();
-        QVERIFY(page->running());
+        QVERIFY(page->busy());
         QByteArray sent;
         QTRY_VERIFY_WITH_TIMEOUT((sent += arrived(), page->idle()), 10000);
         sent += arrived();
-        QCOMPARE(result()->title(), "Sent to the PC-1600");
-        QCOMPARE(go()->text(), "Send again");
+        QCOMPARE(outcome(), "Sent to the PC-1600. Type RUN to start it.");
+        shot("H-finished");
         QVERIFY(sent.startsWith('\xff'));   // tokenized, behind its header
-        QVERIFY2(log().contains(QString("Sent %1 bytes").arg(sent.size())), qPrintable(log()));
-        shot("put-done");
+        QVERIFY2(said().contains(QString("Sent %1 bytes").arg(sent.size())), qPrintable(said()));
 
         // And back, under the name in its header, or the one for a file without.
-        window->setMode(MainWindow::Get);
-        page = window->getPage();
-        page->setFolder(at("got"));
-        settle();
-        card("Calc-U-1600")->click();
-        settle();
-        QCOMPARE(computer()->currentText(), "PC-1600");
-        QCOMPARE(command(), "sde get -d pc1600emul " + selection::shellPath(at("got")));
+        page->setFolder(To, at("got"));   // the folder is the left one's now
+        go(From, "Emulator");
+        QCOMPARE(computer(From)->currentText(), "PC-1600");
+        QVERIFY(!computer(From)->isEnabled());
+        QCOMPARE(carriers(), QStringList{"emulator*"});
+        QVERIFY2(command().startsWith("sde get -d pc1600emul "), qPrintable(command()));
         const auto receive = [&] {
+            QCOMPARE(go()->text(), "Receive");
             go()->click();
-            QCOMPARE(go()->text(), "Stop listening");
+            QCOMPARE(go()->text(), "Cancel");
             QTest::qWait(300);
             QCOMPARE(::write(far, sent.constData(), size_t(sent.size())), sent.size());
             settle();
         };
-        QCOMPARE(page->files()->model()->index(0, FileModel::Last).data().toString(), "arrives here");
+        QCOMPARE(states(), QStringList{"(from header) arrives here"});
         receive();
         QStringList got = QDir(at("got")).entryList(QDir::Files);
         QCOMPARE(got.size(), 1);
         QVERIFY2(read(at("got/" + got[0])).contains("LLINE"), qPrintable(got[0]));
-        QCOMPARE(result()->title(), "Saved " + got[0]);
-        shot("get-done");
+        QCOMPARE(outcome(), "Saved " + got[0] + '.');
+        QCOMPARE(states(), QStringList{got[0] + " written"});
 
         // The name is taken now.
         answer("Keep Both");
@@ -465,13 +323,18 @@ private slots:
         receive();
         QCOMPARE(QDir(at("got")).entryList(QDir::Files).size(), 2);
         QVERIFY(read(at("got/" + got[0])).contains("LLINE"));
+        // Or it may be replaced: nothing is asked.
+        write(at("got/" + got[0]), "old");
+        checkBox("Replace")->click();
+        receive();
+        QVERIFY(read(at("got/" + got[0])).contains("LLINE"));
 
         // Under the name given.
         type("File name", "mine.bas");
-        QCOMPARE(page->files()->model()->index(0, FileModel::Name).data().toString(), "mine.bas");
-        QCOMPARE(command(), "sde get -d pc1600emul " + selection::shellPath(at("got/mine.bas")));
+        QCOMPARE(states(), QStringList{"mine.bas arrives here"});
+        QVERIFY(command().endsWith("mine.bas"));
         receive();
-        QCOMPARE(result()->title(), "Saved mine.bas");
+        QCOMPARE(outcome(), "Saved mine.bas.");
         QVERIFY(read(at("got/mine.bas")).contains("LLINE"));
     }
 
@@ -479,104 +342,84 @@ private slots:
     void machine_code_and_a_failure() {
         socket();
         write(at("run.asm"), ".cpu z80\n.machine pc1600\n.org 0xC100\n.usage \"CALL &C100\"\nret\n");
-        open({}, MainWindow::Put);
-        send("run.asm");
-        QVERIFY2(go()->isEnabled(), qPrintable(result()->text()));
+        QJsonObject running = plugged({});
+        running["emulator"] = dir->path();
+        start(running);
+        put("run.asm", "Emulator");
+        carry("emulator");
+        QVERIFY2(go()->isEnabled(), qPrintable(outcome()));
         go()->click();
         QTRY_VERIFY_WITH_TIMEOUT((arrived(), page->idle()), 10000);
-        QCOMPARE(result()->typed(), "CALL &C100");
-        shot("put-machine");
+        QCOMPARE(outcome(), "Sent to the PC-1600. To start it, type: CALL &C100");
         QFile::remove(at("calcu1600-rs232c.serial"));
         write(at("calcu1600-rs232c.serial"), "no terminal");
         go()->click();
         settle();
-        QCOMPARE(result()->title(), "It was not sent");
-        QVERIFY(!result()->text().isEmpty());
-        QCOMPARE(go()->text(), "Try again");
-        shot("put-failed");
+        QVERIFY2(outcome().startsWith("It was not sent: "), qPrintable(outcome()));
+        shot("H-failed");
+        QVERIFY(go()->isEnabled());
     }
 
     void cancelled() {
         socket();
-        open({}, MainWindow::Get);
-        card("Calc-U-1600")->click();
-        settle();
+        QJsonObject running = plugged(cable);
+        running["emulator"] = dir->path();
+        start(running);
+        go(From, "Emulator");
         go()->click();
-        QVERIFY(page->running());
+        QVERIFY(page->busy());
         // Nothing else can be chosen, and closing asks.
-        QVERIFY(!card("Serial cable")->isEnabled());
-        shot("get-waiting");
+        QVERIFY(!place(From, "Folder")->isEnabled() && !carrier("emulator")->isEnabled() && !press("⇄")->isEnabled());
         answer("Continue");
         QVERIFY(!window->close());
-        QVERIFY(page->running());
+        QVERIFY(page->busy());
         go()->click();
-        QVERIFY(!page->running());
-        QCOMPARE(result()->title(), "Nothing was saved");
-        QVERIFY(card("Serial cable")->isEnabled());
+        QVERIFY(!page->busy());
+        QCOMPARE(outcome(), "Nothing was saved.");
+        QVERIFY(place(From, "Folder")->isEnabled());
         QVERIFY(QDir(at("got")).isEmpty());
 
-        // A Put, in the middle: the pocket computer is told about.
-        window->setMode(MainWindow::Put);
-        page = window->putPage();
+        // Sending, in the middle: the pocket computer is told about.
         QByteArray big;
         for (int i = 1; i < 900; ++i) big += QByteArray::number(i) + " CLS:LLINE 0,1:REM ABCDEFGHIJKLMNOPQRSTUVWXYZ\n";
         write(at("big.bas"), big);
-        send("big.bas");
+        go(From, "Folder");
+        page->from()->tree()->reload();
+        put("big.bas", "Emulator");
+        carry("emulator");
         go()->click();
         QTRY_VERIFY_WITH_TIMEOUT(named<Meter>("Progress")->value() > 0 && arrived().size() >= 0, 10000);
-        shot("put-running");
+        shot("H-cancel-running");
         go()->click();
-        QCOMPARE(result()->title(), "The PC-1600 may still be waiting");
-        QVERIFY(result()->text().startsWith("It got part"));
-        shot("put-cancelled");
+        QVERIFY2(outcome().startsWith("It got only a part") && outcome().contains("BREAK"), qPrintable(outcome()));
+        shot("H-cancelled");
     }
 #endif
 
     void get_over_audio() {
-        open({"/dev/cu.usbserial-FTD4RJIR"}, MainWindow::Get);
-        QCOMPARE(computer()->currentText(), "PC-1600");   // whose port is plugged in
+        start(plugged(cable));
+        go(From, "Pocket computer");
+        QCOMPARE(computer(From)->currentText(), "PC-1403");   // the first of the settings
+        pick(computer(From), computer(From)->findText("PC-1600"));
         QVERIFY(typed()[0].contains("SNDSTAT"));
-        shot("get-serial");
-        pick(computer(), computer()->findText("PC-1403"));
-        QVERIFY(card("Cassette (audio)")->isChecked());
+        pick(computer(From), computer(From)->findText("PC-1403"));
+        QCOMPARE(carriers(), (QStringList{"serial!", "audio*(d)", "interface!"}));
         QCOMPARE(typed(), QStringList{"CSAVE"});
-        QCOMPARE(command(), "sde get -d pc1403 " + selection::shellPath(at("got")));
-        pick(computer(), computer()->findText("PC-1500"));
-        card("Cassette (audio)")->click();
-        settle();
-        QCOMPARE(command(), "sde get -d pc1500 --set pc1500.link=audio " + selection::shellPath(at("got")));
-        shot("get-tape");
+        QVERIFY2(command().startsWith("sde get -d pc1403 "), qPrintable(command()));
+        pick(computer(From), computer(From)->findText("PC-1500"));
+        carry("audio");
+        QVERIFY2(command().startsWith("sde get -d pc1500 --set pc1500.link=audio "), qPrintable(command()));
         // As the library reports a tape.
         page->progress({{"event", "tape"}, {"found", true}, {"name", "ORBIT"}, {"done", 640}, {"level", -14.2}, {"seconds", 3.0},
                         {"kind", QJsonObject{{"code", "tape-kind.basic"}}}});
-        QCOMPARE(named<QLabel>("Lead-in")->text(), "✓ Lead-in\ntone found");
-        QCOMPARE(named<QLabel>("Header")->text(), "✓ Header\nBASIC program “ORBIT”");
-        QCOMPARE(named<QLabel>("Data")->text(), "Data\n640 bytes");
+        QCOMPARE(named<QLabel>("Lead-in")->text(), "✓ Lead-in");
+        QCOMPARE(named<QLabel>("Header")->text(), "✓ Header: BASIC program “ORBIT”");
+        QCOMPARE(named<QLabel>("Data")->text(), "Data: 640 bytes");
         QCOMPARE(named<Meter>("Input level")->value(), -14);
-        window->resize(window->minimumSize());
-        shot("get-tape-small");
-        form("Cassette recording")->click();
-        settle();
+        QCOMPARE(states(), QStringList{"ORBIT arrives here"});
+        shot("H-tape");
+        pick("wav");
         QVERIFY(command().contains("-f wav"));
-    }
-
-    void in_the_dark() {
-        theme::setDark(*qApp, true);
-        open({"/dev/cu.usbserial-FTD4RJIR"}, MainWindow::Put);
-        send("globe.bas");
-        shot("put-dark");
-        window->resize(window->minimumSize());
-        shot("put-small");
-        QCOMPARE(window->size(), window->minimumSize());
-        // Nothing needs more room than there is.
-        for (MainWindow::Mode m : {MainWindow::Put, MainWindow::Get}) {
-            window->setMode(m);
-            QCoreApplication::processEvents();
-            const QWidget* w = m == MainWindow::Put ? window->putPage() : window->getPage();
-            QVERIFY2(w->minimumSizeHint().height() <= w->height() && w->minimumSizeHint().width() <= w->width(),
-                     qPrintable(QString("%1x%2 in %3x%4").arg(w->minimumSizeHint().width()).arg(w->minimumSizeHint().height()).arg(w->width()).arg(w->height())));
-        }
-        theme::setDark(*qApp, false);
     }
 };
 

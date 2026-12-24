@@ -1,9 +1,10 @@
-// The files of a folder or a floppy side: name, what each holds, size, and the computers it is for (source) or
-// what will become of it (target). Put picks one file of such a list.
+// The files of a folder and its subfolders, or of a floppy side: name, what each holds, size, and the computers it is for (source) or
+// what will become of it (target). For a device one file is picked, else any number.
 #pragma once
 
 #include <QAbstractTableModel>
 #include <QDateTime>
+#include <QHash>
 #include <QFileSystemWatcher>
 #include <QTimer>
 #include <QTreeView>
@@ -13,13 +14,14 @@
 
 struct FileRow {
     enum State { There, New, Replaces, Refused, Written, Arriving };
-    QString name;
+    QString name;        // from the folder shown: "HELLO.BAS", "games/MAZE.BAS"
     QString path;
     qint64 size = -1;
     QDateTime modified;
     QString holds;       // "BASIC listing"; empty until it was looked into
     QString holdsCode;   // "kind.listing"
     QString computers;   // "PC-1600", "any of 6"
+    QStringList fits;    // their keys
     bool needsAddress = false;
     bool unreadable = false;   // on a host drive, a name the pocket computer can't see (D27)
     QString proposal;          // then: a name it could see
@@ -55,7 +57,11 @@ public:
     void reset(QList<FileRow> r);
     void rowChanged(int row) { emit dataChanged(index(row, 0), index(row, Columns - 1)); }
     QList<FileRow> rows;
-    bool choosing = true;   // as in FileTree
+    bool choosing = true, single = false;   // as in FileTree
+    bool served = false;
+    QHash<QString, QDateTime> before;       // the files of a drive when it was first served
+
+    bool saved(const FileRow& r) const { return served && !before.isEmpty() && before.value(r.name) != r.modified; }
 
 signals:
     void nameEdited(const FileRow& row, const QString& name);
@@ -67,12 +73,19 @@ private:
 class FileTree : public QTreeView {
     Q_OBJECT
 public:
-    enum Role { Source, Target, Pick };   // Pick: as Source, but one file, without checkboxes
+    enum Role { Source, Target };
     explicit FileTree(Role role, QWidget* parent = nullptr);
 
     const Place& place() const { return place_; }
-    void setPlace(const Place& place);
+    void setPlace(const Place& place);    // nothing, if it is the one shown
     void reload();                        // what changed there
+    // A source folder's list: how many levels of subfolders are searched, and how many files are
+    // shown, those nearest to the folder first. A folder used as a drive has all its own files.
+    void setLimits(int levels, int most);
+    void setAllFiles(bool on);            // also those without an ending of a pocket computer's file
+    // Shows this file whatever the limits and endings say, and selects it.
+    void reveal(const QString& name);
+    const QString& missing() const { return missing_; }   // what the list leaves out, or empty
     // Off, on a page that isn't shown: files aren't looked into, and changes wait until it is on again.
     void setActive(bool on);
     int unreadable() const;
@@ -82,16 +95,24 @@ public:
     void choose(const QStringList& names);
     // Off: the whole source is meant, not some of its files. The selection comes back with it.
     void setChoosing(bool on);
+    // One file, without checkboxes: the one clicked last. The others come back with `false`.
+    void setSingle(bool on);
+    // As the pocket computer sees it: X:NAME, unreadable, or saved by it since `noteServed`.
+    void setServed(bool on);
+    void noteServed();
+    QList<QStringList> chosenFits() const;   // the computers of the selected files, the one clicked last first
     void setResults(const QList<Result>& results);
     // The name of the current target row is edited in place, if it is planned.
     bool editName();
     const FileRow* current() const;       // the row clicked last, if it is a file that exists
     bool finishEditing();                 // true if a name was being edited
     static QRect pencil(const QRect& nameCell);
+    const QList<FileRow>& files() const { return files_; }   // those that are there
     int fileCount() const { return int(files_.size()); }
     static QString sizeText(qint64 bytes);
 
 signals:
+    void lookedInto();       // a file's kind and computers are known now
     void chosenChanged();    // other files are selected, or a selected one has changed
     void filesChanged();
     void nameEdited(const FileRow& row, const QString& name);
@@ -104,6 +125,7 @@ protected:
     void resizeEvent(QResizeEvent* e) override;
 
 private:
+    QList<FileRow> search();
     void showRows();
     void look();
     void noteChosen();
@@ -111,11 +133,15 @@ private:
     FileModel* model_;
     Place place_;
     qint64 free_ = -1;
-    QString trouble_;
+    QString trouble_, missing_;
+    int levels_ = 5, most_ = 20;
+    bool allFiles_ = false;
+    QString revealed_;           // its path
     QList<FileRow> files_;       // what is there
     QList<Result> results_;
     QList<FileRow> lastChosen_;
     QStringList kept_;           // selected before choosing went off
+    QStringList many_;           // selected before only one could be
     bool settling_ = false;
     bool active_ = true, stale_ = false;
     bool late_ = false;          // the rows have changed while a name was edited

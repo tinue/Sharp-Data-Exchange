@@ -60,6 +60,13 @@
 //! the whole word (`OPEN $`), not after an abbreviation (`OP. $` is `OPEN` and `$`).
 //! The PC-1261 stores small letters outside strings as they are, and stops there with ERROR 9
 //! when it runs the line; here they become capitals, as on the other machines.
+//!
+//! Four more machines store their lines the same way, with the PC-1403's characters (checked
+//! with their ROMs' own tokenizers, `tests/fixtures/make_rom_tokenizer.py`): the PC-1450
+//! ([`Dialect::Pc1450`]), PC-1350 ([`Dialect::Pc1350`]), PC-2500 ([`Dialect::Pc2500`]) and PC-1425
+//! ([`Dialect::Pc1425`], the only one of them with an `EF` table). All four have `OPEN$`. On the
+//! PC-1350 only capitals make a keyword, and small letters stay as typed (`print x` is stored as
+//! the letters `printx`).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -83,6 +90,14 @@ pub enum Dialect {
     Pc1460,
     /// PC-1260 / PC-1261 / PC-1262.
     Pc1261,
+    /// PC-1450 / EL-5520.
+    Pc1450,
+    /// PC-1350: only capitals make a keyword.
+    Pc1350,
+    /// PC-2500.
+    Pc2500,
+    /// PC-1425: the PC-1403 with more keywords.
+    Pc1425,
 }
 
 impl Dialect {
@@ -94,7 +109,11 @@ impl Dialect {
             Device::Pc1421 => Some(Dialect::Pc1421),
             Device::Pc1460 => Some(Dialect::Pc1460),
             Device::Pc1261 => Some(Dialect::Pc1261),
-            Device::Pc1500 | Device::Pc1600 | Device::Pc1360 | Device::Pc1360K => None,
+            Device::Pc1450 => Some(Dialect::Pc1450),
+            Device::Pc1350 => Some(Dialect::Pc1350),
+            Device::Pc2500 => Some(Dialect::Pc2500),
+            Device::Pc1425 => Some(Dialect::Pc1425),
+            _ => None,
         }
     }
 
@@ -105,6 +124,10 @@ impl Dialect {
             Dialect::Pc1421 => Device::Pc1421,
             Dialect::Pc1460 => Device::Pc1460,
             Dialect::Pc1261 => Device::Pc1261,
+            Dialect::Pc1450 => Device::Pc1450,
+            Dialect::Pc1350 => Device::Pc1350,
+            Dialect::Pc2500 => Device::Pc2500,
+            Dialect::Pc1425 => Device::Pc1425,
         }
     }
 
@@ -116,15 +139,26 @@ impl Dialect {
     /// The characters outside the ASCII range the machine shows.
     fn extra_chars(self) -> &'static [(u8, char)] {
         match self {
-            Dialect::Pc1403 | Dialect::Pc1460 => &HIGH_CHARS,
             Dialect::Pc1401 | Dialect::Pc1261 => &PC1401_HIGH_CHARS,
             Dialect::Pc1421 => &PC1421_CHARS,
+            _ => &HIGH_CHARS,
         }
     }
 
     /// Has a second keyword table, whose tokens follow the prefix `EF`.
     fn has_ef_table(self) -> bool {
-        matches!(self, Dialect::Pc1403 | Dialect::Pc1460)
+        matches!(self, Dialect::Pc1403 | Dialect::Pc1460 | Dialect::Pc1425)
+    }
+
+    /// Shows `5C` as the yen sign and has no other ASCII above it (the PC-1261: small letters).
+    fn has_yen(self) -> bool {
+        matches!(self, Dialect::Pc1401 | Dialect::Pc1421 | Dialect::Pc1261)
+    }
+
+    /// The letter as the tokenizer compares and stores it outside strings: a capital, but on the
+    /// PC-1350 as typed.
+    fn letter(self, c: char) -> char {
+        if self == Dialect::Pc1350 { c } else { c.to_ascii_uppercase() }
     }
 
     /// The token `kw` becomes with the `$` or `#` in `next` behind it, which it takes in, if the
@@ -138,8 +172,8 @@ impl Dialect {
     /// The byte this machine stores for `c`, or `None` if it has no such character.
     pub fn char_to_byte(self, c: char) -> Option<u8> {
         match (self, c) {
-            (Dialect::Pc1403 | Dialect::Pc1460, ' '..='~') => Some(c as u8),
-            (Dialect::Pc1401 | Dialect::Pc1421 | Dialect::Pc1261, '¥') => Some(YEN),
+            (_, ' '..='~') if !self.has_yen() => Some(c as u8),
+            (_, '¥') if self.has_yen() => Some(YEN),
             (Dialect::Pc1261, 'a'..='z') => Some(c as u8),
             (_, ' '..='_') => Some(c as u8),
             _ => self.extra_chars().iter().find(|&&(_, ch)| ch == c).map(|&(b, _)| b),
@@ -150,8 +184,8 @@ impl Dialect {
     /// position, or `None`.
     pub fn byte_to_char(self, b: u8) -> Option<char> {
         match (self, b) {
-            (Dialect::Pc1403 | Dialect::Pc1460, 0x20..=0x7E) => Some(b as char),
-            (Dialect::Pc1401 | Dialect::Pc1421 | Dialect::Pc1261, YEN) => Some('¥'),
+            (_, 0x20..=0x7E) if !self.has_yen() => Some(b as char),
+            (_, YEN) if self.has_yen() => Some('¥'),
             (Dialect::Pc1261, b'a'..=b'z') => Some(b as char),
             (_, 0x20..=0x5F) => Some(b as char),
             _ => self.extra_chars().iter().find(|&&(x, _)| x == b).map(|&(_, c)| c),
@@ -223,16 +257,16 @@ struct Tables {
 
 fn tables(dialect: Dialect) -> &'static Tables {
     use std::sync::OnceLock;
-    static CELLS: [OnceLock<Tables>; Dialect::Pc1261 as usize + 1] =
-        [const { OnceLock::new() }; Dialect::Pc1261 as usize + 1];
+    const COUNT: usize = Dialect::Pc1425 as usize + 1;
+    static CELLS: [OnceLock<Tables>; COUNT] = [const { OnceLock::new() }; COUNT];
     CELLS[dialect as usize].get_or_init(|| {
         let mut t = Tables {
             by_letter: Default::default(),
             main: [None; 256],
             ef: [None; 256],
         };
-        // The set lists the main table first, then the EF table (PC-1403 and PC-1460), each
-        // in ROM order.
+        // The set lists the main table first, then the EF table where there is one, each in
+        // ROM order.
         for kw in dialect.device().keyword_set() {
             let first = kw.name.as_bytes()[0];
             assert!(
@@ -261,7 +295,7 @@ fn tables(dialect: Dialect) -> &'static Tables {
 /// The keyword the ROM takes at the start of `text` (which starts with a letter), and
 /// how many characters it consumed (the dot of an abbreviation included).
 fn match_keyword(dialect: Dialect, text: &[char]) -> Option<(&'static Keyword, usize)> {
-    let first = text.first()?.to_ascii_uppercase();
+    let first = dialect.letter(*text.first()?);
     if !first.is_ascii_uppercase() {
         return None;
     }
@@ -278,7 +312,7 @@ fn match_keyword(dialect: Dialect, text: &[char]) -> Option<(&'static Keyword, u
             let Some(&c) = text.get(j) else {
                 continue 'entries;
             };
-            let upper = c.to_ascii_uppercase();
+            let upper = dialect.letter(c);
             if upper == name[k] {
                 k += 1;
                 j += 1;
@@ -467,7 +501,7 @@ fn scan_body(dialect: Dialect, chars: &[char]) -> Result<Vec<u8>, (usize, char)>
                     i += used;
                 }
                 None => {
-                    out.push(c.to_ascii_uppercase() as u8);
+                    out.push(dialect.letter(c) as u8);
                     i += 1;
                 }
             },
@@ -577,11 +611,28 @@ pub fn detokenize_to_text_as(
     payload: &[u8],
     eol: crate::LineEnding,
 ) -> Result<String> {
+    Ok(listing_text(&detokenize_as(dialect, payload)?, eol))
+}
+
+/// The lines of a listing, each followed by `eol`.
+pub(crate) fn listing_text(lines: &[Line], eol: crate::LineEnding) -> String {
     let mut s = String::new();
-    for line in detokenize_as(dialect, payload)? {
+    for line in lines {
         write!(s, "{line}{}", eol.as_str()).expect("writing to a String");
     }
-    Ok(s)
+    s
+}
+
+/// A listing's blank before a keyword: only where it would run into what stands there.
+pub(crate) fn blank_before_keyword(s: &mut String) {
+    if s.chars().last().is_some_and(|c| c.is_ascii_alphanumeric() || "$\").".contains(c)) {
+        s.push(' ');
+    }
+}
+
+/// Whether a listing has no blank between `kw` and the character `next`.
+pub(crate) fn tight(kw: &Keyword, next: char) -> bool {
+    ":,;)".contains(next) || (next == '(' && kw.kind == Kind::Function)
 }
 
 fn detokenize_body(dialect: Dialect, body: &[u8]) -> Result<String> {
@@ -640,12 +691,7 @@ fn detokenize_body(dialect: Dialect, body: &[u8]) -> Result<String> {
                 }
             },
         };
-        if s.chars()
-            .last()
-            .is_some_and(|c| c.is_ascii_alphanumeric() || "$\").".contains(c))
-        {
-            s.push(' ');
-        }
+        blank_before_keyword(&mut s);
         i += used;
         if dialect.joined(kw, body.get(i).map(|&n| n as char)).is_some() {
             // Only the abbreviation keeps the two apart: `OP. $`.
@@ -660,8 +706,7 @@ fn detokenize_body(dialect: Dialect, body: &[u8]) -> Result<String> {
             }
             break;
         }
-        let tight = |n: u8| b":,;)".contains(&n) || (n == b'(' && kw.kind == Kind::Function);
-        if body.get(i).is_some_and(|&n| !tight(n)) {
+        if body.get(i).is_some_and(|&n| !tight(kw, n as char)) {
             s.push(' ');
         }
     }
@@ -808,7 +853,16 @@ mod tests {
     /// prefix `p` such that `p.` tokenizes to that keyword (the name if there is none).
     #[test]
     fn abbrevs_follow_table_order() {
-        for dialect in [Dialect::Pc1403, Dialect::Pc1401, Dialect::Pc1460, Dialect::Pc1261] {
+        for dialect in [
+            Dialect::Pc1403,
+            Dialect::Pc1401,
+            Dialect::Pc1460,
+            Dialect::Pc1261,
+            Dialect::Pc1450,
+            Dialect::Pc1350,
+            Dialect::Pc2500,
+            Dialect::Pc1425,
+        ] {
             for kw in dialect.device().keyword_set() {
                 let name: Vec<char> = kw.name.chars().collect();
                 let derived = (1..name.len())

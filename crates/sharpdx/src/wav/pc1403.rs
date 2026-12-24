@@ -12,6 +12,8 @@
 //!   the ID, name, password, header and their checksums; 2 for the body of `CSAVE` /
 //!   `CSAVE M`; 4 for `PRINT#` data, which also has a 2 s leader before each block, one
 //!   more "1" before each label, and 100 more before the `F0` after fixed variables.
+//! * The old series (PC-1245, PC-125x) sends 4 stop bits after the first nibble of every byte and
+//!   5 after the second (its ROM, 704E and 70A6).
 //! * Leader ≈ 8 s of "1"s before the ID; `CLOAD` needs only 128 cycles of it.
 
 use crate::bail;
@@ -19,7 +21,7 @@ use crate::message::{Message, msg, Result};
 use super::encode::Synth;
 use super::pc1500::{decode_runs, Bit, RunFormat};
 use super::{Leader, TapeFile, TapeFormat, TapeIssue, TapeKind};
-use crate::pc1403::tape::{self as image, TapeType};
+use crate::pc1403::tape::{self as image, Series, TapeType};
 
 const F1: f64 = 4000.0;
 const F0: f64 = 2000.0;
@@ -165,7 +167,7 @@ pub(super) fn from_tap(raw: &[u8], name: Option<&str>) -> Result<TapeFile> {
     let used = &raw[..raw.len() - f.trailing];
     let tap = match name {
         Some(n) if n != f.name => match f.kind {
-            TapeType::Data => image::build_data(n, &f.blocks),
+            TapeType::Data => image::build_data_for(f.series, n, &f.blocks),
             k => image::build_for(f.series, k, n, f.password.as_deref(), f.machine, &f.payload),
         }
         .map_err(|e| bad(e.into()))?,
@@ -217,11 +219,23 @@ const DEFAULT_LEADER_SECS: f64 = 2.0;
 const DATA_GAP_BITS: usize = 1007;
 /// "1"s before the `F0` after a block of fixed variables.
 const FIXED_END_BITS: usize = 101;
+/// The same on the old series.
+const OLD_FIXED_END_BITS: usize = 102;
 
-/// The ROM's framing of a tape image: each byte with the "1"s before its first nibble
-/// (the stop bits of the byte before it, or a leader), and the "1"s after the last byte.
-/// Measured on the ROM's own recordings (Calc-U-1403); `tests` compares them.
-fn schedule(tap: &[u8], leader_bits: usize) -> Result<(Vec<(u8, usize)>, usize)> {
+/// How a tape image is framed.
+struct Schedule {
+    /// Each byte with the "1"s before its first nibble (the stop bits of the byte before it, or a
+    /// leader).
+    bytes: Vec<(u8, usize)>,
+    /// The "1"s between the two nibbles of a byte.
+    between: usize,
+    /// The "1"s after the last byte.
+    tail: usize,
+}
+
+/// The ROM's framing of a tape image, measured on the ROM's own recordings (Calc-U-1403; for the
+/// old series, what its ROM handed the tape port); `tests` compares them.
+fn schedule(tap: &[u8], leader_bits: usize) -> Result<Schedule> {
     let f = image::parse(tap)
         .ok_or_else(|| msg::tape_unsupported().because(msg::tape_not_pc1403()))?;
     if let Some(p) = f.problems.first() {
@@ -229,11 +243,17 @@ fn schedule(tap: &[u8], leader_bits: usize) -> Result<(Vec<(u8, usize)>, usize)>
     }
     let tap = &tap[..tap.len() - f.trailing];
     let mut out = Vec::with_capacity(tap.len());
+    let old = f.series == Series::Old;
     let mut push = |range: std::ops::Range<usize>, first: usize, rest: usize| {
         for (k, &b) in tap[range].iter().enumerate() {
             out.push((b, if k == 0 { first } else { rest }));
         }
     };
+    if old && f.kind != TapeType::Data {
+        push(0..1, leader_bits, 0);
+        push(1..tap.len(), 5, 5);
+        return Ok(Schedule { bytes: out, between: 4, tail: 5 });
+    }
     if f.kind != TapeType::Data {
         // ID, name, password / header and their checksums 1/5; the body 1/2.
         let head = match f.kind {
@@ -243,34 +263,40 @@ fn schedule(tap: &[u8], leader_bits: usize) -> Result<(Vec<(u8, usize)>, usize)>
         push(0..1, leader_bits, 0);
         push(1..head, 5, 5);
         push(head..tap.len(), 5, 2);
-        return Ok((out, 5));
+        return Ok(Schedule { bytes: out, between: 1, tail: 5 });
     }
     // PRINT#: the ID 1/4, the name 1/5, everything after it 1/4; one more "1" before each
-    // label, ≈ 2 s before every label but the first, 101 "1"s before each F0.
+    // label, ≈ 2 s before every label but the first, 101 "1"s before each F0. The old series:
+    // 5 everywhere, 102 before each F0.
+    let (rest, label, end) = if old { (5, 5, OLD_FIXED_END_BITS) } else { (4, 6, FIXED_END_BITS) };
     push(0..1, leader_bits, 0);
-    push(1..10, 4, 5);
+    push(1..10, rest, 5);
     let mut pos = 10;
     for (n, b) in f.blocks.iter().enumerate() {
-        push(pos..pos + 6, if n == 0 { 6 } else { DATA_GAP_BITS }, 4);
+        push(pos..pos + 6, if n == 0 { label } else { DATA_GAP_BITS }, rest);
         pos += 6;
         let groups = if b.is_fixed() {
             b.data.len() / 8 * 9
         } else {
             b.data.len() + b.data.len().div_ceil(8)
         };
-        push(pos..pos + groups, 4, 4);
+        push(pos..pos + groups, rest, rest);
         pos += groups;
         if b.end_code {
-            push(pos..pos + 1, FIXED_END_BITS, 0);
+            push(pos..pos + 1, end, 0);
             pos += 1;
         }
     }
-    Ok((out, 6))
+    Ok(if old {
+        Schedule { bytes: out, between: 4, tail: 7 }
+    } else {
+        Schedule { bytes: out, between: 1, tail: 6 }
+    })
 }
 
 pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<()> {
     let leader_bits = leader.bits(DEFAULT_LEADER_SECS, ROM_LEADER_BITS, BIT_SECS);
-    let (bytes, tail) = schedule(&f.header, leader_bits)?;
+    let Schedule { bytes, between, tail } = schedule(&f.header, leader_bits)?;
     let bit = |s: &mut Synth, v: u8| {
         if v == 1 {
             s.tone(F1, 8.0)
@@ -290,7 +316,9 @@ pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<()> 
             bit(s, 1);
         }
         nibble(s, b >> 4);
-        bit(s, 1);
+        for _ in 0..between {
+            bit(s, 1);
+        }
         nibble(s, b & 0x0F);
     }
     for _ in 0..tail {
@@ -302,6 +330,34 @@ pub(super) fn encode(s: &mut Synth, f: &TapeFile, leader: Leader) -> Result<()> 
 
 #[cfg(test)]
 mod tests {
+    /// The same for the old series: bit by bit what the PC-1250's ROM handed the tape port behind
+    /// the leader (`.cells`, `make_rom_tokenizer.py --tapes`).
+    #[test]
+    fn old_series_bits_match_the_rom() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pc1250/");
+        let mut seen = 0;
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.extension().and_then(|x| x.to_str()) != Some("cells") {
+                continue;
+            }
+            let s = super::schedule(&std::fs::read(p.with_extension("tap")).unwrap(), 0).unwrap();
+            let mut bits = String::new();
+            let nibble = |n: u8| format!("0{}{}{}{}", n & 1, n >> 1 & 1, n >> 2 & 1, n >> 3 & 1);
+            for (b, ones) in s.bytes {
+                bits += &"1".repeat(ones);
+                bits += &nibble(b >> 4);
+                bits += &"1".repeat(s.between);
+                bits += &nibble(b & 0x0F);
+            }
+            // The tone after the last byte lasts until the motor stops.
+            let rom = std::fs::read_to_string(&p).unwrap();
+            assert_eq!(rom.trim_end().trim_end_matches('1'), bits.trim_end_matches('1'), "{p:?}");
+            seen += 1;
+        }
+        assert_eq!(seen, 5);
+    }
+
     /// The encoder frames every tape the PC-1403 and the PC-1360 ROMs made exactly as the
     /// ROM did: the same bytes with the same "1"s before each, leaders and block gaps aside
     /// (the fixtures' are cut) and the tone after the last byte, which runs until the
@@ -318,8 +374,9 @@ mod tests {
                 continue;
             }
             let rom = super::debug_gaps(&std::fs::read(p.with_extension("wav")).unwrap());
-            let (mut ours, tail) = super::schedule(&std::fs::read(&p).unwrap(), 4000).unwrap();
-            ours.push((0xEE, tail));
+            let framed = super::schedule(&std::fs::read(&p).unwrap(), 4000).unwrap();
+            let mut ours = framed.bytes;
+            ours.push((0xEE, framed.tail));
             assert_eq!(rom.len(), ours.len(), "{p:?}");
             // The "1"s after the last byte last until the motor stops: not compared.
             for (k, (r, o)) in rom.iter().zip(&ours).enumerate().take(ours.len() - 1) {

@@ -110,7 +110,7 @@ struct Setup<'a> {
 }
 
 /// The computers to choose from, each with those that are never told apart from it (its aliases).
-const COMPUTER_LABELS: [(&str, &str); 8] = [
+const COMPUTER_LABELS: [(&str, &str); 16] = [
     ("pc1500", "PC-1500 / PC-1500A"),
     ("pc1600", "PC-1600 (also Calc-U-1600)"),
     ("pc1403", "PC-1403 / PC-1403H / EL-5500III"),
@@ -118,6 +118,14 @@ const COMPUTER_LABELS: [(&str, &str); 8] = [
     ("pc1401", "PC-1401 / PC-1402 / EL-5500II"),
     ("pc1460", "PC-1460"),
     ("pc1261", "PC-1260 / PC-1261 / PC-1262"),
+    ("pc1450", "PC-1450 / EL-5520"),
+    ("pc1425", "PC-1425"),
+    ("pc1350", "PC-1350"),
+    ("pc2500", "PC-2500"),
+    ("pc1475", "PC-1475"),
+    ("pc1250", "PC-1250 (A) / PC-1251 / PC-1255"),
+    ("pc1245", "PC-1245"),
+    ("pc1253", "PC-1252 / PC-1253"),
     ("pc1421", "PC-1421 / EL-5510"),
 ];
 
@@ -633,11 +641,12 @@ mod tests {
     #[test]
     fn the_built_in_value_removes_the_key() {
         let rc = "device = pc1403\naudio.output = TS4 Out\n";
+        let all = (1..=COMPUTER_LABELS.len()).map(|n| n.to_string()).collect::<Vec<_>>().join(",");
         // device back to the built-in order; PC-1500 link, port, emulator folder; PC-1600
         // link, port, RTS; output system default; input; format; verbose; write.
         let (r, out) = setup(
             rc,
-            &["1,2,3,4,5,6,7,8", "", "", "", "", "", "", "3", "", "", "", ""],
+            &[&all, "", "", "", "", "", "", "3", "", "", "", ""],
         );
         assert!(
             out.contains("[pc1403]"),
@@ -665,8 +674,9 @@ mod tests {
 
     #[test]
     fn wrong_answers_are_asked_again() {
-        let (r, out) = setup("", &["9", "1,1", "3", "", "", "", "", "", "", ""]);
-        assert!(out.contains("not a number from 1 to 8"), "{out}");
+        let count = COMPUTER_LABELS.len();
+        let (r, out) = setup("", &[&(count + 1).to_string(), "1,1", "3", "", "", "", "", "", "", ""]);
+        assert!(out.contains(&format!("not a number from 1 to {count}")), "{out}");
         assert!(out.contains("given twice"), "{out}");
         assert_eq!(r.unwrap(), vec![change("device", Some("pc1403"))]);
     }

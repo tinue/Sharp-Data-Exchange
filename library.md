@@ -136,17 +136,17 @@ int32_t sde_convert(SdeDevice device, const char *name,
 
 * **`sde_tokenize`** — ASCII BASIC → tokenized payload. `with_header != 0`
   prepends the serial header (CE-158 for `SDE_DEVICE_PC1500`, PC-1600 header for
-  `SDE_DEVICE_PC1600`); for `SDE_DEVICE_PC1403`, `PC1401`, `PC1421`, `PC1460` and `PC1261` it writes a
-  PC-1403 tape image (see [PC-1403](#pc-1403)), for `SDE_DEVICE_PC1360` and
-  `SDE_DEVICE_PC1360K` a PC-1360 one (`CSAVE` ID 72). Fails if the input is not ASCII BASIC. `segment_marker`
+  `SDE_DEVICE_PC1600`); for `SDE_DEVICE_PC1360`, `PC1360K` and `PC1475` it
+  writes a PC-1360 tape image (`CSAVE` ID 72), for `SDE_DEVICE_PC1250`, `PC1245` and `PC1253` a
+  PC-1250 one (ID 20), and for every other device a PC-1403 one (see [PC-1403](#pc-1403)). Fails if the input is not ASCII BASIC. `segment_marker`
   picks how a `#SEGMENT` line is stored: `SDE_SEGMENT_MARKER_WIRE` (`FF 00 00`, what
   `SAVE "COM1:"` sends) or `SDE_SEGMENT_MARKER_MEMORY` (the bare `FF` the ROM keeps in
   its program area — for poking a program straight into RAM).
 * **`sde_detokenize`** — tokenized bytes → ASCII BASIC (UTF-8). A CE-158 /
-  PC-1600 header or a PC-1403 or PC-1360 tape image is detected automatically and the
+  PC-1600 header or a PC-1403, PC-1360 or PC-1250 tape image is detected automatically and the
   device is then taken *from the header* (a PC-1360 program has its own tape IDs, 72 and
   73; a PC-1403 tape image does not say which machine of the PC-1403 family wrote it:
-  `SDE_DEVICE_PC1401`, `PC1421`, `PC1460` and `PC1261` read it with their own keywords, any
+  each device of that family reads it with its own keywords, any
   other device with the PC-1403's); a bare headerless payload is decoded with the `device` argument.
 * **`sde_convert`** — content-driven, mirrors the CLI: it inspects the input and
   picks the direction. `out_kind` (may be `NULL`) receives the detected input
@@ -167,9 +167,12 @@ int32_t sde_convert(SdeDevice device, const char *name,
 (2), `SDE_DEVICE_PC1401` (3, also the PC-1402), `SDE_DEVICE_PC1360` (4, also the PC-1365) or
 `SDE_DEVICE_PC1360K` (5, the PC-1360K and PC-1365K: their tokenizer also knows the kanji
 keywords) or `SDE_DEVICE_PC1421` (6, the PC-1421: its financial keywords, `n` and `i` as the
-bytes `6E` and `69`), `SDE_DEVICE_PC1460` (7) or `SDE_DEVICE_PC1261` (8, also the PC-1260 and PC-1262). `SdeContent` is `UNKNOWN` / `ASCII_BASIC` / `CE158_BASIC` / `PC1600_BASIC` / `TEXT`
+bytes `6E` and `69`), `SDE_DEVICE_PC1460` (7) or `SDE_DEVICE_PC1261` (8, also the PC-1260 and PC-1262),
+`SDE_DEVICE_PC1450` (9), `PC1350` (10), `PC2500` (11), `PC1425` (12), `PC1475` (13), `PC1250` (14, also the PC-1250A,
+PC-1251 and PC-1255), `PC1245` (15) or `PC1253` (16, also the PC-1252). `SdeContent` is `UNKNOWN` / `ASCII_BASIC` / `CE158_BASIC` / `PC1600_BASIC` / `TEXT`
 (plain text that is not a BASIC listing) / `PC1403_BASIC` (5, a PC-1403 tape image) /
-`PC1360_BASIC` (6, a PC-1360 tape image or disk file).
+`PC1360_BASIC` (6, a PC-1360 or PC-1475 tape image or disk file) /
+`PC1250_BASIC` (7, a PC-1250, PC-1245 or PC-1253 tape image).
 
 ### File kind (program loaders)
 
@@ -183,11 +186,13 @@ be added:
 | `basic-pc1500` | tokenized BASIC behind a CE-158 header |
 | `basic-pc1600` | tokenized BASIC behind a PC-1600 header |
 | `basic-pc1403` | tokenized PC-1403 BASIC in a tape image (`.tap`, `CSAVE`) |
-| `basic-pc1360` | tokenized PC-1360 BASIC in a tape image (`.tap`, `CSAVE`, ID 72 or 73) |
+| `basic-pc1360` | tokenized PC-1360 or PC-1475 BASIC in a tape image (`.tap`, `CSAVE`, ID 72 or 73) |
+| `basic-pc1250` | tokenized PC-1250, PC-1245 or PC-1253 BASIC in a tape image (`.tap`, `CSAVE`, ID 20 or 21) |
 | `ml-lh5801` | machine code behind a CE-158 header |
 | `ml-z80` | machine code behind a PC-1600 header |
-| `ml-sc61860` | SC61860 machine code in a PC-1403 tape image (`.tap`, `CSAVE M`; the PC-1360 writes the same) or behind a CE-140F header (`.ce140f.bin`, `SAVE M`) |
+| `ml-sc61860` | SC61860 machine code in a PC-1403 tape image (`.tap`, `CSAVE M`; the PC-1360 writes the same) or a PC-1250 one (ID 26), or behind a CE-140F header (`.ce140f.bin`, `SAVE M`) |
 | `data-pc1403` | variables saved by `PRINT#` in a PC-1403 tape image (`.tap`) |
+| `data-pc1250` | the same in a PC-1250 tape image (ID 24) |
 | `raw-lh5801` / `raw-z80` | headerless binary whose code looks like that CPU's (a **heuristic guess**) |
 | `raw` | headerless binary, CPU not recognized |
 | `reserve` / `reserve-text` | Reserve Area behind a CE-158 header / as SDAR text |
@@ -196,6 +201,7 @@ be added:
 | `empty` | nothing (`in_len == 0`; `in` may then be `NULL`) |
 | `wav-pc1500` / `wav-pc1600` / `wav-pc1403` | a cassette WAV with PC-1500 (CE-150) / PC-1600 (CE-1600P) / PC-1403 (CE-126P) files |
 | `wav-pc1360` | a cassette WAV whose first file is PC-1360 BASIC (its `CSAVE M` and `PRINT#` files are `wav-pc1403`) |
+| `wav-pc1250` | a cassette WAV with PC-1250, PC-1245 or PC-1253 files |
 | `wav` | a WAV file with no decodable tape on it |
 | `damaged` | a file with a fatal problem (below) |
 
@@ -545,6 +551,19 @@ is the PC-1260, PC-1261 and PC-1262: 80 one-byte keywords, `MEM#` (`BA`) among t
 (`5C` is `¥`), small letters, √ and π. Both write the PC-1403's tape images; disk files are for the PC-1460 only. The
 tests compare them with program areas their ROMs stored (`crates/sharpdx/tests/fixtures/pc1460/` and `pc1261/`).
 
+### The other SC61860 machines
+
+- `SDE_DEVICE_PC1450`, `PC1350`, `PC2500` and `PC1425` write the PC-1403's tape images with their own keywords; `OPEN$` is
+  one token (`EE`) on all four. Only the PC-1425 has an `EF` table and disk files. On the PC-1350 only capitals make a
+  keyword.
+- `SDE_DEVICE_PC1475` is a PC-1360 with 152 keywords of its own, the same tape IDs and the same disk files. Small letters
+  count as capitals, and a line takes 80 bytes with the digits of its number and the end mark.
+- `SDE_DEVICE_PC1250`, `PC1245` and `PC1253` have the older line and tape format: BCD line numbers from 1 to 999, a `00` at
+  the end of a line, characters of their own, the tape IDs 20, 21, 24 and 26.
+
+Two warnings exist in Rust only (`sharpdx::convert::listing_warnings`), because the C ABI returns no warnings: `W OR`, which
+the PC-1475's own ROM reads as `XOR`, and `1E5` on the PC-1250, where the E is stored as a letter.
+
 In Rust: `sharpdx::pc1403::basic` (`tokenize`, `detokenize`, `detokenize_to_text`,
 `is_bare_program`; `tokenize_as` and the other `_as` forms take a `Dialect`) and `sharpdx::pc1403::tape` (`parse`, `build`, `looks_like_tape`), or
 `convert` / `convert_with` / `add_machine_header` with `Device::Pc1403` or another device of the family.
@@ -708,10 +727,10 @@ void sde_io_canceller_free(sde_io_canceller *cancel);
 - **Examining** (`sde_io_examine`) says what can be done with a file. The request is the same without `dir` and `file`;
   with `drive` the offers are those onto that drive, and `device` is a computer that has one;
   `"brief": true` leaves out `offers`, which are planned one by one and take longer. The answer is `{"ok": true, "kind",
-  "devices", "device", "device_why", "load", "run", "bare_bytes", "offers", "problem"}`. `devices` are all the
+  "devices", "device", "device_why", "load", "run", "run_is_load", "bare_bytes", "offers", "problem"}`. `devices` are all the
   computers the file fits (`{"key": "pc1600", "name": "PC-1600", "drive": true}`, `drive`: it has a disk drive), `device` the one it is converted for (`device` in the request chooses among them). `load` and
   `run` are the addresses of an assembly source with one output, of machine code with a header or of a tape with one
-  file, else `null`; `run` is also `null` without an auto-start. `bare_bytes` are bytes without a header. `kind` is `null` for a file that
+  file, else `null`; `run` is also `null` without an auto-start; `run_is_load`: a source that starts where it loads. `bare_bytes` are bytes without a header. `kind` is `null` for a file that
   is too large for a pocket computer. `problem` is `null`, or the message why the default conversion doesn't work.
 - **An offer** is a conversion that works on the file, the default one first, `copy` last: `{"conversion", "title",
   "about", "format", "device", "addresses", "keeps", "needs_load", "proposed", "writes": [{"name", "what", "device", "size"}]}`. `format`, and `device` unless it is `null`, go into the
@@ -756,27 +775,36 @@ void  sde_io_transfer_free(sde_io_transfer *transfer);   /* one that was not run
 Answers, messages, events and cancelling work as for conversions.
 
 - **What is connected** (`sde_io_links`, request `{}`): `{"ok": true, "computers", "ports", "outputs", "inputs", "interfaces",
-  "output", "input", "output_name", "input_name"}`. A computer is `{"key", "name", "links", "usual", "port", "port_name", "port_why", "port_problem", "baud",
-  "flow_control", "socket", "emulator", "cassette", "audio_output", "audio_input"}`: `links` are the links it has (`"serial"`, `"emulator"`, `"audio"`, `"interface"`),
+  "emulator", "output", "input", "output_name", "input_name"}`. A computer is `{"key", "name", "links", "usual", "port", "port_name", "port_why", "port_problem", "baud",
+  "flow_control", "socket", "emulator", "cassette", "audio_output", "audio_input", "emulated", "send", "receive"}`: `links` are the links it has (`"serial"`, `"emulator"`, `"audio"`, `"interface"`),
   `usual` the first one used; `port` is the serial port it would use now, `port_problem` the message why none can be
   chosen; `flow_control` says whether the settings use RTS/CTS, `null` without such lines; `emulator` whether its `socket`
-  is there; `cassette` is its cassette interface; `audio_output` and `audio_input` are the audio devices a tape
+  is there; `emulated`: Calc-U-1600 has this model; `send` and `receive` are the `carriers` (below) before a file is known; `cassette` is its cassette interface; `audio_output` and `audio_input` are the audio devices a tape
   would use now, `null` if the one of the settings isn't there. `ports` are the USB serial ports (`{"port", "name", "computers"}`, the
   computers they are assigned to), `interfaces` the Sharp Pocket Interfaces (`{"port", "name"}`),
   `outputs` and `inputs` the audio devices (`{"name", "default"}`), `output` and `input`
-  the settings that name one, or `null`, `output_name` and `input_name` the devices in use by them.
+  the settings that name one, or `null`, `output_name` and `input_name` the devices in use by them. `emulator` is
+  `{"running", "models", "direct", "send"}` for Calc-U-1600: the computers whose serial port it has open (none while it runs one
+  without), and `null` or the message why it can't be handed a file, which works on macOS only.
 - **The request of a transfer** has `put`, the file to send, or `get`, the file or folder to write to. Further keys:
-  `device`, `link` (without it the first link that is there), `port` (the serial port, the socket or the audio device),
+  `place` (`"pocket"` for a real computer, `"emulator"`; without it as `sde` decides), `device`, `link` (without it the
+  usual one for the place, else the first that is there; `"direct"` hands the file to Calc-U-1600), `port` (the serial port, the socket or the audio device),
   `flow_control` (`true`, `false`), `dry_run`, `settings`, and as for a conversion `format`, `eol`, `start_address`,
   `run_address`, `name`, `sample_rate`, `leader`, `include_dirs`, and `raw` (`true`: without a header). A dry run of a `put` sends nothing; a dry run of a `get`
   receives and writes nothing.
 - **The plan's answer:** `{"ok": true, "device", "device_why", "link", "port", "port_name", "port_why", "steps",
-  "unreachable", "setting"}`, for a `put` also `kind`, `start`, `form`, `forms`, `load` and `run`, for a `get` also
-  `format`, what a program is written as. `steps` is what to do on the pocket computer, in order:
-  `{"action": "connect" | "set-up" | "type", "text", "typed"}`, `typed` being the lines to type, `text` what to connect or
-  a remark. `start` is what to type to start machine code afterwards. `unreachable` is the message why the computer can't
+  "unreachable", "setting", "carriers", "command"}`, for a `put` also `kind`, `start`, `form`, `forms`, `load` and `run`,
+  for a `get` also `format`, what a program is written as, and `forms`, what it could be (`{"format", "title", "about"}`). `steps` is what to do on the pocket computer, in order:
+  `{"action": "connect" | "set-up" | "type" | "prepare", "text", "typed"}`, `typed` being the lines to type, `text` what to connect or
+  a remark. `start` is what to type to start machine code afterwards, `next` for a program the message what to do then, else `null`. `unreachable` is the message why the computer can't
   be reached now: for a `get`, or a `put` with `dry_run`; without `dry_run` it is the error of a `put`. `setting`
-  (`"pc1500.link=audio"` or `null`) is what `sde` needs as `--set` to take the same link.
+  (`"pc1500.link=audio"` or `null`) is what `sde` needs as `--set` to take the same link, and `command` the whole
+  command, quoted for `shell` (`"unix"`, `"windows"`; without it that of this system).
+- **What could carry the file,** in the answer for a `place`: `carriers` is a list of `{"link", "usual", "refused"}` in a fixed
+  order, `refused` being `null` or the message why not. The usual one follows the settings and the file.
+- **Into the emulator's memory:** with the link `"direct"` the plan has no port and no command. `next` is the message
+  what comes after, `start` what to type for it, `size` the bytes, `problem` why the file can't be made, such as a missing load address.
+  Running it hands the file over; Calc-U-1600 opens it by itself and reports nothing back. A dry run hands nothing over.
 - **What a file can be sent as:** `forms`, the usual one first, for this computer and link; `form` names the one in use.
   Each is `{"form", "title", "about", "format", "raw", "addresses", "needs_load", "refused"}`. `form` is `tokenized`,
   `text`, `as-is`, `assembled`, `add-header`, `raw`, `decoded` or `sharp-text`; `format` and `raw` are what a request
@@ -790,7 +818,25 @@ Answers, messages, events and cancelling work as for conversions.
   second while a tape is received `{"event": "tape", "found", "name", "kind", "done", "seconds", "level"}`: `found` once
   the lead-in is recognized, `done` the bytes read once the header is, `level` in dBFS or `null` for silence.
 - **For tests,** `"connected": {"ports": [], "outputs": [], "inputs": [], "interfaces": []}` in either request takes the place of the devices
-  that are plugged in.
+  that are plugged in; with `"emulator"`, a folder, Calc-U-1600 runs and its files go there.
+
+### From where to where
+
+```c
+char *sde_io_pairs(const char *request_json);
+char *sde_io_command(const char *request_json);
+```
+
+Both only calculate: they can be called on the thread of a user interface.
+
+- **Pairs of places** (`sde_io_pairs`): the request has `from` and `to`, each `"folder"`, `"floppy"`, `"pocket"` or
+  `"emulator"`, and can have `files`, for each selected file the keys of the computers it fits, and `emulator` of the answer
+  of `sde_io_links`. The answer is `{"ok": true, "way", "problem", "from", "to"}`: `way` is `"convert"`, `"send"`, `"load"`,
+  `"receive"` or `null`, and `problem` then the message why. `from` and `to` have a key for each place: `null`, or the message
+  why it doesn't go with the other side.
+- **The command of `sde`** (`sde_io_command`): the request has `convert`, a list of requests of `sde_io_plan`, each with
+  `"replaces": true` if it replaces a file, or `drive`, with `x`, `y` and `port` as for `sde_io_serve`; and `shell` as for a
+  transfer. The answer is `{"ok": true, "command"}`, `null` when `sde` has nothing to do (a copy between folders).
 
 ### Serving a disk drive
 
@@ -799,7 +845,7 @@ char *sde_io_serve(const char *request_json, sde_io_event_fn event, void *ctx,
                    const sde_io_canceller *cancel);
 ```
 
-Gives a PC-1403, PC-1460 or PC-1360 the disk drive `X:` through the Sharp Pocket Interface, as `sde drive` does, and blocks until
+Gives a PC-1403, PC-1425, PC-1460, PC-1360 or PC-1475 the disk drive `X:` through the Sharp Pocket Interface, as `sde drive` does, and blocks until
 `cancel` ends it. Every byte passes as it is stored.
 
 - **The request** has `x`, a host drive (`"host:<folder>:"`) or a floppy side (`"<image>.floppy.yaml:<side>:"`), and can have
@@ -820,14 +866,15 @@ char *sde_io_sound_check(const char *request_json, sde_io_event_fn event, void *
 ```
 
 - **Reading** (`sde_io_settings`, request `{}`) answers `{"ok": true, "path", "text", "settings", "computers", "order",
-  "problems"}`. `text` is the text of the file.
+  "extensions", "problems"}`. `text` is the text of the file.
   `settings` has every setting of the manual's table but `ext.*`, and for each computer those it can have of its own
   (`"pc1600.port"`): `{"value", "from", "default"}`. `value` is the one in effect, `from` the key in the file it comes from
   (`"port"` or `"pc1600.port"`), `null` for the built-in default. `default` is `null` where the default is no value, as for
   `port`. A setting for all computers also has `words`, the words it takes, or `null`. A computer is `{"key", "name",
   "aliases", "links", "used", "flow_control", "drive"}`: the links it has, those it uses in order, whether its serial link has
   RTS/CTS, and the setting of its host drive or `null`. `order` is the setting `device`, each computer as `{"word", "key",
-  "name"}`, `word` being the name as written, maybe an alias. `problems` are messages about lines of the file that are ignored.
+  "name"}`, `word` being the name as written, maybe an alias. `extensions` are the endings of files for
+  pocket computers (`"bas"`, `"asm"`, …), with those of the settings `ext.*`: for a list that shows only such files. `problems` are messages about lines of the file that are ignored.
 - **Changing:** `"changes": {"pc1600.port": "cu.usbserial-A", "eol": null}` sets one key and removes the other; the
   answer is the one after the change. One mistake is an error, and then nothing is changed. A value that is the built-in one is not stored, unless the
   key for all computers says something else. Comments and other lines of the file stay. With `"dry_run": true` the

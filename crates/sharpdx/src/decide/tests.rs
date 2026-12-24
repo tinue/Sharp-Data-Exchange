@@ -96,6 +96,14 @@ fn an_extension_that_does_not_fit_is_ignored() {
 }
 
 #[test]
+fn extensions_for_a_list_of_files() {
+    let all = known_extensions(&cfg("ext.b16 = basic\next.txt = none\n"));
+    for e in ["bas", "bbas", "bin", "tap", "asm", "txt", "b16"] {
+        assert_eq!(all.iter().filter(|x| *x == e).count(), 1, "{e}");
+    }
+}
+
+#[test]
 fn extension_table_setting() {
     let c = cfg("ext.b16 = basic\n");
     let loose = b"      10 PRINT 1\n      20 GOTO 10\n";
@@ -139,17 +147,19 @@ fn keywords_rule_out() {
     // PSET alone: the PC-1600 and the PC-1360 have it.
     let d = device("x.bas", b"10 PSET (1,2)\n", "").unwrap();
     assert_eq!((d.device, d.how), (Device::Pc1600, How::Setting));
+    // AUTOGOTO: the PC-1360 and the PC-1475 have it.
     let d = device("goto.bas", b"10 AUTOGOTO 5\n", "").unwrap();
-    assert_eq!(d.term(), msg::device_clues("PC-1360", [msg::clue_keywords(["AUTOGOTO"])]));
+    assert_eq!((d.device, d.how), (Device::Pc1360, How::Setting));
     // CIRCLE: the PC-1360 and the PC-1460 have it.
     let circle = b"10 CIRCLE (5,5),3\n";
     let d = device("circle.bas", circle, "").unwrap();
     assert_eq!((d.device, d.how), (Device::Pc1360, How::Setting));
     let d = device("circle.bas", circle, "device = pc1460, pc1360\n").unwrap();
     assert_eq!((d.device, d.how), (Device::Pc1460, How::Setting));
-    // Words of the PC-1460 and the PC-1261 alone.
+    // Words of one computer alone.
     for (line, name, word) in [
-        ("10 CONVERT\n", "PC-1460", "CONVERT"),
+        ("10 A=XDS 1\n", "PC-1425", "XDS"),
+        ("10 DEFDBL\n", "PC-1475", "DEFDBL"),
         ("10 PRINT MEM#\n", "PC-1261", "MEM#"),
         ("10 EQU# 1\n", "PC-1261", "EQU#"),
     ] {
@@ -199,7 +209,7 @@ fn only_common_keywords_the_setting_decides() {
         Device::Pc1600
     );
     let e = device("hello.bas", b"10 CLS\n", "device = pc1403\n").unwrap_err();
-    assert_eq!(e, msg::device_several(["pc1500", "pc1600", "pc1360", "pc1261"], ["pc1403"]).into());
+    assert_eq!(e, msg::device_several(["pc1500", "pc1600", "pc1360", "pc1261", "pc1350", "pc2500", "pc1475"], ["pc1403"]).into());
 }
 
 #[test]
@@ -234,12 +244,13 @@ fn disk_files_of_the_pc1403_family() {
     use crate::pc1403::disk::build_basic_for;
     let file = |body: &[u8]| build_basic_for(Series::New, &line(body));
     let certain = |data: &[u8]| kind("X.BAS", data).certain_devices(data);
-    assert_eq!(certain(&file(&[0xD8])), [Device::Pc1403, Device::Pc1460]);
-    assert_eq!(certain(&file(&[0xED])), [Device::Pc1460]);
+    let family = [Device::Pc1403, Device::Pc1460, Device::Pc1425];
+    assert_eq!(certain(&file(&[0xD8])), family);
+    assert_eq!(certain(&file(&[0xED])), family[1..]);
     // Machine code (`SAVE M`) names no BASIC; the PC-1360 has a header of its own.
     let code = |series| crate::pc1403::disk::build_machine_for(series, &[0x37], 0x8000, None).unwrap();
-    assert_eq!(ce140f_computers(&code(Series::New)), [Device::Pc1403, Device::Pc1460]);
-    assert_eq!(ce140f_computers(&code(Series::Pc1360)), [Device::Pc1360]);
+    assert_eq!(ce140f_computers(&code(Series::New)), family);
+    assert_eq!(ce140f_computers(&code(Series::Pc1360)), [Device::Pc1360, Device::Pc1475]);
     assert!(ce140f_computers(b"10 CLS").is_empty());
     let c = cfg("");
     let data = file(&[0xD8]);
@@ -251,12 +262,12 @@ fn disk_files_of_the_pc1403_family() {
 
 #[test]
 fn contradicting_clues_stop() {
-    let e = device("x.bas", "10 PSET (1,2)\n20 PRINT \"♥\"\n".as_bytes(), "").unwrap_err();
+    let e = device("x.bas", "10 PRINT MEM#\n20 PRINT \"♥\"\n".as_bytes(), "").unwrap_err();
     assert_eq!(e.code(), Code::DeviceNoneFits);
-    // PSET and √ together: only the PC-1360 has both.
-    let d = device("x.bas", "10 PSET (1,2)\n20 PRINT \"√\"\n".as_bytes(), "").unwrap();
-    let clues = [msg::clue_keywords(["PSET"]), msg::clue_characters("√")];
-    assert_eq!(d.term(), msg::device_clues("PC-1360", clues));
+    // PSET and ü together: only the PC-1600 has both.
+    let d = device("x.bas", "10 PSET (1,2)\n20 PRINT \"ü\"\n".as_bytes(), "").unwrap();
+    let clues = [msg::clue_keywords(["PSET"]), msg::clue_characters("ü")];
+    assert_eq!(d.term(), msg::device_clues("PC-1600", clues));
 }
 
 #[test]

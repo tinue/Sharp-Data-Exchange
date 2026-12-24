@@ -6,6 +6,15 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+- **Eight more computers:** PC-1450, PC-1425, PC-1475, PC-1350, PC-2500, PC-1250 (also PC-1250A, PC-1251, PC-1255),
+  PC-1245 and PC-1253 (also PC-1252): BASIC, machine code and tapes, and disk files for the PC-1425 and the PC-1475.
+- **PC-1600 abbreviations** (`P.`, `S.` for `SAVE`) are expanded. On the PC-1500, `REM Vers. 2` and `STEP.1` no longer
+  turn into other keywords.
+- **The desktop application has one screen,** From · Channel · To, in place of Convert, Put and Get. It also loads files
+  into the running Calc-U-1600 (macOS). The C library answers what goes where, and the `sde` command for it.
+  It also has pictures of the PC-1261, PC-1350 and PC-1475, and lists the files of subfolders.
+
 ## [1.3.0] - 2026-12-22
 - **PC-1460 and PC-1260, PC-1261, PC-1262** (`-d pc1460`, `pc1261`): BASIC, machine code and tapes, and disk files for the
   PC-1460. `-d` also takes `pc1403h`, `el5500ii`, `el5500iii` and `el5510`.
@@ -157,7 +166,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [0.1.0] - 2026-09-08
 - First version: `sde convert` tokenizes and de-tokenizes PC-1500 / PC-1600 BASIC; the C library `libsharpdx`.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.0.0...v1.1.0

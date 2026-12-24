@@ -187,9 +187,7 @@ pub(crate) fn device_of(key: Option<String>) -> Result<Option<Device>> {
 }
 
 pub(crate) fn format_of(key: Option<String>) -> Result<Option<Output>> {
-    let all = [Output::Ascii, Output::Binary, Output::Wav, Output::Img, Output::Tap];
-    let find = |f: String| all.into_iter().find(|o| format_key(*o) == f).ok_or_else(|| msg::request_unknown_format(&f));
-    Ok(key.map(find).transpose()?)
+    Ok(key.map(|f| Output::from_key(&f).ok_or_else(|| msg::request_unknown_format(&f))).transpose()?)
 }
 
 pub(crate) fn eol_of(key: Option<String>) -> Result<Option<LineEnding>> {
@@ -210,17 +208,6 @@ pub(crate) fn tape_of(name: Option<String>, sample_rate: Option<u32>, leader: Op
     Ok(TapeRequest { name, sample_rate, leader })
 }
 
-/// The request's word for `-f`.
-pub(crate) fn format_key(f: Output) -> &'static str {
-    match f {
-        Output::Ascii => "ascii",
-        Output::Binary => "binary",
-        Output::Wav => "wav",
-        Output::Img => "img",
-        Output::Tap => "tap",
-    }
-}
-
 /// The answer that describes `x`.
 fn describe_examined(x: &Examined) -> Value {
     let offers: Vec<Value> = x
@@ -236,7 +223,7 @@ fn describe_examined(x: &Examined) -> Value {
                 })
                 .collect();
             json!({"conversion": o.conversion.key(), "title": to_json(&o.conversion.term()),
-                   "about": to_json(&o.conversion.about()), "format": o.format.map(format_key),
+                   "about": to_json(&o.conversion.about()), "format": o.format.map(Output::key),
                    "device": o.device.map(decide::computer_key),
                    "addresses": o.addresses.key(), "keeps": o.keeps.key(), "needs_load": o.needs_load,
                    "proposed": o.proposed, "writes": writes})
@@ -253,6 +240,7 @@ fn describe_examined(x: &Examined) -> Value {
         "device_why": x.device_why.as_ref().map(to_json),
         "load": x.addresses.map(|a| a.0),
         "run": x.addresses.and_then(|a| a.1),
+        "run_is_load": x.run_is_load,
         "bare_bytes": x.bare_bytes,
         "offers": offers,
         "problem": x.problem.as_ref().map(to_json),

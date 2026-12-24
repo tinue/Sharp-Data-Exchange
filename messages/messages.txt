@@ -246,9 +246,29 @@ text   = byte EF at offset {offset} is not followed by a known second-table toke
 values = line:int, length:int, limit:int
 text   = line {line} is too long: {length} tokenized bytes (the PC-1360 takes {limit}, ERROR 3)
 
-[basic.fe-token]
+[basic.line-too-long-with-number]
+values = line:int, length:int, computer:text, limit:int
+text   = line {line} is too long: {length} bytes with the digits of its number and the end mark (the {computer} takes {limit}, ERROR 3)
+
+[basic.read-as-xor]
+values = lines:list int, computer:text
+text   = line {lines}: the {computer} itself reads W OR as XOR. The program is stored as written, but such a line changes when you type or edit it there; (W) OR is safe
+
+[basic.letter-exponent]
+values = lines:list int, computer:text
+text   = line {lines}: the E of a number like 1E5 is stored as the letter E, as the {computer} stores a typed one. Its exponent sign is ᴇ (1ᴇ5)
+
+[basic.bcd-line-number]
 values = offset:int
-text   = byte FE at offset {offset} is not followed by a PC-1360 keyword code
+text   = malformed payload: no line number (E0 to E9, then two decimal digits) at offset {offset}
+
+[basic.no-line-end-pc1250]
+values = line:int, offset:int
+text   = malformed payload: line {line} at offset {offset} does not end with 00
+
+[basic.fe-token]
+values = offset:int, computer:text
+text   = byte FE at offset {offset} is not followed by a {computer} keyword code
 
 [basic.line-reference]
 values = offset:int
@@ -332,8 +352,33 @@ text   = cpu: {cpu}
 values = cpu:text
 text   = the code looks like {cpu} code
 
+[clue.emulator]
+text   = Calc-U-1600
+
 [clue.port]
 text   = port
+
+[carrier.no-serial]
+values = computer:text
+text   = the {computer} has no serial port
+
+[carrier.no-tape]
+values = computer:text
+text   = the {computer} has no cassette interface
+
+[carrier.no-drive]
+values = computer:text
+text   = the {computer} has no disk drive X:
+
+[carrier.serve-instead]
+text   = to let the pocket computer save on drive X:, serve a folder from the left
+
+[carrier.not-from-here]
+text   = on this system only Calc-U-1600 itself can open a file: drop it on its window
+
+[carrier.port-closed]
+values = computer:text
+text   = Calc-U-1600 has no serial port open as a {computer}
 
 [content.listing]
 text   = ASCII BASIC
@@ -370,6 +415,15 @@ text   = tokenized BASIC (PC-1360)
 
 [content.machine-pc1360]
 text   = machine language (PC-1360)
+
+[content.basic-pc1250]
+text   = tokenized BASIC (PC-1250)
+
+[content.machine-pc1250]
+text   = machine language (PC-1250)
+
+[content.data-pc1250]
+text   = PRINT# data (PC-1250 tape image)
 
 [content.text]
 text   = text
@@ -865,7 +919,7 @@ values = name:text, clusters:int, length:int
 text   = {name}: {clusters} clusters for {length} bytes
 
 [diskfile.no-header]
-text   = not a PC-1403, PC-1460 or PC-1360 disk file (no FF 20 or FF 30 header)
+text   = not a PC-1403, PC-1425, PC-1460, PC-1360 or PC-1475 disk file (no FF 20 or FF 30 header)
 
 [diskfile.length]
 values = length:int, left:int
@@ -969,7 +1023,7 @@ text   = {address}: the disk side must be 0 or 1, got {side}
 
 [drive.none]
 values = computer:text
-text   = the {computer} has no disk drive: floppy images and host drives are for the PC-1600, the PC-1403, the PC-1460 and the PC-1360
+text   = the {computer} has no disk drive: floppy images and host drives are for the PC-1600, the PC-1403, the PC-1425, the PC-1460, the PC-1360 and the PC-1475
 
 [drive.setting-folder-none]
 values = setting:text, folder:text
@@ -1643,6 +1697,15 @@ text   = PC-1360 BASIC
 [kind.machine-pc1360]
 text   = PC-1360 machine code
 
+[kind.basic-pc1250]
+text   = PC-1250 BASIC
+
+[kind.machine-pc1250]
+text   = PC-1250 machine code
+
+[kind.data-pc1250]
+text   = PC-1250 tape image, PRINT# data
+
 [kind.basic-ce140f]
 values = computer:text
 text   = {computer} BASIC, CE-140F header
@@ -1746,6 +1809,37 @@ text   = ; leader level {level} dBFS
 [live.level-snr]
 values = level:dec0, snr:dec0
 text   = ; leader level {level} dBFS, {snr} dB above the noise
+
+[load.direct]
+text   = loaded directly into Calc-U-1600
+
+[load.only-over-serial]
+text   = only over a serial port: this has no header to load it by
+
+[load.run]
+text   = type RUN to start it
+
+[load.starts]
+values = address:text
+text   = Calc-U-1600 starts it at {address} by itself
+
+[load.call]
+text   = start it with CALL and its address
+
+[load.type]
+text   = to start it, type
+
+[load.handed]
+values = file:text, bytes:int
+text   = handed {file} to Calc-U-1600 ({bytes} bytes)
+
+[load.would-hand]
+values = file:text, bytes:int
+text   = would hand {file} to Calc-U-1600 ({bytes} bytes)
+
+[load.failed]
+values = reason:text
+text   = Calc-U-1600 did not take the file: {reason}
 
 [loadable.none-for]
 values = machine:text, cpu:text
@@ -1976,6 +2070,40 @@ values = port:text, firmware:text
 text   = Printer on {port} (firmware {firmware})
 sde    = Printer on {port} (firmware {firmware}); Ctrl-C ends it
 
+[pair.two-devices]
+text   = there is a device on the other side already
+
+[pair.emulator-not-running]
+text   = Calc-U-1600 is not running
+
+[pair.emulator-cannot-send]
+text   = Calc-U-1600 sends through its serial port: only its PC-1600, and its PC-1500 with the CE-158, have one
+
+[pair.emulator-to-floppy]
+text   = the emulator sends through its serial port into a folder
+
+[pair.floppy-to-emulator]
+text   = insert the floppy image in the emulator’s drive instead
+
+[pair.pocket-to-floppy]
+text   = a pocket computer reaches a floppy image only as its disk drive X:, served from the left
+
+[pair.no-drive]
+values = computer:text
+text   = the {computer} has no disk drive
+
+[pair.not-emulated]
+values = computer:text
+text   = Calc-U-1600 has no {computer}
+
+[pair.other-model]
+values = running:text, wanted:text
+text   = Calc-U-1600 runs a {running}: switch it to the {wanted} first
+
+[pair.runs]
+values = computer:text
+text   = Calc-U-1600 runs a {computer}
+
 [put.other-computer]
 values = device:text
 text   = file has a PC-1500/CE-158 header, but the computer is {device}
@@ -2126,6 +2254,24 @@ text   = a tape always needs a header
 values = device:text
 text   = only the PC-1600 takes text, over a serial link, not the {device}
 
+[receive.listing]
+text   = Listing you can edit
+
+[receive.listing-about]
+text   = Machine code keeps its header
+
+[receive.unchanged]
+text   = As received, with header
+
+[receive.unchanged-about]
+text   = Can be sent back unchanged
+
+[receive.tape]
+text   = Cassette recording
+
+[receive.tape-about]
+text   = A clean tape of what arrived
+
 [request.null]
 text   = request: NULL
 
@@ -2147,6 +2293,14 @@ text   = request: give one of `put` and `get`
 
 [request.output-or-input]
 text   = request: give one of `output` and `input`
+
+[request.unknown-place]
+values = place:text
+text   = there is no place "{place}"
+
+[request.unknown-shell]
+values = shell:text
+text   = there is no shell "{shell}"
 
 [request.unknown-link]
 values = link:text
@@ -2344,8 +2498,8 @@ values = what:message, name:quoted
 text   = {what} {name} is longer than 7 characters
 
 [tape.name-character]
-values = what:message, name:quoted, code:hex4, character:text
-text   = {what} {name}: U+{code} '{character}' is not in the PC-1403 character set
+values = what:message, name:quoted, code:hex4, character:text, computer:text
+text   = {what} {name}: U+{code} '{character}' is not in the {computer} character set
 
 [tape.not-pc1403]
 text   = not a PC-1403 tape image

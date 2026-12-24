@@ -22,16 +22,18 @@ pub fn basic_tape(lines: &[u8], name: Option<&str>) -> Result<Vec<u8>> {
     basic_tape_for(tape::Series::New, lines, name)
 }
 
-/// [`basic_tape`] with `series`' ID: 70 (PC-1403, PC-1401) or 72 (PC-1360).
+/// [`basic_tape`] with `series`' ID: 70 (PC-1403, PC-1401), 72 (PC-1360) or 20 (PC-125x).
 pub fn basic_tape_for(series: tape::Series, lines: &[u8], name: Option<&str>) -> Result<Vec<u8>> {
     tape::build_for(series, tape::TapeType::Basic, &tape_name(name), None, None, lines)
 }
 
-/// Whether `data` is bare program lines in the token format of `series`' computers.
+/// Whether `data` is bare program lines in the token format of one of `series`' computers.
 pub fn is_bare_program_for(series: tape::Series, data: &[u8]) -> bool {
     match series {
         tape::Series::New => basic::is_bare_program(data),
-        tape::Series::Pc1360 => crate::pc1360::basic::detokenize(data).is_ok(),
+        _ => crate::decide::COMPUTERS
+            .into_iter()
+            .any(|d| d.tape_series() == Some(series) && crate::decide::bare_lines_fit(data, d)),
     }
 }
 
@@ -40,6 +42,17 @@ pub fn is_bare_program_for(series: tape::Series, data: &[u8]) -> bool {
 /// tape format has no run address. The file (ID 76) is the same on the PC-1360 (its ROM,
 /// bank 4 at 616B).
 pub fn machine_tape(
+    payload: &[u8],
+    name: Option<&str>,
+    start: u32,
+    run: Option<u32>,
+) -> Result<Vec<u8>> {
+    machine_tape_for(tape::Series::New, payload, name, start, run)
+}
+
+/// [`machine_tape`] for `series`' computers: the old series has its own ID and body.
+pub fn machine_tape_for(
+    series: tape::Series,
     payload: &[u8],
     name: Option<&str>,
     start: u32,
@@ -59,7 +72,8 @@ pub fn machine_tape(
         start: start as u16,
         length: payload.len(),
     };
-    tape::build(
+    tape::build_for(
+        series,
         tape::TapeType::Machine,
         &tape_name(name),
         None,

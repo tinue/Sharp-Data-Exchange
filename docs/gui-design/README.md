@@ -1,8 +1,12 @@
 # Sharp-Data-Exchange GUI design
 
 A design for a desktop GUI around `sde` and the `sharpdx` library, made in Claude Design.
-It has two screens, Convert and Put · Get, each in a light and a dark version, and in light
-only so far the Settings dialog and Put · Get's transfer states. The GUI is built with Qt 6 Widgets. The look follows the Calc-U-1600 site (calc-u.org/1600).
+It has one screen, Transfer, and the Settings dialog; the screens before it, Convert and Put · Get, are kept below. The GUI is built with Qt 6 Widgets. The look follows the Calc-U-1600 site (calc-u.org/1600).
+
+**The screen as built** is described in [Transfer.md](Transfer.md) (From · Channel · To,
+D35 to D37). It replaced Convert and Put · Get on 2026-12-24; its sources are in `source/transfer/` (no screenshots
+yet). The sections below on Convert and Put · Get still hold for what Transfer takes over from them:
+the conversions offered, the addresses, the target list, the transfer states, Settings and SharpManager.
 
 [Specification.md](Specification.md) holds the decisions (D1, D2, …) and wins where the two
 differ. This text follows them; the screenshots and the sources (2026-12-19, with D25 to D30) still show:
