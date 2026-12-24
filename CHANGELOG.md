@@ -11,6 +11,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
   PC-1245 and PC-1253 (also PC-1252): BASIC, machine code and tapes, and disk files for the PC-1425 and the PC-1475.
 - **PC-1600 abbreviations** (`P.`, `S.` for `SAVE`) are expanded. On the PC-1500, `REM Vers. 2` and `STEP.1` no longer
   turn into other keywords.
+- **The desktop application has one screen,** From · Channel · To, in place of Convert, Put and Get. It also loads files
+  into the running Calc-U-1600 (macOS). The C library answers what goes where, and the `sde` command for it.
 
 ## [1.3.0] - 2026-12-22
 - **PC-1460 and PC-1260, PC-1261, PC-1262** (`-d pc1460`, `pc1261`): BASIC, machine code and tapes, and disk files for the

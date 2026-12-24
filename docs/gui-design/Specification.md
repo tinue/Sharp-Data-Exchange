@@ -1,6 +1,6 @@
 # Sharp-Data-Exchange GUI: specification
 
-Status: 2026-12-24, three open items (O19 to O21). The one place for decisions and open items. [README.md](README.md)
+Status: 2026-12-24, five open items (O19 to O23). The one place for decisions and open items. [README.md](README.md)
 describes the screens and follows these decisions; where the two differ, this document wins.
 
 A new question goes under "Open items" and moves up to "Decisions" once it is settled. "(was O…)"
@@ -311,3 +311,20 @@ kind (the machine, the form on a disk).
 Disk drive X: (a served host drive) sends or receives one file through a folder that holds only it.
 `sde drive <folder>` serves a whole folder. To settle: whether `sde drive` takes a single file (and a
 folder to save into), or the GUI keeps a temporary folder as in "SharpManager" in the README.
+
+As built (2026-12-24): sending one file runs `sde put`, which lends that file as drive X: until it has been read.
+`sde drive` is unchanged, and receiving one file over drive X: is off, with its reason.
+
+### O22. What "Load directly" can know
+
+The file is handed to Calc-U-1600 with macOS's `open`, as if dropped on its window. To settle:
+
+- Windows and Linux, where it is off with the reason, as there is no such way yet.
+- Calc-U-1600 reports nothing back, so the screen says "Handed … to Calc-U-1600", not "loaded".
+- Which model it runs is known only from its open serial port. With that closed, the computer is taken from the
+  file and the settings, and a wrong one is not noticed.
+
+### O23. The computer a conversion is for
+
+The Convert screen let the user choose the computer when a file fits several. The design of Transfer has no place for
+it. As built, the row under "Carried by: This computer" holds it, named "For". To settle: whether it stays there.

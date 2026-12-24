@@ -69,6 +69,9 @@ with a pocket computer (except served as drive X:) or with the emulator; a flopp
 rules, in To for files of a computer without a disk drive (PC-1500, PC-1401, PC-1402, PC-1421). If picking a
 place makes the other side impossible, that side falls back to Folder; its earlier choice returns once it
 is possible again. The channel never changes a side (D36).
+Only picking a place (or Swap) moves the other side. When a file is clicked that the chosen target cannot take, both sides
+stay as they are; the reason is shown and the main button is off.
+
 
 **Swap** sits on the Channel panel's top edge, between the sides, and exchanges From and To; with a folder
 and a pocket computer it turns sending into receiving.
@@ -128,10 +131,10 @@ Always there, always the same layout:
 
 - Left: the green LCD with one line per file before, the log during, the result after (each line cut with
   "…", whole in its tooltip). Under it "Same as" with the command and Copy; where there is none (loading
-  directly, one file on drive X:) the same row says why.
+  directly) the same row says why. For one file on drive X: it is `sde put`, which lends the file as drive X:.
 - Right: progress and the outcome, then the main button, always in this place: "Convert 3 files", "Send
   1,104 bytes", "Play tape", "Load into Calc-U-1600", "Receive", "Serve drive X:". Beside it Dry run, for
-  sending only, else disabled with the reason.
+  sending and loading, else disabled with the reason.
 - While something runs the main button is Cancel (Stop for drive X:); the panels above are disabled but
   readable, as the user still needs the steps.
 
@@ -145,5 +148,6 @@ target's default) is named in one line in the Channel panel.
 
 - The catalog (Catalog-Handover.md): another view of a folder, the switch in the row kept for it; its
   instructions would open over Channel and To, keeping From and the bottom panel.
-- At the minimum width the Holds column is cut ("BAS…") and Channel scrolls. If that is not acceptable,
+- At the minimum width the Holds column is cut, down to its coloured square, so that the names stay
+  readable, and Channel scrolls. If that is not acceptable,
   the place selector could become a drop-down below about 1150 px.
