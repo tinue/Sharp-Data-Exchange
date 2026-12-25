@@ -6,7 +6,7 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [Unreleased]
 
-## [1.5.0] - WIP
+## [1.5.0] - 2026-12-25
 - **cuasm 1.4.0:** assembly sources for the PC-1475 (`.machine pc1475`, `.mem1` and `.mem2` for its RAM cards).
 
 ## [1.4.0] - 2026-12-24
