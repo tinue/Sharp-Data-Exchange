@@ -7,6 +7,7 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [Unreleased]
 
 ## [1.5.0] - WIP
+- **cuasm 1.4.0:** assembly sources for the PC-1475 (`.machine pc1475`, `.mem1` and `.mem2` for its RAM cards).
 
 ## [1.4.0] - 2026-12-24
 - **Eight more computers:** PC-1450, PC-1425, PC-1475, PC-1350, PC-2500, PC-1250 (also PC-1250A, PC-1251, PC-1255),
