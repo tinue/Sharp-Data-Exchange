@@ -1116,6 +1116,9 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
         let scope = c.typed.unwrap_or_else(|| first_computer(config));
         return run_stdio(c.typed, Settings::of(config, scope).eol(c.args.eol.map(LineEnding::from)), config);
     }
+    if let Some(why) = pocket_drive_in_convert(&args, cfg!(windows)) {
+        bail!(why);
+    }
     let (input_args, last) = match args.split_last() {
         Some((last, rest)) if !rest.is_empty() => (rest, Some(last.as_str())),
         _ => (&args[..], None),
@@ -1373,16 +1376,39 @@ fn disk_command_for(args: &[String], put: bool) -> Option<String> {
         .iter()
         .enumerate()
         .map(|(i, a)| {
-            if a.contains(['*', '?', ' ']) {
-                format!("'{a}'")
-            } else if last_is_folder && i == args.len() - 1 {
+            if last_is_folder && i == args.len() - 1 && !a.contains(['*', '?', ' ']) {
                 format!("host:{}:", a.trim_end_matches(['/', '\\']))
             } else {
-                a.clone()
+                quoted(a)
             }
         })
         .collect();
     Some(format!("sde convert {}", quoted.join(" ")))
+}
+
+fn quoted(arg: &str) -> String {
+    if arg.contains(['*', '?', ' ']) { format!("'{arg}'") } else { arg.to_string() }
+}
+
+/// `convert` with a drive of the PC-1600 among its arguments: why it doesn't take it, and the command
+/// that does it. On Windows `X:` and `Y:` are drives of the computer.
+fn pocket_drive_in_convert(args: &[String], windows: bool) -> Option<String> {
+    use sharpdx_io::location::PocketDrive;
+    let on_pocket = |a: &String| {
+        parse_pocket(a).map(|p| p.drive).filter(|d| !(windows && matches!(d, PocketDrive::X | PocketDrive::Y)))
+    };
+    let drive = args.iter().find_map(on_pocket)?;
+    let all = args.iter().map(|a| quoted(a)).collect::<Vec<_>>().join(" ");
+    let onto = |a: &String| on_pocket(a).is_some() || sharpdx_io::location::is_disk_addr(a);
+    let instead = match args {
+        [inputs @ .., last] if !inputs.is_empty() && on_pocket(last).is_some() && !inputs.iter().any(|a| on_pocket(a).is_some()) => {
+            format!("sde put {all}")
+        }
+        [_] => format!("sde get {all}"),
+        [_, to] if !onto(to) => format!("sde get {all}"),
+        _ => "fetch the files into a folder with sde get first".to_string(),
+    };
+    Some(format!("{drive} is a drive of the PC-1600, and convert only works with files on your computer: {instead}"))
 }
 
 fn run_stdio(typed: Option<Device>, eol: LineEnding, config: &Config) -> Result<()> {
@@ -1481,5 +1507,28 @@ mod tests {
         for name in sharpdx::config::DEVICES {
             assert_eq!(DeviceArg::from_str(name, false).unwrap().scope(), *name);
         }
+    }
+
+    #[test]
+    fn convert_names_the_command_for_a_drive_of_the_pc1600() {
+        let hint = |line: &str, windows| {
+            let args: Vec<String> = line.split_whitespace().map(String::from).collect();
+            pocket_drive_in_convert(&args, windows).map(|why| why.rsplit_once(": ").unwrap().1.to_string())
+        };
+        let mac = |line| hint(line, false);
+        assert_eq!(mac("a.bas S2:").as_deref(), Some("sde put a.bas S2:"));
+        assert_eq!(mac("a.bas P.floppy.yaml:0:B.BAS s2:").as_deref(), Some("sde put a.bas P.floppy.yaml:0:B.BAS s2:"));
+        assert_eq!(mac("S2:A.BAS").as_deref(), Some("sde get S2:A.BAS"));
+        assert_eq!(mac("S2:*.BAS out/").as_deref(), Some("sde get 'S2:*.BAS' out/"));
+        for no_single_command in ["S2:A.BAS P.floppy.yaml:0:", "S2:A.BAS X:", "S1:A.BAS b.bas out/"] {
+            assert!(mac(no_single_command).unwrap().starts_with("fetch"), "{no_single_command}");
+        }
+        // Files of this computer.
+        for local in ["a.bas ./S2:", "a.bas out/", "host:A.BAS .", "X:/a.bas ."] {
+            assert_eq!(mac(local), None, "{local}");
+        }
+        assert_eq!(mac("a.bas X:").as_deref(), Some("sde put a.bas X:"));
+        assert_eq!(hint("a.bas X:", true), None);
+        assert_eq!(hint("a.bas S2:", true).as_deref(), Some("sde put a.bas S2:"));
     }
 }

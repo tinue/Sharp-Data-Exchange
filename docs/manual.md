@@ -2430,7 +2430,9 @@ A file on a floppy image or a host drive is addressed by its location, a colon a
 | `'S2:*.BAS'` | every `.BAS` file on it |
 
 `put` looks for a drive only in its last argument. On Windows, `X:` and `Y:` are also drive letters: with a `\` or `/`
-after the colon, `X:\listings\hello.bas`, the address is a path of your computer. `convert` always takes `X:` for one.
+after the colon, `X:\listings\hello.bas`, the address is a path of your computer. `convert` works with files on your computer only: it refuses a drive of the
+PC-1600 and names the `put` or `get` command instead. On Windows it takes `X:` and `Y:` for drive letters. A file on your
+computer that is really called `S2:` is `./S2:`.
 
 **Patterns.** `*` and `?` work with DOS rules on a floppy side, a host drive and a drive of the PC-1600: `*.BAS`, `G*.*`, `*`; `*.*` also
 matches a name without an extension. Sharp-Data-Exchange expands these patterns itself, because the shell can't see
@@ -2769,6 +2771,7 @@ that the files it writes say what they hold. It can't make the files you bring d
 | `… already exists (use --force to replace it)` | A file of that name is on the disk: add `--force`, or give another name after the side. |
 | `put takes one file; 3 were given` | The shell expanded a pattern to several files: send them one at a time, or name a drive of the PC-1600 as the last argument ([Manage files on the PC-1600's drives](#14-manage-files-on-the-pc-1600s-drives)). To store several files on a disk, use `sde convert` ([Store files on a floppy image](#12-store-files-on-a-floppy-image)). |
 | `floppy images and host drives are written with convert: sde convert …` | `put` and `get` only talk to the pocket computer: type the `sde convert` command the message names. |
+| `S2: is a drive of the PC-1600, and convert only works with files on your computer: …` | `convert` never connects to a pocket computer: type the `sde put` or `sde get` command the message names. |
 | `zsh: no matches found: Progs.floppy.yaml:0:*.BAS` | The shell tried to expand the pattern: quote it, `'Progs.floppy.yaml:0:*.BAS'` ([Addresses](#307-addresses)). |
 | `… could be text or bytes without a header: give -f ascii or -f binary` | Sharp-Data-Exchange can't tell: say which it is. |
 | `… is already text in your computer's form; nothing to convert` | `convert` of a text file to your computer: give a floppy side or a host drive as the location instead. |
