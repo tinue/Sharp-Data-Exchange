@@ -834,7 +834,7 @@ ends, and goes back with CR LF and a final `1A`.
 `sde` stores, fetches, lists and deletes files on the RAM disks `S1:` and `S2:` and the floppy drives `X:` and `Y:` of
 a PC-1600, over the serial port. It does so through the *sde manager*, a small program that Sharp-Data-Exchange sends
 to the PC-1600 when it isn't running there. The port must be connected
-([Connect a PC-1600](#5-connect-a-pc-1600)), and the drive formatted: `INIT "S2:"` makes a RAM disk of the module in
+([Connect a PC-1600](#5-connect-a-pc-1600)), and the drive formatted: `INIT "S2:","F"` makes a RAM disk of the module in
 slot 2 and erases what is on it.
 
 The manager takes the place of BASIC's variables, and of a BASIC program that reaches past `&CFFF`. Save what you
@@ -2531,7 +2531,7 @@ What the setup commands do:
 Give both values to `RCVSTAT` and `SNDSTAT`. An omitted value is not "none" but a ROM default: a timeout of about
 30 s, after which `LOAD` stops with `ERROR 142`.
 
-**The sde manager.** `BLOAD "COM1:"` loads it into `&D000` to `&E3FF` and starts it. It accepts commands from `sde`
+**The sde manager.** `BLOAD "COM1:"` loads it into `&D000` to `&DFFF` and starts it. It accepts commands from `sde`
 until you press **BREAK**, and it writes files only through the PC-1600's own file routines. When it ends, BASIC's
 variables are cleared. A BASIC program that ends below `&D000` is still there; a longer one is damaged, and the manager
 says so when it starts: type `NEW` before you load another. After the start, the manager doesn't use RTS and CTS.

@@ -676,7 +676,8 @@ If no reply comes, `sde` sends the same frame again, with the same id. The manag
 arrives a second time, it repeats that reply and doesn't carry the request out again.
 
 While it waits and no file is open, the manager sends a `READY` frame (type `60`, id 0) every half second. Its body is
-that of the `HELLO` reply without the status. `sde` waits for this frame before it sends anything.
+that of the `HELLO` reply without the status. `sde` waits for this frame before it sends anything. When **BREAK** ends
+the manager, it sends an `END` frame (type `61`, id 0, no body).
 
 #### 8.2 Requests
 
@@ -686,12 +687,12 @@ directory: 8 for the name and 3 for the extension, padded with spaces.
 | Type | Request | Body | Reply, after the status |
 |---|---|---|---|
 | `10` | `HELLO` | — | version (1), machine (1; `01` is the PC-1600) |
-| `11` | `INFO` | drive | free bytes (4) |
+| `11` | `INFO` | drive | bytes in a sector (2), sectors in a cluster (1), free clusters (2) |
 | `12` | `FIND` | drive, name with `?` for any character | the first directory entry (32) |
 | `13` | `NEXT` | — | the next entry (32); only directly after `FIND` or `NEXT` |
 | `14` | `CREATE` | drive, name | — ; an existing file is emptied |
 | `15` | `WRITE` | block number from 0 (2), 1–256 bytes | — ; only the last block may have fewer than 256 |
-| `16` | `CLOSE` | size of the file (4) | — |
+| `16` | `CLOSE` | size of the file (4); any after `OPEN` | — |
 | `17` | `ABORT` | — | — ; closes the open file, and deletes it if it was being written |
 | `18` | `OPEN` | drive, name | — |
 | `19` | `READ` | block number from 0 (2) | 256 bytes; behind the end of the file they are padding |
@@ -703,19 +704,20 @@ One file can be open at a time. With a file open and no request for about 10 s, 
 
 #### 8.3 Status
 
-Every reply starts with two bytes: the status, `00` when the request succeeded, and the PC-1600's error number (`ERL`),
-or 0. With a status other than `00`, nothing follows. `01` to `7F` are the codes of the PC-1600's file routines:
+Every reply starts with two bytes: the status and the PC-1600's error number, both 0 when the request succeeded. With
+another status, nothing follows. `E0` and `E1` are the manager's own, with the error number 0; any other status comes from
+the PC-1600's file routines, and the error number says what happened:
 
-| Status | Meaning |
-|---|---|
-| `01` | no such file |
-| `04` | the file is write-protected |
-| `08` | **BREAK** was pressed |
-| `0C` | the disk is full, or its directory |
-| `10` | the disk is write-protected |
-| `80` | the request doesn't fit: no file open, a wrong block number or size |
-| `81` | unknown request |
-| `82` | the drive isn't there, or not formatted |
+| Status | Error number | Meaning |
+|---|---|---|
+| `E0` | 0 | the request doesn't fit: no file open or one too many, a wrong block number or size |
+| `E1` | 0 | unknown request |
+| any other | 152 | no such file, or no further entry |
+| | 155 | no such drive |
+| | 159 | the file is write-protected |
+| | 160 | no module or disk in the drive, or not formatted |
+| | 164 | the disk is full, or its directory |
+| | any other | as listed in the [PC-1600's error codes](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/PC-1600-Error-Codes.md) |
 
 ## Part III: Explanation
 
