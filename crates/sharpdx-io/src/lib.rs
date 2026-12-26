@@ -35,6 +35,8 @@ pub mod plan;
 pub mod pocket_device;
 /// `convert` from and to files, floppy sides and host drives, one input at a time.
 pub mod anywhere;
+/// What a transfer onto or off a drive of a PC-1600 would write.
+pub mod pocket_plan;
 /// What a command reports while it runs, and how it is stopped.
 pub mod monitor;
 /// The forms a `put` can send a file in.

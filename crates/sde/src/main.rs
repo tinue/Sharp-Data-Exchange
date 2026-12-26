@@ -540,7 +540,7 @@ impl ReachArgs {
 fn reach(device: Option<DeviceArg>, port: Option<String>, no_flowcontrol: bool, hints: HintArgs) -> Reach {
     Reach {
         device: device.map(Device::from),
-        emulator: device.is_some_and(DeviceArg::is_emulator),
+        link: device.is_some_and(DeviceArg::is_emulator).then_some(link::Link::Emulator),
         port,
         no_flow_control: no_flowcontrol.then_some(true),
         hints: hints.given(),
@@ -918,7 +918,7 @@ fn put_onto_pocket(addr: &PocketAddr, a: PutArgs, config: &Config) -> Result<()>
     let mon = &mut Connected::new(Terminal::new(a.verbosity.resolve(config)));
     let inputs = store_inputs(files, None, config, mon)?;
     let o = drive_options(a.device.map(Device::from), a.format, (a.start_address, a.run_address), &a.include, a.raw, &inputs)?;
-    let files = pocket_drive::plan_put(inputs, arg, addr, o, config, mon)?;
+    let files = sharpdx_io::pocket_plan::store(inputs, arg, addr, o, config, mon)?;
     if s.flag(a.dry_run, "dry-run") {
         println!("{}", text::lines(&pocket_drive::describe_put(&files, addr.drive)));
         return Ok(());

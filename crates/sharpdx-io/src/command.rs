@@ -5,7 +5,7 @@ use sharpdx::config::Config;
 use sharpdx::decide::computer_key;
 use sharpdx::registry::Device;
 
-use crate::location::is_disk_addr;
+use crate::location::{is_disk_addr, parse_pocket};
 use crate::settings::Output;
 
 /// The shell the command is typed into. A parameter, not the system of the build: the tests
@@ -220,6 +220,33 @@ pub fn get(output: &str, reach: &Reach, format: Option<Output>, raw: bool, style
     format!("sde get{}{} {}", reach.words(style), form(format, raw), style.path(output))
 }
 
+/// The `sde put` and `sde get` commands for `files` onto or off a drive of a PC-1600: one `put` for each set
+/// of options and target, one `get` for each file. `None` if `sde` has none: off such a drive onto another
+/// drive.
+pub fn pocket(files: &[Conversion], reach: &Reach, style: &Style) -> Option<String> {
+    let start = reach.words(style);
+    let mut all: Vec<(String, String)> = Vec::new();
+    for f in files {
+        let options = form(f.format, f.copy) + &addresses(f.start_address, f.run_address);
+        let (input, target) = (style.place(&f.input), style.place(&f.target));
+        if parse_pocket(&f.input).is_some() {
+            if parse_pocket(&f.target).is_some() || is_disk_addr(&f.target) {
+                return None;
+            }
+            all.push((format!("sde get{start}{options} {input}"), format!(" {target}")));
+            continue;
+        }
+        let force = if f.replaces { " --force" } else { "" };
+        let end = format!("{options}{force} {target}");
+        match all.iter_mut().find(|c| c.1 == end) {
+            Some(c) => c.0 += &format!(" {input}"),
+            None => all.push((format!("sde put{start} {input}"), end)),
+        }
+    }
+    let all: Vec<String> = all.into_iter().map(|(a, b)| a + &b).collect();
+    (!all.is_empty()).then(|| all.join(" && "))
+}
+
 /// `sde drive`, for the drives `x` and `y`.
 pub fn drive(x: &str, y: Option<&str>, port: Option<&str>, style: &Style) -> String {
     let port = port.map(|p| format!(" -p {}", style.path(p))).unwrap_or_default();
@@ -278,6 +305,26 @@ mod tests {
             convert(&[copy("/p/P.floppy.yaml:0:A", "host:/o:")], &u).unwrap(),
             "sde convert /p/P.floppy.yaml:0:A --force host:/o:"
         );
+    }
+
+    #[test]
+    fn onto_and_off_a_drive_of_the_pc1600() {
+        let u = style(Shell::Unix);
+        let emulator = Reach { device: Some(Device::Pc1600), emulator: true, ..Reach::default() };
+        let named = Conversion { replaces: true, ..file("/p/c.bin", "S2:D.BIN") };
+        assert_eq!(
+            pocket(&[file("/p/a.bas", "S2:"), named, file("/p/b b.bas", "S2:")], &emulator, &u).unwrap(),
+            "sde put -d pc1600emul /p/a.bas '/p/b b.bas' S2: && sde put -d pc1600emul /p/c.bin --force S2:D.BIN"
+        );
+        let stored = Conversion { copy: true, ..file("X:A.BAS", "/Users/x/in/") };
+        let tokenized = Conversion { format: Some(Output::Binary), ..file("X:B.BAS", "/Users/x/in/") };
+        let none = Reach::default();
+        assert_eq!(
+            pocket(&[stored, tokenized], &none, &u).unwrap(),
+            "sde get --raw X:A.BAS ~/in/ && sde get -f binary X:B.BAS ~/in/"
+        );
+        assert_eq!(pocket(&[file("S2:A.BAS", "/p/P.floppy.yaml:0:")], &none, &u), None);
+        assert_eq!(pocket(&[], &none, &u), None);
     }
 
     #[test]

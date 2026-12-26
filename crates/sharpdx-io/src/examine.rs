@@ -10,6 +10,7 @@ use crate::anywhere::{self, AnyPlan, Target};
 use crate::asm::{self, AsmOptions, StartInfo};
 use crate::convert::Request;
 use crate::disk_cmd::{self, StoreFile};
+use crate::location::{parse_pocket, PocketAddr};
 use crate::monitor::{Event, Monitor};
 use crate::paths::{self, Dest};
 use crate::plan::Write;
@@ -40,6 +41,10 @@ pub enum Conversion {
     HostText,
     /// Off a drive, the bytes as they are under a name for your computer.
     Keep,
+    /// Off a drive of a PC-1600: converted by what it turns out to be, or that without listing
+    /// programs.
+    Fetch,
+    KeepTokenized,
     /// Onto a drive: a listing as `SAVE` and as `SAVE …,A` writes it, bytes as `SAVE M` or
     /// `BSAVE`, text, and any other file in the form the pocket computer loads.
     Save,
@@ -67,6 +72,8 @@ impl Conversion {
             Conversion::BareLines => "bare-lines",
             Conversion::HostText => "host-text",
             Conversion::Keep => "keep",
+            Conversion::Fetch => "fetch",
+            Conversion::KeepTokenized => "keep-tokenized",
             Conversion::Save => "save",
             Conversion::SaveAscii => "save-ascii",
             Conversion::SaveMachine => "save-machine",
@@ -92,6 +99,8 @@ impl Conversion {
             Conversion::BareLines => msg::conversion_bare_lines(),
             Conversion::HostText => msg::conversion_host_text(),
             Conversion::Keep => msg::conversion_keep(),
+            Conversion::Fetch => msg::conversion_fetch(),
+            Conversion::KeepTokenized => msg::conversion_keep_tokenized(),
             Conversion::Save => msg::conversion_save(),
             Conversion::SaveAscii => msg::conversion_save_ascii(),
             Conversion::SaveMachine => msg::conversion_save_machine(),
@@ -117,6 +126,8 @@ impl Conversion {
             Conversion::BareLines => msg::conversion_bare_lines_about(),
             Conversion::HostText => msg::conversion_host_text_about(),
             Conversion::Keep => msg::conversion_keep_about(),
+            Conversion::Fetch => msg::conversion_fetch_about(),
+            Conversion::KeepTokenized => msg::conversion_keep_tokenized_about(),
             Conversion::Save => msg::conversion_save_about(),
             Conversion::SaveAscii => msg::conversion_save_ascii_about(),
             Conversion::SaveMachine => msg::conversion_save_machine_about(),
@@ -213,12 +224,20 @@ pub fn examine(
     mon: &mut dyn Monitor,
 ) -> Result<Examined> {
     mon.check_cancelled()?;
+    if let Some(addr) = crate::pocket_plan::file_on_drive(input) {
+        return on_pocket(input, &addr, drive, config, mon);
+    }
     let path = Path::new(input);
-    let onto = drive.is_some();
+    let to = match drive {
+        None => Onto::Folder,
+        Some(d) if parse_pocket(d).is_some() => Onto::Pocket,
+        Some(_) => Onto::Drive,
+    };
+    let onto = to != Onto::Folder;
     let disk = anywhere::read_from_drive(input, r, config, mon)?;
     let (mut x, tries) = if let Some(f) = &disk {
         let name = f.name.to_string();
-        let (x, _, kind) = file(Path::new(&name), &f.bytes, onto, r, config)?;
+        let (x, _, kind) = file(Path::new(&name), &f.bytes, to, r, config)?;
         let tries = if onto { Vec::new() } else { off_drive(&kind) };
         (x, tries)
     } else if asm::is_source(input) {
@@ -231,7 +250,7 @@ pub fn examine(
         if kind.recording {
             recording(input, &data, &kind, onto, r, mon)?
         } else {
-            let (x, tries, _) = file(path, &data, onto, r, config)?;
+            let (x, tries, _) = file(path, &data, to, r, config)?;
             (x, tries)
         }
     };
@@ -242,10 +261,53 @@ pub fn examine(
     Ok(x)
 }
 
+/// A file on a drive of a PC-1600: what is in it shows only once it has been fetched.
+fn on_pocket(input: &str, addr: &PocketAddr, drive: Option<&str>, config: &Config, mon: &mut dyn Monitor) -> Result<Examined> {
+    let mut x = Examined {
+        kind: Some(msg::kind_on_drive(addr.drive)),
+        computers: vec![Device::Pc1600],
+        device: Some(Device::Pc1600),
+        ..Examined::default()
+    };
+    let target = match drive {
+        Some(d) => Target::Drive(d.into()),
+        None => Target::Files(Dest::Dir(PathBuf::new())),
+    };
+    let tries: &[(Conversion, Option<Output>)] = match drive {
+        Some(_) => &[(Conversion::Copy, None)],
+        None => &[(Conversion::Fetch, None), (Conversion::KeepTokenized, Some(Output::Binary)), (Conversion::Copy, None)],
+    };
+    for &(conversion, format) in tries {
+        let r = Request { format, ..Request::default() };
+        let (writes, proposed) = planned(input, &target, &r, conversion == Conversion::Copy, config, mon)?;
+        x.offers.push(Offer {
+            conversion,
+            format,
+            device: None,
+            addresses: Addresses::None,
+            keeps: Addresses::None,
+            needs_load: false,
+            proposed,
+            writes,
+        });
+    }
+    Ok(x)
+}
+
 /// What [`offers`] has to know of source and target.
 struct Places<'a> {
     drive: Option<&'a str>,
     from_disk: bool,
+}
+
+/// What the target asks of a file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Onto {
+    Folder,
+    /// A floppy side or a host drive.
+    Drive,
+    /// A drive of a PC-1600.
+    Pocket,
 }
 
 /// A file off a drive into a folder.
@@ -336,7 +398,7 @@ fn held_by_tape(d: Device) -> Addresses {
     }
 }
 
-fn file(path: &Path, data: &[u8], onto: bool, r: &Request, config: &Config) -> Result<(Examined, Vec<Try>, Kind)> {
+fn file(path: &Path, data: &[u8], onto: Onto, r: &Request, config: &Config) -> Result<(Examined, Vec<Try>, Kind)> {
     let kind = decide::kind_of(Some(path), data, config);
     let mut x = Examined { kind: Some(term(&kind, data)), ..Examined::default() };
     match decide::computers_that_fit(&kind, data, config) {
@@ -344,7 +406,12 @@ fn file(path: &Path, data: &[u8], onto: bool, r: &Request, config: &Config) -> R
         Err(e) => x.problem = Some(e.message().clone()),
     }
     // A drive rules out the computers without one.
-    let allowed = if onto { disk_cmd::disk_computers() } else { decide::COMPUTERS.to_vec() };
+    let allowed = match onto {
+        Onto::Folder => decide::COMPUTERS.to_vec(),
+        Onto::Drive => disk_cmd::disk_computers(),
+        Onto::Pocket => vec![Device::Pc1600],
+    };
+    let onto = onto != Onto::Folder;
     match decide::decide_device(&kind, data, r.device, &[], &allowed, &[], config) {
         Ok(d) => {
             x.device = Some(d.device);
@@ -614,7 +681,16 @@ fn planned(
     mon: &mut dyn Monitor,
 ) -> Result<(Vec<Write>, bool)> {
     let r = Request { propose_name: true, ..r.clone() };
-    Ok(match anywhere::plan(input, target, &r, copy, config, &mut Quiet(mon))? {
+    let mut plan = anywhere::plan(input, target, &r, copy, config, None, &mut Quiet(mon))?;
+    if let AnyPlan::Later(p) = plan {
+        plan = *p;
+    }
+    let stored = |files: Vec<StoreFile>| {
+        let proposed = files.iter().any(|f| f.proposed);
+        let write = |f: StoreFile| Write::new(f.name.to_string().into(), f.bytes, f.what, f.device);
+        (files.into_iter().map(write).collect(), proposed)
+    };
+    Ok(match plan {
         AnyPlan::Files(p) => {
             let mut writes = p.writes;
             for w in &mut writes {
@@ -622,11 +698,9 @@ fn planned(
             }
             (writes, false)
         }
-        AnyPlan::Store(p) => {
-            let proposed = p.files.iter().any(|f| f.proposed);
-            let write = |f: StoreFile| Write::new(f.name.to_string().into(), f.bytes, f.what, f.device);
-            (p.files.into_iter().map(write).collect(), proposed)
-        }
+        AnyPlan::Store(p) => stored(p.files),
+        AnyPlan::Pocket(p) => stored(p.files),
+        AnyPlan::Later(_) => unreachable!("taken apart above"),
     })
 }
 
@@ -876,7 +950,7 @@ mod tests {
 
         // Onto the side, and what can be done with the files there.
         let store = |f: &str, r: &Request, copy| {
-            anywhere::plan(f, &Target::Drive(side.clone()), r, copy, &Config::from_text(""), &mut Silent)
+            anywhere::plan(f, &Target::Drive(side.clone()), r, copy, &Config::from_text(""), None, &mut Silent)
                 .unwrap()
                 .run(false, &mut Silent)
                 .unwrap()

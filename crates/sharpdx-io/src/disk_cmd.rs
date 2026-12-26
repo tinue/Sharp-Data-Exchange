@@ -905,7 +905,7 @@ pub struct Listing {
     pub formatted: bool,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ListedFile {
     pub name: String,
     pub size: u64,

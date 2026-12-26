@@ -144,6 +144,13 @@ pub enum PocketDrive {
 }
 
 impl PocketDrive {
+    pub const ALL: [PocketDrive; 4] = [PocketDrive::S1, PocketDrive::S2, PocketDrive::X, PocketDrive::Y];
+
+    /// The drives of `d` that the sde manager reaches: none on a computer it doesn't run on.
+    pub fn of(d: Device) -> &'static [PocketDrive] {
+        if d == Device::Pc1600 { &PocketDrive::ALL } else { &[] }
+    }
+
     /// The name, without its `:`.
     pub fn name(self) -> &'static str {
         match self {
@@ -172,8 +179,7 @@ pub struct PocketAddr {
 /// a path on a drive of Windows.
 pub fn parse_pocket(arg: &str) -> Option<PocketAddr> {
     let (drive, name) = arg.split_once(':')?;
-    let all = [PocketDrive::S1, PocketDrive::S2, PocketDrive::X, PocketDrive::Y];
-    let drive = all.into_iter().find(|d| d.name().eq_ignore_ascii_case(drive))?;
+    let drive = PocketDrive::ALL.into_iter().find(|d| d.name().eq_ignore_ascii_case(drive))?;
     if name.contains(['/', '\\']) {
         return None;
     }

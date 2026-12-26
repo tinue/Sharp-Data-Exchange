@@ -80,7 +80,7 @@ fn conversions() {
             Some(folder) => Target::Files(Dest::Dir(folder.into())),
             None => Target::Files(Dest::File(PathBuf::from(&c.target))),
         };
-        let plan = anywhere::plan(&c.input, &target, &r, c.copy, &config, &mut Silent).unwrap();
+        let plan = anywhere::plan(&c.input, &target, &r, c.copy, &config, None, &mut Silent).unwrap();
         let writes: Vec<(PathBuf, Vec<u8>)> =
             plan.writes().unwrap().iter().map(|(w, _)| (w.path.clone(), w.bytes.clone())).collect();
         drop(plan);
@@ -125,6 +125,19 @@ fn puts() {
         let name = sharpdx::decide::computer_name(reach.device.unwrap());
         assert!(said.contains(name), "{shown}\n{said}");
     }
+}
+
+#[test]
+fn onto_a_drive_of_the_pc1600() {
+    let home = Home::new("pocket");
+    let file = home.0.join("it's $HOME/a b.bas");
+    std::fs::write(&file, "10 PRINT 1\n").unwrap();
+    let input = file.to_string_lossy().into_owned();
+    let to = |target: &str| Conversion { input: input.clone(), target: target.into(), replaces: true, ..Conversion::default() };
+    let reach = Reach { device: Some(Device::Pc1600), emulator: true, ..Reach::default() };
+    let shown = command::pocket(&[to("S2:NEW.BAS")], &reach, &home.style()).unwrap();
+    let (ok, said) = home.sh(&format!("{shown} --dry-run"));
+    assert!(ok && said.contains("NEW.BAS"), "{shown}\n{said}");
 }
 
 /// The options of `get` and `drive` are ones that `sde` knows: it fails for want of a device only.

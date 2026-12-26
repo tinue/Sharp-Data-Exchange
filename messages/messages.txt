@@ -491,6 +491,18 @@ text   = Keep as stored
 [conversion.keep-about]
 text   = The bytes on the disk, under a name for your computer
 
+[conversion.fetch]
+text   = Convert for this computer
+
+[conversion.fetch-about]
+text   = Programs become listings, text gets this computer's line ends
+
+[conversion.keep-tokenized]
+text   = Keep programs tokenized
+
+[conversion.keep-tokenized-about]
+text   = Text still gets this computer's line ends
+
 [conversion.save]
 text   = Store as SAVE
 
@@ -1717,6 +1729,10 @@ text   = {computer} machine code, CE-140F header
 [kind.text]
 text   = text
 
+[kind.on-drive]
+values = drive:text
+text   = file on {drive}
+
 [kind.sharp-text]
 text   = text, Sharp form
 
@@ -1993,6 +2009,18 @@ values = found:int, needed:int
 text   = the manager on the PC-1600 had version {found}, but version {needed} is needed. It has ended; load the new one with BLOAD "COM1:"
 sde    = the sde manager on the PC-1600 had version {found}, but version {needed} is needed. It has ended: type BLOAD "COM1:" there and repeat the command
 
+[pocket.gone]
+text   = the manager isn't running on the PC-1600 any more
+
+[pocket.needs-connection]
+text   = files on the PC-1600's drives go through the manager on it
+
+[pocket.form-converted]
+text   = converted
+
+[pocket.form-kept]
+text   = programs tokenized
+
 [pocket.no-start]
 text   = the manager didn't start on the PC-1600. Its display says why; if it doesn't, BLOAD "COM1:" wasn't waiting
 sde    = the sde manager didn't start on the PC-1600. Its display says why; if it doesn't, BLOAD "COM1:" wasn't waiting
@@ -2177,14 +2205,11 @@ text   = Calc-U-1600 is not running
 [pair.emulator-cannot-send]
 text   = Calc-U-1600 sends through its serial port: only its PC-1600, and its PC-1500 with the CE-158, have one
 
-[pair.emulator-to-floppy]
-text   = the emulator sends through its serial port into a folder
-
-[pair.floppy-to-emulator]
-text   = insert the floppy image in the emulator’s drive instead
+[pair.floppy-and-emulator]
+text   = files go between a floppy image and Calc-U-1600 only while it runs a PC-1600, onto or off its drives
 
 [pair.pocket-to-floppy]
-text   = a pocket computer reaches a floppy image only as its disk drive X:, served from the left
+text   = a floppy image goes to a pocket computer as its disk drive X:, or through the SDE Manager
 
 [pair.no-drive]
 values = computer:text
@@ -2384,7 +2409,10 @@ text   = request: {reason}
 text   = request: give one of `dir`, `file` and `drive`
 
 [request.one-action]
-text   = request: give one of `list`, `delete`, `rename`, `create` and `host-drives`
+text   = request: give exactly one action
+
+[request.one-drive]
+text   = request: the files of one `put` go onto the same drive
 
 [request.put-or-get]
 text   = request: give one of `put` and `get`

@@ -28,6 +28,7 @@ use sharpdx_io::settings::{Output, TapeRequest};
 use sharpdx_io::{Event, Monitor};
 
 use crate::message_json::{from_json, to_json};
+use crate::pocket::Listing;
 
 /// What a conversion will write, made by `sde_io_plan`. It may move to another thread.
 pub struct sde_io_conversion(AnyPlan);
@@ -105,15 +106,15 @@ impl Monitor for CMonitor<'_> {
 /// The request of `sde_io_plan`; library.md describes the fields.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Request {
-    input: String,
+pub(crate) struct Request {
+    pub(crate) input: String,
     #[serde(default)]
     dir: Option<PathBuf>,
     #[serde(default)]
     file: Option<PathBuf>,
-    /// A floppy side or a host drive, by its address.
+    /// A floppy side, a host drive or a drive of a PC-1600, by its address.
     #[serde(default)]
-    drive: Option<String>,
+    pub(crate) drive: Option<String>,
     #[serde(default)]
     device: Option<String>,
     #[serde(default)]
@@ -136,7 +137,10 @@ struct Request {
     settings: Option<String>,
     /// Of `sde_io_plan`: the same bytes under the same name.
     #[serde(default)]
-    copy: bool,
+    pub(crate) copy: bool,
+    /// Of `sde_io_plan`: what is on the PC-1600's drive that is input or target.
+    #[serde(default)]
+    listing: Option<Listing>,
     /// Of `sde_io_examine`: without the offers.
     #[serde(default)]
     brief: bool,
@@ -148,19 +152,24 @@ fn parse(request: &str) -> Result<Request> {
 
 fn plan(request: &str, mon: &mut dyn Monitor) -> Result<AnyPlan> {
     let mut r = parse(request)?;
-    let target = match (r.dir.take(), r.file.take(), r.drive.take()) {
+    let target = target_of(&mut r)?;
+    let copy = r.copy;
+    let listing = r.listing.take().map(Listing::known);
+    let (input, request, config) = resolve(r)?;
+    anywhere::plan(&input, &target, &request, copy, &config, listing.as_ref(), mon)
+}
+
+pub(crate) fn target_of(r: &mut Request) -> Result<Target> {
+    Ok(match (r.dir.take(), r.file.take(), r.drive.take()) {
         (Some(d), None, None) => Target::Files(Dest::Dir(d)),
         (None, Some(f), None) => Target::Files(Dest::File(f)),
         (None, None, Some(d)) => Target::Drive(d),
         _ => bail!(msg::request_dir_or_file()),
-    };
-    let copy = r.copy;
-    let (input, request, config) = resolve(r)?;
-    anywhere::plan(&input, &target, &request, copy, &config, mon)
+    })
 }
 
 /// The request in the terms of `sharpdx_io`: input, options, settings.
-fn resolve(r: Request) -> Result<(String, convert::Request, Config)> {
+pub(crate) fn resolve(r: Request) -> Result<(String, convert::Request, Config)> {
     let device = device_of(r.device)?;
     let format = format_of(r.format)?;
     let eol = eol_of(r.eol)?;
@@ -250,10 +259,11 @@ fn describe_examined(x: &Examined) -> Value {
 /// The answer that describes `p`.
 fn describe(plan: &AnyPlan) -> Result<Value> {
     let key = |d: Option<Device>| d.map(decide::computer_key);
-    let (files, space) = match plan {
-        AnyPlan::Files(p) => (Some(&**p), None),
-        AnyPlan::Store(p) => (None, p.space()?),
+    let files = match plan {
+        AnyPlan::Files(p) => Some(&**p),
+        _ => None,
     };
+    let space = plan.space()?;
     let on_a_side = space.is_some();
     let writes: Vec<Value> = plan
         .writes()?

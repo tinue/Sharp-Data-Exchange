@@ -4,18 +4,22 @@
 use std::time::Duration;
 
 use sharpdx::config::Config;
-use sharpdx::diskfs::{DirEntry, Pattern};
+use sharpdx::diskfs::{DirEntry, FileName, Pattern};
 use sharpdx::registry::{Device, Link};
-use sharpdx::{bail, msg, Message, Result};
+use sharpdx::{bail, msg, Code, Message, Result};
 
-use crate::disk_cmd::{self, Directory, DiskFile, DiskGetOptions, DiskPutOptions, FileEntry, Place, StoreFile, StoreInput, StoreTo};
-use crate::hints::{self, What};
+use crate::anywhere::{self, Target};
+use crate::convert::Request;
+use crate::disk_cmd::{self, Directory, DiskFile, DiskGetOptions, FileEntry, ListedFile, Place, StoreFile, StoreInput};
+use crate::hints::{self, Steps, What};
 use crate::link::{self, Probe};
 use crate::location::{parse_pocket, PocketAddr, PocketDrive};
 use crate::manager::{self, Manager, VERSION};
 use crate::monitor::{Event, Monitor};
 use crate::paths::Dest;
-use crate::pocket_device::{no_flow_control, pocket_device, serial_link};
+use crate::pocket_device::{no_flow_control, pocket_device, serial_link, PocketDevice};
+use crate::pocket_plan::{self, Listing};
+use crate::put::Same;
 use crate::serial::{self, Transport};
 use crate::settings::Settings;
 
@@ -30,17 +34,117 @@ const START_TIME: Duration = Duration::from_secs(8);
 pub struct Reach {
     /// `-d`: only a PC-1600 has these drives.
     pub device: Option<Device>,
-    pub emulator: bool,
+    /// Serial or the emulator; `None`: as the settings say.
+    pub link: Option<Link>,
     pub port: Option<String>,
     pub no_flow_control: Option<bool>,
     pub hints: Option<bool>,
 }
 
-impl Reach {
-    fn check(&self) -> Result<()> {
-        match self.device {
-            Some(d) if d != COMPUTER => bail!(msg::pocket_only_pc1600(sharpdx::decide::computer_name(d))),
-            _ => Ok(()),
+/// The way to the PC-1600, decided. The port is open only while something is asked.
+pub struct Way {
+    port: String,
+    pocket: PocketDevice,
+    no_flow: bool,
+    hints: bool,
+    pub steps: Steps,
+}
+
+/// What is running on the PC-1600.
+pub enum Found {
+    Manager(Manager<Box<dyn Transport>>),
+    /// A manager of another version.
+    Other(u8, Manager<Box<dyn Transport>>),
+    Nothing,
+}
+
+impl Way {
+    /// What to do on the PC-1600 before the manager is sent over `link`; with or without RTS/CTS.
+    pub fn steps_for(r: &Reach, link: Link, config: &Config) -> Steps {
+        let pocket = pocket_device(COMPUTER, link);
+        let no_flow = no_flow_control(r.no_flow_control, pocket, &Settings::of(config, COMPUTER));
+        let (via, flow) = serial_link(pocket, no_flow);
+        hints::put(COMPUTER, via, What::Machine, flow)
+    }
+
+    /// What `sde` has to be told to go the same way.
+    pub fn same(link: Link, config: &Config) -> Same {
+        let both = |l: &Link| matches!(l, Link::Serial | Link::Emulator);
+        let by_itself = link::links_for(COMPUTER, config).into_iter().find(both).unwrap_or(Link::Serial);
+        Same::of(None, COMPUTER, link, Some(by_itself), false)
+    }
+
+    pub fn to(r: &Reach, config: &Config, probe: &dyn Probe) -> Result<Way> {
+        pocket_plan::only_pc1600(r.device)?;
+        let route = link::route_both_ways(COMPUTER, r.link, r.port.as_deref(), config, probe)?;
+        let pocket = pocket_device(COMPUTER, route.link());
+        let s = Settings::of(config, COMPUTER);
+        let no_flow = no_flow_control(r.no_flow_control, pocket, &s);
+        pocket.check_no_flow_control(no_flow)?;
+        let port = route.address().unwrap_or_default().to_string();
+        let steps = Way::steps_for(r, route.link(), config);
+        Ok(Way { port, pocket, no_flow, hints: s.hints(r.hints), steps })
+    }
+
+    pub fn port(&self) -> &str {
+        &self.port
+    }
+
+    /// The manager uses neither RTS nor CTS, so that a cable without them will do.
+    fn open(&self) -> Result<Manager<Box<dyn Transport>>> {
+        serial::open_transport(&self.port, self.pocket, !self.pocket.is_emulator()).map(Manager::new)
+    }
+
+    /// Only listens, and greets a manager that can be used.
+    pub fn find(&self, mon: &mut dyn Monitor) -> Result<Found> {
+        mon.note(msg::port_using(&self.port));
+        let mut manager = self.open()?;
+        Ok(match manager.listen(LISTEN_TIME, mon)? {
+            None => Found::Nothing,
+            Some(v) => {
+                manager.hello(mon)?;
+                if v == VERSION { Found::Manager(manager) } else { Found::Other(v, manager) }
+            }
+        })
+    }
+
+    /// Send the manager to a waiting `BLOAD`, and wait until it runs.
+    pub fn start(&self, mon: &mut dyn Monitor) -> Result<Manager<Box<dyn Transport>>> {
+        let (program, header) = manager::program();
+        mon.status(msg::pocket_sending(program.len()));
+        {
+            let mut transport = serial::open_transport(&self.port, self.pocket, self.no_flow)?;
+            crate::sender::send_data(&mut transport, self.pocket, header, &program, self.no_flow, mon)?;
+        }
+        let mut manager = self.open()?;
+        if manager.listen(START_TIME, mon)?.is_none() {
+            bail!(msg::pocket_no_start());
+        }
+        manager.hello(mon)?;
+        Ok(manager)
+    }
+
+    /// The manager, which is sent if none is running; for a user interface that has shown the steps
+    /// before. One of another version is ended: only then can the new one be loaded.
+    pub fn connect(&self, mon: &mut dyn Monitor) -> Result<Manager<Box<dyn Transport>>> {
+        match self.find(mon)? {
+            Found::Manager(m) => Ok(m),
+            Found::Other(v, mut m) => {
+                m.bye(mon)?;
+                bail!(msg::pocket_other_version(v, VERSION))
+            }
+            Found::Nothing => {
+                mon.status(msg::pocket_no_manager());
+                self.start(mon)
+            }
+        }
+    }
+
+    /// The manager that has been running.
+    pub fn again(&self, mon: &mut dyn Monitor) -> Result<Manager<Box<dyn Transport>>> {
+        match self.find(mon)? {
+            Found::Manager(m) => Ok(m),
+            _ => bail!(msg::pocket_gone()),
         }
     }
 }
@@ -52,80 +156,28 @@ pub fn connect(
     probe: &dyn Probe,
     mon: &mut dyn Monitor,
 ) -> Result<Manager<Box<dyn Transport>>> {
-    r.check()?;
-    let route = link::route_both_ways(COMPUTER, r.emulator.then_some(Link::Emulator), r.port.as_deref(), config, probe)?;
-    let pocket = pocket_device(COMPUTER, route.link());
-    let s = Settings::of(config, COMPUTER);
-    let no_flow = no_flow_control(r.no_flow_control, pocket, &s);
-    pocket.check_no_flow_control(no_flow)?;
-    let port = route.address().unwrap_or_default().to_string();
-    mon.note(msg::port_using(&port));
-    // The manager uses neither RTS nor CTS, so that a cable without them will do.
-    let is_real = !pocket.is_emulator();
-    let open = || serial::open_transport(&port, pocket, is_real).map(Manager::new);
-
-    let mut manager = open()?;
-    let found = manager.listen(LISTEN_TIME, mon)?;
-    if found == Some(VERSION) {
-        manager.hello(mon)?;
-        return Ok(manager);
-    }
-    let hints = s.hints(r.hints);
-    match found {
-        Some(v) => {
-            manager.hello(mon)?;
-            manager.bye(mon)?;
-            if !hints {
+    let way = Way::to(r, config, probe)?;
+    match way.find(mon)? {
+        Found::Manager(m) => return Ok(m),
+        Found::Other(v, mut m) => {
+            m.bye(mon)?;
+            if !way.hints {
                 // No BLOAD is waiting: the PC-1600 has only just come back to BASIC.
                 bail!(msg::pocket_other_version(v, VERSION));
             }
             mon.status(msg::pocket_replacing(v, VERSION));
         }
-        None => mon.status(msg::pocket_no_manager()),
+        Found::Nothing => mon.status(msg::pocket_no_manager()),
     }
-    drop(manager);
-
-    if hints {
-        let (via, flow) = serial_link(pocket, no_flow);
-        mon.event(Event::Hints(hints::put(COMPUTER, via, What::Machine, flow).lines()));
+    if way.hints {
+        mon.event(Event::Hints(way.steps.lines()));
         mon.ready();
         mon.check_cancelled()?;
     }
-    let (program, header) = manager::program();
-    mon.status(msg::pocket_sending(program.len()));
-    {
-        let mut transport = serial::open_transport(&port, pocket, no_flow)?;
-        crate::sender::send_data(&mut transport, pocket, header, &program, no_flow, mon)?;
-    }
-    let mut manager = open()?;
-    if manager.listen(START_TIME, mon)?.is_none() {
-        bail!(msg::pocket_no_start());
-    }
-    manager.hello(mon)?;
-    Ok(manager)
+    way.start(mon)
 }
 
 // ── put ─────────────────────────────────────────────────────────────────
-
-/// Every input converted for the drive `addr`, as `arg` names it; nothing is sent.
-pub fn plan_put(
-    inputs: Vec<StoreInput>,
-    arg: &str,
-    addr: &PocketAddr,
-    mut o: DiskPutOptions,
-    config: &Config,
-    mon: &mut dyn Monitor,
-) -> Result<Vec<StoreFile>> {
-    Reach { device: o.device, ..Reach::default() }.check()?;
-    o.device = Some(COMPUTER);
-    let to = StoreTo {
-        arg,
-        name: addr.name.as_deref(),
-        label: msg::pocket_drive(addr.drive),
-        name_hint: msg::drive_rename_first(),
-    };
-    disk_cmd::prepare_store(inputs, &to, &o, config, mon)
-}
 
 /// What a dry run says about `files`: it doesn't connect.
 pub fn describe_put(files: &[StoreFile], drive: PocketDrive) -> Vec<Message> {
@@ -143,6 +195,11 @@ pub fn put(
     force: bool,
     mon: &mut dyn Monitor,
 ) -> Result<()> {
+    for (i, f) in files.iter().enumerate() {
+        if files[..i].iter().any(|g| g.name == f.name) {
+            bail!(msg::drive_same_target(&f.input, f.name));
+        }
+    }
     let space = manager.space(drive, mon)?;
     let mut free = space.free_clusters;
     let mut there = Vec::new();
@@ -216,6 +273,77 @@ pub fn get(
         }
     }
     Ok(())
+}
+
+/// One file off a drive, and what becomes of it.
+pub struct Fetch {
+    pub drive: PocketDrive,
+    pub name: FileName,
+    pub target: Target,
+    pub request: Request,
+    /// As it is stored.
+    pub copy: bool,
+}
+
+/// Fetch each file and write it. One that can't be written, or whose name is taken without `replace`,
+/// is reported in the answer and doesn't stop the others; an error of the connection does.
+pub fn take(
+    manager: &mut Manager<impl Transport>,
+    files: Vec<Fetch>,
+    replace: bool,
+    config: &Config,
+    mon: &mut dyn Monitor,
+) -> Result<Vec<(FileName, Message)>> {
+    let mut failed = Vec::new();
+    for f in files {
+        let found = match matching(manager, f.drive, &f.name.to_string(), mon) {
+            Err(e) if e.code() == Code::DiskNotFound => {
+                failed.push((f.name, e.message().clone()));
+                continue;
+            }
+            found => found?,
+        };
+        let file = StoreInput::Disk(DiskFile { name: f.name, bytes: manager.fetch(f.drive, &found[0], mon)? });
+        let r = Request { device: Some(COMPUTER), ..f.request };
+        let written = anywhere::plan_input(file, &f.target, &r, f.copy, config, None, mon).and_then(|p| p.run(replace, mon));
+        match written {
+            Ok(lines) => lines.into_iter().for_each(|line| mon.event(Event::Result(line))),
+            Err(e) if e.code() == Code::RunCancelled => return Err(e),
+            Err(e) => failed.push((f.name, e.message().clone())),
+        }
+    }
+    Ok(failed)
+}
+
+/// What is on a drive, or why it can't be used.
+pub type Surveyed = (PocketDrive, std::result::Result<Listing, Message>);
+
+/// Whether an error says that the manager can't be asked any more, or shouldn't be.
+pub fn is_gone(e: Code) -> bool {
+    matches!(e, Code::PocketEnded | Code::PocketNoAnswer | Code::PocketGone | Code::RunCancelled)
+        || e.name().starts_with("port.")
+}
+
+/// Every drive of the PC-1600.
+pub fn survey(manager: &mut Manager<impl Transport>, mon: &mut dyn Monitor) -> Result<Vec<Surveyed>> {
+    let mut all = Vec::new();
+    for &drive in PocketDrive::of(COMPUTER) {
+        let there = match listing(manager, drive, mon) {
+            Ok(l) => Ok(l),
+            Err(e) if is_gone(e.code()) => return Err(e),
+            Err(e) => Err(e.message().clone()),
+        };
+        all.push((drive, there));
+    }
+    Ok(all)
+}
+
+/// The files of a drive and its space, for a plan.
+pub fn listing(manager: &mut Manager<impl Transport>, drive: PocketDrive, mon: &mut dyn Monitor) -> Result<Listing> {
+    let space = manager.space(drive, mon)?;
+    let files = manager.list(drive, &Pattern::parse("*")?, mon)?;
+    let file = |e: DirEntry| ListedFile { name: e.name.to_string(), size: e.size.into(), protected: e.is_protected() };
+    Ok(Listing { files: files.into_iter().map(file).collect(), free: space.free_bytes(), cluster: space.cluster })
 }
 
 /// The files of a drive, all or those that match.
@@ -292,9 +420,8 @@ pub fn delete(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::disk_cmd::DiskPutOptions;
     use crate::manager::simulated::Simulated;
-    use sharpdx::diskfs::FileName;
-    use sharpdx::Code;
 
     #[derive(Default)]
     struct Told(Vec<Code>);
@@ -348,6 +475,77 @@ mod tests {
     }
 
     #[test]
+    fn the_survey_says_why_a_drive_is_no_place_for_files() {
+        let mut m = manager(4);
+        let mut told = Told::default();
+        put(&mut m, PocketDrive::S2, &[file("A.DAT", 600)], false, &mut told).unwrap();
+        let all = survey(&mut m, &mut told).unwrap();
+        let what = |d| all.iter().find(|s| s.0 == d).unwrap().1.as_ref();
+        assert_eq!(all.len(), 4);
+        let s2 = what(PocketDrive::S2).unwrap();
+        assert_eq!((s2.files[0].name.as_str(), s2.files[0].size, s2.free, s2.cluster), ("A.DAT", 600, 1024, 512));
+        assert_eq!(what(PocketDrive::X).unwrap_err().code(), Code::PocketNotReady);
+        m.transport().ends_after = Some(0);
+        assert!(is_gone(survey(&mut m, &mut told).unwrap_err().code()));
+    }
+
+    #[test]
+    fn files_are_taken_into_a_folder_and_onto_a_floppy_side() {
+        let d = std::env::temp_dir().join(format!("sde_take_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let image = d.join("P.floppy.yaml");
+        disk_cmd::create(&image).unwrap();
+        let side = format!("{}:0:", image.to_string_lossy());
+        let config = Config::from_text("");
+        let mut told = Told::default();
+        let mut m = manager(50);
+        let mut listing = file("A.BAS", 0);
+        listing.bytes = b"10 PRINT 1\r\n\x1A".to_vec();
+        put(&mut m, PocketDrive::S2, &[listing, file("B.DAT", 700)], false, &mut told).unwrap();
+
+        let fetch = |name: &str, target: &Target, copy| Fetch {
+            drive: PocketDrive::S2,
+            name: FileName::parse(name).unwrap(),
+            target: target.clone(),
+            request: Request::default(),
+            copy,
+        };
+        let folder = Target::Files(Dest::Dir(d.clone()));
+        let mut run = |m: &mut Manager<Simulated>, files, replace| {
+            take(m, files, replace, &config, &mut told).unwrap().iter().map(|f| f.1.code()).collect::<Vec<_>>()
+        };
+        let there = std::fs::read(d.join("A.BAS"));
+        assert!(there.is_err());
+        assert!(run(&mut m, vec![fetch("A.BAS", &folder, true)], false).is_empty());
+        assert_eq!(std::fs::read(d.join("A.BAS")).unwrap(), b"10 PRINT 1\r\n\x1A");
+        // A name that is taken, and a file that has gone, don't stop the others.
+        let three = |copy| vec![fetch("A.BAS", &folder, copy), fetch("NO.DAT", &folder, copy), fetch("B.DAT", &folder, copy)];
+        assert_eq!(run(&mut m, three(true), false).len(), 2);
+        assert_eq!(std::fs::read(d.join("B.DAT")).unwrap(), vec![b'x'; 700]);
+        assert_eq!(run(&mut m, three(true), true), [Code::DiskNotFound]);
+
+        let onto = Target::Drive(side.clone());
+        assert!(run(&mut m, vec![fetch("B.DAT", &onto, true)], false).is_empty());
+        assert_eq!(run(&mut m, vec![fetch("B.DAT", &onto, true)], false).len(), 1);
+        assert_eq!(disk_cmd::list(&side, &config).unwrap().files[0].size, 700);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn sde_is_told_the_link_only_if_it_would_take_another() {
+        let told = |link, settings: &str| {
+            let s = Way::same(link, &Config::from_text(settings));
+            (s.device, s.emulator, s.setting)
+        };
+        let d = Some(COMPUTER);
+        assert_eq!(told(Link::Serial, ""), (None, false, None));
+        assert_eq!(told(Link::Emulator, ""), (d, true, None));
+        let first = "pc1600.link = emulator, serial";
+        assert_eq!(told(Link::Serial, first), (d, false, Some("pc1600.link=serial".into())));
+    }
+
+    #[test]
     fn deletes_all_or_nothing() {
         let mut m = manager(50);
         let mut told = Told::default();
@@ -388,7 +586,7 @@ mod tests {
         };
         let config = Config::from_text("");
         let addr = parse_pocket("S2:").unwrap();
-        let plan = |d| plan_put(Vec::new(), "S2:", &addr, o(d), &config, &mut Told::default()).map(|f| f.len());
+        let plan = |d| pocket_plan::store(Vec::new(), "S2:", &addr, o(d), &config, &mut Told::default()).map(|f| f.len());
         assert_eq!(plan(Some(Device::Pc1403)).unwrap_err().code(), Code::PocketOnlyPc1600);
         assert_eq!(plan(Some(Device::Pc1600)).unwrap(), 0);
     }

@@ -776,15 +776,15 @@ Answers, messages, events and cancelling work as for conversions.
 
 - **What is connected** (`sde_io_links`, request `{}`): `{"ok": true, "computers", "ports", "outputs", "inputs", "interfaces",
   "emulator", "output", "input", "output_name", "input_name"}`. A computer is `{"key", "name", "links", "usual", "port", "port_name", "port_why", "port_problem", "baud",
-  "flow_control", "socket", "emulator", "cassette", "audio_output", "audio_input", "emulated", "send", "receive"}`: `links` are the links it has (`"serial"`, `"emulator"`, `"audio"`, `"interface"`),
+  "flow_control", "socket", "emulator", "cassette", "audio_output", "audio_input", "emulated", "drives", "send", "receive", "send_floppy", "receive_floppy"}`: `links` are the links it has (`"serial"`, `"emulator"`, `"audio"`, `"interface"`),
   `usual` the first one used; `port` is the serial port it would use now, `port_problem` the message why none can be
   chosen; `flow_control` says whether the settings use RTS/CTS, `null` without such lines; `emulator` whether its `socket`
-  is there; `emulated`: Calc-U-1600 has this model; `send` and `receive` are the `carriers` (below) before a file is known; `cassette` is its cassette interface; `audio_output` and `audio_input` are the audio devices a tape
+  is there; `emulated`: Calc-U-1600 has this model; `drives` are its own drives that the sde manager reaches (`"S1:"`, `"S2:"`, `"X:"` and `"Y:"` on a PC-1600, else empty); `send` and `receive` are the `carriers` (below) before a file is known, `send_floppy` and `receive_floppy` those with a floppy image on the other side; `cassette` is its cassette interface; `audio_output` and `audio_input` are the audio devices a tape
   would use now, `null` if the one of the settings isn't there. `ports` are the USB serial ports (`{"port", "name", "computers"}`, the
   computers they are assigned to), `interfaces` the Sharp Pocket Interfaces (`{"port", "name"}`),
   `outputs` and `inputs` the audio devices (`{"name", "default"}`), `output` and `input`
   the settings that name one, or `null`, `output_name` and `input_name` the devices in use by them. `emulator` is
-  `{"running", "models", "direct", "send"}` for Calc-U-1600: the computers whose serial port it has open (none while it runs one
+  `{"running", "models", "direct", "send", "receive", "send_floppy", "receive_floppy"}` for Calc-U-1600: the computers whose serial port it has open (none while it runs one
   without), and `null` or the message why it can't be handed a file, which works on macOS only.
 - **The request of a transfer** has `put`, the file to send, or `get`, the file or folder to write to. Further keys:
   `place` (`"pocket"` for a real computer, `"emulator"`; without it as `sde` decides), `device`, `link` (without it the
@@ -835,7 +835,9 @@ Both only calculate: they can be called on the thread of a user interface.
   `"receive"` or `null`, and `problem` then the message why. `from` and `to` have a key for each place: `null`, or the message
   why it doesn't go with the other side.
 - **The command of `sde`** (`sde_io_command`): the request has `convert`, a list of requests of `sde_io_plan`, each with
-  `"replaces": true` if it replaces a file, or `drive`, with `x`, `y` and `port` as for `sde_io_serve`; and `shell` as for a
+  `"replaces": true` if it replaces a file. With `pocket`, an object that can have `link`, `port`, `flow_control` and
+  `settings` as for `sde_io_pocket`, they go onto or off a drive of a PC-1600, and the commands are `sde put` and
+  `sde get`; from there onto another drive there is none, and `command` is `null`. Or the request has `drive`, with `x`, `y` and `port` as for `sde_io_serve`; and `shell` as for a
   transfer. The answer is `{"ok": true, "command"}`, `null` when `sde` has nothing to do (a copy between folders).
 
 ### Serving a disk drive
@@ -856,6 +858,46 @@ Gives a PC-1403, PC-1425, PC-1460, PC-1360 or PC-1475 the disk drive `X:` throug
   take some seconds, so wait for it. If the interface is unplugged, the answer is an error; data files keep what was
   written until then, and an unfinished `SAVE` is dropped.
 - **For tests,** `connected` is as for a transfer. The interface's port is then a pseudo-terminal (not on Windows).
+
+### The drives of a PC-1600
+
+```c
+char *sde_io_pocket(const char *request_json, sde_io_event_fn event, void *ctx,
+                    const sde_io_canceller *cancel);
+```
+
+Stores, fetches, lists and deletes files on `S1:`, `S2:`, `X:` and `Y:` through the sde manager, a program that runs on the
+PC-1600. The call blocks, and the port is open only during the call.
+
+- **The request** has one action:
+
+  | Action | What it does |
+  |---|---|
+  | `"steps": true` | answers what to do on the PC-1600 before `connect`; opens no port |
+  | `"connect": true` | finds the running manager, or sends it to a waiting `BLOAD "COM1:"`; then reads all drives |
+  | `"list": true` | reads all drives |
+  | `"put": [...]` | stores files: requests of `sde_io_plan`, all with the same drive in `drive` (`"S2:"`, `"S2:NAME"`) |
+  | `"get": [...]` | fetches files: requests of `sde_io_plan` with the file on the drive as `input` (`"S2:NAME"`) |
+  | `"delete": [...]` | deletes files, given by their addresses, protected ones too |
+
+  It can also have `link` (`"serial"` or `"emulator"`), `port`, `flow_control`, `settings` and `connected` as for a
+  transfer, and `"replace": true` to write over files that are there. RTS/CTS matters only while the manager is sent.
+- **The answer to `steps`** is `{"ok": true, "steps", "port", "port_name", "unreachable"}`, each as for a transfer.
+- **The other answers** are `{"ok": true, "connected": true, "drives", "failed", "report"}`. `drives` has the drives that were
+  read: all of them after `connect` and `list`, after `put` and `delete` the one that changed, none after `get`. A drive is
+  `{"drive", "files", "free", "cluster", "problem"}`: `files` as for `sde_io_drive`, `free` and `cluster` in bytes, and
+  `problem` a message if the drive can't be used, else `null`. `failed` lists the files of a `get` that could not be
+  written, as `{"name", "problem"}`; the others are there.
+- **An error** has `connected` too: `false` if the manager has to be started again. If it is `true`, `drives` can hold what
+  is on the drive now, and `report` the files that were done before.
+- **A manager of another version** is ended by `connect`, which then answers `pocket.other-version`. Type `BLOAD "COM1:"` on
+  the PC-1600 again before the next `connect`.
+- **Events:** `status` while the manager is found or sent; `sent` and `received` for each file, with `done` and `total`.
+- **After a cancel** the answer comes once the manager has closed its file and deleted a half-written one. Wait for it.
+- **Planning:** `sde_io_examine` and `sde_io_plan` take these addresses as `input` and `drive` without asking the PC-1600.
+  Give `sde_io_plan` the drive from `drives` as `listing`, so that it knows the space and which files are replaced. What a file on
+  the drive holds is not known before it is fetched, so names and forms in a folder are the likely ones. `sde_io_run`
+  doesn't run such a plan.
 
 ### Settings
 
