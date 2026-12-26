@@ -77,9 +77,15 @@ ChannelPanel::ChannelPanel(QWidget* parent) : Panel("Channel", Panel::Plain, par
     v->addWidget(made_);
 
     v->addWidget(heading("Carried by"));
+    carrierArea_ = new QWidget;
+    auto* cv = new QVBoxLayout(carrierArea_);
+    cv->setContentsMargins(0, 0, 0, 0);
+    cv->setSpacing(0);
     carriers_ = new QVBoxLayout;
     carriers_->setSpacing(4);
-    v->addLayout(carriers_);
+    cv->addLayout(carriers_);
+    cv->addStretch(1);
+    v->addWidget(carrierArea_);
     carrierGroup_ = new QButtonGroup(this);
 
     settingRow_ = new QWidget;
@@ -190,6 +196,7 @@ void ChannelPanel::setParts(const Parts& p) {
     formsTitle_->setText(p.forms);
     cardLines_ = p.cardLines;
     // A card is 42 high, 58 with two lines of text.
+    carrierArea_->setMinimumHeight(p.carriers * 36 - 4);   // of one line each
     formArea_->setMinimumHeight(p.room * (p.cardLines == 1 ? 46 : 62) - 4);
 }
 

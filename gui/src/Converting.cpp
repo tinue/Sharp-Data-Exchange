@@ -26,7 +26,10 @@ void TransferPage::lookConvert() {
     previews_.clear();
     QList<File> files;
     for (const FileRow& r : from_->tree()->chosen()) files.append({r.name, r.path, {}});
-    channel_->showCarriers({{"here", "This computer", "", "", "Converts the files.", true, true, true, ""}}, true);
+    if (!managed_.isEmpty()) {
+        showCarriers();
+        showDrives({});
+    } else channel_->showCarriers({{"here", "This computer", "", "", "Converts the files.", true, true, true, ""}}, true);
     if (files.isEmpty()) {
         files_.clear();
         offers_.clear();
@@ -38,7 +41,7 @@ void TransferPage::lookConvert() {
     showButtons();
     emit status(QString("Looking at %1…").arg(plural(files.size(), "file", "files")));
     const QString drive = problem_.isEmpty() ? to_->tree()->place().address() : QString();
-    looking_.start([this, files, chosen = machine_, drive](const Jobs::Task& task) mutable {
+    looking_.start([this, files, chosen = managed_.isEmpty() ? machine_ : managed_, drive](const Jobs::Task& task) mutable {
         const auto examine = [&](File& f, const QString& device) {
             QJsonObject r{{"input", f.path}};
             if (!drive.isEmpty()) r["drive"] = drive;
@@ -92,6 +95,12 @@ void TransferPage::showConvert() {
                                                      : "");
     channel_->showWay(files_.isEmpty() ? "—" : kinds.size() == 1 ? kinds.first() : plural(kinds.size(), "kind", "kinds of file"), offers_.isEmpty() ? "—" : used.what);
 
+    if (!managed_.isEmpty()) {   // the one with the drive
+        showConvertAddresses();
+        planConvert();
+        tabs_.start();
+        return;
+    }
     // The pocket computer they are converted for.
     QList<std::pair<QString, QString>> entries;
     QStringList names, perFile;
@@ -176,8 +185,11 @@ void TransferPage::planConvert() {
     for (const File& f : std::as_const(files_)) typed.append(names_.value(nameKey(f.path)));
     const QStringList names = selection::names(files_, ch.conversion, typed, target);
     QList<Preview> asked;
-    for (qsizetype i = 0; i < files_.size(); ++i)
-        asked.append({selection::request(files_[i], computers_.wanted[i], ch, a, target, names[i]), {}, {}, names[i], !typed[i].isEmpty()});
+    for (qsizetype i = 0; i < files_.size(); ++i) {
+        QJsonObject r = selection::request(files_[i], computers_.wanted[i], ch, a, target, names[i]);
+        if (onDrive()) r["listing"] = library::entry(drives_, "drive", drive_);
+        asked.append({r, {}, {}, names[i], !typed[i].isEmpty()});
+    }
     goTip_ = "Looking at the files…";
     showButtons();
     planning_.start([this, asked](const Jobs::Task& task) {
@@ -216,6 +228,7 @@ void TransferPage::showPreview(const QList<Preview>& previews) {
     QString title = offer().title;
     if (!title.isEmpty()) title[0] = title[0].toLower();   // "store as SAVE"
     int refused = 0;
+    const bool fetches = onDrive() && deviceSide() == from_;
     for (qsizetype i = 0; i < previews_.size(); ++i) {
         Preview& p = previews_[i];
         const File& f = files_[i];
@@ -246,7 +259,8 @@ void TransferPage::showPreview(const QList<Preview>& previews) {
         QStringList names;
         for (const QJsonValue& w : writes) {
             Result r = resultOf(w, p.refused ? FileRow::Refused : w["replaces"].toBool() ? FileRow::Replaces : FileRow::New);
-            if (p.request.value("copy").toBool()) {
+            // What is in a file on the PC-1600 is not known yet.
+            if (p.request.value("copy").toBool() && !fetches) {
                 r.holds = f.kind();
                 r.holdsCode = f.examined["kind"]["code"].toString();
             }
@@ -282,8 +296,11 @@ void TransferPage::showPreview(const QList<Preview>& previews) {
     if (files_.isEmpty()) lines.append("Nothing selected: select files on the left.");
     bottom_->showPaper(false);
     bottom_->setLines(lines);
-    bottom_->showCommand(accepted.isEmpty() ? QString() : library::command({{"convert", accepted}}),
-                         accepted.isEmpty() ? "" : "A plain copy between folders needs no sde.");
+    QJsonObject same{{"convert", accepted}};
+    if (onDrive()) same["pocket"] = reach();
+    bottom_->showCommand(accepted.isEmpty() ? QString() : library::command(same),
+                         accepted.isEmpty() ? "" : fetches ? "sde has no single command from " + drive_ + " onto another drive."
+                                                           : "A plain copy between folders needs no sde.");
     const qsizetype all = previews_.size();
     ready_ = all > refused;
     goTip_ = files_.isEmpty() ? "Select files on the left" : "Every file would be refused";
@@ -310,6 +327,7 @@ void TransferPage::showConvertCounts() {
     if (refused) parts.append(QString("%1 refused").arg(refused));
     to_->setNote(parts.isEmpty() ? plural(t->fileCount(), "file", "files") : parts.join(" · "));
     if (!t->trouble().isEmpty()) to_->setFoot(t->trouble() + '.', true);
+    else if (!t->place().pocket.isEmpty()) to_->setFoot(FileTree::sizeText(t->freeBytes()) + " free on " + t->place().pocket, false);
     else if (t->place().floppy())
         to_->setFoot("Eject the disk in the emulator first. " + (t->freeBytes() >= 0 ? FileTree::sizeText(t->freeBytes()) + " free." : QString()), false);
     else if (const int n = t->unreadable())

@@ -711,9 +711,10 @@ private slots:
         QVERIFY(library::drive({{"create", in("Disk.floppy.yaml")}})["ok"].toBool());
         page->setImage(From, in("Disk.floppy.yaml"), 1);
         go(To, "Pocket computer");
+        pick(computer(), computer()->findText("PC-1403"));   // a PC-1600 takes it onto its own drives
         QCOMPARE(command(), driveCommand(Place::on(in("Disk.floppy.yaml"), 1)));
         QVERIFY2(said().startsWith("Disk, side 1 as drive X:, 0 files"), qPrintable(said()));
-        QCOMPARE(carriers(), (QStringList{"serial!", "audio!(d)", "interface*"})); 
+        QCOMPARE(carriers(), (QStringList{"serial!", "audio!", "interface*(d)"})); 
         QVERIFY(!press("Transfer one file")->isEnabled());
     }
 

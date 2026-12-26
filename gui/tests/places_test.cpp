@@ -98,7 +98,7 @@ private slots:
         settle();
         QCOMPARE(page->way(), TransferPage::Receive);
         QVERIFY(place(From, "Pocket computer")->isChecked() && place(To, "Folder")->isChecked());
-        QVERIFY(off(To).contains("Floppy image") && !place(To, "Floppy image")->toolTip().isEmpty());
+        QVERIFY(place(To, "Floppy image")->isEnabled());   // from the drives of a PC-1600
         emulator();
         go(To, "Folder");
         go(From, "Folder");
@@ -106,7 +106,7 @@ private slots:
         QVERIFY(off(To).isEmpty());
         go(To, "Emulator");
         QCOMPARE(page->way(), TransferPage::Load);
-        QVERIFY(!place(From, "Floppy image")->isEnabled());
+        QVERIFY(place(From, "Floppy image")->isEnabled());   // it runs a PC-1600
         QCOMPARE(page->to()->findChildren<QLabel*>().isEmpty(), false);
     }
 
@@ -147,13 +147,12 @@ private slots:
 
     // The last side that was picked wins; the other one comes back.
     void the_other_side_falls_back() {
-        image();
-        go(To, "Floppy image");
+        go(To, "Pocket computer");
         page->pick(From, Where::Pocket);
         settle();
         QVERIFY(place(To, "Folder")->isChecked());
         go(From, "Folder");
-        QVERIFY(place(To, "Floppy image")->isChecked());
+        QVERIFY(place(To, "Pocket computer")->isChecked());
     }
 
     // ── The channel ───────────────────────────────────────────────────────
@@ -162,10 +161,10 @@ private slots:
     void the_channel_is_reset_with_the_target() {
         click("hello.bas");
         go(To, "Pocket computer");
-        QCOMPARE(carriers(), (QStringList{"serial*(d)", "audio", "interface!"}));
+        QCOMPARE(carriers(), (QStringList{"serial*(d)", "audio", "interface!", "manager"}));
         QCOMPARE(computer()->currentText(), "PC-1600");
         carry("audio");
-        QCOMPARE(carriers(), (QStringList{"serial(d)", "audio*", "interface!"}));
+        QCOMPARE(carriers(), (QStringList{"serial(d)", "audio*", "interface!", "manager"}));
         QCOMPARE(computer()->currentText(), "PC-1600");
         QVERIFY(page->channel()->made().isEmpty());
         // Another file for the same computer keeps it, another computer doesn't.
@@ -178,7 +177,7 @@ private slots:
         carry("audio");
         QVERIFY(page->channel()->made().isEmpty());
         click("hello.bas");
-        QCOMPARE(carriers(), (QStringList{"serial*(d)", "audio", "interface!"}));
+        QCOMPARE(carriers(), (QStringList{"serial*(d)", "audio", "interface!", "manager"}));
         // By the list of the computers, and by the place.
         carry("audio");
         pick(computer(), computer()->findText("PC-1500"));
@@ -193,7 +192,7 @@ private slots:
         library::useSettings("device = pc1600\npc1600.link = audio, serial\n");
         click("hello.bas");
         go(To, "Pocket computer");
-        QCOMPARE(carriers(), (QStringList{"serial", "audio*(d)", "interface!"}));
+        QCOMPARE(carriers(), (QStringList{"serial", "audio*(d)", "interface!", "manager"}));
     }
 
     // D37

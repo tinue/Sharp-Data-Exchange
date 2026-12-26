@@ -74,6 +74,12 @@ QWidget* PlacePanel::files() {
     browse_->setFixedWidth(34);
     h->addWidget(browse_);
     v->addWidget(location_);
+    filesPage_ = v;
+    list_ = new QWidget;
+    v->addWidget(list_, 1);
+    v = new QVBoxLayout(list_);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(6);
     connect(browse_, &QPushButton::clicked, this, [this] { chooseEither(places_[int(Where::Floppy)]->isEnabled() || where_ == Where::Floppy); });
     connect(box_, &QComboBox::activated, this, [this](int i) {
         const QString path = box_->itemData(i).toString();
@@ -92,6 +98,12 @@ QWidget* PlacePanel::files() {
     note_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     note_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     row->addWidget(note_, 1);
+    again_ = button("Read again");
+    again_->setProperty("compact", true);
+    again_->setAccessibleName(title() + ": read the drives again");
+    again_->setToolTip("Read the drives again, after another disk was put in");
+    connect(again_, &QPushButton::clicked, this, &PlacePanel::readAgain);
+    row->addWidget(again_);
     v->addLayout(row);
 
     tree_ = new FileTree(side_ == From ? FileTree::Source : FileTree::Target);
@@ -112,7 +124,9 @@ QWidget* PlacePanel::files() {
             emit placed();
         });
         v->addWidget(hostBox_);
-        auto* named = new QHBoxLayout;
+        named_ = new QWidget;
+        auto* named = new QHBoxLayout(named_);
+        named->setContentsMargins(0, 0, 0, 0);
         auto* l = new QLabel("File &name");
         name_ = new QLineEdit;
         name_->setAccessibleName("File name");
@@ -120,7 +134,7 @@ QWidget* PlacePanel::files() {
         l->setBuddy(name_);
         named->addWidget(l);
         named->addWidget(name_, 1);
-        v->addLayout(named);
+        v->addWidget(named_);
         connect(name_, &QLineEdit::textEdited, this, &PlacePanel::nameTyped);
         setNaming(false);
     }
@@ -151,6 +165,13 @@ QWidget* PlacePanel::device() {
     machine_->setAccessibleName(title() + ": pocket computer");
     connect(machine_, &QComboBox::activated, this, [this](int i) { emit machinePicked(machine_->itemData(i).toString()); });
     v->addWidget(machine_);
+    devicePage_ = v;
+    drives_ = new QWidget;
+    auto* row = new QHBoxLayout(drives_);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(0);
+    v->addWidget(drives_);
+    drives_->hide();
     state_ = new QLabel;
     state_->setFont(theme::body(12));
     state_->setTextFormat(Qt::RichText);
@@ -177,13 +198,20 @@ QWidget* PlacePanel::device() {
     lv->addLayout(rows_);
     lv->addStretch(1);
     area->setWidget(list);
+    area_ = area;
     v->addWidget(area, 1);
     return w;
 }
 
 void PlacePanel::resizeEvent(QResizeEvent* e) {
-    plate_->setFixedHeight(qBound(56, height() * 22 / 100, 150));
+    sizePlate();
     Panel::resizeEvent(e);
+}
+
+// The picture goes first where the list needs the room.
+void PlacePanel::sizePlate() {
+    plate_->setFixedHeight(qBound(56, height() * 22 / 100, 150));
+    plate_->setVisible(!isDevice(where_) || !listed() || height() >= 520);
 }
 
 void PlacePanel::show(Where w, const QJsonObject& reasons) {
@@ -197,8 +225,22 @@ void PlacePanel::show(Where w, const QJsonObject& reasons) {
         places_[i]->setToolTip(busy_ ? "Not while a transfer runs" : off ? library::sentence(why) : QString());
     }
     pages_->setCurrentIndex(isDevice(w));
-    tree_->setActive(!isDevice(w));
-    if (!isDevice(w)) showPlace();
+    const bool device = isDevice(w), drive = device && listed();
+    (drive ? devicePage_ : filesPage_)->addWidget(list_, 1);   // moves it, if it is on the other
+    for (QWidget* x : std::initializer_list<QWidget*>{state_, why_, title_, area_}) x->setVisible(!drive);
+    for (QWidget* x : std::initializer_list<QWidget*>{allBox_, hostBox_, named_})
+        if (x) x->setVisible(!drive);
+    again_->setVisible(drive);
+    again_->setEnabled(!busy_);
+    enableDrives();
+    sizePlate();
+    tree_->setActive(listed());
+    if (listed()) showPlace();
+}
+
+void PlacePanel::setPocket(const QString& drive, const QJsonObject& listing) {
+    pocket_ = drive;
+    if (!drive.isEmpty()) tree_->setListing(listing);
 }
 
 void PlacePanel::setBusy(bool busy) {
@@ -234,6 +276,7 @@ void PlacePanel::setImage(const QString& image, int disk) {
 }
 
 Place PlacePanel::place(Where w) const {
+    if (isDevice(w)) return Place{{}, {}, 0, false, pocket_};
     if (w == Where::Floppy) return hasImage() ? Place::on(images_.first(), disk_) : Place();
     // Without a disk drive for the files the rules rest; the choice stays.
     return Place::in(folders_.value(0), side_ == To ? host_ && hostCan_ && !naming_ : served_);
@@ -241,6 +284,7 @@ Place PlacePanel::place(Where w) const {
 
 void PlacePanel::showPlace(bool again) {
     const Place p = place(where_);
+    if (isDevice(where_)) return tree_->setPlace(p);
     box_->clear();
     if (where_ == Where::Floppy) {
         for (const QString& image : std::as_const(images_))
@@ -374,6 +418,47 @@ void PlacePanel::showDevice(const Device& d) {
     why_->setToolTip(d.why);
     title_->setText(d.title);
     showSteps(d.steps);
+    device_ = d;
+    showDrives();
+}
+
+void PlacePanel::showDrives() {
+    QStringList names{"Memory"}, shown;
+    for (const Drive& d : std::as_const(device_.drives)) names.append(d.key);
+    for (const QPushButton* b : std::as_const(driveButtons_)) shown.append(b->text());
+    if (device_.drives.isEmpty()) names.clear();
+    if (names != shown) {
+        clearLayout(drives_->layout());
+        driveButtons_.clear();
+        for (const QString& name : std::as_const(names)) {
+            QPushButton* b = button(name, driveButtons_.isEmpty() ? "left" : driveButtons_.size() == names.size() - 1 ? "right" : "mid");
+            b->setProperty("place", true);
+            if (side_ == From) b->setProperty("side", "source");
+            b->setCheckable(true);
+            b->setAccessibleName(title() + ": " + name);
+            b->setFont(theme::body(11, QFont::DemiBold));
+            const QString key = driveButtons_.isEmpty() ? QString() : name;
+            connect(b, &QPushButton::clicked, this, [this, key] {
+                enableDrives();   // checked is what is shown, not what was clicked
+                if (!key.isEmpty() && key != device_.drive) emit drivePicked(key);
+            });
+            static_cast<QHBoxLayout*>(drives_->layout())->addWidget(b, 1);
+            driveButtons_.append(b);
+        }
+    }
+    drives_->setVisible(!names.isEmpty());
+    enableDrives();
+}
+
+void PlacePanel::enableDrives() {
+    for (qsizetype i = 0; i < driveButtons_.size(); ++i) {
+        const bool memory = i == 0;
+        const Drive d = memory ? Drive{{}, !device_.managed, device_.managed ? "The other channels reach the memory" : "Programs go into the memory"}
+                               : device_.drives.value(i - 1);
+        driveButtons_[i]->setChecked(memory ? !device_.managed : d.key == device_.drive);
+        driveButtons_[i]->setEnabled(d.can && !busy_);
+        driveButtons_[i]->setToolTip(busy_ ? "Not while a transfer runs" : d.tip);
+    }
 }
 
 void PlacePanel::showSteps(const QList<Step>& steps) {
@@ -430,7 +515,7 @@ void PlacePanel::setRecent(int keep, bool forget) {
     const auto trim = [](QStringList& l, qsizetype n) { l = l.first(qMin(l.size(), n)); };
     trim(folders_, forget ? 1 : keep);
     trim(images_, !forget ? keep : where_ == Where::Floppy ? 1 : 0);
-    if (!isDevice(where_)) showPlace();
+    if (listed()) showPlace();
 }
 
 void PlacePanel::restore(QSettings& s, const QString& key) {

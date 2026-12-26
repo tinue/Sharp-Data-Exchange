@@ -100,7 +100,7 @@ private slots:
         QCOMPARE(computer()->count(), 2);   // and the PC-1360
         QCOMPARE(named<QLabel>("What goes")->text(), "BASIC listing");
         QCOMPARE(named<QLabel>("Where it goes")->text(), "PC-1600");
-        QCOMPARE(carriers(), (QStringList{"serial*(d)", "audio", "interface!"}));
+        QCOMPARE(carriers(), (QStringList{"serial*(d)", "audio", "interface!", "manager"}));
         QCOMPARE(card("serial")->state(), "Plugged in");
         QCOMPARE(typed().size(), 2);
         QVERIFY(typed()[0].contains("OUTSTAT"));
@@ -309,7 +309,7 @@ private slots:
         go(From, "Emulator");
         QCOMPARE(computer(From)->currentText(), "PC-1600");
         QVERIFY(!computer(From)->isEnabled());
-        QCOMPARE(carriers(), QStringList{"emulator*"});
+        QCOMPARE(carriers(), (QStringList{"emulator*", "manager"}));
         QVERIFY2(command().startsWith("sde get -d pc1600emul "), qPrintable(command()));
         const auto receive = [&] {
             QCOMPARE(go()->text(), "Receive");

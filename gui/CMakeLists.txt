@@ -100,6 +100,7 @@ add_library(sde_gui STATIC
   src/BottomPanel.cpp     src/BottomPanel.hpp     # what happens, the command, the main button
   src/TransferPage.cpp    src/TransferPage.hpp    # the screen
   src/Converting.cpp      src/Sending.cpp         # its two halves: files, and devices
+  src/Manager.cpp                                 # the drives of a PC-1600
   src/Settings.cpp        src/Settings.hpp        # the dialog
   src/MainWindow.cpp      src/MainWindow.hpp)
 if(APPLE)
@@ -173,7 +174,7 @@ if(NOT SDE_GUI_TESTS)
   return()
 endif()
 enable_testing()
-foreach(name selection_test places_test convert_test transfer_test settings_test)
+foreach(name selection_test places_test convert_test transfer_test manager_test settings_test)
   qt_add_executable(${name} tests/${name}.cpp tests/Screen.hpp)
   target_link_libraries(${name} PRIVATE sde_gui Qt6::Test)
   if(WIN32)

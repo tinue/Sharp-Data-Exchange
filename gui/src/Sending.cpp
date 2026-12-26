@@ -39,38 +39,52 @@ QString TransferPage::deviceName() const { return nameOf(deviceKey()); }
 // The computers that could be on the other side.
 QJsonArray TransferPage::choice() const {
     const QJsonObject& now = links_->now();
-    const bool emulator = way_ == Load || from_->where() == Where::Emulator;
+    const PlacePanel* side = deviceSide();
+    const bool emulator = side && side->where() == Where::Emulator, floppy = besideFloppy(), managed = !managed_.isEmpty();
     const QStringList models = library::strings(now["emulator"]["models"]);
     const QJsonArray fits = examined_.value("devices").toArray();
     QJsonArray some;
     for (const QJsonValue& c : now["computers"].toArray()) {
         const QString key = c["key"].toString();
-        if (!file_.isEmpty() && !serves_ && !fits.isEmpty() && !entry(fits, "key", key).isObject()) continue;
+        if (!file_.isEmpty() && !serves_ && !floppy && !managed && !fits.isEmpty() && !entry(fits, "key", key).isObject()) continue;
         if (emulator && (models.isEmpty() ? !c["emulated"].toBool() : !models.contains(key))) continue;
-        if (serves_ && !c["links"].toArray().contains("interface")) continue;
+        // As the disk drive X:, or onto and off drives of its own.
+        const bool serve = c["links"].toArray().contains("interface"), drives = !c["drives"].toArray().isEmpty();
+        if (floppy ? !drives && (!serve || side == from_ || emulator) : serves_ && !serve) continue;
         some.append(c);
     }
     return some;
 }
 
 QString TransferPage::deviceKey() const {
-    if (!serves_ && plan_.value("device").isString()) return plan_.value("device").toString();
+    if (!managed_.isEmpty()) return managed_;
+    const bool floppy = besideFloppy();
+    if (!serves_ && !floppy && plan_.value("device").isString()) return plan_.value("device").toString();
     const QJsonArray all = choice();
-    for (const QString& key : {way_ == Receive ? receiver_ : deviceOf_.value(serves_ ? QString() : file_), examined_.value("device").toString()})
+    for (const QString& key : {isDevice(from_->where()) ? receiver_ : deviceOf_.value(serves_ || floppy ? QString() : file_), floppy ? QString() : examined_.value("device").toString()})
         if (entry(all, "key", key).isObject()) return key;
+    // Its floppy image as the drive X: if the interface for that is there.
+    if (floppy && !links_->now()["interfaces"].toArray().isEmpty())
+        for (const QJsonValue& c : all)
+            if (c["links"].toArray().contains("interface")) return c["key"].toString();
     return all.first()["key"].toString();
 }
 
 // Those of the plan, else the computer's without a file.
 QJsonArray TransferPage::carriers() const {
-    if (!serves_ && plan_.value("carriers").isArray()) return plan_.value("carriers").toArray();
-    if (way_ == Load) return links_->now()["emulator"]["send"].toArray();
-    if (from_->where() == Where::Emulator) return {QJsonObject{{"link", "emulator"}, {"usual", true}}};
-    return links_->computer(deviceKey())[way_ == Receive ? "receive" : "send"].toArray();
+    if (!serves_ && managed_.isEmpty() && plan_.value("carriers").isArray()) return plan_.value("carriers").toArray();
+    const PlacePanel* side = deviceSide();
+    if (!side) return {};
+    const QString key = QString(side == from_ ? "receive" : "send") + (besideFloppy() ? "_floppy" : "");
+    if (side->where() == Where::Pocket) return links_->computer(deviceKey())[key].toArray();
+    const QJsonArray all = links_->now()["emulator"][key].toArray();
+    // It doesn't tell which model runs.
+    return all.isEmpty() ? QJsonArray{QJsonObject{{"link", "emulator"}, {"usual", true}}} : all;
 }
 
 QString TransferPage::link() const {
     if (serves_) return "interface";
+    if (!managed_.isEmpty()) return "manager";
     if (!link_.isEmpty()) return link_;
     if (plan_.value("link").isString()) return plan_.value("link").toString();
     const QJsonArray all = carriers();
@@ -264,7 +278,7 @@ void TransferPage::showCarriers() {
     const QJsonObject& now = links_->now();
     const QJsonObject k = links_->computer(deviceKey());
     const QString used = link();
-    const bool put = way_ != Receive, cards = way_ == Load || from_->where() == Where::Emulator;
+    const bool put = !isDevice(from_->where()), cards = deviceSide()->where() == Where::Emulator;
     // As planned: the port in use, not only the usual one.
     const QString planned = plan_.value("link") == used && !serves_ ? plan_.value("port_name").toString() : QString();
     const QJsonArray interfaces = now["interfaces"].toArray();
@@ -276,8 +290,6 @@ void TransferPage::showCarriers() {
         c.usual = v["usual"].toBool();
         c.on = c.key == used;
         c.refused = library::sentence(v["refused"]);
-        if (from_->where() == Where::Floppy && c.key != "interface")
-            c.refused = library::sentence(QJsonObject{{"code", "pair.pocket-to-floppy"}});
         const QString port = c.on ? planned : QString();
         if (c.key == "serial") {
             c.detail = port.isEmpty() ? k["port_name"].toString() : port;
@@ -292,6 +304,12 @@ void TransferPage::showCarriers() {
             c.there = !interfaces.isEmpty();
             c.state = c.there ? "Plugged in" : "Not plugged in";
             c.detail = "Sharp Pocket Interface" + (c.there ? " · " + interfaces.first()["name"].toString() : QString());
+        } else if (c.key == "manager") {
+            const QString drives = library::strings(k["drives"]).join(", ");
+            c.there = c.on && online_;
+            c.state = c.on ? managerState() : k["port_name"].toString().isEmpty() ? "Not plugged in" : "Not connected";
+            c.detail = "Keeps files on " + drives + " of the " + k["name"].toString();
+            c.about = (c.on ? managerState() + ". " : QString()) + "Files on " + drives;
         } else if (c.key == "direct") {
             c.title = "Load directly";
             c.about = "Straight into the running machine’s memory, like dropping the file on its window.";
@@ -308,7 +326,7 @@ void TransferPage::showCarriers() {
     QList<std::pair<QString, QString>> entries;
     const auto automatic = [&](const QString& usual, const char* none) { entries.append({usual.isEmpty() ? QString(QLatin1String(none)) : usual + " (auto)", ""}); };
     const QString shown = port_.isEmpty() ? planned : QString();
-    if (used == "serial") {
+    if (used == "serial" || used == "manager") {
         automatic(shown.isEmpty() ? k["port_name"].toString() : shown, "No port plugged in");
         for (const QJsonValue& p : now["ports"].toArray()) {
             const QStringList owners = library::strings(p["computers"]);
@@ -323,9 +341,10 @@ void TransferPage::showCarriers() {
     }
     const QString setting = used == "audio" ? put ? "Output" : "Input" : used == "interface" ? "Interface" : "Port";
     channel_->showSetting(setting, entries, port_, entries.size() > 1, entries.size() > 1 ? QString() : entries.first().first);
-    const bool can = used == "serial" && k["flow_control"].isBool();
+    const bool can = (used == "serial" || (used == "manager" && !cards)) && k["flow_control"].isBool();
     channel_->showFlow(true, can && flow_.value_or(k["flow_control"].toBool()), can,
-                       can                ? "The pocket computer holds the transfer off while its buffer is full"
+                       can && used == "manager" ? "Only for sending the SDE Manager: it does without these lines"
+                       : can              ? "The pocket computer holds the transfer off while its buffer is full"
                        : used == "serial" ? "Only the PC-1600 has these lines" : "Only a serial cable has these lines");
     const bool floppy = from_->where() == Where::Floppy;
     const auto x = std::find_if(all.begin(), all.end(), [](const ChannelPanel::Carrier& c) { return c.key == "interface"; });
@@ -410,6 +429,7 @@ void TransferPage::showDevice() {
     else if (file_.isEmpty()) d.why = "The file picked decides which it can be.";
     else if (!chosen.isEmpty()) d.why = "Chosen here.";
     else if (plan_.value("device_why").isObject()) d.why = fileName() + ": " + library::text(plan_.value("device_why")) + '.';
+    d.drives = drives(d.key);
     d.title = emulator ? receive ? "Saving in Calc-U-1600" : "In Calc-U-1600" : (receive ? "Saving on the " : "Loading on the ") + (d.name.isEmpty() ? "pocket computer" : d.name);
     d.steps = steps();
     side->showDevice(d);
@@ -473,7 +493,8 @@ void TransferPage::showArriving(const QString& name) {
 
 QString TransferPage::goText() const {
     if (serves_) return stopping() ? "Stopping…" : serving() ? "Stop" : "Serve drive X:";
-    if (busy()) return "Cancel";
+    if (busy()) return stopping() ? "Stopping…" : "Cancel";
+    if (!managed_.isEmpty()) return managerGoText();
     if (way_ == Convert) {
         qsizetype n = 0;
         for (const Preview& p : previews_) n += !p.refused;
@@ -571,6 +592,14 @@ void TransferPage::progress(const QJsonObject& e) {
 
 void TransferPage::cancel() {
     if (!busy()) return;
+    if (asking()) {
+        if (stopping()) return;
+        stop_->cancel();   // the manager still closes its file, or deletes it if it is not complete
+        bottom_->showProgress("Stopping…", {}, 1000, Meter::Stopped);
+        showButtons();
+        emit status("Stopping…");
+        return;
+    }
     if (serving()) {
         if (stopping()) return;
         stop_->cancel();   // it goes on until the open files are written

@@ -22,6 +22,7 @@ public:
         bool addresses = true;
         bool replace = false;
         QString forms = "Send as";
+        int carriers = 1;           // the most there can be
         int room = 2;               // cards
         int cardLines = 2;          // of text in each
     };
@@ -79,6 +80,7 @@ private:
     QWidget* content_;
     QPushButton* swap_;
     QLabel *from_, *to_, *made_;
+    QWidget* carrierArea_;
     QVBoxLayout* carriers_;
     QButtonGroup* carrierGroup_;
     QStringList carrierKeys_;

@@ -107,6 +107,7 @@ impl Action {
                 for mut f in files {
                     let Some(arg) = f.drive.take() else { bail!(msg::request_dir_or_file()) };
                     let copy = f.copy;
+                    f.settings = f.settings.take().or_else(|| r.settings.clone());
                     let (input, request, config) = io::resolve(f)?;
                     let (drive, files) = anywhere::for_pocket(&input, &arg, &request, copy, &config, mon)?;
                     if onto.replace(drive).is_some_and(|d| d != drive) {
@@ -122,6 +123,7 @@ impl Action {
                 for mut f in files {
                     let target = io::target_of(&mut f)?;
                     let copy = f.copy;
+                    f.settings = f.settings.take().or_else(|| r.settings.clone());
                     let (input, request, _) = io::resolve(f)?;
                     let (drive, name) = address(&input)?;
                     all.push(Fetch { drive, name: FileName::parse(&name)?, target, request, copy });

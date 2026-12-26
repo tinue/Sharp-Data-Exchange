@@ -2,6 +2,7 @@
 // holds what was chosen and asks the library what follows from it; the panels only show it.
 //   TransferPage.cpp   the places, the channel and the file actions
 //   Converting.cpp     files to files
+//   Manager.cpp        the drives of a PC-1600, through the SDE Manager
 //   Sending.cpp        to and from a pocket computer or the emulator, and the disk drive X:
 #pragma once
 
@@ -33,6 +34,7 @@ public:
     Way way() const { return way_; }
     PlacePanel* from() const { return from_; }
     PlacePanel* to() const { return to_; }
+    PlacePanel* panelOf(PlacePanel::Side s) const { return panel(s); }
     ChannelPanel* channel() const { return channel_; }
     BottomPanel* bottom() const { return bottom_; }
 
@@ -56,12 +58,14 @@ public:
     void save(QSettings& s) const;
 
     bool busy() const { return state_ == Running; }
-    bool serving() const { return stop_ != nullptr; }
+    bool serving() const { return stop_ && serves_; }
+    bool asking() const { return stop_ && !serves_; }     // the SDE Manager
+    bool connected() const { return online_; }            // to it
     bool canGo() const { return busy() ? !stopping() : ready_; }
     bool canDry() const;
     QString goText() const;                    // the main button
     // For the tests: nothing is being looked at, planned or transferred.
-    bool idle() const { return !looking_.busy() && !planning_.busy() && !running_.busy() && !typing_.isActive(); }
+    bool idle() const { return !looking_.busy() && !planning_.busy() && !running_.busy() && !(serving_.busy() && asking()) && !typing_.isActive(); }
     void progress(const QJsonObject& event);   // an event of the transfer (library.md)
 
 public slots:
@@ -165,6 +169,28 @@ private:
     void finish(State state, const QJsonObject& answer);
     void received(const QString& from);        // moves the files from there to the folder
 
+    // ── Manager.cpp
+    enum class Ask { Connect, List, Put, Get, Delete };
+    PlacePanel* deviceSide() const;            // the one with a pocket computer or the emulator
+    bool besideFloppy() const;                 // with a floppy image on the other
+    void manage();                             // decides the four below, from the choices and the links
+    bool onDrive() const { return online_ && !managed_.isEmpty() && !drive_.isEmpty(); }
+    QString reached() const;
+    QJsonObject reach() const;                 // for the library
+    QString managerState() const;
+    QList<PlacePanel::Drive> drives(const QString& computer) const;
+    void pickDrive(const QString& key);
+    void lookManager();
+    void showManager(const QJsonObject& steps);
+    void showDrives(const QJsonArray& steps);
+    QString managerGoText() const;
+    void goManaged();
+    void readAgain();
+    void ask(Ask what, QJsonObject request, qint64 total = 0);
+    void heardFrom(Ask what, const QJsonObject& event);
+    void answered(Ask what, const QJsonObject& answer);
+    void leaveManager(const QString& device);  // for the usual links to this one
+
     void showServe();
     QString servePort() const;
     QString serveProblem() const;
@@ -206,6 +232,14 @@ private:
     QHash<QString, QString> names_;            // typed for the target, by nameKey
     QString conversion_, machine_;             // kept while they are offered
 
+    // The SDE Manager
+    QString managed_;                          // the computer whose drives are used; empty: none
+    bool online_ = false;                      // it has answered, and nothing has changed since
+    QString reached_;                          // where
+    QJsonArray drives_;                        // as it answered
+    QString drive_, lastDrive_;                // "S2:", in use and chosen last
+    QString lost_;                             // how the last connection failed or ended
+
     // Converting
     QList<selection::File> files_;
     QList<selection::Offer> offers_;           // for files_
@@ -218,7 +252,7 @@ private:
     QJsonObject examined_, plan_, dry_, asked_, error_;
     QStringList lines_;
     qint64 done_ = 0, total_ = 0;
-    std::shared_ptr<Canceller> stop_;          // of the drive; not the Jobs' own, which would drop its answer
+    std::shared_ptr<Canceller> stop_;          // of the drive X: or the SDE Manager; not the Jobs' own, which would drop its answer
 
     QTimer typing_, tabs_;
     Jobs looking_, planning_, running_, serving_;   // last: they end before the widgets

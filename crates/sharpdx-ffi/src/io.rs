@@ -134,7 +134,7 @@ pub(crate) struct Request {
     #[serde(default)]
     include_dirs: Vec<String>,
     #[serde(default)]
-    settings: Option<String>,
+    pub(crate) settings: Option<String>,
     /// Of `sde_io_plan`: the same bytes under the same name.
     #[serde(default)]
     pub(crate) copy: bool,

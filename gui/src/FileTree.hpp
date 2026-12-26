@@ -6,6 +6,7 @@
 #include <QDateTime>
 #include <QHash>
 #include <QFileSystemWatcher>
+#include <QJsonObject>
 #include <QTimer>
 #include <QTreeView>
 
@@ -79,6 +80,8 @@ public:
     const Place& place() const { return place_; }
     void setPlace(const Place& place);    // nothing, if it is the one shown
     void reload();                        // what changed there
+    // What is on a drive of a PC-1600, as the library lists it: the drive isn't asked from here.
+    void setListing(const QJsonObject& listing);
     // A source folder's list: how many levels of subfolders are searched, and how many files are
     // shown, those nearest to the folder first. A folder used as a drive has all its own files.
     void setLimits(int levels, int most);
@@ -132,6 +135,7 @@ private:
     Role role_;
     FileModel* model_;
     Place place_;
+    QJsonObject listing_;
     qint64 free_ = -1;
     QString trouble_, missing_;
     int levels_ = 5, most_ = 20;

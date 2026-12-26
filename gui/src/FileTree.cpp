@@ -433,7 +433,7 @@ void FileTree::setPlace(const Place& place) {
     const bool elsewhere = place.path({}) != place_.path({});
     if (const QStringList w = watcher_.directories() + watcher_.files(); !w.isEmpty()) watcher_.removePaths(w);
     place_ = place;
-    if (QDir(place.folder).exists()) watcher_.addPath(place.folder);
+    if (!place.folder.isEmpty() && QDir(place.folder).exists()) watcher_.addPath(place.folder);
     results_.clear();
     if (elsewhere) {
         clearSelection();
@@ -442,6 +442,12 @@ void FileTree::setPlace(const Place& place) {
         revealed_.clear();
     }
     reload();
+}
+
+void FileTree::setListing(const QJsonObject& listing) {
+    if (listing == listing_) return;
+    listing_ = listing;
+    if (!place_.pocket.isEmpty()) reload();
 }
 
 void FileTree::setActive(bool on) {
@@ -561,22 +567,25 @@ void FileTree::reload() {
     trouble_.clear();
     missing_.clear();
     QJsonObject drive;
-    if (place_.drive()) {
+    const bool pocket = !place_.pocket.isEmpty();
+    if (pocket) {
+        drive = listing_;
+    } else if (place_.drive()) {
         drive = library::drive({{"list", place_.address()}});
         if (!drive.value("ok").toBool()) trouble_ = library::sentence(drive.value("error"));
     }
-    if (place_.floppy()) {
+    if (place_.floppy() || pocket) {
         // An emulator or sde replaces the file: watch the new one.
-        if (!watcher_.files().contains(place_.image)) watcher_.addPath(place_.image);
+        if (!pocket && !watcher_.files().contains(place_.image)) watcher_.addPath(place_.image);
         if (drive.value("free").isDouble()) free_ = qint64(drive.value("free").toDouble());
-        if (trouble_.isEmpty() && !drive.value("formatted").toBool())
+        if (!pocket && trouble_.isEmpty() && !drive.value("formatted").toBool())
             trouble_ = QString("Side %1 is not formatted. Format it on the pocket computer first").arg(place_.side);
         for (const QJsonValue& f : drive.value("files").toArray()) {
             FileRow r;
             r.name = f["name"].toString();
             r.path = place_.path(r.name);
             r.size = qint64(f["size"].toDouble());
-            r.modified = QFileInfo(place_.image).lastModified();
+            if (!pocket) r.modified = QFileInfo(place_.image).lastModified();
             found.append(r);
         }
     } else if (role_ == Source && !place_.isNull() && !place_.drive()) {
@@ -629,6 +638,8 @@ void FileTree::look() {
         stale_ = true;
         return;
     }
+    // What is in a file on the PC-1600 shows once it has been fetched.
+    if (!place_.pocket.isEmpty()) return;
     QStringList paths;
     for (const FileRow& r : std::as_const(files_))
         if (r.holds.isEmpty()) paths.append(r.path);

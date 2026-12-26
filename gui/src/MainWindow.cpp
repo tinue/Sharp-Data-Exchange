@@ -124,7 +124,10 @@ void MainWindow::buildActions() {
     QAction* remove = add(file, "&Delete", of(&TransferPage::remove), {trash}, QKeySequence("F8"), "F8", "Delete", "black");
     QAction* show = file->addAction("Open &Folder");
     connect(show, &QAction::triggered, this,
-            [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(page_->active()->place().folder)); });
+            [this] {
+                // A drive of a PC-1600 has none.
+                if (const QString f = page_->active()->place().folder; !f.isEmpty()) QDesktopServices::openUrl(QUrl::fromLocalFile(f));
+            });
     for (PlacePanel* p : {page_->from(), page_->to()}) p->tree()->addActions({info, rename, remove, show});
     file->addSeparator();
     QAction* quit = file->addAction("&Quit");
