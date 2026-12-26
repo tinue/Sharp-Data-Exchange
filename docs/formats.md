@@ -677,7 +677,8 @@ arrives a second time, it repeats that reply and doesn't carry the request out a
 
 While it waits and no file is open, the manager sends a `READY` frame (type `60`, id 0) every half second. Its body is
 that of the `HELLO` reply without the status. `sde` waits for this frame before it sends anything. When **BREAK** ends
-the manager, it sends an `END` frame (type `61`, id 0, no body).
+the manager, it sends an `END` frame (type `61`, id 0, no body). The GUI keeps listening between two transfers, and
+answers a `READY` with a `HELLO` every two seconds.
 
 #### 8.2 Requests
 

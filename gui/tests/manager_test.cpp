@@ -21,9 +21,9 @@ class ManagerTest : public Screen {
     void connectTo(PlacePanel::Side side) {
         go(side, "Emulator");
         carry("manager");
-        go()->click();
+        connector()->click();
         settle();
-        QVERIFY2(page->connected(), qPrintable(outcome()));
+        QVERIFY2(page->connected(), qPrintable(note()));
     }
     QString image() {
         const QString f = at("P.floppy.yaml");
@@ -31,6 +31,15 @@ class ManagerTest : public Screen {
         return f;
     }
 #endif
+    // The part of the manager in the middle.
+    QPushButton* connector() const { return page->channel()->findChild<QPushButton*>("connect"); }
+    QString note() const { return page->channel()->findChild<QLabel*>("connectNote")->text(); }
+    QStringList typed() const {
+        QStringList s;
+        for (auto* l : page->channel()->findChildren<QLabel*>("lcd"))
+            if (l->isVisibleTo(page)) s.append(l->text());
+        return s;
+    }
     QPushButton* drive(PlacePanel::Side side, const QString& name) const { return place(side, name); }
     // The row of drives: * the one chosen, ! off.
     QString drives(PlacePanel::Side side) const {
@@ -86,8 +95,10 @@ private slots:
         // Chosen, but nothing happens before the button.
         carry("manager");
         QCOMPARE(drives(To), "Memory! S1:! S2:! X:! Y:!");
-        QCOMPARE(go()->text(), "Connect to SDE Manager");
-        QVERIFY2(go()->isEnabled(), qPrintable(outcome()));
+        QCOMPARE(connector()->text(), "Connect to SDE Manager");
+        QVERIFY2(connector()->isEnabled(), qPrintable(note()));
+        QVERIFY(go()->text() == "Send" && !go()->isEnabled());   // the bottom is for the files
+        QVERIFY(Screen::typed().isEmpty());                      // and the side for the drives
         QCOMPARE(typed().last(), "BLOAD \"COM1:\"");
         QVERIFY(typed().first().contains("OUTSTAT"));
         shot("M-steps");
@@ -97,14 +108,14 @@ private slots:
 
         // The other computer has other links.
         pick(computer(), computer()->findText("PC-1500"));
-        QVERIFY(!carriers().join(' ').contains("manager"));
+        QVERIFY(!carriers().join(' ').contains("manager") && !connector()->isVisibleTo(page));
         pick(computer(), computer()->findText("PC-1600"));
         QCOMPARE(carriers().first(), "serial*(d)");
 
         connected({});
         carry("manager");
-        QVERIFY(!go()->isEnabled());
-        QVERIFY2(outcome().startsWith("Not connected"), qPrintable(outcome()));
+        QVERIFY(!connector()->isEnabled());
+        QVERIFY2(note().startsWith("Not connected"), qPrintable(note()));
     }
 
 #ifdef Q_OS_UNIX
@@ -117,14 +128,15 @@ private slots:
         QVERIFY2(drive(To, "X:")->toolTip().contains("no module or disk"), qPrintable(drive(To, "X:")->toolTip()));
         QCOMPARE(names(To), QStringList{"OLD.BAS"});
         QCOMPARE(go()->text(), "Send");
-        QVERIFY(!go()->isEnabled());
+        QVERIFY(!go()->isEnabled() && !connector()->isEnabled());
+        QVERIFY2(note().startsWith("Connected") && typed().isEmpty(), qPrintable(note()));
         shot("M-connected");
 
         // Running already: nothing is sent.
         carry("emulator");
         QVERIFY(!page->connected());
         carry("manager");
-        go()->click();
+        connector()->click();
         settle();
         QVERIFY(page->connected());
         QCOMPARE(pc->loaded(), 1);
@@ -196,7 +208,7 @@ private slots:
         settle();
         go(From, "Emulator");   // the manager is the only way
         QCOMPARE(carriers(), (QStringList{"emulator!", "manager*"}));
-        go()->click();
+        connector()->click();
         settle();
         choose({"A.BAS"});
         QCOMPARE(offered(), QStringList{"copy"});
@@ -266,14 +278,58 @@ private slots:
         settle();
         QVERIFY(!page->connected());
         QVERIFY2(outcome().contains("BREAK"), qPrintable(outcome()));
-        QCOMPARE(go()->text(), "Connect to SDE Manager");
+        QVERIFY2(note().contains("BREAK"), qPrintable(note()));
         QCOMPARE(drives(To), "Memory! S1:! S2:! X:! Y:!");
         shot("M-ended");
-        QVERIFY(go()->isEnabled());
-        go()->click();
+        QVERIFY(connector()->isEnabled() && !go()->isEnabled());
+        connector()->click();
         settle();
         QVERIFY(page->connected());
         QCOMPARE(pc->loaded(), 1);
+    }
+
+    // Between the transfers both sides hear from each other.
+    void break_is_seen_while_nothing_runs() {
+        start(true);
+        connectTo(To);
+        choose({"hello.bas"});
+        const int before = pc->greeted();
+        QTRY_VERIFY_WITH_TIMEOUT(pc->greeted() >= before + 2, 5000);
+        QVERIFY(page->connected() && !page->busy());
+        QCOMPARE(go()->text(), "Send 1 file");   // it disturbs nothing
+
+        for (const bool said : {true, false}) {
+            said ? pc->pressBreak() : pc->vanish();
+            QTRY_VERIFY_WITH_TIMEOUT(!page->connected(), 5000);
+            settle();
+            QVERIFY(connector()->isEnabled() && !go()->isEnabled() && !typed().isEmpty());
+            QVERIFY2(said ? note().contains("BREAK") : note().contains("any more"), qPrintable(note()));
+            QCOMPARE(drives(To), "Memory! S1:! S2:! X:! Y:!");
+            // A BLOAD may be waiting there: nothing is sent to it.
+            const int strayed = pc->strayed();
+            QTest::qWait(1500);
+            QCOMPARE(pc->strayed(), strayed);
+            pc->resume();
+            connector()->click();
+            settle();
+            QVERIFY2(page->connected(), qPrintable(note()));
+        }
+        QCOMPARE(pc->loaded(), 0);
+    }
+
+    void connecting_is_cancelled_in_the_middle() {
+        start(false);
+        go(To, "Emulator");
+        carry("manager");
+        connector()->click();
+        QCOMPARE(connector()->text(), "Cancel");
+        QVERIFY(connector()->isEnabled() && !go()->isEnabled());
+        connector()->click();
+        settle();
+        QVERIFY(!page->connected());
+        QCOMPARE(note(), "Cancelled.");
+        QCOMPARE(connector()->text(), "Connect to SDE Manager");
+        QCOMPARE(pc->loaded(), 0);
     }
 
     // The real manager in Calc-U-1600; crates/sde/tests/emulator/test_gui.py runs this one.
@@ -287,9 +343,9 @@ private slots:
         open(dir->path(), at("got"));
         go(To, "Emulator");
         carry("manager");
-        go()->click();   // it isn't running: it is sent
+        connector()->click();   // it isn't running: it is sent
         done();
-        QVERIFY2(page->connected(), qPrintable(outcome()));
+        QVERIFY2(page->connected(), qPrintable(note()));
         QCOMPARE(drives(To), "Memory! S1:! S2:* X:! Y:!");
 
         choose({"hello.bas", "data.bin"});
@@ -330,11 +386,9 @@ private slots:
         done();
         QCOMPARE(names(To), QStringList{"HELLO.BAS"});
         write(socket + "/press-break", "");
-        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(socket + "/press-break"), 20000);
-        press("Read again")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!page->connected(), 20000);   // the heartbeat
         done();
-        QVERIFY(!page->connected());
-        QCOMPARE(go()->text(), "Connect to SDE Manager");
+        QVERIFY(connector()->isEnabled());
     }
 
     void in_the_smallest_window() {
@@ -344,6 +398,14 @@ private slots:
         window->resize(1060, 660);
         choose({"hello.bas"});
         shot("M-small");
+        pc->pressBreak();
+        QTRY_VERIFY_WITH_TIMEOUT(!page->connected(), 5000);
+        settle();
+        shot("M-small-steps");
+        QVERIFY(connector()->mapTo(page->channel(), QPoint(0, connector()->height())).y() < page->channel()->height());
+        pc->resume();
+        connector()->click();
+        settle();
         const QWidget* list = page->to()->tree();
         QVERIFY(list->isVisibleTo(page) && list->mapTo(page->to(), QPoint(0, list->height())).y() < page->to()->height() - 30);
     }

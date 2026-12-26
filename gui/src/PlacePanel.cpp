@@ -193,9 +193,7 @@ QWidget* PlacePanel::device() {
     auto* list = new QWidget;
     auto* lv = new QVBoxLayout(list);
     lv->setContentsMargins(0, 0, 4, 0);
-    rows_ = new QVBoxLayout;
-    rows_->setSpacing(8);
-    lv->addLayout(rows_);
+    lv->addWidget(steps_ = new StepList);
     lv->addStretch(1);
     area->setWidget(list);
     area_ = area;
@@ -417,7 +415,7 @@ void PlacePanel::showDevice(const Device& d) {
     why_->setText(d.why);
     why_->setToolTip(d.why);
     title_->setText(d.title);
-    showSteps(d.steps);
+    steps_->show(d.steps);
     device_ = d;
     showDrives();
 }
@@ -458,52 +456,6 @@ void PlacePanel::enableDrives() {
         driveButtons_[i]->setChecked(memory ? !device_.managed : d.key == device_.drive);
         driveButtons_[i]->setEnabled(d.can && !busy_);
         driveButtons_[i]->setToolTip(busy_ ? "Not while a transfer runs" : d.tip);
-    }
-}
-
-void PlacePanel::showSteps(const QList<Step>& steps) {
-    if (steps == steps_) return;
-    steps_ = steps;
-    clearLayout(rows_);
-    int n = 0;
-    for (const Step& s : steps) {
-        auto* w = new QWidget;
-        auto* g = new QGridLayout(w);
-        g->setContentsMargins(0, 0, 0, 0);
-        g->setHorizontalSpacing(8);
-        g->setVerticalSpacing(4);
-        g->setColumnStretch(1, 1);
-        QLabel* cap = label("cap", theme::keycap(12));
-        cap->setText(QString::number(++n));
-        cap->setAlignment(Qt::AlignCenter);
-        cap->setFixedSize(20, 20);
-        g->addWidget(cap, 0, 0, Qt::AlignTop);
-        QLabel* t = label("step", theme::body(12));
-        t->setText(s.text);
-        t->setMinimumHeight(20);
-        t->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
-        // One short command stands behind its step, anything longer below it.
-        const bool behind = s.typed.size() == 1 && s.typed.first().size() <= 12;
-        g->addWidget(t, 0, 1, 1, behind ? 1 : 2);
-        if (!s.typed.isEmpty()) {
-            QLabel* l = label("lcd", theme::mono(12));
-            l->setText(s.typed.join('\n'));
-            l->setTextInteractionFlags(Qt::TextSelectableByMouse);
-            if (behind) {
-                l->setProperty("inline", true);
-                l->setWordWrap(false);
-                g->addWidget(l, 0, 2);
-            } else {
-                g->addWidget(l, 1, 1, 1, 2);
-            }
-        }
-        if (!s.more.isEmpty()) {
-            QLabel* l = label("small", theme::body(12));
-            l->setText(s.more);
-            g->addWidget(l, 2, 1, 1, 2);
-        }
-        rows_->addWidget(w);
-        w->show();
     }
 }
 

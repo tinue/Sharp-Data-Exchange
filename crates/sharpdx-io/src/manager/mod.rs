@@ -55,6 +55,8 @@ const POLL: Duration = Duration::from_millis(50);
 /// seconds for one that starts its motor.
 const ANSWER_TIME: Duration = Duration::from_secs(3);
 const TRIES: u32 = 5;
+/// How often a manager that is watched is greeted.
+const GREET_TIME: Duration = Duration::from_secs(2);
 /// The attribute of a file that isn't protected.
 const PLAIN: u8 = sharpdx::diskfs::NEW_FILE_ATTR;
 const VOLUME_LABEL: u8 = 0x08;
@@ -156,6 +158,38 @@ impl<T: Transport> Manager<T> {
                 // What was still in the port from before is read: only the last word counts.
                 None if version.is_some() => return Ok(version),
                 None if Instant::now() >= deadline => return Ok(None),
+                None => {}
+            }
+        }
+    }
+
+    /// Stay with a manager that has been found, until it ends, is silent for `patience` or `mon` cancels:
+    /// always an error, which says what it was. It reports that it is ready, and every `GREET_TIME` it is
+    /// greeted. One that is silent is sent nothing, as a `BLOAD` may be waiting there.
+    pub fn watch(&mut self, patience: Duration, mon: &dyn Monitor) -> Result<std::convert::Infallible> {
+        let mut heard = Instant::now();
+        let mut greeted: Option<Instant> = None;
+        let mut ready = false;
+        loop {
+            mon.check_cancelled()?;
+            match self.reader.receive(&mut self.transport, POLL)? {
+                Some(Frame { kind: END, .. }) => bail!(msg::pocket_ended()),
+                Some(f) => {
+                    ready = f.kind == READY;
+                    heard = Instant::now();
+                }
+                // What was still in the port from before is read: only the last word counts.
+                None if ready && greeted.is_none_or(|t| t.elapsed() >= GREET_TIME) => {
+                    match self.ask_for(HELLO, &[], 1, mon) {
+                        // Without an answer it is the silence that decides.
+                        Err(e) if e.code() != msg::pocket_no_answer().code() => return Err(e),
+                        _ => {}
+                    }
+                    ready = false;
+                    heard = Instant::now();
+                    greeted = Some(heard);
+                }
+                None if heard.elapsed() >= patience => bail!(msg::pocket_gone()),
                 None => {}
             }
         }
@@ -383,6 +417,73 @@ mod tests {
             assert_eq!((found.len(), found[0].size as usize), (1, n));
             assert_eq!(m.fetch(PocketDrive::S2, &found[0], &mut Silent).unwrap(), bytes(n), "{n}");
         }
+    }
+
+    #[test]
+    fn a_watched_manager_is_greeted_only_while_it_is_ready() {
+        /// Plays what it is given, and keeps what is sent.
+        struct Line(Vec<u8>, Vec<u8>);
+        impl Transport for Line {
+            fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+                self.1.extend(bytes);
+                Ok(bytes.len())
+            }
+            fn read(&mut self, _: Duration) -> Result<Vec<u8>> {
+                Ok(std::mem::take(&mut self.0))
+            }
+            fn queued(&mut self) -> usize {
+                0
+            }
+            fn drain(&mut self, _: Duration, _: &dyn Fn() -> bool) -> usize {
+                0
+            }
+        }
+        let watch = |kinds: &[u8]| {
+            let wire = kinds.iter().flat_map(|&kind| Frame { kind, id: 0, body: vec![VERSION, 0] }.encode()).collect();
+            let mut m = Manager::new(Line(wire, Vec::new()));
+            m.answer_time = Duration::from_millis(1);
+            let r = m.watch(Duration::from_millis(5), &Silent);
+            (r.err().map(|e| e.code()), !m.transport.1.is_empty())
+        };
+        assert_eq!(watch(&[]), (Some(Code::PocketGone), false));
+        // Only the last word counts.
+        assert_eq!(watch(&[READY, END]), (Some(Code::PocketEnded), false));
+        assert_eq!(watch(&[READY]), (Some(Code::PocketGone), true));
+    }
+
+    #[test]
+    fn watching_goes_on_until_it_is_cancelled() {
+        struct Until(Instant);
+        impl Monitor for Until {
+            fn event(&mut self, _: Event) {}
+            fn cancelled(&self) -> bool {
+                Instant::now() >= self.0
+            }
+        }
+        /// Says all the time that it is ready, with a pause after each time.
+        struct Steady(Simulated, bool);
+        impl Transport for Steady {
+            fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+                self.0.write(bytes)
+            }
+            fn read(&mut self, _: Duration) -> Result<Vec<u8>> {
+                std::thread::sleep(Duration::from_millis(5));
+                self.1 = !self.1;
+                if self.1 && self.0.out.is_empty() {
+                    return Ok(Frame { kind: READY, id: 0, body: vec![VERSION, 1] }.encode());
+                }
+                Ok(std::mem::take(&mut self.0.out))
+            }
+            fn queued(&mut self) -> usize {
+                0
+            }
+            fn drain(&mut self, _: Duration, _: &dyn Fn() -> bool) -> usize {
+                0
+            }
+        }
+        let mut m = Manager::new(Steady(Simulated::default(), false));
+        let e = m.watch(Duration::from_millis(100), &Until(Instant::now() + Duration::from_millis(400))).unwrap_err();
+        assert_eq!((e.code(), &m.transport.0.asked[..]), (Code::RunCancelled, &[HELLO][..]));
     }
 
     #[test]

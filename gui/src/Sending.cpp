@@ -493,7 +493,7 @@ void TransferPage::showArriving(const QString& name) {
 
 QString TransferPage::goText() const {
     if (serves_) return stopping() ? "Stopping…" : serving() ? "Stop" : "Serve drive X:";
-    if (busy()) return stopping() ? "Stopping…" : "Cancel";
+    if (busy() && !connecting()) return stopping() ? "Stopping…" : "Cancel";
     if (!managed_.isEmpty()) return managerGoText();
     if (way_ == Convert) {
         qsizetype n = 0;
@@ -595,7 +595,7 @@ void TransferPage::cancel() {
     if (asking()) {
         if (stopping()) return;
         stop_->cancel();   // the manager still closes its file, or deletes it if it is not complete
-        bottom_->showProgress("Stopping…", {}, 1000, Meter::Stopped);
+        connecting() ? void(connectNote_ = "Stopping…") : bottom_->showProgress("Stopping…", {}, 1000, Meter::Stopped);
         showButtons();
         emit status("Stopping…");
         return;

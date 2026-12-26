@@ -4,6 +4,7 @@
 #include <QClipboard>
 #include <QDropEvent>
 #include <QEvent>
+#include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -13,6 +14,7 @@
 #include <QMouseEvent>
 #include <QStyledItemDelegate>
 #include <QStylePainter>
+#include <QVBoxLayout>
 
 #include "Theme.hpp"
 
@@ -513,6 +515,58 @@ QPushButton* button(const QString& text, const char* look) {
     f.setLetterSpacing(QFont::PercentageSpacing, 104);
     b->setFont(f);
     return b;
+}
+
+StepList::StepList() {
+    auto* v = new QVBoxLayout(this);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(8);
+}
+
+void StepList::show(const QList<Step>& steps) {
+    if (steps == steps_) return;
+    steps_ = steps;
+    clearLayout(layout());
+    int n = 0;
+    for (const Step& s : steps) {
+        auto* w = new QWidget;
+        auto* g = new QGridLayout(w);
+        g->setContentsMargins(0, 0, 0, 0);
+        g->setHorizontalSpacing(8);
+        g->setVerticalSpacing(4);
+        g->setColumnStretch(1, 1);
+        QLabel* cap = label("cap", theme::keycap(12));
+        cap->setText(QString::number(++n));
+        cap->setAlignment(Qt::AlignCenter);
+        cap->setFixedSize(20, 20);
+        g->addWidget(cap, 0, 0, Qt::AlignTop);
+        QLabel* t = label("step", theme::body(12));
+        t->setText(s.text);
+        t->setMinimumHeight(20);
+        t->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+        // One short command stands behind its step, anything longer below it.
+        const bool behind = s.typed.size() == 1 && s.typed.first().size() <= 12;
+        g->addWidget(t, 0, 1, 1, behind ? 1 : 2);
+        if (!s.typed.isEmpty()) {
+            QLabel* l = label("lcd", theme::mono(12));
+            l->setText(s.typed.join('\n'));
+            l->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            if (behind) {
+                l->setProperty("inline", true);
+                l->setWordWrap(false);
+                g->addWidget(l, 0, 2);
+            } else {
+                g->addWidget(l, 1, 1, 1, 2);
+            }
+        }
+        if (!s.more.isEmpty()) {
+            QLabel* l = label("small", theme::body(12));
+            l->setText(s.more);
+            g->addWidget(l, 2, 1, 1, 2);
+        }
+        layout()->addWidget(w);
+        w->show();
+    }
 }
 
 void clearLayout(QLayout* layout) {

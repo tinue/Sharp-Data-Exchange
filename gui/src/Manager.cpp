@@ -44,9 +44,12 @@ void TransferPage::manage() {
         plan_ = dry_ = examined_ = {};
         file_.clear();
     }
-    if (managed_ != was) lost_.clear();
+    if (managed_ != was) lost_.clear(), cut_ = false;
     if (online_ && reached() != reached_) online_ = false;
-    if (!online_) drives_ = {};
+    if (!online_) {
+        drives_ = {};
+        if (!stop_) serving_.cancel();   // lets go of the port
+    }
     const auto usable = [this](const QString& d) {
         const QJsonValue v = entry(drives_, "drive", d);
         return v.isObject() && !v["problem"].isObject();
@@ -88,7 +91,7 @@ QList<PlacePanel::Drive> TransferPage::drives(const QString& computer) const {
         const bool can = d.isObject() && !why.isObject();
         all.append({key, can,
                     managed_.isEmpty() ? QString("Choose SDE Manager under Channel")
-                    : !d.isObject()    ? "Not connected: press " + kConnect
+                    : !d.isObject()    ? "Not connected: press " + kConnect + " under Channel"
                     : can              ? "Files on " + key
                                        : library::sentence(why)});
     }
@@ -127,75 +130,116 @@ void TransferPage::showManager(const QJsonObject& steps) {
     const bool put = deviceSide() == to_;
     channel_->showWay(put ? "Files" : name, put ? name : "Files");
     showCarriers();
-    channel_->showForms({}, online_ ? "No drive can be used now." : "What can be done with the files shows once it is connected.");
-    channel_->showAddresses({}, {}, {}, false);
     channel_->offerRun({});
-    showDrives(steps["steps"].toArray());
+    showDrives();
     if (!put) to_->tree()->setResults({});
     if (put) showPicked();
     else to_->setNote(plural(to_->tree()->fileCount(), "file", "files"));
 
+    start_.clear();
+    if (!online_) {
+        for (const QJsonValue& s : steps["steps"].toArray()) {
+            const QString action = s["action"].toString();
+            const QStringList typed = library::strings(s["typed"]);
+            if (action == "connect") start_.append({"Connect " + s["text"].toString() + '.', {}, {}});
+            else if (action == "set-up") start_.append({"Set up the port (after each power-on):", typed, {}});
+            else start_.append({"Type the command that waits for the SDE Manager:", typed, {}});
+        }
+    }
     const QJsonValue unreachable = steps.contains("error") ? steps["error"] : steps["unreachable"];
-    const QString problem = !problem_.isEmpty() ? problem_ + '.' : unreachable.isObject() ? "Not connected: " + library::text(unreachable) + '.' : QString();
-    ready_ = !steps.isEmpty() && problem.isEmpty();
-    if (!problem.isEmpty()) goTip_ = problem;
+    connectNote_ = !problem_.isEmpty() ? problem_ + '.' : unreachable.isObject() ? "Not connected: " + library::text(unreachable) + '.' : QString();
+    canConnect_ = online_ || (!steps.isEmpty() && connectNote_.isEmpty());
+
+    // Below there is nothing to do yet.
+    ready_ = false;
+    goTip_ = online_ ? "No drive can be used now" : "Connect to the SDE Manager under Channel first";
     bottom_->showPaper(false);
-    bottom_->showCommand({}, "Connecting has no command of its own: each sde command connects by itself.");
+    bottom_->showCommand({}, "The command shows once the " + name + " is connected.");
     QStringList lines;
-    if (online_)
-        for (const QJsonValue& d : std::as_const(drives_)) lines.append(library::sentence(d["problem"]));
-    else lines = {"The SDE Manager is a program on the " + name + " that keeps files on its drives.", "It is sent if it isn’t running yet."};
-    if (lost_.isEmpty()) bottom_->setLines(lines);
-    bottom_->showProgress(!lost_.isEmpty() ? "Failed" : online_ ? "Connected" : "Not connected", {}, lost_.isEmpty() ? 0 : 1000, Meter::Bad);
-    bottom_->showOutcome(!lost_.isEmpty() ? lost_ : problem, true);
+    for (const QJsonValue& d : std::as_const(drives_)) lines.append(library::sentence(d["problem"]));
+    if (!online_) lines = {goTip_ + '.'};
+    bottom_->setLines(lines);
+    bottom_->showProgress(cut_ ? "Failed" : online_ ? "Connected" : "Not connected", {}, cut_ ? 1000 : 0, Meter::Bad);
+    bottom_->showOutcome(cut_ ? lost_ : QString(), true);
     showButtons();
     tabs_.start();
-    emit status(!lost_.isEmpty() ? lost_ : ready_ ? "Ready to connect to the " + name : problem);
+    emit status(!lost_.isEmpty() ? lost_ : online_ ? "Connected, but no drive can be used" : canConnect_ ? "Ready to connect to the " + name : connectNote_);
 }
 
 // The PC-1600 and its drives, in place of what a link says there.
-void TransferPage::showDrives(const QJsonArray& steps) {
+void TransferPage::showDrives() {
     PlacePanel* side = deviceSide();
-    const bool emulator = side->where() == Where::Emulator;
     PlacePanel::Device d;
     d.key = managed_;
     d.name = nameOf(managed_);
     const QJsonArray all = choice();
     for (const QJsonValue& c : all) d.choice.append({c["key"].toString(), c["name"].toString()});
     d.chip = d.choice.size() > 1 ? "Can be changed" : "";
-    if (emulator) d.state = stateText(true, "Running · " + d.name);
+    if (side->where() == Where::Emulator) d.state = stateText(true, "Running · " + d.name);
     d.drives = drives(managed_);
     d.drive = drive_;
     d.managed = true;
-    d.why = online_ ? "Put a disk into the drive, then press Read again here."
-                    : "If its display shows SDE MANAGER, only the last step is needed.";
-    d.title = "Starting the SDE Manager";
-    if (online_) d.title = "No drive to use";
-    else
-        for (const QJsonValue& s : steps) {
-            const QString action = s["action"].toString();
-            const QStringList typed = library::strings(s["typed"]);
-            if (action == "connect") d.steps.append({"Connect " + s["text"].toString() + '.', {}, {}});
-            else if (action == "set-up") d.steps.append({"Set up the port (after each power-on):", typed, {}});
-            else d.steps.append({"Type the command that waits for the SDE Manager:", typed, {}});
-        }
-    if (!d.steps.isEmpty()) d.steps.append({"Press " + kConnect + " here.", {}, {}});
+    d.why = online_ ? "No drive can be used: put in a disk, then read the drives again under Channel."
+                    : "Its drives can be chosen once the SDE Manager is connected, under Channel.";
     side->showDevice(d);
 }
 
+// The manager's part of the middle: it is started and watched there.
+void TransferPage::showConnect() {
+    ChannelPanel::Connect c;
+    if (!managed_.isEmpty()) {
+        const bool again = online_ && !onDrive();
+        c.button = connecting() ? stopping() ? "Stopping…" : "Cancel" : again ? "Read the drives again" : kConnect;
+        c.can = connecting() ? !stopping() : !busy() && canConnect_ && (again || !online_);
+        c.alarm = !connecting() && !online_ && !(lost_.isEmpty() && connectNote_.isEmpty());
+        c.note = connecting() || (!online_ && lost_.isEmpty() && !connectNote_.isEmpty()) ? connectNote_
+               : again            ? "Connected, but no drive can be used."
+               : online_          ? "Connected. BREAK on the " + nameOf(managed_) + " ends it."
+               : !lost_.isEmpty() ? lost_
+                                  : "If the display shows SDE MANAGER, just press the button. Otherwise follow the steps first.";
+        if (!online_) c.steps = start_;
+    }
+    channel_->showConnect(c);
+}
+
+void TransferPage::connectClicked() {
+    if (connecting()) return cancel();
+    if (busy() || managed_.isEmpty() || !canConnect_) return;
+    online_ ? readAgain() : ask(Ask::Connect, {{"connect", true}});
+}
+
 QString TransferPage::managerGoText() const {
-    if (!onDrive()) return online_ ? "Read again" : kConnect;
     const QString verb = deviceSide() == from_ ? "Fetch" : "Send";
     qsizetype n = 0;
-    for (const Preview& p : previews_) n += !p.refused;
+    if (onDrive())
+        for (const Preview& p : previews_) n += !p.refused;
     return ready_ && n ? verb + ' ' + plural(n, "file", "files") : verb;
+}
+
+// Between two operations the port is kept, too: the manager says every half second that it is ready, and
+// says so when BREAK ends it. The next operation, or another channel, stops this.
+void TransferPage::watch() {
+    if (!online_ || managed_.isEmpty() || busy() || serving_.busy()) return;
+    QJsonObject r = reach();
+    r["watch"] = true;
+    serving_.start([this, r](const Jobs::Task& task) {
+        const QJsonObject a = library::pocket(r, task.canceller(), {});
+        task.post([this, a] {
+            if (online_ && !busy() && !a["connected"].toBool()) wentOffline(library::sentence(a["error"]) + '.');
+        });
+    });
+}
+
+void TransferPage::wentOffline(const QString& why) {
+    online_ = false;
+    lost_ = why;
+    apply(pairs(from_->where(), to_->where()));
+    look();
 }
 
 // ── What goes through it ──────────────────────────────────────────────────
 
 void TransferPage::goManaged() {
-    if (!online_) return ask(Ask::Connect, {{"connect", true}});
-    if (!onDrive()) return readAgain();
     QJsonArray files;
     qint64 total = 0;
     for (const Preview& p : std::as_const(previews_)) {
@@ -221,6 +265,8 @@ void TransferPage::ask(Ask what, QJsonObject r, qint64 total) {
     const QJsonObject to = reach();
     for (auto i = to.begin(); i != to.end(); ++i) r[i.key()] = i.value();
     state_ = Running;
+    doing_ = what;
+    cut_ = false;
     report_ = true;
     ready_ = false;
     lost_.clear();
@@ -233,7 +279,8 @@ void TransferPage::ask(Ask what, QJsonObject r, qint64 total) {
                         : what == Ask::Put     ? "Sending to " + drive_ : what == Ask::Get ? "Fetching from " + drive_ : "Deleting from " + drive_;
     if (what != Ask::Put && what != Ask::Get) bottom_->setLines({});
     bottom_->showOutcome({});
-    bottom_->showProgress(doing + "…", total ? "0 / " + bytes(total) : QString(), 0);
+    if (connecting()) connectNote_ = doing + "…";
+    else bottom_->showProgress(doing + "…", total ? "0 / " + bytes(total) : QString(), 0);
     showCarriers();
     showButtons();
     emit status(doing + "…");
@@ -251,15 +298,23 @@ void TransferPage::ask(Ask what, QJsonObject r, qint64 total) {
 
 void TransferPage::heardFrom(Ask what, const QJsonObject& e) {
     const QString kind = e["event"].toString();
-    if (kind == "status" || kind == "warning") bottom_->add(library::sentence(e["message"]));
+    if (kind == "status" || kind == "warning") {
+        const QString said = library::sentence(e["message"]);
+        if (!connecting()) bottom_->add(said);
+        else if (!stopping()) connectNote_ = said, showConnect();
+    }
     if ((kind != "sent" && kind != "received") || stopping()) return;
     // Each file counts from the start; here it is all of them.
     const qint64 now = e["done"].toInteger(), size = e["total"].toInteger();
     const bool all = what == Ask::Put || what == Ask::Get;
     const qint64 done = (all ? done_ : 0) + now, total = all ? total_ : size;
     if (all && now == size) done_ += size;
-    const QString doing = what == Ask::Connect ? "Sending the SDE Manager" : what == Ask::Get ? "Fetching" : "Sending";
     const int part = total ? int(qMin<qint64>(1000, 1000 * done / total)) : 0;
+    if (connecting()) {
+        connectNote_ = QString("Sending the SDE Manager… %1 %").arg(part / 10);
+        return showConnect();
+    }
+    const QString doing = what == Ask::Get ? "Fetching" : "Sending";
     bottom_->showProgress(QString("%1… %2 %").arg(doing).arg(part / 10), QLocale(QLocale::English).toString(done) + " / " + bytes(total), part);
 }
 
@@ -295,11 +350,13 @@ void TransferPage::answered(Ask what, const QJsonObject& a) {
             written.append(r);
         }
     }
-    if (!online_) lost_ = cancelled ? QString("Cancelled.") : why + '.';
+    if (!online_) {
+        cut_ = what != Ask::Connect && what != Ask::List;
+        return wentOffline(cancelled ? QString("Cancelled.") : why + '.');
+    }
     apply(pairs(from_->where(), to_->where()));
-    if (!online_ || what == Ask::Connect || what == Ask::List) {
+    if (what == Ask::Connect || what == Ask::List) {
         look();
-        if (!online_) return;
         if (!ok) bottom_->showOutcome(cancelled ? QString("Cancelled.") : why + '.', true);
         return void(emit status(onDrive() ? "Connected: files on " + drive_ : "Connected, but no drive can be used"));
     }

@@ -104,6 +104,24 @@ ChannelPanel::ChannelPanel(QWidget* parent) : Panel("Channel", Panel::Plain, par
     connect(setting_, &QComboBox::activated, this, [this](int i) { emit settingPicked(setting_->itemData(i).toString()); });
     connect(flow_, &QCheckBox::clicked, this, &ChannelPanel::flowPicked);
 
+    connectArea_ = new QWidget;
+    auto* cl = new QVBoxLayout(connectArea_);
+    cl->setContentsMargins(0, 2, 0, 0);
+    cl->setSpacing(6);
+    connect_ = button("", "primary");
+    connect_->setObjectName("connect");
+    cl->addWidget(connect_);
+    connectNote_ = label("small", theme::body(12));
+    connectNote_->setObjectName("connectNote");
+    connectNote_->setMinimumHeight(16);
+    connectNote_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    cl->addWidget(connectNote_);
+    cl->addWidget(stepsTitle_ = heading("On the pocket computer"));
+    cl->addWidget(steps_ = new StepList);
+    v->addWidget(connectArea_);
+    connectArea_->hide();
+    connect(connect_, &QPushButton::clicked, this, &ChannelPanel::connectClicked);
+
     driveRow_ = new QWidget;
     auto* d = new QGridLayout(driveRow_);
     d->setContentsMargins(0, 0, 0, 0);
@@ -191,8 +209,10 @@ void ChannelPanel::resizeEvent(QResizeEvent* e) {
 void ChannelPanel::setParts(const Parts& p) {
     settingRow_->setVisible(!p.setting.isEmpty());
     driveRow_->setVisible(p.drive);
-    addressArea_->setVisible(p.addresses);
-    replace_->setVisible(p.replace);
+    formsTitle_->setVisible(p.files);
+    formArea_->setVisible(p.files);
+    addressArea_->setVisible(p.files && p.addresses);
+    replace_->setVisible(p.files && p.replace);
     formsTitle_->setText(p.forms);
     cardLines_ = p.cardLines;
     // A card is 42 high, 58 with two lines of text.
@@ -264,6 +284,17 @@ void ChannelPanel::showFlow(bool shown, bool on, bool can, const QString& tip) {
     flow_->setToolTip(tip);
 }
 
+void ChannelPanel::showConnect(const Connect& c) {
+    connectArea_->setVisible(!c.button.isEmpty());
+    connect_->setText(c.button);
+    connect_->setEnabled(c.can);
+    connectNote_->setText(c.note);
+    theme::set(connectNote_, "alarm", c.alarm);
+    stepsTitle_->setVisible(!c.steps.isEmpty());
+    steps_->setVisible(!c.steps.isEmpty());
+    steps_->show(c.steps);
+}
+
 void ChannelPanel::showDrive(bool whole, bool can, const QString& tip, const QString& oneTip) {
     (whole ? whole_ : one_)->setChecked(true);
     whole_->setEnabled(can);
@@ -321,7 +352,9 @@ void ChannelPanel::showMade(const QString& text) {
 }
 
 void ChannelPanel::setBusy(bool busy) {
-    content_->setEnabled(!busy);
+    // All but the button that connects: it cancels that, too.
+    for (QWidget* w : content_->findChildren<QWidget*>(Qt::FindDirectChildrenOnly))
+        if (w != connectArea_) w->setEnabled(!busy);
     if (busy) setSwap(false, "Not while a transfer runs");
 }
 

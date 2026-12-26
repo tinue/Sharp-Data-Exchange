@@ -1290,7 +1290,7 @@ char *sde_io_command(const char *request_json);
 
 /*
  Files on the drives of a PC-1600 (S1:, S2:, X:, Y:), through the sde manager running there.
- `request_json` has one action: `"steps"`, `"connect"`, `"list"`, `"put"`, `"get"` or `"delete"`;
+ `request_json` has one action: `"steps"`, `"connect"`, `"watch"`, `"list"`, `"put"`, `"get"` or `"delete"`;
  library.md, "The drives of a PC-1600", has them, how the PC-1600 is reached, and the answer. The
  port is open only during the call. After `cancel` the answer comes once the manager has closed its
  file, and deleted one that is only half there. Only in a library built with the feature `io`.

@@ -34,13 +34,18 @@ public:
     void insert(const QByteArray& drive) { const std::lock_guard l(lock_); disks_[drive]; }
     bool running() const { return runs_; }
     int loaded() const { return loaded_; }
-    void pressBreak() { runs_ = false; }
+    void pressBreak() { break_ = true; }         // it says so
+    void vanish() { runs_ = false; }              // it doesn't, or nobody listened
+    int strayed() const { return strayed_; }      // bytes that came while it wasn't running
+    void resume() { runs_ = true; }
+    int greeted() const { return greeted_; }
     void slow(int ms) { slow_ = ms; }            // per block
     void breakAfter(int blocks) { ends_ = blocks; }
 
 private:
     bool frames() const override { return runs_; }
     void raw(const QByteArray& b) override {
+        strayed_ += int(b.size());
         program_ += b;
         if (program_.size() < 16 || program_.size() < 16 + (quint8(program_[5]) | quint8(program_[6]) << 8)) return;
         loaded_ += 1;
@@ -49,6 +54,10 @@ private:
         ready();
     }
     void idle() override {
+        if (break_.exchange(false)) {
+            runs_ = false;
+            tell(0x61, QByteArray(2, '\0'), {});
+        }
         if (runs_ && quiet_.elapsed() > 300) ready();
     }
     void ready() {
@@ -75,7 +84,7 @@ private:
         }
         Files& files = disks_[drive_];
         switch (kind) {
-            case 0x10: return done + QByteArray("\1\1", 2);
+            case 0x10: greeted_ += 1; return done + QByteArray("\1\1", 2);
             case 0x11: {
                 qsizetype used = 0;
                 for (const QByteArray& f : std::as_const(files)) used += (f.size() + 511) / 512;
@@ -120,8 +129,8 @@ private:
 
     std::mutex lock_;
     QMap<QByteArray, Files> disks_;
-    std::atomic<bool> runs_;
-    std::atomic<int> loaded_{0}, slow_{0}, ends_{0};
+    std::atomic<bool> runs_, break_{false};
+    std::atomic<int> loaded_{0}, greeted_{0}, strayed_{0}, slow_{0}, ends_{0};
     QByteArray program_, last_, reply_, drive_, pattern_, open_;
     qsizetype next_ = 0;
     QElapsedTimer quiet_;

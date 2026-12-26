@@ -60,12 +60,7 @@ public:
         bool can = false;
         QString tip;
     };
-    struct Step {
-        QString text;
-        QStringList typed;
-        QString more;
-        bool operator==(const Step&) const = default;
-    };
+    using Step = StepList::Step;
     struct Device {
         QString key, name;                              // the faceplate
         QList<std::pair<QString, QString>> choice;      // key and name of those it could be
@@ -98,7 +93,6 @@ private:
     QWidget* files();
     QWidget* device();
     void showPlace(bool again = false);          // again: read it even if it is the one shown
-    void showSteps(const QList<Step>& steps);
     void showDrives();
     void enableDrives();
     void sizePlate();
@@ -134,6 +128,5 @@ private:
     Faceplate* plate_ = nullptr;
     QComboBox* machine_ = nullptr;
     QLabel *what_ = nullptr, *chip_ = nullptr, *state_ = nullptr, *why_ = nullptr, *title_ = nullptr;
-    QVBoxLayout* rows_ = nullptr;
-    QList<Step> steps_;
+    StepList* steps_ = nullptr;
 };

@@ -92,7 +92,7 @@ impl Way {
 
     /// The manager uses neither RTS nor CTS, so that a cable without them will do.
     fn open(&self) -> Result<Manager<Box<dyn Transport>>> {
-        serial::open_transport(&self.port, self.pocket, !self.pocket.is_emulator()).map(Manager::new)
+        serial::open_alone(&self.port, self.pocket).map(Manager::new)
     }
 
     /// Only listens, and greets a manager that can be used.
@@ -138,6 +138,11 @@ impl Way {
                 self.start(mon)
             }
         }
+    }
+
+    /// Keep the port and stay with the running manager, until it is gone or `mon` cancels.
+    pub fn watch(&self, mon: &mut dyn Monitor) -> Result<std::convert::Infallible> {
+        self.open()?.watch(LISTEN_TIME, mon)
     }
 
     /// The manager that has been running.

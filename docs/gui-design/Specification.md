@@ -318,14 +318,18 @@ Manager ([formats.md](../formats.md), §8).
 - **The computer decides.** One with such drives gets a row under its name, Memory, S1:, S2:, X:, Y:, in Pocket
   computer and in Emulator. For the others nothing changes. The library says which have them (`sde_io_links`, `drives`).
 - **The channel panel manages the program.** "SDE Manager" is one more entry under Carried by, never the default.
-  Selecting it does nothing yet. The main button, "Connect to SDE Manager", looks for the running program, sends it
-  if there is none, and reads all drives. Until then the drives are off; after it, those that don't answer, with the reason.
+  Selecting it does nothing yet. Its button there, "Connect to SDE Manager", looks for the running program, sends it
+  if there is none, and reads all drives. What to do on the PC-1600 before, the state and how far it is are there, too.
+  The main button at the bottom only sends and fetches files. Until then the drives are off; after it, those that don't answer, with the reason.
 - **A drive is a source or a target like any other.** Its files take the place of the steps; the other side is a
   folder, a host drive or a floppy image, as before. As a target it works like a floppy image (D26, D32).
 - What a file on a drive holds is known only once it is fetched, so Holds stays empty there. Into a folder it is
   converted, kept tokenized or kept as stored; onto a disk it is kept as stored.
-- The port is closed between two operations and nothing is asked in the background, so `sde` works beside it.
-  "Read again" is for a changed disk. BREAK, a broken connection or another port: Connect again.
+- While it is connected the application keeps the port, and both sides hear from each other: the program reports every
+  half second, and is answered every two seconds. **BREAK** makes it say goodbye. Then, or after 1.5 s of silence, the
+  application lets go of the port, and the button connects again. Another channel or place frees the port as well.
+  `sde` in a terminal can't use the port meanwhile.
+- "Read again" is for a changed disk.
 - Delete asks first, as on a floppy image. Rename is off, as the program can't do it.
 - A floppy image goes to a computer with such drives only this way, to the others as drive X:. If a Pocket Interface
   is plugged in, a computer that uses it is chosen first.

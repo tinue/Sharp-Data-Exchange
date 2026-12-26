@@ -22,6 +22,7 @@ public:
         bool addresses = true;
         bool replace = false;
         QString forms = "Send as";
+        bool files = true;          // the form, the addresses and replacing
         int carriers = 1;           // the most there can be
         int room = 2;               // cards
         int cardLines = 2;          // of text in each
@@ -39,6 +40,16 @@ public:
     void showCarriers(const QList<Carrier>& carriers, bool cards);
     void showSetting(const QString& name, const QList<std::pair<QString, QString>>& entries, const QString& now, bool can, const QString& tip);
     void showFlow(bool shown, bool on, bool can, const QString& tip);
+    // A program that has to run on the pocket computer first (D39): its button, how it stands, and what to
+    // do there. Without a button it isn't there.
+    struct Connect {
+        QString button;
+        bool can = false;
+        QString note;
+        bool alarm = false;
+        QList<StepList::Step> steps;
+    };
+    void showConnect(const Connect& c);
     void showDrive(bool whole, bool can, const QString& tip, const QString& oneTip);
 
     struct Form {
@@ -67,6 +78,7 @@ signals:
     void carrierPicked(const QString& key);
     void settingPicked(const QString& data);
     void flowPicked(bool on);
+    void connectClicked();
     void wholePicked(bool on);
     void formPicked(const QString& key);
     void addressTyped(const QString& load, const QString& run);
@@ -88,6 +100,10 @@ private:
     QLabel* settingName_;
     QComboBox* setting_;
     QCheckBox* flow_;
+    QWidget* connectArea_;
+    QPushButton* connect_;
+    QLabel *connectNote_, *stepsTitle_;
+    StepList* steps_;
     QWidget* driveRow_;
     QPushButton *one_, *whole_;
     QLabel *formsTitle_, *instead_;

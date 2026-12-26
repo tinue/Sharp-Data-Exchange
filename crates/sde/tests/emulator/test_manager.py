@@ -335,7 +335,7 @@ def test_a_bad_cable_damages_no_file(bench, tmp_path):
     cable = BadCable(tmp_path / "cable", b.socket / "calcu1600-rs232c.serial", every=900)
     b.socket = tmp_path / "cable"
     # sde asks again after 3 s; the manager gives up a file after 10 s of its own time.
-    b.pace = 2
+    b.pace = 1.5      # so that two lost tries in a row fit in
     try:
         b.sde("put", "--raw", "a.dat", "S2:")
         b.sde("get", "--raw", "S2:A.DAT", "back.dat")

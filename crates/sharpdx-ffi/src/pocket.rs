@@ -55,6 +55,9 @@ struct Request {
     steps: bool,
     #[serde(default)]
     connect: bool,
+    /// Until the manager is gone.
+    #[serde(default)]
+    watch: bool,
     #[serde(default)]
     list: bool,
     /// Requests of `sde_io_plan`.
@@ -216,7 +219,7 @@ fn failed(e: &Error, connected: bool, drives: &[Surveyed], report: &[Message]) -
 }
 
 /// Files on the drives of a PC-1600 (S1:, S2:, X:, Y:), through the sde manager running there.
-/// `request_json` has one action: `"steps"`, `"connect"`, `"list"`, `"put"`, `"get"` or `"delete"`;
+/// `request_json` has one action: `"steps"`, `"connect"`, `"watch"`, `"list"`, `"put"`, `"get"` or `"delete"`;
 /// library.md, "The drives of a PC-1600", has them, how the PC-1600 is reached, and the answer. The
 /// port is open only during the call. After `cancel` the answer comes once the manager has closed its
 /// file, and deleted one that is only half there. Only in a library built with the feature `io`.
@@ -247,6 +250,15 @@ pub unsafe extern "C" fn sde_io_pocket(
             return Ok(steps(&reach, &config, &*probe));
         }
         let mut mon = CMonitor { event, ctx, cancel: cancel.as_ref() };
+        if r.watch {
+            if r.connect || r.list || r.put.is_some() || r.get.is_some() || r.delete.is_some() {
+                bail!(msg::request_one_action());
+            }
+            let Err(e) = Way::to(&reach, &config, &*probe).and_then(|way| way.watch(&mut mon));
+            // Stopped, or another program has the port: that says nothing about the manager.
+            let connected = matches!(e.code(), Code::RunCancelled | Code::PortOpen);
+            return Ok(failed(&e, connected, &[], &[]));
+        }
         let action = Action::of(&mut r, &mut mon);
         // What is wrong with a file says nothing about the connection.
         let action = match action {
@@ -313,6 +325,8 @@ mod tests {
         let code = |r: Value| call(r)["error"]["code"].clone();
         assert_eq!(code(json!({})), "request.one-action");
         assert_eq!(code(json!({"list": true, "connect": true})), "request.one-action");
+        assert_eq!(code(json!({"list": true, "watch": true})), "request.one-action");
+        assert_eq!(code(json!({"watch": true, "connected": {}})), "link.unreachable");
         assert_eq!(code(json!({"list": true, "link": "x"})), "request.unknown-link");
         assert_eq!(code(json!({"delete": ["S2:"]})), "drive.no-name");
         assert_eq!(code(json!({"get": [{"input": "A.BAS", "dir": "/"}]})), "drive.not-a-drive");

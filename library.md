@@ -875,6 +875,7 @@ PC-1600. The call blocks, and the port is open only during the call.
   |---|---|
   | `"steps": true` | answers what to do on the PC-1600 before `connect`; opens no port |
   | `"connect": true` | finds the running manager, or sends it to a waiting `BLOAD "COM1:"`; then reads all drives |
+  | `"watch": true` | keeps the port open until the manager ends, and reads no drive |
   | `"list": true` | reads all drives |
   | `"put": [...]` | stores files: requests of `sde_io_plan`, all with the same drive in `drive` (`"S2:"`, `"S2:NAME"`) |
   | `"get": [...]` | fetches files: requests of `sde_io_plan` with the file on the drive as `input` (`"S2:NAME"`) |
@@ -890,6 +891,12 @@ PC-1600. The call blocks, and the port is open only during the call.
   written, as `{"name", "problem"}`; the others are there.
 - **An error** has `connected` too: `false` if the manager has to be started again. If it is `true`, `drives` can hold what
   is on the drive now, and `report` the files that were done before.
+- **Heartbeat** (`watch`): the call keeps the port open and stays with the running manager. The manager reports every half
+  second that it is ready, and every two seconds it is answered. The call returns when the manager ends, with an error
+  and `"connected": false`: `pocket.ended` after **BREAK**, `pocket.gone` after 1.5 s of silence. Cancel it before the next
+  action, and start it again after that. The answer is then `run.cancelled` with `"connected": true`, as for `port.open`,
+  when another program has the port. A PC-1600 that is silent is never sent anything.
+- **The port** of a USB/UART cable is closed to other programs while a call uses it (macOS and Linux as well).
 - **A manager of another version** is ended by `connect`, which then answers `pocket.other-version`. Type `BLOAD "COM1:"` on
   the PC-1600 again before the next `connect`.
 - **Events:** `status` while the manager is found or sent; `sent` and `received` for each file, with `done` and `total`.

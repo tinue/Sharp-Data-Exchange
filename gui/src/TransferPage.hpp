@@ -61,7 +61,7 @@ public:
     bool serving() const { return stop_ && serves_; }
     bool asking() const { return stop_ && !serves_; }     // the SDE Manager
     bool connected() const { return online_; }            // to it
-    bool canGo() const { return busy() ? !stopping() : ready_; }
+    bool canGo() const { return busy() ? !stopping() && !connecting() : ready_; }
     bool canDry() const;
     QString goText() const;                    // the main button
     // For the tests: nothing is being looked at, planned or transferred.
@@ -171,6 +171,8 @@ private:
 
     // ── Manager.cpp
     enum class Ask { Connect, List, Put, Get, Delete };
+    // Of the middle, where the manager is started; the rest is a transfer, at the bottom.
+    bool connecting() const { return asking() && (doing_ == Ask::Connect || (doing_ == Ask::List && !onDrive())); }
     PlacePanel* deviceSide() const;            // the one with a pocket computer or the emulator
     bool besideFloppy() const;                 // with a floppy image on the other
     void manage();                             // decides the four below, from the choices and the links
@@ -182,7 +184,11 @@ private:
     void pickDrive(const QString& key);
     void lookManager();
     void showManager(const QJsonObject& steps);
-    void showDrives(const QJsonArray& steps);
+    void showDrives();
+    void showConnect();
+    void connectClicked();
+    void watch();                              // until it ends, or something is to be done
+    void wentOffline(const QString& why);
     QString managerGoText() const;
     void goManaged();
     void readAgain();
@@ -239,6 +245,11 @@ private:
     QJsonArray drives_;                        // as it answered
     QString drive_, lastDrive_;                // "S2:", in use and chosen last
     QString lost_;                             // how the last connection failed or ended
+    bool cut_ = false;                         // that was during a transfer
+    Ask doing_ = Ask::Connect;
+    QString connectNote_;                      // how far it is, or why it can't be
+    bool canConnect_ = false;
+    QList<PlacePanel::Step> start_;            // what to do on the PC-1600 before
 
     // Converting
     QList<selection::File> files_;
@@ -254,6 +265,6 @@ private:
     qint64 done_ = 0, total_ = 0;
     std::shared_ptr<Canceller> stop_;          // of the drive X: or the SDE Manager; not the Jobs' own, which would drop its answer
 
-    QTimer typing_, tabs_;
+    QTimer typing_, tabs_, watch_;
     Jobs looking_, planning_, running_, serving_;   // last: they end before the widgets
 };

@@ -28,7 +28,7 @@ void TransferPage::lookConvert() {
     for (const FileRow& r : from_->tree()->chosen()) files.append({r.name, r.path, {}});
     if (!managed_.isEmpty()) {
         showCarriers();
-        showDrives({});
+        showDrives();
     } else channel_->showCarriers({{"here", "This computer", "", "", "Converts the files.", true, true, true, ""}}, true);
     if (files.isEmpty()) {
         files_.clear();

@@ -201,3 +201,19 @@ void clearLayout(QLayout* layout);
 QString plural(qsizetype n, const char* one, const char* many);
 // A label of a named style ("lcd", "small", "pill", "warning") that wraps.
 QLabel* label(const char* style, const QFont& font);
+
+// What to do on the pocket computer, numbered.
+class StepList : public QWidget {
+public:
+    struct Step {
+        QString text;
+        QStringList typed;
+        QString more;
+        bool operator==(const Step&) const = default;
+    };
+    StepList();
+    void show(const QList<Step>& steps);
+
+private:
+    QList<Step> steps_;
+};

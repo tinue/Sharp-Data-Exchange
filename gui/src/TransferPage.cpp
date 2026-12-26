@@ -53,6 +53,10 @@ TransferPage::TransferPage(Links* links, QWidget* parent) : QWidget(parent), lin
     tabs_.setSingleShot(true);
     tabs_.setInterval(0);
     connect(&tabs_, &QTimer::timeout, this, &TransferPage::orderTabs);
+    connect(channel_, &ChannelPanel::connectClicked, this, &TransferPage::connectClicked);
+    watch_.setInterval(200);
+    connect(&watch_, &QTimer::timeout, this, &TransferPage::watch);
+    watch_.start();
 
     for (PlacePanel* p : {from_, to_}) {
         const auto side = p == from_ ? PlacePanel::From : PlacePanel::To;
@@ -209,6 +213,7 @@ void TransferPage::apply(const QJsonObject& p) {
     if (!managed_.isEmpty()) {
         parts.forms = isDevice(from) ? "Write as" : "Convert to";
         parts.room = 3;
+        parts.files = onDrive();   // before, the room is for what to do on the PC-1600
     }
     // The same for every computer: a file for another one must not move what is below.
     parts.carriers = isDevice(from) != isDevice(to) && deviceSide()->where() == Where::Pocket ? 4 : 1;
@@ -386,6 +391,7 @@ void TransferPage::showButtons() {
     from_->setBusy(busy);
     to_->setBusy(busy);
     channel_->setBusy(busy);
+    showConnect();
     bottom_->showGo(goText(), canGo(), canGo() ? QString() : goTip_);
     bottom_->showDry(canDry(), way_ == Convert || way_ == Receive || serves_ ? "Dry run is for sending"
                                : busy                                       ? "Not while a transfer runs"
@@ -435,8 +441,7 @@ void TransferPage::moveRun() {
 // ── The main button ───────────────────────────────────────────────────────
 
 void TransferPage::go() {
-    if (busy()) return cancel();
-    if (!managed_.isEmpty() && !onDrive()) return ready_ ? goManaged() : void();
+    if (busy()) return connecting() ? void() : cancel();
     // A name being edited counts: the preview shows it first.
     if (way_ == Convert && to_->tree()->finishEditing()) return;
     if (!ready_) return;
