@@ -837,8 +837,8 @@ to the PC-1600 when it isn't running there. The port must be connected
 ([Connect a PC-1600](#5-connect-a-pc-1600)), and the drive formatted: `INIT "S2:","F"` makes a RAM disk of the module in
 slot 2 and erases what is on it.
 
-The manager takes the place of BASIC's variables, and of a BASIC program that reaches past `&CFFF`. Save what you
-need first.
+The manager reserves its own memory and gives it back when it ends. Your BASIC program and its variables stay, unless
+they reach into `&D000` to `&D7FF`, where the manager loads. Save a program longer than about 3800 bytes first.
 
 1. Name the files, then the drive as the last argument:
 
@@ -2531,10 +2531,19 @@ What the setup commands do:
 Give both values to `RCVSTAT` and `SNDSTAT`. An omitted value is not "none" but a ROM default: a timeout of about
 30 s, after which `LOAD` stops with `ERROR 142`.
 
-**The sde manager.** `BLOAD "COM1:"` loads it into `&D000` to `&DFFF` and starts it. It accepts commands from `sde`
-until you press **BREAK**, and it writes files only through the PC-1600's own file routines. When it ends, BASIC's
-variables are cleared. A BASIC program that ends below `&D000` is still there; a longer one is damaged, and the manager
-says so when it starts: type `NEW` before you load another. After the start, the manager doesn't use RTS and CTS.
+**The sde manager.** `BLOAD "COM1:"` loads it into `&D000` to `&D7FF` and starts it. It then reserves 3328 bytes at the
+top of the internal RAM, `&E300` to `&EFFF`, through the PC-1600's own allocator for ROM module 3 (`EXROM3`), and moves
+there. It accepts commands from `sde` until you press **BREAK**, and it writes files only through the PC-1600's own file
+routines. When it ends, it gives the memory back: `MEM` is what it was before.
+
+- BASIC's variables stay. Two-letter variables and arrays that take so much memory that the manager doesn't fit beside
+  them are cleared.
+- A BASIC program that ends below `&D000` stays. A longer one is damaged, and the manager says so when it starts: type
+  `NEW` before you load another.
+- If something else has reserved that memory, the manager shows `SDE MANAGER: EXROM3 in use` and ends. To release the
+  memory, type `A=0`, then `CALL &02DD,A`. If too many file buffers are in the way, it shows
+  `SDE MANAGER: MAXFILES=0`: type that command, then load it again.
+- After the start, the manager doesn't use RTS and CTS.
 
 **Tape, any machine.** Connect the audio output to the cassette interface's tape input (the `EAR` plug) and start
 with the volume high. Type `CLOAD` (`CLOAD M` for machine code), then press Enter in the terminal. To receive from
@@ -2564,8 +2573,9 @@ line on every machine.
 - **Cassette WAVs.** PC-1500 `DAT` and `DEF` files and PC-1600 ASCII and data files are recognized but not
   converted. A PC-1403 `PRINT#` tape becomes a `.tap` tape image; its values aren't converted to text.
   Big-endian (RIFX), RF64 and compressed WAV files aren't read. A PC-1600 in `MODE 1` writes no tapes of its own.
-- **Drives of the PC-1600.** Only over serial and in the emulator, at 9600 baud, about 800 bytes per second. The
-  drive `S3:`, renaming and formatting aren't supported.
+- **Drives of the PC-1600.** Only over serial and in the emulator, at 9600 baud: about 700 bytes per second on a RAM
+  disk; on a floppy, about 180 when storing and 340 when fetching. The drive `S3:`, renaming and formatting aren't
+  supported.
 - **Disks.** Only Calc-U floppy images (`.floppy.yaml`) and folders. PC-1600 RAM disk card images, raw disk dumps
   and formatting a side (`INIT`) aren't supported, and real 2.5″ disks can't be read.
 - **Reserve Area and Variables** exist only behind a CE-158 header, for the PC-1500. Whether the PC-1600 has

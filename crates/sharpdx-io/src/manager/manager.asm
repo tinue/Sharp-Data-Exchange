@@ -3,7 +3,12 @@
 ; it and sends it to a waiting BLOAD "COM1:", which starts it.
 ;
 ; Files are only touched through the ROM's file routines (FILE), the serial port through COM.
-; It runs in the internal RAM of page 3, which is mapped whatever bank those routines select.
+;
+; The file loads at D000, between a short BASIC program and BASIC's buffers: the receive buffer of
+; the BLOAD that loads it is in the way further up. The loader there has the ROM reserve the top of
+; the internal RAM as the work area of ROM module 3, copies the manager into it, and gives the
+; memory back when the manager ends. That RAM is in page 3, which is mapped whatever bank the
+; ROM's routines select.
 
         .cpu     z80
         .machine pc1600
@@ -15,12 +20,14 @@ MACHINE         = 1             ; PC-1600
         .org     0xD000
         .entry   start
 
-LIMIT           = 0xE000        ; the end of what the manager may use, its buffers included
+SIZE            = 0x0D00        ; of the reserved memory: the manager and its buffers
+BASE            = 0xF000 - SIZE
 
 ; COM work area. PC1600.inc has no names for it (ROM listing, P2-B6 9DE3H).
 COM_FLAGS       = 0xF13F        ; b4: binary, no code conversion; b6: at the start of a file
 COM_RING        = 0xF140        ; start and end of the receive ring
 COM_SIGNALS     = 0xF148        ; signals and timeouts of sending and receiving, 6 bytes
+COM_BUFFER      = 0xF158        ; the ROM's own receive buffer, 40 bytes
 
 ; COM functions
 COM_SEND        = 0x03
@@ -66,28 +73,146 @@ E_UNKNOWN       = 0xE1
 HALF_SECOND     = 780           ; turns of the idle loop
 PATIENCE        = 20            ; half seconds an open file waits for a request
 
-; ---- Start and end ----
+; ---- The loader ----
 
 start:
-        ld   (old_sp), sp
-        ld   a, (VARPTRL)       ; buffers of BASIC's files reach down into the manager?
-        xor  0x80               ; as the ROM stores it
-        cp   LIMIT >> 8
-        jr   nc, .room
+        ld   hl, COM_FLAGS
+        ld   de, old_com
+        ld   bc, 15
+        ldir
+
+; The memory may be reserved already: by a manager that a RESET has ended, or by something else.
+        ld   hl, (PTR2)
+        ld   de, 0xF000
+        or   a
+        sbc  hl, de
+        jp   nz, .reserved
+        ld   hl, (PTR3)
+        ld   a, h
+        cp   0xF0
+        jr   z, .free
+        inc  hl                 ; over its JR
+        inc  hl
+        ex   de, hl
+        ld   hl, run_load + 2
+        ld   b, title_end - t_title
+.compare:
+        ld   a, (de)
+        cp   (hl)
+        jp   nz, .reserved
+        inc  hl
+        inc  de
+        djnz .compare
+        ld   de, 0              ; a manager's: start afresh
+        call EXROM3WK
+.free:
+
+; Everything between the reserved memory and the end of the buffers moves down by SIZE, then
+; BASIC's variables by whole pages. Neither may reach this loader.
+        ld   hl, (FCBPTR)
+        ld   de, SIZE + 0x100 + load_end
+        or   a
+        sbc  hl, de
         ld   de, t_no_room
+        jr   c, refuse
+        ld   a, (VARPTR)
+        xor  0x80               ; as the ROM stores it
+        ld   h, a
+        ld   a, (VARPTR + 1)
+        ld   l, a
+        ld   de, SIZE + 0x100 + load_end
+        sbc  hl, de             ; NC from the XOR
+        jr   nc, .variables_fit
+        ld   a, (VARPTRL)       ; no two-letter variables and arrays any more
+        ld   (VARPTR), a
         xor  a
-        jp   PRTASTR
-.room:
+        ld   (VARPTR + 1), a
+.variables_fit:
+        ld   hl, COM_BUFFER     ; the ROM doesn't move COM_RING with the buffer
+        ld   (COM_RING), hl
+        ld   hl, COM_BUFFER + 40
+        ld   (COM_RING + 2), hl
+        ld   c, COM_CLEAR
+        ld   d, 0               ; COM1:
+        call COM
+        ld   de, SIZE
+        call EXROM3WK
+        ld   de, t_no_room
+        jr   c, restore_and_refuse
+        ld   hl, run_load
+        ld   de, BASE
+        ld   bc, run_length
+        ldir
+        call BASE
+        ld   de, 0
+        call EXROM3WK
+        call restore
+        call CLS
+        ld   de, 0x0000
+        call CRSRSET
+        call BREAKRESET
+finish:
+        xor  a
+        ld   (ERL), a
+        ld   hl, (PROCPTR)
+        ret
+
+start.reserved:
+        ld   de, t_reserved
+        jr   refuse
+
+restore_and_refuse:
+        push de
+        call restore
+        pop  de
+refuse:
+        push de
+        call CLS
+        ld   de, 0x0000
+        call CRSRSET
+        pop  de
+        xor  a
+        call PRTASTR
+        jr   finish
+
+restore:
+        ld   hl, old_com
+        ld   de, COM_FLAGS
+        ld   bc, 15
+        ldir
+        ld   a, (COM_RING + 1)
+        cp   COM_BUFFER >> 8
+        jr   nc, .clear
+        ld   hl, (PTRE + 2)     ; where the buffer of INIT "COM1:" is now
+        ld   (COM_RING), hl
+        ld   hl, (PTRE)
+        ld   (COM_RING + 2), hl
+.clear:
+        ld   c, COM_CLEAR
+        ld   d, 0
+        jp   COM
+
+t_no_room:      .db "SDE MANAGER: MAXFILES=0", 0
+t_reserved:     .db "SDE MANAGER: EXROM3 in use", 0
+old_com:        .ds 15
+
+run_load:
+        .phase BASE
+
+; ---- Start and end ----
+
+        jr   begin
+t_title:        .db "SDE MANAGER", 0    ; the loader knows a manager by it
+title_end:
+
+begin:
+        ld   (old_sp), sp
         ld   hl, state
         ld   de, state + 1
         ld   bc, state_end - state - 1
         ld   (hl), 0
         ldir
 
-        ld   hl, COM_FLAGS
-        ld   de, old_com
-        ld   bc, 15
-        ldir
         ld   hl, ring
         ld   (COM_RING), hl
         ld   hl, ring_end
@@ -178,25 +303,15 @@ stopped:
         call send_frame
 leave:
         call r_abort
-        ld   hl, old_com
-        ld   de, COM_FLAGS
-        ld   bc, 15
-        ldir
+        ld   hl, COM_BUFFER     ; until the loader restores it
+        ld   (COM_RING), hl
+        ld   hl, COM_BUFFER + 40
+        ld   (COM_RING + 2), hl
         ld   c, COM_CLEAR
+        ld   d, 0
         call COM
-        ld   a, (VARPTRL)       ; no two-letter variables and arrays: they were here
-        ld   (VARPTR), a
-        xor  a
-        ld   (VARPTR + 1), a
-        ld   (ERL), a
-        call CLS
-        ld   de, 0x0000
-        call CRSRSET
-        call BREAKRESET
         ld   sp, (old_sp)
-        ld   hl, (PROCPTR)
-        xor  a
-        ret
+        ret                     ; to the loader
 
 ; ---- Requests ----
 
@@ -950,11 +1065,9 @@ warn_program:
         ld   hl, t_damaged
         jr   show_result
 
-t_title:        .db "SDE MANAGER", 0
 t_break:        .db "BREAK: back to BASIC", 0
 t_blank:        .db "                         ", 0
 t_damaged:      .db "BASIC program lost: NEW", 0
-t_no_room:      .db "SDE MANAGER: MAXFILES", 0
 t_lost:         .db "No connection", 0
 t_dir:          .db "DIR ", 0
 t_put:          .db "PUT ", 0
@@ -969,12 +1082,14 @@ ready_frame:    .db T_READY, 0, 0, VERSION, MACHINE, 0, 0
 end_frame:      .db T_END, 0, 0, 0, 0
 
 code_end:
+        .dephase
+load_end:
+run_length      = load_end - run_load
 
 ; ---- Variables and buffers, not in the file ----
 
 old_sp          = code_end
-old_com         = old_sp + 2
-state           = old_com + 15          ; from here to state_end: 0 at the start
+state           = old_sp + 2            ; from here to state_end: 0 at the start
 idle            = state
 waited          = idle + 2
 mode            = waited + 1            ; the open file: 0 none, 1 read, 2 written
@@ -995,4 +1110,4 @@ tx              = rx + BODY + 2 + 256 + 256     ; a short last block is written 
 ring            = tx + BODY + 2 + 256 + 2
 ring_end        = ring + 512
 
-        .assert ring_end <= LIMIT, "the manager is too long"
+        .assert ring_end <= 0xF000, "the manager is too long"
