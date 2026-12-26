@@ -106,7 +106,11 @@ private slots:
         QVERIFY(off(To).isEmpty());
         go(To, "Emulator");
         QCOMPARE(page->way(), TransferPage::Load);
+#ifdef Q_OS_UNIX
         QVERIFY(place(From, "Floppy image")->isEnabled());   // it runs a PC-1600
+#else
+        QVERIFY(!place(From, "Floppy image")->isEnabled());   // the model is known by its serial port, a pseudo-terminal
+#endif
         QCOMPARE(page->to()->findChildren<QLabel*>().isEmpty(), false);
     }
 

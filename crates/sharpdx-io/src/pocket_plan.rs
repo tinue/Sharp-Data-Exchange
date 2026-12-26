@@ -228,6 +228,8 @@ mod tests {
             x.offers.iter().map(|o| o.conversion).collect::<Vec<_>>()
         };
         assert_eq!(offers(None), [Conversion::Fetch, Conversion::KeepTokenized, Conversion::Copy]);
-        assert_eq!(offers(Some("host:/tmp:")), [Conversion::Copy]);
+        let d = scratch("pocket_offers");
+        assert_eq!(offers(Some(&format!("host:{}:", d.display()))), [Conversion::Copy]);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

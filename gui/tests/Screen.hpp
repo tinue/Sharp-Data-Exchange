@@ -48,7 +48,8 @@ protected:
         QFile f(path);
         return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("(missing)");
     }
-    void settle() { QTRY_VERIFY_WITH_TIMEOUT(page->idle(), 10000); }
+    // Sending the SDE Manager takes 5 s, on a busy CI machine twice that.
+    void settle() { QTRY_VERIFY_WITH_TIMEOUT(page->idle(), 30000); }
 
     // The window with the folder `from` at the left and `to` at the right.
     void open(const QString& from, const QString& to) {
