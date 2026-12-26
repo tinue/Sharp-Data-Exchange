@@ -14,6 +14,7 @@ namespace theme {
 
 struct Colours {
     QColor ground, panel, field, well, altRow, statusBar, disabled, hair, edge;
+    QColor off, chosenOff, chosenOffInk;   // text of a button that is off; one that is chosen and off
     QColor band, band2, bandInk, bandInk2;
     QColor fg, fg2, fg3;
     QColor accent, accentHi, accentLo, accentDeep, onAccent, legend, targetEdge;

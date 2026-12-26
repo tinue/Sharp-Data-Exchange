@@ -641,8 +641,11 @@ private slots:
         QVERIFY(!page->serving());
         QVERIFY(page->from()->tree()->chosen().isEmpty());
         QCOMPARE(page->from()->tree()->unreadable(), 1);
-        QVERIFY(!go()->isEnabled());   // nothing is plugged in
-        QCOMPARE(go()->text(), "Serve drive X:");
+        // It is switched on in the middle, like the SDE Manager; below there is nothing to send.
+        QVERIFY(!connector()->isEnabled() && !go()->isVisibleTo(page));   // nothing is plugged in
+        QCOMPARE(connector()->text(), "Start drive X:");
+        QVERIFY2(note().startsWith("Plug in"), qPrintable(note()));
+        QCOMPARE(outcome(), QString());
         QCOMPARE(command(), driveCommand(Place::in(at("in"), true)));
         QVERIFY2(said().contains("5 files, each as it is stored") && said().contains("1 with a name that is not 8.3"), qPrintable(said()));
         QCOMPARE(typed(), QStringList{"FILES \"X:\"\nLOAD \"X:HELLO\"\nSAVE \"X:HELL2\""});
@@ -654,26 +657,26 @@ private slots:
         click("hello.bas");
         QVERIFY(page->from()->tree()->chosen().isEmpty());
         QVERIFY(page->from()->tree()->current());
-        QVERIFY(!checkBox("Convert on the fly")->isEnabled() && !checkBox("Convert on the fly")->toolTip().isEmpty());
-        QVERIFY(!load()->isEnabled() && !press("Dry run")->isEnabled());
+        QVERIFY(!load()->isVisibleTo(page) && !press("Dry run")->isVisibleTo(page));
         shot("drive-unplugged");
         plugged({"/dev/cu.usbmodem1"});
-        QVERIFY(go()->isEnabled());
+        QVERIFY(connector()->isEnabled());
         QCOMPARE(command(), driveCommand(Place::in(at("in"), true)));
         plugged({"/dev/cu.usbmodem1", "/dev/cu.usbmodem2"});
-        QVERIFY(!go()->isEnabled());   // which one?
+        QVERIFY(!connector()->isEnabled());   // which one?
         pick(named<QComboBox>("Interface"), 1);
         QVERIFY2(command().startsWith("sde drive -p ") && command().contains("cu.usbmodem1 host:"), qPrintable(command()));
         // An interface that can't be opened.
-        go()->click();
+        connector()->click();
         QTRY_VERIFY(!page->serving());
         QVERIFY2(outcome().contains("/dev/cu.usbmodem1"), qPrintable(outcome()));
-        QVERIFY(go()->isEnabled());
+        QVERIFY(connector()->isEnabled());
         // Back: the same file is selected.
         go(To, "Folder");
         QCOMPARE(page->from()->tree()->chosen().size(), 1);
         QCOMPARE(page->from()->tree()->unreadable(), 0);
         QCOMPARE(go()->text(), "Convert 1 file");
+        QVERIFY(go()->isVisibleTo(page) && !connector()->isVisibleTo(page));
     }
 
     // "…" gives a folder or an image, whichever the place is now. (The Mac's own dialog, which
@@ -723,9 +726,9 @@ private slots:
         FakeInterface device;
         drive();
         plugged({device.port()});
-        go()->click();
+        connector()->click();
         QVERIFY(page->serving());
-        QCOMPARE(go()->text(), "Stop");
+        QCOMPARE(connector()->text(), "Stop drive X:");
         QTRY_VERIFY2(said().contains("Written: SAVED.BAS (9 bytes)"), qPrintable(said()));
         auto* paper = page->findChild<QPlainTextEdit*>("paper");
         QCOMPARE(paper->toPlainText(), QString::fromUtf8("HI\n\nｱ年\nEND"));
@@ -757,12 +760,12 @@ private slots:
         QCOMPARE(typed().size(), 1);
         // The file still open is written before it ends.
         QVERIFY(!QFile::exists(in("D.TXT")));
-        go()->click();
+        connector()->click();
         QTRY_VERIFY(!page->serving());
         QCOMPARE(read(in("D.TXT")), "1\r\n\x1A");
         QVERIFY2(said().endsWith("Drive X: is no longer served"), qPrintable(said()));
-        QCOMPARE(go()->text(), "Serve drive X:");
-        QVERIFY(go()->isEnabled() && named<QComboBox>("From: location")->isEnabled());
+        QCOMPARE(connector()->text(), "Start drive X:");
+        QVERIFY(connector()->isEnabled() && named<QComboBox>("From: location")->isEnabled());
         named<QPushButton>("Clear the printer's paper")->click();
         QVERIFY(paper->toPlainText().isEmpty());
         press("Transfer one file")->click();
@@ -775,7 +778,7 @@ private slots:
         FakeInterface device;
         drive();
         plugged({device.port()});
-        go()->click();
+        connector()->click();
         QTRY_VERIFY2(said().contains("Written: SAVED.BAS"), qPrintable(said()));
         QTest::qWait(100);
         device.unplug();
@@ -791,7 +794,7 @@ private slots:
         FakeInterface device;
         drive();
         plugged({device.port()});
-        go()->click();
+        connector()->click();
         QTRY_VERIFY2(said().contains("Written: SAVED.BAS"), qPrintable(said()));
         QTest::qWait(100);
         window.reset();

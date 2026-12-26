@@ -187,6 +187,7 @@ private:
     void showDrives();
     void showConnect();
     void connectClicked();
+    void disconnectManager();
     void watch();                              // until it ends, or something is to be done
     void wentOffline(const QString& why);
     QString managerGoText() const;
@@ -216,6 +217,8 @@ private:
     Way way_ = Convert;
     QList<QStringList> fits_;                  // the computers of the selected files, as far as known
     QString problem_;                          // why this pair doesn't work with what is selected now
+    QString driveNote_;                        // drive X:, how it is or how it ended
+    bool driveBad_ = false;
     bool serves_ = false, whole_ = false;
     State state_ = Idle;
     bool ready_ = false;                       // the main button does what is shown
@@ -245,6 +248,7 @@ private:
     QJsonArray drives_;                        // as it answered
     QString drive_, lastDrive_;                // "S2:", in use and chosen last
     QString lost_;                             // how the last connection failed or ended
+    bool left_ = false;                        // ended here, with the button
     bool cut_ = false;                         // that was during a transfer
     Ask doing_ = Ask::Connect;
     QString connectNote_;                      // how far it is, or why it can't be

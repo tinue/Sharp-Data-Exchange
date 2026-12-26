@@ -138,6 +138,9 @@ protected:
             if (b->text().startsWith(start)) return b;
         qFatal("no button %s", qPrintable(start));
     }
+    // What switches a channel on and off, in the middle: the button, and how it stands.
+    QPushButton* connector() const { return page->channel()->findChild<QPushButton*>("connect"); }
+    QString note() const { return page->channel()->findChild<QLabel*>("connectNote")->text(); }
     QPushButton* go() const { return page->findChild<QPushButton*>("go"); }
     QAbstractButton* carrier(const QString& key) const {
         for (auto* b : page->channel()->findChildren<QAbstractButton*>())

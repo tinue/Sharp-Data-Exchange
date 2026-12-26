@@ -54,6 +54,7 @@ TransferPage::TransferPage(Links* links, QWidget* parent) : QWidget(parent), lin
     tabs_.setInterval(0);
     connect(&tabs_, &QTimer::timeout, this, &TransferPage::orderTabs);
     connect(channel_, &ChannelPanel::connectClicked, this, &TransferPage::connectClicked);
+    connect(channel_, &ChannelPanel::otherClicked, this, &TransferPage::readAgain);
     watch_.setInterval(200);
     connect(&watch_, &QTimer::timeout, this, &TransferPage::watch);
     watch_.start();
@@ -215,11 +216,10 @@ void TransferPage::apply(const QJsonObject& p) {
         parts.room = 3;
         parts.files = onDrive();   // before, the room is for what to do on the PC-1600
     }
-    // The same for every computer: a file for another one must not move what is below.
-    parts.carriers = isDevice(from) != isDevice(to) && deviceSide()->where() == Where::Pocket ? 4 : 1;
     parts.setting = !managed_.isEmpty() ? from == Where::Emulator || to == Where::Emulator ? "" : "Port" : way_ == Convert ? "For" : way_ == Load || from == Where::Emulator ? "" : "Port";
-    parts.drive = way_ == Send;
-    parts.addresses = way_ != Receive;
+    if (serves_) parts.files = false;   // each passes as it is stored
+    // What comes from a drive keeps its own.
+    parts.addresses = way_ != Receive && (managed_.isEmpty() || !isDevice(from));
     parts.replace = way_ == Convert || way_ == Receive;
     channel_->setParts(parts);
 
@@ -392,6 +392,7 @@ void TransferPage::showButtons() {
     to_->setBusy(busy);
     channel_->setBusy(busy);
     showConnect();
+    bottom_->showButtons(!serves_);
     bottom_->showGo(goText(), canGo(), canGo() ? QString() : goTip_);
     bottom_->showDry(canDry(), way_ == Convert || way_ == Receive || serves_ ? "Dry run is for sending"
                                : busy                                       ? "Not while a transfer runs"

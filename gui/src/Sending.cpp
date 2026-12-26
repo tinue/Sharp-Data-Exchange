@@ -278,7 +278,7 @@ void TransferPage::showCarriers() {
     const QJsonObject& now = links_->now();
     const QJsonObject k = links_->computer(deviceKey());
     const QString used = link();
-    const bool put = !isDevice(from_->where()), cards = deviceSide()->where() == Where::Emulator;
+    const bool put = !isDevice(from_->where()), emulator = deviceSide()->where() == Where::Emulator;
     // As planned: the port in use, not only the usual one.
     const QString planned = plan_.value("link") == used && !serves_ ? plan_.value("port_name").toString() : QString();
     const QJsonArray interfaces = now["interfaces"].toArray();
@@ -302,25 +302,26 @@ void TransferPage::showCarriers() {
             c.detail += (c.there ? "\n" : "") + QString("Needs the %1 cassette interface").arg(k["cassette"].toString());
         } else if (c.key == "interface") {
             c.there = !interfaces.isEmpty();
-            c.state = c.there ? "Plugged in" : "Not plugged in";
+            c.state = !c.there ? "Not plugged in" : !serves_ ? "Plugged in" : serving() ? "On" : "Off";
             c.detail = "Sharp Pocket Interface" + (c.there ? " · " + interfaces.first()["name"].toString() : QString());
         } else if (c.key == "manager") {
             const QString drives = library::strings(k["drives"]).join(", ");
             c.there = c.on && online_;
-            c.state = c.on ? managerState() : k["port_name"].toString().isEmpty() ? "Not plugged in" : "Not connected";
+            c.state = c.on ? managerState() : !emulator && k["port_name"].toString().isEmpty() ? "Not plugged in" : "Off";
             c.detail = "Keeps files on " + drives + " of the " + k["name"].toString();
-            c.about = (c.on ? managerState() + ". " : QString()) + "Files on " + drives;
         } else if (c.key == "direct") {
             c.title = "Load directly";
-            c.about = "Straight into the running machine’s memory, like dropping the file on its window.";
+            c.state = "To its memory";
+            c.detail = "Straight into the running machine’s memory, like dropping the file on its window.";
         } else {
             c.title = put ? "Through its serial port" : "Its serial port";
-            c.about = put ? "You type the load command in the emulator, as on the real machine."
+            c.state = put ? "You load it there" : "You save it there";
+            c.detail = put ? "You type the load command in the emulator, as on the real machine."
                           : "Calc-U-1600 sends what is saved to its serial port.";
         }
         all.append(c);
     }
-    channel_->showCarriers(all, cards);
+    channel_->showCarriers(all);
 
     // The settings of the one in use.
     QList<std::pair<QString, QString>> entries;
@@ -341,7 +342,7 @@ void TransferPage::showCarriers() {
     }
     const QString setting = used == "audio" ? put ? "Output" : "Input" : used == "interface" ? "Interface" : "Port";
     channel_->showSetting(setting, entries, port_, entries.size() > 1, entries.size() > 1 ? QString() : entries.first().first);
-    const bool can = (used == "serial" || (used == "manager" && !cards)) && k["flow_control"].isBool();
+    const bool can = (used == "serial" || (used == "manager" && !emulator)) && k["flow_control"].isBool();
     channel_->showFlow(true, can && flow_.value_or(k["flow_control"].toBool()), can,
                        can && used == "manager" ? "Only for sending the SDE Manager: it does without these lines"
                        : can              ? "The pocket computer holds the transfer off while its buffer is full"
@@ -350,12 +351,12 @@ void TransferPage::showCarriers() {
     const auto x = std::find_if(all.begin(), all.end(), [](const ChannelPanel::Carrier& c) { return c.key == "interface"; });
     const bool canServe = x != all.end() && x->refused.isEmpty();
     const QString one = "A floppy image is served as a whole";
-    channel_->showDrive(serves_, canServe, canServe ? "The folder is drive X: until Stop: the pocket computer reads and saves files there" : x == all.end() ? QString() : x->refused,
+    channel_->showDrive(way_ == Send && used == "interface", serves_, canServe, canServe ? "The folder is drive X: until Stop: the pocket computer reads and saves files there" : x == all.end() ? QString() : x->refused,
                         floppy ? one : QString());
 }
 
 void TransferPage::showForms() {
-    if (serves_) return channel_->showForms({}, "Each file passes as it is stored.");
+    if (serves_) return;   // each file passes as it is stored
     QList<ChannelPanel::Form> cards;
     const QJsonArray all = plan_.value("forms").toArray();
     const bool receive = way_ == Receive;
@@ -380,15 +381,15 @@ QString TransferPage::transferAddressError() const {
 }
 
 void TransferPage::showTransferAddresses() {
-    if (way_ == Receive) return;
+    if (way_ == Receive || serves_) return;
     const QJsonObject f = form();
-    const QString takes = serves_ ? "none" : f["addresses"].toString("none");
+    const QString takes = f["addresses"].toString("none");
     const Given g = given();
     const bool can = takes != "none", canRun = takes == "load-run", needs = f["needs_load"].toBool();
     const QString load = can ? g.load : QString(), run = canRun ? g.run : QString();
     const bool source = examined_.value("kind")["code"] == "kind.assembly";
     const bool moved = can && !g.ownLoad.isEmpty() && selection::isOther(load, g.ownLoad);
-    const QString none = serves_ ? "Served files keep their addresses" : file_.isEmpty() ? "Select a file on the left"
+    const QString none = file_.isEmpty() ? "Select a file on the left"
                        : f["raw"].toBool() ? "Bytes as they are need no address" : "This file has no addresses";
     const QString bad = can ? transferAddressError() : QString();
     const QString only = "Another address changes only the header, not the code.";
@@ -430,7 +431,7 @@ void TransferPage::showDevice() {
     else if (!chosen.isEmpty()) d.why = "Chosen here.";
     else if (plan_.value("device_why").isObject()) d.why = fileName() + ": " + library::text(plan_.value("device_why")) + '.';
     d.drives = drives(d.key);
-    d.title = emulator ? receive ? "Saving in Calc-U-1600" : "In Calc-U-1600" : (receive ? "Saving on the " : "Loading on the ") + (d.name.isEmpty() ? "pocket computer" : d.name);
+    d.title = serves_ ? "Drive X: on the " + d.name : emulator ? receive ? "Saving in Calc-U-1600" : "In Calc-U-1600" : (receive ? "Saving on the " : "Loading on the ") + (d.name.isEmpty() ? "pocket computer" : d.name);
     d.steps = steps();
     side->showDevice(d);
 }
@@ -448,10 +449,8 @@ QList<PlacePanel::Step> TransferPage::steps() const {
         }
         QString other;
         for (int n = 2; other.isEmpty() || taken.contains(other + ".BAS"); ++n) other = name.left(4) + QString::number(n);
-        return {{"Connect the Sharp Pocket Interface to the 11-pin port.", {}, {}},
-                {"Press Serve drive X: here.", {}, {}},
-                {"List, load or save files, for example:", {"FILES \"X:\"", "LOAD \"X:" + name + '"', "SAVE \"X:" + other + '"'}, {}},
-                {"Files it saves appear on the left. Press Stop when done.", {}, {}}};
+        return {{"Once drive X: is on, list, load or save files, for example:", {"FILES \"X:\"", "LOAD \"X:" + name + '"', "SAVE \"X:" + other + '"'}, {}},
+                {"Files it saves appear on the left.", {}, {}}};
     }
     const QJsonArray planned = plan_.value("steps").toArray();
     const QString by = link();
@@ -492,7 +491,7 @@ void TransferPage::showArriving(const QString& name) {
 }
 
 QString TransferPage::goText() const {
-    if (serves_) return stopping() ? "Stopping…" : serving() ? "Stop" : "Serve drive X:";
+    if (serves_) return stopping() ? "Stopping…" : serving() ? "Stop drive X:" : "Start drive X:";
     if (busy() && !connecting()) return stopping() ? "Stopping…" : "Cancel";
     if (!managed_.isEmpty()) return managerGoText();
     if (way_ == Convert) {
@@ -781,8 +780,9 @@ void TransferPage::showServe() {
         QStringList lines{QString("%1 as drive X:, %2, each as it is stored").arg(p.shown(), plural(files, "file", "files"))};
         if (bad) lines.append(QString("%1 with a name that is not 8.3: not on the drive").arg(bad));
         bottom_->setLines(lines);
-        bottom_->showProgress(ready_ ? "Ready" : "Not ready", {}, 0);
-        bottom_->showOutcome(problem, !ready_);
+        driveNote_.clear();
+        bottom_->showProgress("Drive X: is off", {}, 0);
+        bottom_->showOutcome({});   // what is missing is said under the button
         emit status(ready_ ? "Ready to serve " + p.shown() + " as drive X:" : "Not ready to serve drive X:");
     }
     showButtons();
@@ -794,14 +794,17 @@ void TransferPage::serve() {
     stop_ = std::make_shared<Canceller>();
     from_->tree()->noteServed();
     bottom_->setLines({});
-    bottom_->showProgress("Serving", {}, 1000, Meter::Good);
-    bottom_->showOutcome("The " + deviceName() + " can read and save on X: until you press Stop.");
+    driveNote_ = "On: the " + deviceName() + " can read and save files on X:.";
+    driveBad_ = false;
+    bottom_->showProgress("Drive X: is on", {}, 1000, Meter::Good);
+    bottom_->showOutcome({});
     links_->pause(true);
     const QJsonObject r{{"x", from_->tree()->place().address()}, {"port", servePort()}};
     serving_.start([this, r, stop = stop_](const Jobs::Task& task) {
         const QJsonObject a = library::serve(r, stop->get(), [&](const QJsonObject& e) { task.post([this, e] { heard(e); }); });
         task.post([this, a] { served(a); });
     });
+    showCarriers();
     showPicked();
     showButtons();
     emit status("Serving " + from_->tree()->place().shown() + " as drive X:");
@@ -821,7 +824,9 @@ void TransferPage::served(const QJsonObject& a) {
     const QString end = ok ? "Drive X: is no longer served" : library::sentence(a["error"]);
     bottom_->add(end);
     bottom_->showProgress(ok ? "Stopped" : "Failed", {}, 1000, ok ? Meter::Stopped : Meter::Bad);
-    bottom_->showOutcome(ok ? end + '.' : end + ". Drive X: is no longer served.", !ok);
+    driveNote_ = ok ? end + '.' : end + ". Drive X: is no longer served.";
+    driveBad_ = !ok;
+    bottom_->showOutcome(driveNote_, !ok);
     from_->tree()->reload();
     showServe();
     emit status(end);

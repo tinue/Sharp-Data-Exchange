@@ -497,6 +497,8 @@ impl DeviceDecision {
         match &self.how {
             How::Typed => msg::device_typed(name),
             How::Certain => msg::device_certain(name),
+            // The target left only one: there was nothing to look for in the file.
+            How::Clues(l) if l.is_empty() => msg::device_certain(name),
             How::Clues(l) => msg::device_clues(name, l.clone()),
             How::Setting => msg::device_setting(name),
         }

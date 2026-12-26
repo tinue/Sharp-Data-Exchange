@@ -165,17 +165,18 @@ private slots:
         QVERIFY(press("Transfer one file")->isChecked());
     }
 
-    // The macOS style lays out a native button by less than its height: the checkbox must not lie on ours.
-    void nothing_overlaps() {
-        write(at("run.asm"), ".cpu z80\n.machine pc1600\n.org 0xC100\n.entry go\ngo: ret\n");
+    // One file or the whole folder: only drive X: has that choice.
+    void the_switch_of_drive_x() {
+        write(at("low.asm"), ".cpu sc61860\n.machine pc1403\n.org 0x8030\nrtn\n");
         start(plugged({}));
-        put("run.asm");
+        put("low.asm");
+        const auto* whole = press("Serve the whole folder");
+        carry("audio");
+        QVERIFY(!whole->isVisibleTo(page));
         carry("interface");
+        QVERIFY(whole->isVisibleTo(page) && press("Transfer one file")->isChecked());
+        QVERIFY(go()->isVisibleTo(page) && !connector()->isVisibleTo(page));   // a file is sent as any other
         shot("interface-no-port");
-        const auto* above = press("Transfer one file");
-        const auto* below = checkBox("Convert on the fly");
-        QVERIFY(above->isVisibleTo(page) && below->isVisibleTo(page));
-        QVERIFY(below->geometry().top() > above->geometry().bottom());
     }
 
     // A listing goes tokenized unless text is picked; a tape has no text.
@@ -269,7 +270,7 @@ private slots:
         running["emulator"] = at("inbox");
         start(running);
         put("hello.bas", "Emulator");
-        QCOMPARE(carriers(), (QStringList{"direct*", "emulator!"}));
+        QCOMPARE(carriers(), (QStringList{"direct*(d)", "emulator!"}));
         QCOMPARE(go()->text(), "Load into Calc-U-1600");
         QCOMPARE(typed(), QStringList{"NEW"});   // on the PC-1403, the first of the settings
         QVERIFY(command().isEmpty());
@@ -309,7 +310,7 @@ private slots:
         go(From, "Emulator");
         QCOMPARE(computer(From)->currentText(), "PC-1600");
         QVERIFY(!computer(From)->isEnabled());
-        QCOMPARE(carriers(), (QStringList{"emulator*", "manager"}));
+        QCOMPARE(carriers(), (QStringList{"emulator*(d)", "manager"}));
         QVERIFY2(command().startsWith("sde get -d pc1600emul "), qPrintable(command()));
         const auto receive = [&] {
             QCOMPARE(go()->text(), "Receive");

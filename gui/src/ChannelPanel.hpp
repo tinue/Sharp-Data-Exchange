@@ -19,12 +19,10 @@ public:
     // What the pair of places has: the rest isn't there.
     struct Parts {
         QString setting = "Port";   // the row under the carriers; empty: none
-        bool drive = false;         // drive X: one file, or the whole folder
         bool addresses = true;
         bool replace = false;
         QString forms = "Send as";
         bool files = true;          // the form, the addresses and replacing
-        int carriers = 1;           // the most there can be
         int room = 2;               // cards
         int cardLines = 2;          // of text in each
     };
@@ -33,26 +31,29 @@ public:
     void showWay(const QString& from, const QString& to);
 
     struct Carrier {
-        QString key, title, state, detail, about;   // `about` in a card of two lines
+        QString key, title, state, detail;   // `detail` in the tooltip
         bool there = true, usual = false, on = false;
         QString refused;
     };
-    // `cards`: with two lines, else one with a dot, the tag and the state.
-    void showCarriers(const QList<Carrier>& carriers, bool cards);
+    // Each is one line: a dot, the tag and the state.
+    void showCarriers(const QList<Carrier>& carriers);
     void showSetting(const QString& name, const QList<std::pair<QString, QString>>& entries, const QString& now, bool can, const QString& tip);
     void showFlow(bool shown, bool on, bool can, const QString& tip);
-    // A program that has to run on the pocket computer first (D39), as it is done: what to do there, the
+    // A channel that is switched on and off (D40), the SDE Manager or drive X:. What to do before, the
     // button, and what came of it. Without a button it isn't there.
     struct Connect {
         QString button;
         bool can = false;
+        bool ends = false;   // it is on, or being switched on: the button isn't the orange one
+        QString other;   // a second button; empty: none
         QString intro;   // above the steps
         QString note;    // under the button
         bool alarm = false;
         QList<StepList::Step> steps;
     };
     void showConnect(const Connect& c);
-    void showDrive(bool whole, bool can, const QString& tip, const QString& oneTip);
+    // Drive X: with one file, or the whole folder.
+    void showDrive(bool shown, bool whole, bool can, const QString& tip, const QString& oneTip);
 
     struct Form {
         QString key, title, hint, about;
@@ -81,6 +82,7 @@ signals:
     void settingPicked(const QString& data);
     void flowPicked(bool on);
     void connectClicked();
+    void otherClicked();
     void wholePicked(bool on);
     void formPicked(const QString& key);
     void addressTyped(const QString& load, const QString& run);
@@ -104,7 +106,7 @@ private:
     QComboBox* setting_;
     QCheckBox* flow_;
     QWidget* connectArea_;
-    QPushButton* connect_;
+    QPushButton *connect_, *other_;
     QLabel *connectNote_, *stepsTitle_, *intro_;
     StepList* steps_;
     QString seen_;               // the note that has been scrolled to

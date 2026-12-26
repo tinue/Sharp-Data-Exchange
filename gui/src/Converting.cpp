@@ -29,7 +29,10 @@ void TransferPage::lookConvert() {
     if (!managed_.isEmpty()) {
         showCarriers();
         showDrives();
-    } else channel_->showCarriers({{"here", "This computer", "", "", "Converts the files.", true, true, true, ""}}, true);
+    } else {
+        channel_->showCarriers({{"here", "This computer", "Converts the files", "", true, true, true, ""}});
+        channel_->showDrive(false, false, false, {}, {});
+    }
     if (files.isEmpty()) {
         files_.clear();
         offers_.clear();

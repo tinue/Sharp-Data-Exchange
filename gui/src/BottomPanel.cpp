@@ -164,7 +164,13 @@ BottomPanel::BottomPanel(QWidget* parent) : Panel("Transfer", Panel::Plain, pare
     connect(dry_, &QPushButton::clicked, this, &BottomPanel::dryRun);
     buttons->addWidget(dry_);
     buttons->addWidget(go_, 1);
-    right->addLayout(buttons);
+    buttons->setContentsMargins(0, 0, 0, 0);
+    buttons_ = new QWidget;
+    buttons_->setLayout(buttons);
+    QSizePolicy keeps = buttons_->sizePolicy();
+    keeps.setRetainSizeWhenHidden(true);
+    buttons_->setSizePolicy(keeps);
+    right->addWidget(buttons_);
     auto* rightBox = new QWidget;
     rightBox->setMinimumWidth(330);
     right->setContentsMargins(0, 0, 0, 0);
@@ -240,6 +246,8 @@ void BottomPanel::showTape(const Tape& t) {
     level_->setValue(t.level ? qBound(-60, qRound(*t.level), 0) : -60);
     levelText_->setText(t.level ? QString("Input level: %1 dBFS").arg(qRound(*t.level)) : "Input level: silence");
 }
+
+void BottomPanel::showButtons(bool on) { buttons_->setVisible(on); }
 
 void BottomPanel::showGo(const QString& text, bool can, const QString& tip) {
     go_->setText(text);

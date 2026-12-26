@@ -16,6 +16,7 @@ Colours light() {
     Colours c;
     c.ground = "#bcc1c6"; c.panel = "#dcdfe2"; c.field = "#eef0f2"; c.well = "#cfd3d7"; c.altRow = "#e4e7ea";
     c.statusBar = "#d3d6d9"; c.disabled = "#d0d3d6"; c.hair = "#9a9ea3"; c.edge = "#7f848a";
+    c.off = "#767b81"; c.chosenOff = "#62676c"; c.chosenOffInk = "#eef0f2";
     c.band = "#443a31"; c.band2 = "#2b2622"; c.bandInk = "#ecebe7"; c.bandInk2 = "#c9c2b8";
     c.fg = "#161616"; c.fg2 = "#2b2f33"; c.fg3 = "#3a3e43";
     c.accent = "#d4683a"; c.accentHi = "#e0784a"; c.accentLo = "#c85e30"; c.accentDeep = "#9e4a22"; c.onAccent = "#151210";
@@ -32,6 +33,7 @@ Colours dark() {
     Colours c = light();
     c.ground = "#1c1916"; c.panel = "#2a2521"; c.field = "#36302a"; c.well = "#231f1c"; c.altRow = "#302a25";
     c.statusBar = "#2f2924"; c.disabled = "#2f2a25"; c.hair = "#4f463d"; c.edge = "#5c5249";
+    c.off = "#857c71"; c.chosenOff = "#5c5249"; c.chosenOffInk = "#ecebe7";
     c.band2 = "#4b3426";
     c.fg = "#ecebe7"; c.fg2 = "#d6d0c6"; c.fg3 = "#b3aca1";
     c.accentDeep = "#f0a070"; c.legend = "#e8846a";
@@ -65,8 +67,9 @@ QPushButton[look="mid"] { border-radius: 0; border-right: 0; }
 QPushButton[look="right"] { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 QPushButton[look="left"]:checked, QPushButton[look="mid"]:checked, QPushButton[look="right"]:checked { background: %accent; color: %onAccent; }
 QPushButton[side="source"]:checked { background: %band; color: %bandInk; }
-QPushButton[look]:disabled { color: %fg3; background: %disabled; border-color: %hair; }
-QPushButton[look="left"]:checked:disabled, QPushButton[look="mid"]:checked:disabled, QPushButton[look="right"]:checked:disabled { background: %edge; color: %field; }
+QPushButton[look]:disabled { color: %off; background: %disabled; border-color: %hair; }
+QPushButton[look="left"]:checked:disabled, QPushButton[look="mid"]:checked:disabled, QPushButton[look="right"]:checked:disabled { background: %chosenOffBg; color: %chosenOffInk; }
+QLineEdit[address="true"]:disabled { background: %disabled; color: %fg3; border: 1px solid %hair; border-radius: 5px; }
 QTreeView#files { background: %field; border: 1px solid %hair; outline: 0; }
 QTreeView#files QHeaderView { background: %band; }
 QTreeView#files QHeaderView::section { background: %band; color: %bandInk; border: 0; padding: 4px 8px 4px 4px; }
@@ -82,7 +85,8 @@ QLabel#step { color: %fg; }
 QLabel#cap { background: %band; color: %bandInk; border-radius: 4px; }
 QScrollArea#steps, QScrollArea#steps > QWidget > QWidget { background: transparent; border: 0; }
 QLabel#small { color: %fg3; }
-QLabel#small[alarm="true"] { color: %legend; }
+QLabel#connectNote { color: %fg3; }
+QLabel#small[alarm="true"], QLabel#connectNote[alarm="true"] { color: %legend; }
 QLabel#outcome[alarm="true"] { color: %errInk; }
 QScrollArea#channel, QScrollArea#channel > QWidget > QWidget { background: transparent; border: 0; }
 QDialog#settings { background: %ground; }
@@ -106,6 +110,7 @@ QSplitter::handle { background: transparent; }
     const std::pair<const char*, QColor> names[] = {
         // Longer names first: %band2 before %band.
         {"%accentDeep", c.accentDeep}, {"%accentHi", c.accentHi}, {"%accentLo", c.accentLo}, {"%accent", c.accent},
+        {"%chosenOffBg", c.chosenOff}, {"%chosenOffInk", c.chosenOffInk}, {"%off", c.off},
         {"%bandInk", c.bandInk}, {"%band", c.band}, {"%button1", c.button1}, {"%button2", c.button2},
         {"%disabled", c.disabled}, {"%edge", c.edge}, {"%errBg", c.errBg}, {"%errDot", c.errDot}, {"%errInk", c.errInk},
         {"%fg2", c.fg2}, {"%fg3", c.fg3}, {"%fg", c.fg}, {"%field", c.field}, {"%ground", c.ground}, {"%hair", c.hair}, {"%legend", c.legend},

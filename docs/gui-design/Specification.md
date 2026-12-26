@@ -331,8 +331,23 @@ Manager ([formats.md](../formats.md), §8).
   `sde` in a terminal can't use the port meanwhile.
 - "Read again" is for a changed disk.
 - Delete asks first, as on a floppy image. Rename is off, as the program can't do it.
+- **Disconnect** gives the port back at once. The program goes on running there, and the next connection finds it.
 - A floppy image goes to a computer with such drives only this way, to the others as drive X:. If a Pocket Interface
   is plugged in, a computer that uses it is chosen first.
+
+### D40. A channel that has to be switched on is switched on in the Channel panel
+
+The SDE Manager and the folder as drive X: are alike: something runs until it is ended. Both are used the same way.
+
+- In the middle, from top to bottom: what to do on the pocket computer before, the button, how it stands. The button is
+  "Connect to SDE Manager" and "Disconnect", or "Start drive X:" and "Stop drive X:". It is orange only to switch on, so
+  that there is never more than one orange button that can be pressed.
+- The main button at the bottom only moves files. With the folder as drive X: there is none; Ctrl+Return and the
+  Transfer menu still start and stop it.
+- The switch "Transfer one file", "Serve the whole folder" is only there for drive X:. "Convert on the fly" (D30) is
+  left out until it works.
+- Every channel is one line, also with the emulator. What a channel doesn't need isn't there, and no room is kept for
+  a channel the computer doesn't have. So another channel or computer may move what is below; another file does not.
 
 ## Open items
 

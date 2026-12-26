@@ -72,7 +72,7 @@ static void paintCard(QPainter& p, const QRadioButton* card) {
     const bool on = card->isChecked();
     p.setRenderHint(QPainter::Antialiasing);
     if (!card->isEnabled()) p.setOpacity(0.5);
-    p.setPen(QPen(on ? c.accent : c.hair, on ? 2 : 1));
+    p.setPen(QPen(on ? c.accentLo : c.hair, on ? 2 : 1));   // darker: 3:1 on the panel
     p.setBrush(on ? c.field : c.well);
     p.drawRoundedRect(QRectF(card->rect()).adjusted(1, 1, -1, -1), 4, 4);
     if (card->hasFocus()) {

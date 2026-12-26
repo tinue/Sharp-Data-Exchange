@@ -80,8 +80,8 @@ QJsonObject TransferPage::reach() const {
 
 QString TransferPage::managerState() const {
     if (asking() && !online_) return "Connecting…";
-    if (online_) return "Connected";
-    return reached().isEmpty() && !managed_.isEmpty() ? "Not plugged in" : "Not connected";
+    if (online_) return "On";
+    return reached().isEmpty() && !managed_.isEmpty() ? "Not plugged in" : "Off";
 }
 
 QList<PlacePanel::Drive> TransferPage::drives(const QString& computer) const {
@@ -179,19 +179,29 @@ void TransferPage::showDrives() {
     d.drives = drives(managed_);
     d.drive = drive_;
     d.managed = true;
-    d.why = online_ ? "No drive can be used: put in a disk, then read the drives again under Channel."
+    d.why = online_ ? "No drive can be used: put in a disk, then press Read the drives again under Channel."
                     : "Its drives can be chosen once the SDE Manager is connected, under Channel.";
     side->showDevice(d);
 }
 
-// The manager's part of the middle: it is started and watched there.
+// The channels that are switched on and off, both in the same place and the same way (D40).
 void TransferPage::showConnect() {
     ChannelPanel::Connect c;
+    if (serves_) {
+        c.button = goText();
+        c.can = canGo();
+        c.ends = serving();
+        c.note = driveNote_.isEmpty() ? goTip_ : driveNote_;
+        c.alarm = driveNote_.isEmpty() ? !c.can : driveBad_;
+        if (!serving()) c.steps = {{"Connect the Sharp Pocket Interface to the 11-pin port of the " + deviceName() + '.', {}, {}}};
+    }
     if (!managed_.isEmpty()) {
         const bool again = online_ && !onDrive();
-        c.button = connecting() ? stopping() ? "Stopping…" : "Cancel" : again ? "Read the drives again" : kConnect;
-        c.can = connecting() ? !stopping() : !busy() && canConnect_ && (again || !online_);
-        c.alarm = !connecting() && !online_ && !(lost_.isEmpty() && connectNote_.isEmpty());
+        c.button = connecting() ? stopping() ? "Stopping…" : "Cancel" : online_ ? "Disconnect" : kConnect;
+        c.ends = connecting() || online_;
+        c.can = connecting() ? !stopping() : !busy() && (online_ || canConnect_);
+        if (again && !connecting()) c.other = "Read the drives again";
+        c.alarm = !connecting() && !online_ && (lost_.isEmpty() ? !connectNote_.isEmpty() : !left_);
         c.note = connecting() || (!online_ && lost_.isEmpty() && !connectNote_.isEmpty()) ? connectNote_
                : again            ? "Connected, but no drive can be used."
                : online_          ? "Connected. BREAK on the " + nameOf(managed_) + " ends it."
@@ -203,9 +213,11 @@ void TransferPage::showConnect() {
 }
 
 void TransferPage::connectClicked() {
+    if (serves_) return go();
     if (connecting()) return cancel();
-    if (busy() || managed_.isEmpty() || !canConnect_) return;
-    online_ ? readAgain() : ask(Ask::Connect, {{"connect", true}});
+    if (busy() || managed_.isEmpty()) return;
+    if (online_) return disconnectManager();
+    if (canConnect_) ask(Ask::Connect, {{"connect", true}});
 }
 
 QString TransferPage::managerGoText() const {
@@ -231,10 +243,17 @@ void TransferPage::watch() {
 }
 
 void TransferPage::wentOffline(const QString& why) {
-    online_ = false;
+    online_ = left_ = false;
     lost_ = why;
     apply(pairs(from_->where(), to_->where()));
     look();
+}
+
+// The program goes on over there, and the next connection finds it.
+void TransferPage::disconnectManager() {
+    wentOffline("Disconnected. The SDE Manager still runs on the " + nameOf(managed_) + ": BREAK ends it there.");
+    left_ = true;
+    showConnect();
 }
 
 // ── What goes through it ──────────────────────────────────────────────────

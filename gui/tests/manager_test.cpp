@@ -32,8 +32,6 @@ class ManagerTest : public Screen {
     }
 #endif
     // The part of the manager in the middle.
-    QPushButton* connector() const { return page->channel()->findChild<QPushButton*>("connect"); }
-    QString note() const { return page->channel()->findChild<QLabel*>("connectNote")->text(); }
     QStringList typed() const {
         QStringList s;
         for (auto* l : page->channel()->findChildren<QLabel*>("lcd"))
@@ -131,7 +129,8 @@ private slots:
         QVERIFY2(drive(To, "X:")->toolTip().contains("no module or disk"), qPrintable(drive(To, "X:")->toolTip()));
         QCOMPARE(names(To), QStringList{"OLD.BAS"});
         QCOMPARE(go()->text(), "Send");
-        QVERIFY(!go()->isEnabled() && !connector()->isEnabled());
+        QVERIFY(!go()->isEnabled() && connector()->isEnabled());
+        QCOMPARE(connector()->text(), "Disconnect");
         QVERIFY2(note().startsWith("Connected") && typed().isEmpty(), qPrintable(note()));
         shot("M-connected");
 
@@ -154,6 +153,26 @@ private slots:
         QCOMPARE(names(To), QStringList());
     }
 
+    // Ended here: the program goes on there, and is found again.
+    void disconnected_with_the_button() {
+        start(true);
+        connectTo(To);
+        choose({"hello.bas"});
+        connector()->click();
+        settle();
+        QVERIFY(!page->connected() && !go()->isEnabled());
+        QVERIFY2(note().startsWith("Disconnected."), qPrintable(note()));
+        QVERIFY(!page->channel()->findChild<QLabel*>("connectNote")->property("alarm").toBool());   // nothing went wrong
+        QCOMPARE(connector()->text(), "Connect to SDE Manager");
+        QCOMPARE(drives(To), "Memory! S1:! S2:! X:! Y:!");
+        shot("M-disconnected");
+        connector()->click();
+        settle();
+        QVERIFY(page->connected());
+        QCOMPARE(pc->loaded(), 0);
+        QCOMPARE(go()->text(), "Send 1 file");   // still selected
+    }
+
     void files_onto_a_drive() {
         start(true);
         pc->put("S2", "HELLO.BAS", "old");
@@ -166,6 +185,9 @@ private slots:
         QVERIFY2(states().contains("HELLO.BAS replaces"), qPrintable(states().join(", ")));
         QCOMPARE(go()->text(), "Send 2 files");
         QVERIFY2(command().startsWith("sde put -d pc1600emul ") && command().contains("S2:"), qPrintable(command()));
+        QVERIFY2(!said().contains("()"), qPrintable(said()));
+        // One orange button: the one that sends.
+        QVERIFY(go()->property("look") == "primary" && connector()->property("look") == "plain");
         shot("M-send");
         go()->click();
         settle();
@@ -210,7 +232,7 @@ private slots:
         page->setImage(To, image(), 0);
         settle();
         go(From, "Emulator");   // the manager is the only way
-        QCOMPARE(carriers(), (QStringList{"emulator!", "manager*"}));
+        QCOMPARE(carriers(), (QStringList{"emulator!", "manager*(d)"}));
         connector()->click();
         settle();
         choose({"A.BAS"});

@@ -114,39 +114,38 @@ ChannelPanel::ChannelPanel(QWidget* parent) : Panel("Channel", Panel::Plain, par
     cl->addWidget(steps_ = new StepList);
     connect_ = button("", "primary");
     connect_->setObjectName("connect");
+    connect_->setMinimumHeight(36);
     cl->addWidget(connect_);
     connectNote_ = label("small", theme::body(12));
     connectNote_->setObjectName("connectNote");
     connectNote_->setMinimumHeight(16);
     connectNote_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     cl->addWidget(connectNote_);
-    v->addWidget(connectArea_);
+    other_ = button("");
+    other_->setProperty("compact", true);
+    cl->addWidget(other_, 0, Qt::AlignLeft);
     connectArea_->hide();
     connect(connect_, &QPushButton::clicked, this, &ChannelPanel::connectClicked);
+    connect(other_, &QPushButton::clicked, this, &ChannelPanel::otherClicked);
 
     driveRow_ = new QWidget;
-    auto* d = new QGridLayout(driveRow_);
+    auto* d = new QHBoxLayout(driveRow_);
     d->setContentsMargins(0, 0, 0, 0);
-    d->setHorizontalSpacing(0);
-    d->setVerticalSpacing(4);
+    d->setSpacing(0);
     one_ = button("Transfer one file", "left");
     whole_ = button("Serve the whole folder", "right");
-    int column = 0;
     for (QPushButton* b : {one_, whole_}) {
         b->setProperty("side", "source");
         b->setProperty("place", true);
         b->setCheckable(true);
         b->setAutoExclusive(true);
         b->setFont(theme::body(11, QFont::DemiBold));
-        d->addWidget(b, 0, column++);
+        d->addWidget(b);
         connect(b, &QPushButton::clicked, this, [this, b] { emit wholePicked(b == whole_); });
     }
-    // D30 and O19: no library support yet, and when a saved file is converted back is not decided.
-    auto* onTheFly = new QCheckBox("Convert on the fly");
-    onTheFly->setEnabled(false);
-    onTheFly->setToolTip("Not possible yet: each file passes as it is stored");
-    d->addWidget(onTheFly, 1, 0, 1, 2);
     v->addWidget(driveRow_);
+    driveRow_->hide();
+    v->addWidget(connectArea_);
 
     v->addWidget(formsTitle_ = heading("Send as"));
     formArea_ = new QWidget;
@@ -175,6 +174,7 @@ ChannelPanel::ChannelPanel(QWidget* parent) : Panel("Channel", Panel::Plain, par
         l->setBuddy(field);
         field->setFont(theme::mono(13));
         field->setMaxLength(10);
+        field->setProperty("address", true);
         field->setAccessibleName(QString(name).remove('&'));
         g->addWidget(l, 0, c);
         g->addWidget(field, 1, c++);
@@ -210,7 +210,6 @@ void ChannelPanel::resizeEvent(QResizeEvent* e) {
 
 void ChannelPanel::setParts(const Parts& p) {
     settingRow_->setVisible(!p.setting.isEmpty());
-    driveRow_->setVisible(p.drive);
     formsTitle_->setVisible(p.files);
     formArea_->setVisible(p.files);
     addressArea_->setVisible(p.files && p.addresses);
@@ -218,7 +217,6 @@ void ChannelPanel::setParts(const Parts& p) {
     formsTitle_->setText(p.forms);
     cardLines_ = p.cardLines;
     // A card is 42 high, 58 with two lines of text.
-    carrierArea_->setMinimumHeight(p.carriers * 36 - 4);   // of one line each
     formArea_->setMinimumHeight(p.room * (p.cardLines == 1 ? 46 : 62) - 4);
 }
 
@@ -229,25 +227,18 @@ void ChannelPanel::showWay(const QString& from, const QString& to) {
     to_->setToolTip(to);
 }
 
-void ChannelPanel::showCarriers(const QList<Carrier>& carriers, bool cards) {
-    QStringList keys{cards ? "cards" : "links"};
-    for (const Carrier& c : carriers) keys.append(c.key + (cards ? c.about : ""));
+void ChannelPanel::showCarriers(const QList<Carrier>& carriers) {
+    QStringList keys;
+    for (const Carrier& c : carriers) keys.append(c.key + c.title);
     if (keys != carrierKeys_) {
         carrierKeys_ = keys;
         clear(carrierGroup_, carriers_);
         for (const Carrier& c : carriers) {
-            QRadioButton* card;
-            if (cards) {
-                auto* o = new OfferCard(c.title, c.about);
-                o->setLines(carriers.size() > 1 ? 2 : 1);
-                card = o;
-            } else {
-                card = new LinkCard(c.title);
-            }
+            auto* card = new LinkCard(c.title);
             card->setProperty("carrier", c.key);
             carrierGroup_->addButton(card);
             carriers_->addWidget(card);
-            card->show();
+            card->setVisible(true);
             connect(card, &QAbstractButton::clicked, this, [this, key = c.key] { emit carrierPicked(key); });
         }
     }
@@ -255,16 +246,11 @@ void ChannelPanel::showCarriers(const QList<Carrier>& carriers, bool cards) {
     carrierGroup_->setExclusive(false);
     for (qsizetype i = 0; i < carriers.size(); ++i) {
         const Carrier& c = carriers[i];
-        QAbstractButton* b = buttons[i];
-        b->setChecked(c.on);
-        b->setEnabled(c.refused.isEmpty());
-        if (auto* l = qobject_cast<LinkCard*>(b)) {
-            l->setUsual(c.usual);
-            l->show(c.refused.isEmpty() ? c.state : QString(), c.there && c.refused.isEmpty(), c.detail, c.refused);
-        } else {
-            static_cast<OfferCard*>(b)->setHint(c.usual && carriers.size() > 1 ? "DEFAULT" : "");
-            b->setToolTip(c.refused.isEmpty() ? c.about : c.refused);
-        }
+        auto* l = static_cast<LinkCard*>(buttons[i]);
+        l->setChecked(c.on);
+        l->setEnabled(c.refused.isEmpty());
+        l->setUsual(c.usual && carriers.size() > 1);
+        l->show(c.refused.isEmpty() ? c.state : QString(), c.there && c.refused.isEmpty(), c.detail, c.refused);
     }
     carrierGroup_->setExclusive(true);
 }
@@ -290,6 +276,9 @@ void ChannelPanel::showConnect(const Connect& c) {
     connectArea_->setVisible(!c.button.isEmpty());
     connect_->setText(c.button);
     connect_->setEnabled(c.can);
+    theme::set(connect_, "look", c.ends ? "plain" : "primary");
+    other_->setText(c.other);
+    other_->setVisible(!c.other.isEmpty());
     // The steps push it down, and they may come after it.
     const QString note = c.steps.isEmpty() ? QString() : c.note;
     const bool news = !note.isEmpty() && note != seen_;
@@ -297,7 +286,7 @@ void ChannelPanel::showConnect(const Connect& c) {
     connectNote_->setText(c.note);
     theme::set(connectNote_, "alarm", c.alarm);
     stepsTitle_->setVisible(!c.steps.isEmpty());
-    intro_->setVisible(!c.steps.isEmpty());
+    intro_->setVisible(!c.steps.isEmpty() && !c.intro.isEmpty());
     intro_->setText(c.intro);
     steps_->setVisible(!c.steps.isEmpty());
     steps_->show(c.steps);
@@ -308,7 +297,8 @@ void ChannelPanel::showConnect(const Connect& c) {
     });
 }
 
-void ChannelPanel::showDrive(bool whole, bool can, const QString& tip, const QString& oneTip) {
+void ChannelPanel::showDrive(bool shown, bool whole, bool can, const QString& tip, const QString& oneTip) {
+    driveRow_->setVisible(shown);
     (whole ? whole_ : one_)->setChecked(true);
     whole_->setEnabled(can);
     one_->setEnabled(can && oneTip.isEmpty());
@@ -365,7 +355,7 @@ void ChannelPanel::showMade(const QString& text) {
 }
 
 void ChannelPanel::setBusy(bool busy) {
-    // All but the button that connects: it cancels that, too.
+    // All but the button that switches the channel on: it also cancels that, or switches it off.
     for (QWidget* w : content_->findChildren<QWidget*>(Qt::FindDirectChildrenOnly))
         if (w != connectArea_) w->setEnabled(!busy);
     if (busy) setSwap(false, "Not while a transfer runs");
