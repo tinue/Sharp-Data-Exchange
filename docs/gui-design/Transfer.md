@@ -125,9 +125,9 @@ then "Stop". Its command is `sde drive <folder>`; one file needs `sde drive` gen
 
 ## The drives of the PC-1600
 
-With SDE Manager under Channel (D39). The channel panel has the button "Connect to SDE Manager" and, under it, how it
-stands and what to type on the PC-1600 before, up to `BLOAD "COM1:"`; none of it is needed if the display shows SDE
-MANAGER. While it connects the button is Cancel. Once connected it is off, and the form and the addresses take the place
+With SDE Manager under Channel (D39). The channel panel lists what to type on the PC-1600, up to `BLOAD "COM1:"`;
+none of it is needed if the display shows SDE MANAGER. The button "Connect to SDE Manager" is below that, because the
+PC-1600 has to wait first: it doesn't hold back what arrives earlier, and that is lost. Under the button is how it stands. While it connects the button is Cancel. Once connected it is off, and the form and the addresses take the place
 of the steps. After BREAK, or if the PC-1600 falls silent, it is on again. The main button is only for the files: "Send 3
 files" or "Fetch 3 files". The progress counts over all files. Cancel shows "Stopping…"
 until the PC-1600 has closed its file and deleted it if it is incomplete. The command is `sde put … S2:` or one

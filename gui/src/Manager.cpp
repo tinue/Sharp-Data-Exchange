@@ -143,7 +143,7 @@ void TransferPage::showManager(const QJsonObject& steps) {
             const QStringList typed = library::strings(s["typed"]);
             if (action == "connect") start_.append({"Connect " + s["text"].toString() + '.', {}, {}});
             else if (action == "set-up") start_.append({"Set up the port (after each power-on):", typed, {}});
-            else start_.append({"Type the command that waits for the SDE Manager:", typed, {}});
+            else start_.append({"Let it wait for the SDE Manager:", typed, {}});
         }
     }
     const QJsonValue unreachable = steps.contains("error") ? steps["error"] : steps["unreachable"];
@@ -195,8 +195,8 @@ void TransferPage::showConnect() {
         c.note = connecting() || (!online_ && lost_.isEmpty() && !connectNote_.isEmpty()) ? connectNote_
                : again            ? "Connected, but no drive can be used."
                : online_          ? "Connected. BREAK on the " + nameOf(managed_) + " ends it."
-               : !lost_.isEmpty() ? lost_
-                                  : "If the display shows SDE MANAGER, just press the button. Otherwise follow the steps first.";
+                                  : lost_;
+        c.intro = "The " + nameOf(managed_) + " must be waiting before you press the button. If its display shows SDE MANAGER, it is.";
         if (!online_) c.steps = start_;
     }
     channel_->showConnect(c);

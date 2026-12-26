@@ -101,6 +101,9 @@ private slots:
         QVERIFY(Screen::typed().isEmpty());                      // and the side for the drives
         QCOMPARE(typed().last(), "BLOAD \"COM1:\"");
         QVERIFY(typed().first().contains("OUTSTAT"));
+        // The PC-1600 must be waiting before the button is pressed: it is below what to do there.
+        for (auto* l : page->channel()->findChildren<QLabel*>("lcd"))
+            QVERIFY(l->mapTo(page, QPoint(0, l->height())).y() <= connector()->mapTo(page, QPoint()).y());
         shot("M-steps");
         checkBox("RTS/CTS")->click();
         settle();
@@ -401,8 +404,9 @@ private slots:
         pc->pressBreak();
         QTRY_VERIFY_WITH_TIMEOUT(!page->connected(), 5000);
         settle();
+        const QLabel* why = page->channel()->findChild<QLabel*>("connectNote");
+        QTRY_VERIFY(why->visibleRegion().boundingRect().height() == why->height());   // scrolled to
         shot("M-small-steps");
-        QVERIFY(connector()->mapTo(page->channel(), QPoint(0, connector()->height())).y() < page->channel()->height());
         pc->resume();
         connector()->click();
         settle();

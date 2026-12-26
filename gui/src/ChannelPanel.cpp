@@ -6,6 +6,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QScrollArea>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
 
@@ -40,7 +41,7 @@ ChannelPanel::ChannelPanel(QWidget* parent) : Panel("Channel", Panel::Plain, par
 
     auto* all = new QVBoxLayout(this);
     all->setContentsMargins(4, 14, 2, 6);
-    auto* area = new QScrollArea;
+    auto* area = area_ = new QScrollArea;
     area->setObjectName("channel");
     area->setFrameShape(QFrame::NoFrame);
     area->setWidgetResizable(true);
@@ -108,6 +109,9 @@ ChannelPanel::ChannelPanel(QWidget* parent) : Panel("Channel", Panel::Plain, par
     auto* cl = new QVBoxLayout(connectArea_);
     cl->setContentsMargins(0, 2, 0, 0);
     cl->setSpacing(6);
+    cl->addWidget(stepsTitle_ = heading("First, on the pocket computer"));
+    cl->addWidget(intro_ = label("small", theme::body(12)));
+    cl->addWidget(steps_ = new StepList);
     connect_ = button("", "primary");
     connect_->setObjectName("connect");
     cl->addWidget(connect_);
@@ -116,8 +120,6 @@ ChannelPanel::ChannelPanel(QWidget* parent) : Panel("Channel", Panel::Plain, par
     connectNote_->setMinimumHeight(16);
     connectNote_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     cl->addWidget(connectNote_);
-    cl->addWidget(stepsTitle_ = heading("On the pocket computer"));
-    cl->addWidget(steps_ = new StepList);
     v->addWidget(connectArea_);
     connectArea_->hide();
     connect(connect_, &QPushButton::clicked, this, &ChannelPanel::connectClicked);
@@ -288,11 +290,22 @@ void ChannelPanel::showConnect(const Connect& c) {
     connectArea_->setVisible(!c.button.isEmpty());
     connect_->setText(c.button);
     connect_->setEnabled(c.can);
+    // The steps push it down, and they may come after it.
+    const QString note = c.steps.isEmpty() ? QString() : c.note;
+    const bool news = !note.isEmpty() && note != seen_;
+    seen_ = note;
     connectNote_->setText(c.note);
     theme::set(connectNote_, "alarm", c.alarm);
     stepsTitle_->setVisible(!c.steps.isEmpty());
+    intro_->setVisible(!c.steps.isEmpty());
+    intro_->setText(c.intro);
     steps_->setVisible(!c.steps.isEmpty());
     steps_->show(c.steps);
+    // How far it is, or why not, must be seen; once the rows have their places.
+    if (news) QTimer::singleShot(0, this, [this] {
+        content_->layout()->activate();
+        area_->ensureWidgetVisible(connectNote_, 0, 4);
+    });
 }
 
 void ChannelPanel::showDrive(bool whole, bool can, const QString& tip, const QString& oneTip) {

@@ -8,6 +8,7 @@
 class QButtonGroup;
 class QCheckBox;
 class QLineEdit;
+class QScrollArea;
 class QVBoxLayout;
 
 class ChannelPanel : public Panel {
@@ -40,12 +41,13 @@ public:
     void showCarriers(const QList<Carrier>& carriers, bool cards);
     void showSetting(const QString& name, const QList<std::pair<QString, QString>>& entries, const QString& now, bool can, const QString& tip);
     void showFlow(bool shown, bool on, bool can, const QString& tip);
-    // A program that has to run on the pocket computer first (D39): its button, how it stands, and what to
-    // do there. Without a button it isn't there.
+    // A program that has to run on the pocket computer first (D39), as it is done: what to do there, the
+    // button, and what came of it. Without a button it isn't there.
     struct Connect {
         QString button;
         bool can = false;
-        QString note;
+        QString intro;   // above the steps
+        QString note;    // under the button
         bool alarm = false;
         QList<StepList::Step> steps;
     };
@@ -89,6 +91,7 @@ protected:
     void resizeEvent(QResizeEvent* e) override;
 
 private:
+    QScrollArea* area_;
     QWidget* content_;
     QPushButton* swap_;
     QLabel *from_, *to_, *made_;
@@ -102,8 +105,9 @@ private:
     QCheckBox* flow_;
     QWidget* connectArea_;
     QPushButton* connect_;
-    QLabel *connectNote_, *stepsTitle_;
+    QLabel *connectNote_, *stepsTitle_, *intro_;
     StepList* steps_;
+    QString seen_;               // the note that has been scrolled to
     QWidget* driveRow_;
     QPushButton *one_, *whole_;
     QLabel *formsTitle_, *instead_;
