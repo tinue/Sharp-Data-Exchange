@@ -7,6 +7,7 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [Unreleased]
 
 ## [1.6.0] - WIP
+- **GUI on macOS:** "Convert on the fly" no longer lies on the buttons above it, and the port row fits the smallest window.
 
 ## [1.5.1] - 2026-12-26
 - **cuasm 1.5.0:** assembly sources with `SC61860.inc`, one include for every SC61860 model. **Breaking for sources:**

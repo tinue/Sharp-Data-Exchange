@@ -88,7 +88,7 @@ ChannelPanel::ChannelPanel(QWidget* parent) : Panel("Channel", Panel::Plain, par
     settingName_ = new QLabel;
     settingName_->setMinimumWidth(48);
     setting_ = new QComboBox;
-    setting_->setMinimumContentsLength(4);
+    setting_->setMinimumContentsLength(3);   // with RTS/CTS beside it, in the smallest window
     setting_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     s->addWidget(settingName_);
     s->addWidget(setting_, 1);

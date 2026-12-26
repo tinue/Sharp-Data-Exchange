@@ -507,6 +507,7 @@ QPixmap faceplate(const QString& computer) {
 QPushButton* button(const QString& text, const char* look) {
     auto* b = new QPushButton(text);
     b->setProperty("look", look);
+    b->setAttribute(Qt::WA_LayoutUsesWidgetRect);   // macOS: the style sheet fills all of it, not only a native button's part
     QFont f = theme::body(12, qstrcmp(look, "primary") ? QFont::DemiBold : QFont::Bold);
     f.setCapitalization(QFont::AllUppercase);
     f.setLetterSpacing(QFont::PercentageSpacing, 104);

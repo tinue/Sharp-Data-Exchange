@@ -183,5 +183,7 @@ foreach(name selection_test places_test convert_test transfer_test settings_test
   else()
     add_test(NAME ${name} COMMAND ${name})
   endif()
-  set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+  # On the Mac with the style of the program: offscreen takes another one, with other sizes.
+  set_tests_properties(${name} PROPERTIES TIMEOUT 60
+                       ENVIRONMENT "QT_QPA_PLATFORM=offscreen$<$<PLATFORM_ID:Darwin>:;QT_STYLE_OVERRIDE=macos>")
 endforeach()

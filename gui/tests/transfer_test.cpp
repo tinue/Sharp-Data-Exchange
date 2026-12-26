@@ -165,6 +165,19 @@ private slots:
         QVERIFY(press("Transfer one file")->isChecked());
     }
 
+    // The macOS style lays out a native button by less than its height: the checkbox must not lie on ours.
+    void nothing_overlaps() {
+        write(at("run.asm"), ".cpu z80\n.machine pc1600\n.org 0xC100\n.entry go\ngo: ret\n");
+        start(plugged({}));
+        put("run.asm");
+        carry("interface");
+        shot("interface-no-port");
+        const auto* above = press("Transfer one file");
+        const auto* below = checkBox("Convert on the fly");
+        QVERIFY(above->isVisibleTo(page) && below->isVisibleTo(page));
+        QVERIFY(below->geometry().top() > above->geometry().bottom());
+    }
+
     // A listing goes tokenized unless text is picked; a tape has no text.
     void send_as() {
         start(plugged(cable));
