@@ -34,7 +34,6 @@ pub struct Simulated {
     /// Every request carried out.
     pub asked: Vec<u8>,
     pub out: Vec<u8>,
-    pub version: u8,
     pub partial: Vec<u8>,
     pub last: Option<(u16, Vec<u8>)>,
     /// The open file, its next block, and whether it is being written.
@@ -51,7 +50,6 @@ impl Default for Simulated {
             ends_after: None,
             asked: Vec::new(),
             out: Vec::new(),
-            version: VERSION,
             partial: Vec::new(),
             last: None,
             open: None,
@@ -101,7 +99,7 @@ impl Simulated {
         let protected = at.is_some_and(|i| self.files[i].attr & 1 != 0);
         let block = body.first_chunk().map(|n| usize::from(u16::from_le_bytes(*n)));
         match kind {
-            HELLO => vec![0, 0, self.version, 1],
+            HELLO => vec![0, 0, VERSION, 1],
             INFO => {
                 let free = (self.free() as u16).to_le_bytes();
                 vec![0, 0, 0, 2, 1, free[0], free[1]]
@@ -224,7 +222,7 @@ impl Transport for Simulated {
         if self.out.is_empty() && self.asked.is_empty() && !self.ended() {
             // It says so until it is asked something; then nothing comes for a while.
             self.asked.push(READY);
-            return Ok(Frame { kind: READY, id: 0, body: vec![self.version, 1] }.encode());
+            return Ok(Frame { kind: READY, id: 0, body: vec![VERSION, 1] }.encode());
         }
         Ok(std::mem::take(&mut self.out))
     }

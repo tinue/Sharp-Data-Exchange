@@ -17,7 +17,7 @@ use sharpdx_io::pocket_drive::{self, Fetch, Reach, Surveyed, Way};
 use sharpdx_io::pocket_plan;
 use sharpdx_io::serial::Transport;
 
-use crate::io::{self, answer, config_of, sde_io_canceller, sde_io_event_fn, text, CMonitor};
+use crate::io::{self, answer, config_of, describe_files, link_of, sde_io_canceller, sde_io_event_fn, text, CMonitor};
 use crate::message_json::to_json;
 use crate::transfer::{describe_steps, probe, Pretend, Reporting};
 
@@ -82,10 +82,6 @@ struct Request {
     settings: Option<String>,
     #[serde(default)]
     connected: Option<Pretend>,
-}
-
-pub(crate) fn link_of(key: Option<String>) -> Result<Option<Link>> {
-    Ok(key.map(|l| Link::from_key(&l).ok_or_else(|| msg::request_unknown_link(&l))).transpose()?)
 }
 
 type Remote = Manager<Box<dyn Transport>>;
@@ -167,34 +163,15 @@ impl Action {
 /// `S2:NAME`.
 fn address(arg: &str) -> Result<(PocketDrive, String)> {
     match parse_pocket(arg) {
-        Some(a) => match a.name {
-            Some(name) => Ok((a.drive, name)),
-            None => bail!(msg::drive_no_name(arg, msg::drive_name_or_pattern())),
-        },
+        Some(a) => Ok((a.drive, a.require_name(arg, msg::drive_name_or_pattern())?.to_string())),
         None => bail!(msg::drive_not_a_drive(arg)),
-    }
-}
-
-fn survey(m: &mut Remote, touched: Option<&[PocketDrive]>, mon: &mut dyn sharpdx_io::Monitor) -> Result<Vec<Surveyed>> {
-    match touched {
-        None => pocket_drive::survey(m, mon),
-        Some(drives) => {
-            let mut all = Vec::new();
-            for &d in drives {
-                all.push((d, Ok(pocket_drive::listing(m, d, mon)?)));
-            }
-            Ok(all)
-        }
     }
 }
 
 fn describe(all: &[Surveyed]) -> Vec<Value> {
     let one = |(drive, there): &Surveyed| match there {
-        Ok(l) => {
-            let files: Vec<Value> =
-                l.files.iter().map(|f| json!({"name": f.name, "size": f.size, "protected": f.protected})).collect();
-            json!({"drive": drive.to_string(), "files": files, "free": l.free, "cluster": l.cluster, "problem": null})
-        }
+        Ok(l) => json!({"drive": drive.to_string(), "files": describe_files(&l.files), "free": l.free,
+                        "cluster": l.cluster, "problem": null}),
         Err(why) => json!({"drive": drive.to_string(), "files": [], "free": 0, "cluster": 0, "problem": to_json(why)}),
     };
     all.iter().map(one).collect()
@@ -243,7 +220,8 @@ pub unsafe extern "C" fn sde_io_pocket(
             link: link_of(r.link.take())?,
             port: r.port.take(),
             no_flow_control: r.flow_control.map(|on| !on),
-            hints: Some(true),
+            // The caller has shown the steps before.
+            hints: Some(false),
         };
         let probe = probe(r.connected.take());
         if r.steps {
@@ -275,15 +253,17 @@ pub unsafe extern "C" fn sde_io_pocket(
         let touched = action.touches();
         let mut mon = Reporting { mon, report: Vec::new() };
         let done = action.run(&mut manager, r.replace, &mut mon);
-        let gone = |e: &Error| e.code() != Code::RunCancelled && pocket_drive::is_gone(e.code());
+        let gone = |e: &Error| pocket_drive::is_gone(e.code());
         if let Some(e) = done.as_ref().err().filter(|e| gone(e)) {
             return Ok(failed(e, false, &[], &mon.report));
         }
         // Also after a cancel: the files that were done are there.
-        let drives = if done.is_ok() && touched.is_none() {
-            survey(&mut manager, None, &mut mon)
-        } else {
-            survey(&mut manager, touched.as_deref(), &mut Silent)
+        let drives = match touched {
+            None => pocket_drive::survey(&mut manager, &mut mon),
+            Some(drives) => drives
+                .into_iter()
+                .map(|d| Ok((d, Ok(pocket_drive::listing(&mut manager, d, &mut Silent)?))))
+                .collect(),
         };
         Ok(match (done, drives) {
             (Err(e), Ok(drives)) => failed(&e, true, &drives, &mon.report),

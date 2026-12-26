@@ -34,7 +34,7 @@ public:
     Way way() const { return way_; }
     PlacePanel* from() const { return from_; }
     PlacePanel* to() const { return to_; }
-    PlacePanel* panelOf(PlacePanel::Side s) const { return panel(s); }
+    PlacePanel* panel(PlacePanel::Side s) const { return s == PlacePanel::From ? from_ : to_; }
     ChannelPanel* channel() const { return channel_; }
     BottomPanel* bottom() const { return bottom_; }
 
@@ -95,13 +95,13 @@ private:
     enum State { Idle, Running, Done, Cancelled, Failed };
 
     // ── TransferPage.cpp
-    PlacePanel* panel(PlacePanel::Side s) const { return s == PlacePanel::From ? from_ : to_; }
     QJsonObject pairs(Where from, Where to) const;
     void resolve();                            // the places in effect, after one was picked
     void apply(const QJsonObject& pairs);      // shows them
     void refresh();                            // other files or links: the sides stay
     void look();                               // what follows from the choices
     void resetLink();                          // to the target's default (D36)
+    void keepManager() { link_ = "manager", linkFor_ = managed_; }   // the connection stays
     void showButtons();
     void showPicked();                         // the line over the list at the left
     void orderTabs();                          // From, To, Channel, main button (D34)
@@ -141,6 +141,8 @@ private:
     // ── Sending.cpp
     QString file() const;                      // to send
     QString fileName() const;
+    // For deviceOf_: none if it isn't one file that is sent.
+    QString deviceFile() const { return serves_ || besideFloppy() ? QString() : file_; }
     QJsonObject request() const;               // as chosen by the user
     struct Given {
         QString ownLoad, ownRun;               // in the file
@@ -156,6 +158,8 @@ private:
     void showTransferAddresses();
     void showDevice();
     QList<PlacePanel::Step> steps() const;
+    // One of the library's steps before the command that loads; none if it is that one.
+    static std::optional<PlacePanel::Step> setupStep(const QJsonValue& step);
     void showArriving(const QString& name = {});
     QString deviceKey() const;                 // the computer in use, also before there is a plan
     QString deviceName() const;
@@ -189,7 +193,7 @@ private:
     void connectClicked();
     void disconnectManager();
     void watch();                              // until it ends, or something is to be done
-    void wentOffline(const QString& why);
+    void wentOffline(const QString& why, bool left = false);
     QString managerGoText() const;
     void goManaged();
     void readAgain();

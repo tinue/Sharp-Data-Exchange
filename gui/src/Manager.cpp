@@ -1,9 +1,6 @@
 // The Transfer screen with the SDE Manager (D39), a program on the PC-1600 that keeps files on its
 // own drives S1:, S2:, X: and Y:. This is the connection and what goes through it; which files and under
 // which names is decided as for files to files (Converting.cpp), with a drive on one side.
-#include <QElapsedTimer>
-#include <QLocale>
-
 #include "Library.hpp"
 #include "Links.hpp"
 #include "TransferPage.hpp"
@@ -13,8 +10,6 @@ using library::entry;
 namespace {
 
 const QString kConnect = "Connect to SDE Manager";
-
-QString bytes(qint64 n) { return QLocale(QLocale::English).toString(n) + (n == 1 ? " byte" : " bytes"); }
 
 }  // namespace
 
@@ -49,6 +44,9 @@ void TransferPage::manage() {
     if (!online_) {
         drives_ = {};
         if (!stop_) serving_.cancel();   // lets go of the port
+        watch_.stop();
+    } else if (!watch_.isActive()) {
+        watch_.start();
     }
     const auto usable = [this](const QString& d) {
         const QJsonValue v = entry(drives_, "drive", d);
@@ -139,11 +137,8 @@ void TransferPage::showManager(const QJsonObject& steps) {
     start_.clear();
     if (!online_) {
         for (const QJsonValue& s : steps["steps"].toArray()) {
-            const QString action = s["action"].toString();
-            const QStringList typed = library::strings(s["typed"]);
-            if (action == "connect") start_.append({"Connect " + s["text"].toString() + '.', {}, {}});
-            else if (action == "set-up") start_.append({"Set up the port (after each power-on):", typed, {}});
-            else start_.append({"Let it wait for the SDE Manager:", typed, {}});
+            const auto before = setupStep(s);
+            start_.append(before ? *before : PlacePanel::Step{"Let it wait for the SDE Manager:", library::strings(s["typed"]), {}});
         }
     }
     const QJsonValue unreachable = steps.contains("error") ? steps["error"] : steps["unreachable"];
@@ -196,16 +191,24 @@ void TransferPage::showConnect() {
         if (!serving()) c.steps = {{"Connect the Sharp Pocket Interface to the 11-pin port of the " + deviceName() + '.', {}, {}}};
     }
     if (!managed_.isEmpty()) {
-        const bool again = online_ && !onDrive();
-        c.button = connecting() ? stopping() ? "Stopping…" : "Cancel" : online_ ? "Disconnect" : kConnect;
-        c.ends = connecting() || online_;
-        c.can = connecting() ? !stopping() : !busy() && (online_ || canConnect_);
-        if (again && !connecting()) c.other = "Read the drives again";
-        c.alarm = !connecting() && !online_ && (lost_.isEmpty() ? !connectNote_.isEmpty() : !left_);
-        c.note = connecting() || (!online_ && lost_.isEmpty() && !connectNote_.isEmpty()) ? connectNote_
-               : again            ? "Connected, but no drive can be used."
-               : online_          ? "Connected. BREAK on the " + nameOf(managed_) + " ends it."
-                                  : lost_;
+        if (connecting()) {
+            c.button = stopping() ? "Stopping…" : "Cancel";
+            c.can = !stopping();
+            c.ends = true;
+            c.note = connectNote_;
+        } else if (online_) {
+            c.button = "Disconnect";
+            c.can = !busy();
+            c.ends = true;
+            c.note = onDrive() ? "Connected. BREAK on the " + nameOf(managed_) + " ends it." : QString("Connected, but no drive can be used.");
+            if (!onDrive()) c.other = "Read the drives again";
+        } else {
+            c.button = kConnect;
+            c.can = !busy() && canConnect_;
+            c.ends = false;
+            c.note = lost_.isEmpty() ? connectNote_ : lost_;
+            c.alarm = lost_.isEmpty() ? !connectNote_.isEmpty() : !left_;
+        }
         c.intro = "The " + nameOf(managed_) + " must be waiting before you press the button. If its display shows SDE MANAGER, it is.";
         if (!online_) c.steps = start_;
     }
@@ -242,18 +245,16 @@ void TransferPage::watch() {
     });
 }
 
-void TransferPage::wentOffline(const QString& why) {
-    online_ = left_ = false;
+void TransferPage::wentOffline(const QString& why, bool left) {
+    online_ = false;
+    left_ = left;
     lost_ = why;
-    apply(pairs(from_->where(), to_->where()));
-    look();
+    refresh();
 }
 
 // The program goes on over there, and the next connection finds it.
 void TransferPage::disconnectManager() {
-    wentOffline("Disconnected. The SDE Manager still runs on the " + nameOf(managed_) + ": BREAK ends it there.");
-    left_ = true;
-    showConnect();
+    wentOffline("Disconnected. The SDE Manager still runs on the " + nameOf(managed_) + ": BREAK ends it there.", true);
 }
 
 // ── What goes through it ──────────────────────────────────────────────────
@@ -304,11 +305,9 @@ void TransferPage::ask(Ask what, QJsonObject r, qint64 total) {
     showButtons();
     emit status(doing + "…");
     serving_.start([this, what, r, stop = stop_](const Jobs::Task& task) {
-        QElapsedTimer last;
+        library::Pace pace;
         const QJsonObject a = library::pocket(r, stop->get(), [&](const QJsonObject& e) {
-            const bool end = e["done"] == e["total"];
-            if (e.contains("done") && !end && last.isValid() && last.elapsed() < 50) return;
-            if (e.contains("done")) last.start();
+            if (e.contains("done") && !pace.due(e)) return;
             task.post([this, what, e] { heardFrom(what, e); });
         });
         task.post([this, what, a] { answered(what, a); });
@@ -323,18 +322,17 @@ void TransferPage::heardFrom(Ask what, const QJsonObject& e) {
         else if (!stopping()) connectNote_ = said, showConnect();
     }
     if ((kind != "sent" && kind != "received") || stopping()) return;
-    // Each file counts from the start; here it is all of them.
     const qint64 now = e["done"].toInteger(), size = e["total"].toInteger();
-    const bool all = what == Ask::Put || what == Ask::Get;
-    const qint64 done = (all ? done_ : 0) + now, total = all ? total_ : size;
-    if (all && now == size) done_ += size;
-    const int part = total ? int(qMin<qint64>(1000, 1000 * done / total)) : 0;
     if (connecting()) {
-        connectNote_ = QString("Sending the SDE Manager… %1 %").arg(part / 10);
+        connectNote_ = QString("Sending the SDE Manager… %1 %").arg(size ? 100 * now / size : 0);
         return showConnect();
     }
+    // Each file counts from the start; here it is all of them.
+    const qint64 done = done_ + now;
+    if (now == size) done_ += size;
+    const int part = total_ ? int(qMin<qint64>(1000, 1000 * done / total_)) : 0;
     const QString doing = what == Ask::Get ? "Fetching" : "Sending";
-    bottom_->showProgress(QString("%1… %2 %").arg(doing).arg(part / 10), QLocale(QLocale::English).toString(done) + " / " + bytes(total), part);
+    bottom_->showProgress(QString("%1… %2 %").arg(doing).arg(part / 10), number(done) + " / " + bytes(total_), part);
 }
 
 void TransferPage::answered(Ask what, const QJsonObject& a) {
@@ -345,7 +343,7 @@ void TransferPage::answered(Ask what, const QJsonObject& a) {
     online_ = a["connected"].toBool();
     reached_ = reached();
     // This computer stays chosen, also when another interface is plugged in.
-    if (online_) (deviceSide() == from_ ? receiver_ : deviceOf_[besideFloppy() ? QString() : file_]) = managed_;
+    if (online_) (deviceSide() == from_ ? receiver_ : deviceOf_[deviceFile()]) = managed_;
     for (const QJsonValue& d : a["drives"].toArray()) {
         qsizetype i = 0;
         while (i < drives_.size() && drives_.at(i)["drive"] != d["drive"]) ++i;

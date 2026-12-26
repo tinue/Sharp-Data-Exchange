@@ -5,7 +5,7 @@
 use std::time::{Duration, Instant};
 
 use sharpdx::diskfs::{DirEntry, FileName, Pattern};
-use sharpdx::{bail, msg, Error, Result};
+use sharpdx::{bail, msg, Code, Error, Result};
 
 use crate::frame::{Frame, Reader};
 use crate::location::PocketDrive;
@@ -182,7 +182,7 @@ impl<T: Transport> Manager<T> {
                 None if ready && greeted.is_none_or(|t| t.elapsed() >= GREET_TIME) => {
                     match self.ask_for(HELLO, &[], 1, mon) {
                         // Without an answer it is the silence that decides.
-                        Err(e) if e.code() != msg::pocket_no_answer().code() => return Err(e),
+                        Err(e) if e.code() != Code::PocketNoAnswer => return Err(e),
                         _ => {}
                     }
                     ready = false;
@@ -242,7 +242,7 @@ impl<T: Transport> Manager<T> {
         for _ in 0..2 {
             match self.ask_for(HELLO, &[], 2, mon) {
                 Ok(_) => return Ok(()),
-                Err(e) if e.code() == msg::pocket_no_answer().code() => {}
+                Err(e) if e.code() == Code::PocketNoAnswer => {}
                 Err(e) => return Err(e),
             }
         }
@@ -275,6 +275,9 @@ impl<T: Transport> Manager<T> {
                     let e = DirEntry::from_raw(found.len(), &e);
                     if e.attr & VOLUME_LABEL == 0 && pattern.matches(&e.name) {
                         found.push(e);
+                        if !pattern.raw().contains(&b'?') {
+                            return Ok(found);   // no other file can have that name
+                        }
                     }
                 }
                 Err(Refused { number: NOT_FOUND, .. }) => return Ok(found),
@@ -342,8 +345,7 @@ impl<T: Transport> Manager<T> {
     /// After an error the manager closes the file, and deletes it if it is half written.
     fn give_up_unless<R>(&mut self, result: Result<R>) -> Result<R> {
         if let Err(e) = &result {
-            let gone = [msg::pocket_ended().code(), msg::pocket_no_answer().code()];
-            if !gone.contains(&e.code()) {
+            if !matches!(e.code(), Code::PocketEnded | Code::PocketNoAnswer) {
                 // Whatever comes of it: the first error is the one to report.
                 let _ = self.ask_for(ABORT, &[], 2, &Silent);
             }
@@ -376,7 +378,7 @@ fn number(block: usize) -> Result<[u8; 2]> {
 mod tests {
     use super::simulated::{Fault, Simulated};
     use super::*;
-    use sharpdx::Code;
+    use crate::serial::FakeSerial;
 
     fn name(s: &str) -> FileName {
         FileName::parse(s).unwrap()
@@ -421,29 +423,14 @@ mod tests {
 
     #[test]
     fn a_watched_manager_is_greeted_only_while_it_is_ready() {
-        /// Plays what it is given, and keeps what is sent.
-        struct Line(Vec<u8>, Vec<u8>);
-        impl Transport for Line {
-            fn write(&mut self, bytes: &[u8]) -> Result<usize> {
-                self.1.extend(bytes);
-                Ok(bytes.len())
-            }
-            fn read(&mut self, _: Duration) -> Result<Vec<u8>> {
-                Ok(std::mem::take(&mut self.0))
-            }
-            fn queued(&mut self) -> usize {
-                0
-            }
-            fn drain(&mut self, _: Duration, _: &dyn Fn() -> bool) -> usize {
-                0
-            }
-        }
         let watch = |kinds: &[u8]| {
-            let wire = kinds.iter().flat_map(|&kind| Frame { kind, id: 0, body: vec![VERSION, 0] }.encode()).collect();
-            let mut m = Manager::new(Line(wire, Vec::new()));
+            let wire: Vec<u8> = kinds.iter().flat_map(|&kind| Frame { kind, id: 0, body: vec![VERSION, 0] }.encode()).collect();
+            let mut line = FakeSerial::new();
+            line.push_incoming(&wire);
+            let mut m = Manager::new(line);
             m.answer_time = Duration::from_millis(1);
             let r = m.watch(Duration::from_millis(5), &Silent);
-            (r.err().map(|e| e.code()), !m.transport.1.is_empty())
+            (r.err().map(|e| e.code()), !m.transport.written.is_empty())
         };
         assert_eq!(watch(&[]), (Some(Code::PocketGone), false));
         // Only the last word counts.

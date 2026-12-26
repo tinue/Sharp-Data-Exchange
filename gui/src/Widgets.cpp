@@ -9,6 +9,7 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLocale>
 #include <QPainter>
 #include <QPainterPath>
 #include <QMouseEvent>
@@ -580,6 +581,17 @@ void clearLayout(QLayout* layout) {
 }
 
 QString plural(qsizetype n, const char* one, const char* many) { return QString("%1 %2").arg(n).arg(QLatin1String(n == 1 ? one : many)); }
+QString number(qint64 n) { return QLocale(QLocale::English).toString(n); }
+QString bytes(qint64 n) { return number(n) + (n == 1 ? " byte" : " bytes"); }
+
+QPushButton* segment(const QString& text, qsizetype i, qsizetype n, bool source) {
+    QPushButton* b = button(text, i == 0 ? "left" : i == n - 1 ? "right" : "mid");
+    b->setProperty("place", true);
+    if (source) b->setProperty("side", "source");
+    b->setCheckable(true);
+    b->setFont(theme::body(11, QFont::DemiBold));
+    return b;
+}
 
 QLabel* label(const char* style, const QFont& font) {
     auto* l = new QLabel;

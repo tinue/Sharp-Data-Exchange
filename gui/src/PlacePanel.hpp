@@ -123,15 +123,14 @@ private:
     QPushButton* browse_ = nullptr;
     FileTree* tree_ = nullptr;
     QCheckBox *hostBox_ = nullptr;
-    QWidget* filterRow_ = nullptr;               // From: which files are listed (D41)
-    QLineEdit *filter_ = nullptr, *name_ = nullptr;
+    QLineEdit *filter_ = nullptr;                // From: which files are listed (D41); empty where it doesn't count
+    QLineEdit *name_ = nullptr;
     QPushButton* filters_ = nullptr;
     QTimer typing_;
     QLabel *note_ = nullptr, *foot_ = nullptr;
     QStringList folders_, images_;               // recent ones, the last one first
     int disk_ = 0;                               // the image's side
     bool host_ = false;
-    QString shown_;                              // the filter; the field is empty where it doesn't count
     QStringList recentFilters_;
     int keep_ = 10;
 

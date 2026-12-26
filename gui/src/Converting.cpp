@@ -330,7 +330,7 @@ void TransferPage::showConvertCounts() {
     if (refused) parts.append(QString("%1 refused").arg(refused));
     to_->setNote(parts.isEmpty() ? plural(t->fileCount(), "file", "files") : parts.join(" · "));
     if (!t->trouble().isEmpty()) to_->setFoot(t->trouble() + '.', true);
-    else if (!t->place().pocket.isEmpty()) to_->setFoot(FileTree::sizeText(t->freeBytes()) + " free on " + t->place().pocket, false);
+    else if (t->place().onPocket()) to_->setFoot(FileTree::sizeText(t->freeBytes()) + " free on " + t->place().pocket, false);
     else if (t->place().floppy())
         to_->setFoot("Eject the disk in the emulator first. " + (t->freeBytes() >= 0 ? FileTree::sizeText(t->freeBytes()) + " free." : QString()), false);
     else if (const int n = t->unreadable())

@@ -51,10 +51,14 @@ impl DiskAddr {
 
     /// The name, or an error that names what is missing.
     pub fn require_name(&self, arg: &str, what: Message) -> Result<&str> {
-        match self.name.as_deref() {
-            Some(n) => Ok(n),
-            None => bail!(msg::drive_no_name(arg, what)),
-        }
+        required(&self.name, arg, what)
+    }
+}
+
+fn required<'a>(name: &'a Option<String>, arg: &str, what: Message) -> Result<&'a str> {
+    match name {
+        Some(n) => Ok(n),
+        None => bail!(msg::drive_no_name(arg, what)),
     }
 }
 
@@ -146,9 +150,12 @@ pub enum PocketDrive {
 impl PocketDrive {
     pub const ALL: [PocketDrive; 4] = [PocketDrive::S1, PocketDrive::S2, PocketDrive::X, PocketDrive::Y];
 
+    /// The computer that has these drives.
+    pub const COMPUTER: Device = Device::Pc1600;
+
     /// The drives of `d` that the sde manager reaches: none on a computer it doesn't run on.
     pub fn of(d: Device) -> &'static [PocketDrive] {
-        if d == Device::Pc1600 { &PocketDrive::ALL } else { &[] }
+        if d == PocketDrive::COMPUTER { &PocketDrive::ALL } else { &[] }
     }
 
     /// The name, without its `:`.
@@ -173,6 +180,13 @@ impl std::fmt::Display for PocketDrive {
 pub struct PocketAddr {
     pub drive: PocketDrive,
     pub name: Option<String>,
+}
+
+impl PocketAddr {
+    /// As [`DiskAddr::require_name`].
+    pub fn require_name(&self, arg: &str, what: Message) -> Result<&str> {
+        required(&self.name, arg, what)
+    }
 }
 
 /// Recognize the address of a drive of a PC-1600. `None` for anything else; so is `X:\NAME`,

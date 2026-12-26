@@ -847,11 +847,12 @@ fn run() -> Result<()> {
     }
 }
 
-/// The terminal during a command on a drive of the PC-1600: it shows how far it is, and Ctrl-C ends
-/// in order, so that the manager closes its file and deletes a half written one.
+/// The terminal while open files must be closed at the end: Ctrl-C ends in order.
 struct Connected(Terminal);
 
 impl Connected {
+    /// For a command on a drive of the PC-1600, which shows how far it is. After Ctrl-C the manager
+    /// closes its file, and deletes a half written one.
     fn new(mut term: Terminal) -> Self {
         term.progress = true;
         interrupt::watch();
@@ -885,9 +886,7 @@ fn get_off_pocket(addr: &PocketAddr, args: &[String], a: GetArgs, config: &Confi
     if args.len() > 2 {
         bail!("get takes one address on a drive and one file or folder to write to; {} were given", args.len());
     }
-    let Some(name) = &addr.name else {
-        return Err(sharpdx::Error::from(msg::drive_no_name(&args[0], msg::drive_name_or_pattern())).into());
-    };
+    let name = addr.require_name(&args[0], msg::drive_name_or_pattern())?;
     let format = a.format.map(Output::from);
     if format == Some(Output::Wav) || a.skip_header {
         bail!("-f wav and --skip-header don't apply to a drive of the PC-1600");
@@ -975,17 +974,6 @@ fn drive_options(
 fn run_drive(locations: &[String], port: Option<&str>, term: Terminal, config: &Config) -> Result<()> {
     use sharpdx_io::serve::Disk;
 
-    /// The terminal, and Ctrl-C to end in order: the open files are closed first.
-    struct Serving(Terminal);
-    impl Monitor for Serving {
-        fn event(&mut self, event: sharpdx_io::Event) {
-            self.0.event(event);
-        }
-        fn cancelled(&self) -> bool {
-            interrupt::asked()
-        }
-    }
-
     let x = Disk::at(locations.first().map_or("host:", String::as_str), config)?;
     let y = locations.get(1).map(|l| Disk::at(l, config)).transpose()?;
     // Another disk for X:, typed while it runs. Ends with stdin.
@@ -1014,7 +1002,7 @@ fn run_drive(locations: &[String], port: Option<&str>, term: Terminal, config: &
     let mut out = std::io::stdout();
     let mut line = |text: &str| writeln!(out, "{text}").and_then(|()| out.flush()).is_ok();
     interrupt::watch();
-    Ok(sharpdx_io::interface::drive(port, x, y, &mut change, &mut line, &mut Serving(term))?)
+    Ok(sharpdx_io::interface::drive(port, x, y, &mut change, &mut line, &mut Connected(term))?)
 }
 
 /// The options of `sde convert`, its computer resolved.

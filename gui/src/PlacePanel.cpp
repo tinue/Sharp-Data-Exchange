@@ -37,13 +37,9 @@ PlacePanel::PlacePanel(Side side, QWidget* parent)
     row->setSpacing(0);
     const QStringList names{"Folder", "Floppy image", "Pocket computer", "Emulator"};
     for (int i = 0; i < 4; ++i) {
-        QPushButton* b = button(names[i], i == 0 ? "left" : i == 3 ? "right" : "mid");
-        b->setProperty("place", true);
-        if (side == From) b->setProperty("side", "source");
-        b->setCheckable(true);
+        QPushButton* b = segment(names[i], i, names.size(), side == From);
         b->setAutoExclusive(true);
         b->setAccessibleName(title() + ": " + names[i]);
-        b->setFont(theme::body(11, QFont::DemiBold));
         connect(b, &QPushButton::clicked, this, [this, i] {
             if (Where(i) != where_) emit picked(Where(i));
             places_[int(where_)]->setChecked(true);   // unless it could be taken
@@ -112,8 +108,8 @@ QWidget* PlacePanel::files() {
     tree_ = new FileTree(side_ == From ? FileTree::Source : FileTree::Target);
     v->addWidget(tree_, 1);
     if (side_ == From) {
-        filterRow_ = new QWidget;
-        auto* h = new QHBoxLayout(filterRow_);
+        auto* filterRow = new QWidget;
+        auto* h = new QHBoxLayout(filterRow);
         h->setContentsMargins(0, 0, 0, 0);
         h->setSpacing(6);
         auto* l = new QLabel("Sho&w");
@@ -130,7 +126,7 @@ QWidget* PlacePanel::files() {
         h->addWidget(l);
         h->addWidget(filter_, 1);
         h->addWidget(filters_);
-        v->addWidget(filterRow_);
+        v->addWidget(filterRow);
         // The list follows while it is typed.
         typing_.setSingleShot(true);
         typing_.setInterval(150);
@@ -335,7 +331,7 @@ void PlacePanel::showPlace(bool again) {
 void PlacePanel::showFilter() {
     const bool folder = where_ == Where::Folder;
     if (!typing_.isActive()) {
-        const QString text = served_ ? QString() : shown_;
+        const QString text = served_ ? QString() : tree_->filter();
         if (filter_->text() != text) filter_->setText(text);
     }
     filter_->setPlaceholderText(served_ || !folder ? "All files" : "Sharp files (bas, bin, asm, …)");
@@ -356,14 +352,14 @@ bool PlacePanel::eventFilter(QObject* o, QEvent* e) {
 void PlacePanel::setFilter(const QString& text, bool done) {
     if (served_) return;
     typing_.stop();
-    shown_ = done ? text.trimmed() : text;
-    if (filter_->text() != shown_) filter_->setText(shown_);
-    if (done && !shown_.isEmpty() && shown_ != "*") {
-        recentFilters_.removeAll(shown_);
-        recentFilters_.prepend(shown_);
+    const QString filter = done ? text.trimmed() : text;
+    if (filter_->text() != filter) filter_->setText(filter);
+    if (done && !filter.isEmpty() && filter != "*") {
+        recentFilters_.removeAll(filter);
+        recentFilters_.prepend(filter);
         recentFilters_ = recentFilters_.first(qMin(recentFilters_.size(), qsizetype(kFilters)));
     }
-    tree_->setFilter(shown_, done);
+    tree_->setFilter(filter, done);
 }
 
 void PlacePanel::chooseFilter() {
@@ -371,7 +367,7 @@ void PlacePanel::chooseFilter() {
     const auto add = [&](const QString& name, const QString& filter) {
         QAction* a = menu.addAction(name);
         a->setCheckable(true);
-        a->setChecked(filter == shown_);
+        a->setChecked(filter == tree_->filter());
         a->setData(filter);
     };
     if (where_ == Where::Folder) add("Sharp files", {});
@@ -500,12 +496,8 @@ void PlacePanel::showDrives() {
         clearLayout(drives_->layout());
         driveButtons_.clear();
         for (const QString& name : std::as_const(names)) {
-            QPushButton* b = button(name, driveButtons_.isEmpty() ? "left" : driveButtons_.size() == names.size() - 1 ? "right" : "mid");
-            b->setProperty("place", true);
-            if (side_ == From) b->setProperty("side", "source");
-            b->setCheckable(true);
+            QPushButton* b = segment(name, driveButtons_.size(), names.size(), side_ == From);
             b->setAccessibleName(title() + ": " + name);
-            b->setFont(theme::body(11, QFont::DemiBold));
             const QString key = driveButtons_.isEmpty() ? QString() : name;
             connect(b, &QPushButton::clicked, this, [this, key] {
                 enableDrives();   // checked is what is shown, not what was clicked

@@ -97,7 +97,6 @@ private:
     QWidget* content_;
     QPushButton* swap_;
     QLabel *from_, *to_, *made_;
-    QWidget* carrierArea_;
     QVBoxLayout* carriers_;
     QButtonGroup* carrierGroup_;
     QStringList carrierKeys_;

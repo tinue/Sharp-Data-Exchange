@@ -50,7 +50,7 @@ class ManagerTest : public Screen {
     }
     QStringList names(PlacePanel::Side side) const {
         QStringList s;
-        for (const FileRow& f : page->panelOf(side)->tree()->files()) s.append(f.name);
+        for (const FileRow& f : page->panel(side)->tree()->files()) s.append(f.name);
         return s;
     }
 

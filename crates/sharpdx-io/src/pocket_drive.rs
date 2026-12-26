@@ -23,7 +23,7 @@ use crate::put::Same;
 use crate::serial::{self, Transport};
 use crate::settings::Settings;
 
-const COMPUTER: Device = Device::Pc1600;
+const COMPUTER: Device = PocketDrive::COMPUTER;
 /// A running manager says that it is ready every half second.
 const LISTEN_TIME: Duration = Duration::from_millis(1500);
 /// From the last byte sent until the manager says so.
@@ -69,8 +69,7 @@ impl Way {
 
     /// What `sde` has to be told to go the same way.
     pub fn same(link: Link, config: &Config) -> Same {
-        let both = |l: &Link| matches!(l, Link::Serial | Link::Emulator);
-        let by_itself = link::links_for(COMPUTER, config).into_iter().find(both).unwrap_or(Link::Serial);
+        let by_itself = link::links_both_ways(COMPUTER, config)[0];
         Same::of(None, COMPUTER, link, Some(by_itself), false)
     }
 
@@ -124,20 +123,27 @@ impl Way {
         Ok(manager)
     }
 
-    /// The manager, which is sent if none is running; for a user interface that has shown the steps
-    /// before. One of another version is ended: only then can the new one be loaded.
+    /// The manager, which is sent first if it isn't running. One of another version is ended: only
+    /// then can the new one be loaded.
     pub fn connect(&self, mon: &mut dyn Monitor) -> Result<Manager<Box<dyn Transport>>> {
         match self.find(mon)? {
-            Found::Manager(m) => Ok(m),
+            Found::Manager(m) => return Ok(m),
             Found::Other(v, mut m) => {
                 m.bye(mon)?;
-                bail!(msg::pocket_other_version(v, VERSION))
+                if !self.hints {
+                    // No BLOAD is waiting: the PC-1600 has only just come back to BASIC.
+                    bail!(msg::pocket_other_version(v, VERSION));
+                }
+                mon.status(msg::pocket_replacing(v, VERSION));
             }
-            Found::Nothing => {
-                mon.status(msg::pocket_no_manager());
-                self.start(mon)
-            }
+            Found::Nothing => mon.status(msg::pocket_no_manager()),
         }
+        if self.hints {
+            mon.event(Event::Hints(self.steps.lines()));
+            mon.ready();
+            mon.check_cancelled()?;
+        }
+        self.start(mon)
     }
 
     /// Keep the port and stay with the running manager, until it is gone or `mon` cancels.
@@ -161,25 +167,7 @@ pub fn connect(
     probe: &dyn Probe,
     mon: &mut dyn Monitor,
 ) -> Result<Manager<Box<dyn Transport>>> {
-    let way = Way::to(r, config, probe)?;
-    match way.find(mon)? {
-        Found::Manager(m) => return Ok(m),
-        Found::Other(v, mut m) => {
-            m.bye(mon)?;
-            if !way.hints {
-                // No BLOAD is waiting: the PC-1600 has only just come back to BASIC.
-                bail!(msg::pocket_other_version(v, VERSION));
-            }
-            mon.status(msg::pocket_replacing(v, VERSION));
-        }
-        Found::Nothing => mon.status(msg::pocket_no_manager()),
-    }
-    if way.hints {
-        mon.event(Event::Hints(way.steps.lines()));
-        mon.ready();
-        mon.check_cancelled()?;
-    }
-    way.start(mon)
+    Way::to(r, config, probe)?.connect(mon)
 }
 
 // ── put ─────────────────────────────────────────────────────────────────
@@ -323,10 +311,9 @@ pub fn take(
 /// What is on a drive, or why it can't be used.
 pub type Surveyed = (PocketDrive, std::result::Result<Listing, Message>);
 
-/// Whether an error says that the manager can't be asked any more, or shouldn't be.
+/// Whether an error says that the manager can't be asked any more.
 pub fn is_gone(e: Code) -> bool {
-    matches!(e, Code::PocketEnded | Code::PocketNoAnswer | Code::PocketGone | Code::RunCancelled)
-        || e.name().starts_with("port.")
+    matches!(e, Code::PocketEnded | Code::PocketNoAnswer | Code::PocketGone) || e.name().starts_with("port.")
 }
 
 /// Every drive of the PC-1600.
@@ -335,7 +322,7 @@ pub fn survey(manager: &mut Manager<impl Transport>, mon: &mut dyn Monitor) -> R
     for &drive in PocketDrive::of(COMPUTER) {
         let there = match listing(manager, drive, mon) {
             Ok(l) => Ok(l),
-            Err(e) if is_gone(e.code()) => return Err(e),
+            Err(e) if is_gone(e.code()) || e.code() == Code::RunCancelled => return Err(e),
             Err(e) => Err(e.message().clone()),
         };
         all.push((drive, there));
@@ -347,8 +334,7 @@ pub fn survey(manager: &mut Manager<impl Transport>, mon: &mut dyn Monitor) -> R
 pub fn listing(manager: &mut Manager<impl Transport>, drive: PocketDrive, mon: &mut dyn Monitor) -> Result<Listing> {
     let space = manager.space(drive, mon)?;
     let files = manager.list(drive, &Pattern::parse("*")?, mon)?;
-    let file = |e: DirEntry| ListedFile { name: e.name.to_string(), size: e.size.into(), protected: e.is_protected() };
-    Ok(Listing { files: files.into_iter().map(file).collect(), free: space.free_bytes(), cluster: space.cluster })
+    Ok(Listing { files: files.iter().map(ListedFile::from).collect(), free: space.free_bytes(), cluster: space.cluster })
 }
 
 /// The files of a drive, all or those that match.
@@ -378,9 +364,8 @@ pub fn targets(args: &[String]) -> Result<Option<Vec<(PocketDrive, String)>>> {
     if found.len() < args.len() {
         bail!(msg::pocket_mixed());
     }
-    let named = |(arg, a): (&String, PocketAddr)| match a.name {
-        Some(name) => Ok((a.drive, name)),
-        None => bail!(msg::drive_no_name(arg, msg::drive_files_to_delete())),
+    let named = |(arg, a): (&String, PocketAddr)| {
+        Ok((a.drive, a.require_name(arg, msg::drive_files_to_delete())?.to_string()))
     };
     found.into_iter().map(named).collect::<Result<_>>().map(Some)
 }
@@ -425,6 +410,7 @@ pub fn delete(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::convert::tests::scratch;
     use crate::disk_cmd::DiskPutOptions;
     use crate::manager::simulated::Simulated;
 
@@ -496,9 +482,7 @@ mod tests {
 
     #[test]
     fn files_are_taken_into_a_folder_and_onto_a_floppy_side() {
-        let d = std::env::temp_dir().join(format!("sde_take_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        let d = scratch("take");
         let image = d.join("P.floppy.yaml");
         disk_cmd::create(&image).unwrap();
         let side = format!("{}:0:", image.to_string_lossy());

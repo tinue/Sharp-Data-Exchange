@@ -30,7 +30,7 @@ use sharpdx_io::settings::Output;
 use sharpdx_io::{Event, Monitor};
 
 use crate::io::{
-    answer, config_of, device_of, eol_of, format_of, sde_io_canceller, sde_io_event_fn, tape_of, CMonitor, text,
+    answer, config_of, device_of, eol_of, format_of, link_of, sde_io_canceller, sde_io_event_fn, tape_of, CMonitor, text,
 };
 use crate::message_json::to_json;
 use crate::places::{place_of, style_of};
@@ -294,8 +294,7 @@ fn plan(request: &str, mon: &mut dyn Monitor) -> Result<(Plan, Option<String>)> 
     let place = place_of(r.place)?;
     let style = style_of(r.shell)?;
     let direct = r.link.as_deref() == Some(Carry::Direct.key());
-    let link = r.link.filter(|_| !direct);
-    let link = link.map(|l| Link::from_key(&l).ok_or_else(|| msg::request_unknown_link(&l))).transpose()?;
+    let link = link_of(r.link.filter(|_| !direct))?;
     let format = format_of(r.format)?;
     let tape = tape_of(r.name, r.sample_rate, r.leader)?;
     let no_flow_control = r.flow_control.map(|on| !on);

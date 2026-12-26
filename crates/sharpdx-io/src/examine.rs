@@ -10,7 +10,7 @@ use crate::anywhere::{self, AnyPlan, Target};
 use crate::asm::{self, AsmOptions, StartInfo};
 use crate::convert::Request;
 use crate::disk_cmd::{self, StoreFile};
-use crate::location::{parse_pocket, PocketAddr};
+use crate::location::{parse_pocket, PocketAddr, PocketDrive};
 use crate::monitor::{Event, Monitor};
 use crate::paths::{self, Dest};
 use crate::plan::Write;
@@ -265,8 +265,8 @@ pub fn examine(
 fn on_pocket(input: &str, addr: &PocketAddr, drive: Option<&str>, config: &Config, mon: &mut dyn Monitor) -> Result<Examined> {
     let mut x = Examined {
         kind: Some(msg::kind_on_drive(addr.drive)),
-        computers: vec![Device::Pc1600],
-        device: Some(Device::Pc1600),
+        computers: vec![PocketDrive::COMPUTER],
+        device: Some(PocketDrive::COMPUTER),
         ..Examined::default()
     };
     let target = match drive {
@@ -409,7 +409,7 @@ fn file(path: &Path, data: &[u8], onto: Onto, r: &Request, config: &Config) -> R
     let allowed = match onto {
         Onto::Folder => decide::COMPUTERS.to_vec(),
         Onto::Drive => disk_cmd::disk_computers(),
-        Onto::Pocket => vec![Device::Pc1600],
+        Onto::Pocket => vec![PocketDrive::COMPUTER],
     };
     let onto = onto != Onto::Folder;
     match decide::decide_device(&kind, data, r.device, &[], &allowed, &[], config) {
@@ -681,16 +681,16 @@ fn planned(
     mon: &mut dyn Monitor,
 ) -> Result<(Vec<Write>, bool)> {
     let r = Request { propose_name: true, ..r.clone() };
-    let mut plan = anywhere::plan(input, target, &r, copy, config, None, &mut Quiet(mon))?;
-    if let AnyPlan::Later(p) = plan {
-        plan = *p;
-    }
+    Ok(foreseen(anywhere::plan(input, target, &r, copy, config, None, &mut Quiet(mon))?))
+}
+
+fn foreseen(plan: AnyPlan) -> (Vec<Write>, bool) {
     let stored = |files: Vec<StoreFile>| {
         let proposed = files.iter().any(|f| f.proposed);
         let write = |f: StoreFile| Write::new(f.name.to_string().into(), f.bytes, f.what, f.device);
         (files.into_iter().map(write).collect(), proposed)
     };
-    Ok(match plan {
+    match plan {
         AnyPlan::Files(p) => {
             let mut writes = p.writes;
             for w in &mut writes {
@@ -700,8 +700,8 @@ fn planned(
         }
         AnyPlan::Store(p) => stored(p.files),
         AnyPlan::Pocket(p) => stored(p.files),
-        AnyPlan::Later(_) => unreachable!("taken apart above"),
-    })
+        AnyPlan::Later(p) => foreseen(*p),
+    }
 }
 
 #[cfg(test)]

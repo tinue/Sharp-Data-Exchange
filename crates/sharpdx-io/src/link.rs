@@ -399,8 +399,15 @@ pub fn route(
     route_over(d, links, forced.is_some(), typed_port, config, probe)
 }
 
-/// As [`route`], to the sde manager on `d`: only the links that carry both ways at once count,
-/// also when the setting `link` names none of them.
+/// The links of `d` that carry both ways at once, in the order they are tried; never empty, also
+/// when the setting `link` names none of them.
+pub(crate) fn links_both_ways(d: Device, config: &Config) -> Vec<Link> {
+    let both = [Link::Serial, Link::Emulator];
+    let links: Vec<Link> = links_for(d, config).into_iter().filter(|l| both.contains(l)).collect();
+    if links.is_empty() { both.to_vec() } else { links }
+}
+
+/// As [`route`], to the sde manager on `d`: only the links that carry both ways at once count.
 pub fn route_both_ways(
     d: Device,
     forced: Option<Link>,
@@ -408,12 +415,8 @@ pub fn route_both_ways(
     config: &Config,
     probe: &dyn Probe,
 ) -> Result<Route> {
-    let both = [Link::Serial, Link::Emulator];
-    let mut links: Vec<Link> = links_for(d, config).into_iter().filter(|l| both.contains(l)).collect();
-    if links.is_empty() {
-        links = both.to_vec();
-    }
-    route_over(d, forced.map_or(links, |l| vec![l]), forced.is_some(), typed_port, config, probe)
+    let links = forced.map_or_else(|| links_both_ways(d, config), |l| vec![l]);
+    route_over(d, links, forced.is_some(), typed_port, config, probe)
 }
 
 fn route_over(

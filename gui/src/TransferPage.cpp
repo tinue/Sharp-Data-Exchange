@@ -57,7 +57,6 @@ TransferPage::TransferPage(Links* links, QWidget* parent) : QWidget(parent), lin
     connect(channel_, &ChannelPanel::otherClicked, this, &TransferPage::readAgain);
     watch_.setInterval(200);
     connect(&watch_, &QTimer::timeout, this, &TransferPage::watch);
-    watch_.start();
 
     for (PlacePanel* p : {from_, to_}) {
         const auto side = p == from_ ? PlacePanel::From : PlacePanel::To;
@@ -68,7 +67,7 @@ TransferPage::TransferPage(Links* links, QWidget* parent) : QWidget(parent), lin
                 if (key != managed_) leaveManager(key);
                 return refresh();
             }
-            (isDevice(from_->where()) ? receiver_ : deviceOf_[serves_ || besideFloppy() ? QString() : file_]) = key;
+            (isDevice(from_->where()) ? receiver_ : deviceOf_[deviceFile()]) = key;
             resetLink();
             besideFloppy() ? refresh() : look();   // another computer may be another way
         });
@@ -174,7 +173,7 @@ void TransferPage::pick(PlacePanel::Side side, Where w) {
     want_[side] = w;
     last_ = side;
     if (managed_.isEmpty() || panel(side) == deviceSide()) resetLink();
-    else link_ = "manager", linkFor_ = managed_;   // the connection stays
+    else keepManager();
     channel_->showMade({});
     resolve();
 }
@@ -208,18 +207,21 @@ void TransferPage::apply(const QJsonObject& p) {
     from_->tree()->setSingle(way_ == Send || way_ == Load);
     if (serves_) from_->setServed(true);
     ChannelPanel::Parts parts;
-    parts.forms = QStringList{"Convert to", "Send as", "Load as", "Write as"}[way_];
     parts.cardLines = way_ == Send || way_ == Load ? 2 : 1;
-    parts.room = way_ == Convert ? 5 : way_ == Receive ? 3 : 2;   // the most the library offers
-    if (!managed_.isEmpty()) {
+    const bool emulator = from == Where::Emulator || to == Where::Emulator;
+    // `room`: the most the library offers. What comes from a drive keeps its own addresses.
+    if (managed_.isEmpty()) {
+        parts.forms = QStringList{"Convert to", "Send as", "Load as", "Write as"}[way_];
+        parts.room = way_ == Convert ? 5 : way_ == Receive ? 3 : 2;
+        parts.setting = way_ == Convert ? "For" : emulator ? "" : "Port";
+    } else {
         parts.forms = isDevice(from) ? "Write as" : "Convert to";
         parts.room = 3;
+        parts.setting = emulator ? "" : "Port";
         parts.files = onDrive();   // before, the room is for what to do on the PC-1600
     }
-    parts.setting = !managed_.isEmpty() ? from == Where::Emulator || to == Where::Emulator ? "" : "Port" : way_ == Convert ? "For" : way_ == Load || from == Where::Emulator ? "" : "Port";
     if (serves_) parts.files = false;   // each passes as it is stored
-    // What comes from a drive keeps its own.
-    parts.addresses = way_ != Receive && (managed_.isEmpty() || !isDevice(from));
+    parts.addresses = !isDevice(from);
     parts.replace = way_ == Convert || way_ == Receive;
     channel_->setParts(parts);
 
@@ -313,7 +315,7 @@ void TransferPage::swap() {
     want_[1] = f;
     last_ = PlacePanel::To;
     if (managed_.isEmpty()) resetLink();
-    else link_ = "manager", linkFor_ = managed_;
+    else keepManager();
     channel_->showMade({});
     resolve();
 }
@@ -550,7 +552,7 @@ void TransferPage::rename() {
     // Both would write the image.
     if (serving() && tree->place().floppy()) return emit status("Stop serving the floppy image to rename its files");
     if (tree == to_->tree() && tree->editName()) return;
-    if (!tree->place().pocket.isEmpty()) return emit status("The SDE Manager can’t rename files on " + tree->place().pocket);
+    if (tree->place().onPocket()) return emit status("The SDE Manager can’t rename files on " + tree->place().pocket);
     const auto f = oneFile();
     if (!f) return;
     bool ok = false;
@@ -589,23 +591,23 @@ void TransferPage::renameFile(FileTree* tree, const FileRow& file, const QString
 
 void TransferPage::remove() {
     FileTree* tree = active();
-    if (!tree->place().pocket.isEmpty() && busy()) return;
+    const bool pocket = tree->place().onPocket(), disk = tree->place().disk();
+    if (pocket && busy()) return;
     QStringList failed;
     const QList<FileRow> files = tree->chosen();
     if (files.isEmpty()) return;
     // A disk has no trash (D11).
-    const bool pocket = !tree->place().pocket.isEmpty(), floppy = tree->place().floppy() || pocket;
     const QString count = plural(files.size(), "file", "files"), where = tree->place().shown();
     // Files stay selected until they are clicked again: not all may be in sight.
-    if (floppy || files.size() > 1 || askDelete_) {
+    if (disk || files.size() > 1 || askDelete_) {
         QStringList names;
         for (const FileRow& f : files.first(qMin(files.size(), qsizetype(10)))) names.append(shownPath(f.name));
         if (files.size() > names.size()) names.append("…");
-        if (floppy) names.append(pocket ? "\nThe pocket computer has no trash: this can’t be undone." : "\nA floppy image has no trash: this can’t be undone.");
+        if (disk) names.append(pocket ? "\nThe pocket computer has no trash: this can’t be undone." : "\nA floppy image has no trash: this can’t be undone.");
         QMessageBox ask(QMessageBox::Question, "Delete",
-                        floppy ? "Delete " + count + " from " + where + '?' : "Move " + count + " to the trash?", QMessageBox::Cancel, this);
+                        disk ? "Delete " + count + " from " + where + '?' : "Move " + count + " to the trash?", QMessageBox::Cancel, this);
         ask.setInformativeText(names.join('\n'));
-        QPushButton* yes = ask.addButton(floppy ? "Delete" : "Move to Trash", QMessageBox::DestructiveRole);
+        QPushButton* yes = ask.addButton(disk ? "Delete" : "Move to Trash", QMessageBox::DestructiveRole);
         ask.setDefaultButton(QMessageBox::Cancel);
         ask.exec();
         if (ask.clickedButton() != yes) return;
@@ -616,8 +618,8 @@ void TransferPage::remove() {
         return ask(Ask::Delete, {{"delete", paths}});
     }
     for (const FileRow& f : files)
-        if (!(floppy ? library::drive({{"delete", f.path}}).value("ok").toBool() : QFile::moveToTrash(f.path))) failed.append(shownPath(f.name));
+        if (!(disk ? library::drive({{"delete", f.path}}).value("ok").toBool() : QFile::moveToTrash(f.path))) failed.append(shownPath(f.name));
     tree->reload();
-    if (!failed.isEmpty()) QMessageBox::warning(this, "Delete", (floppy ? "Not deleted: " : "Not moved to the trash: ") + failed.join(", "));
-    else emit status(count + (floppy ? " deleted from " + where : " moved to the trash"));
+    if (!failed.isEmpty()) QMessageBox::warning(this, "Delete", (disk ? "Not deleted: " : "Not moved to the trash: ") + failed.join(", "));
+    else emit status(count + (disk ? " deleted from " + where : " moved to the trash"));
 }

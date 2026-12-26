@@ -1,10 +1,8 @@
 // The Transfer screen with a pocket computer or the emulator on one side: from the choices to the
 // plan, the transfer, and a folder or floppy side served as the disk drive X:.
 #include <QDir>
-#include <QElapsedTimer>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSaveFile>
@@ -16,8 +14,6 @@
 
 namespace {
 
-QString number(qint64 n) { return QLocale(QLocale::English).toString(n); }
-QString bytes(qint64 n) { return number(n) + (n == 1 ? " byte" : " bytes"); }
 // What the dry run says would be sent.
 QJsonObject tried(const QJsonObject& run) { return run["report"].toArray().last().toObject()["values"].toObject(); }
 
@@ -61,7 +57,7 @@ QString TransferPage::deviceKey() const {
     const bool floppy = besideFloppy();
     if (!serves_ && !floppy && plan_.value("device").isString()) return plan_.value("device").toString();
     const QJsonArray all = choice();
-    for (const QString& key : {isDevice(from_->where()) ? receiver_ : deviceOf_.value(serves_ || floppy ? QString() : file_), floppy ? QString() : examined_.value("device").toString()})
+    for (const QString& key : {isDevice(from_->where()) ? receiver_ : deviceOf_.value(deviceFile()), floppy ? QString() : examined_.value("device").toString()})
         if (entry(all, "key", key).isObject()) return key;
     // Its floppy image as the drive X: if the interface for that is there.
     if (floppy && !links_->now()["interfaces"].toArray().isEmpty())
@@ -436,6 +432,12 @@ void TransferPage::showDevice() {
     side->showDevice(d);
 }
 
+std::optional<PlacePanel::Step> TransferPage::setupStep(const QJsonValue& s) {
+    if (s["action"] == "connect") return PlacePanel::Step{"Connect " + s["text"].toString() + '.', {}, {}};
+    if (s["action"] == "set-up") return PlacePanel::Step{"Set up the port (after each power-on):", library::strings(s["typed"]), {}};
+    return {};
+}
+
 QList<PlacePanel::Step> TransferPage::steps() const {
     QList<PlacePanel::Step> all;
     if (serves_) {
@@ -466,11 +468,10 @@ QList<PlacePanel::Step> TransferPage::steps() const {
     const bool lent = by == "interface";   // the file is there before the command is typed
     const QString press = by == "audio" ? "Press Play tape here" : "Press Send here";
     for (const QJsonValue& s : planned) {
-        const QString action = s["action"].toString(), text = s["text"].toString();
-        const QStringList typed = library::strings(s["typed"]);
-        if (action == "connect") all.append({"Connect " + text + '.', {}, {}});
-        else if (action == "set-up") all.append({"Set up the port (after each power-on):", typed, {}});
+        if (const auto before = setupStep(s)) all.append(*before);
         else {
+            const QString text = s["text"].toString();
+            const QStringList typed = library::strings(s["typed"]);
             if (!put) all.append({"Press Receive here first.", {}, {}});
             else if (lent) all.append({press + " first.", {}, {}});
             all.append({put ? "Type the load command, then wait:" : "Then save the program:", typed, text.isEmpty() ? "" : put ? text : "Or: " + text});
@@ -535,15 +536,11 @@ void TransferPage::start() {
         r["get"] = to_->fileName().isEmpty() ? into->path() : into->filePath(to_->fileName());
     }
     running_.start([this, r, into, put](const Jobs::Task& task) {
-        QElapsedTimer last;
+        library::Pace pace;
         const auto show = [&](const QJsonObject& e) {
             const QString name = e["event"].toString();
             if (name == "diagnostics" || name == "note" || name == "detail") return;   // already in the preview
-            if (name == "sent" || name == "received" || name == "tape" || name == "playing") {
-                // As often as the eye can follow.
-                if (last.isValid() && last.elapsed() < 50 && e["done"] != e["total"]) return;
-                last.start();
-            }
+            if ((name == "sent" || name == "received" || name == "tape" || name == "playing") && !pace.due(e)) return;
             task.post([this, e] { progress(e); });
         };
         const library::Done t = library::transfer(r, false, task.canceller(), [&](const QJsonObject& e) { if (!put) show(e); }, show);

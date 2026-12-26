@@ -78,15 +78,15 @@ ChannelPanel::ChannelPanel(QWidget* parent) : Panel("Channel", Panel::Plain, par
     v->addWidget(made_);
 
     v->addWidget(heading("Carried by"));
-    carrierArea_ = new QWidget;
-    auto* cv = new QVBoxLayout(carrierArea_);
+    auto* carrierArea = new QWidget;   // so that setBusy() leaves refused carriers off
+    auto* cv = new QVBoxLayout(carrierArea);
     cv->setContentsMargins(0, 0, 0, 0);
     cv->setSpacing(0);
     carriers_ = new QVBoxLayout;
     carriers_->setSpacing(4);
     cv->addLayout(carriers_);
     cv->addStretch(1);
-    v->addWidget(carrierArea_);
+    v->addWidget(carrierArea);
     carrierGroup_ = new QButtonGroup(this);
 
     settingRow_ = new QWidget;
@@ -132,14 +132,10 @@ ChannelPanel::ChannelPanel(QWidget* parent) : Panel("Channel", Panel::Plain, par
     auto* d = new QHBoxLayout(driveRow_);
     d->setContentsMargins(0, 0, 0, 0);
     d->setSpacing(0);
-    one_ = button("Transfer one file", "left");
-    whole_ = button("Serve the whole folder", "right");
+    one_ = segment("Transfer one file", 0, 2, true);
+    whole_ = segment("Serve the whole folder", 1, 2, true);
     for (QPushButton* b : {one_, whole_}) {
-        b->setProperty("side", "source");
-        b->setProperty("place", true);
-        b->setCheckable(true);
         b->setAutoExclusive(true);
-        b->setFont(theme::body(11, QFont::DemiBold));
         d->addWidget(b);
         connect(b, &QPushButton::clicked, this, [this, b] { emit wholePicked(b == whole_); });
     }

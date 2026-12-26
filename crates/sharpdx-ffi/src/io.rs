@@ -22,6 +22,8 @@ use sharpdx::detokenize::LineEnding;
 use sharpdx::registry::Device;
 use sharpdx_io::anywhere::{self, AnyPlan, Target};
 use sharpdx_io::examine::{self, Examined};
+use sharpdx_io::disk_cmd::ListedFile;
+use sharpdx_io::link::Link;
 use sharpdx_io::paths::Dest;
 use sharpdx_io::{convert, disk_cmd, location};
 use sharpdx_io::settings::{Output, TapeRequest};
@@ -195,6 +197,10 @@ pub(crate) fn device_of(key: Option<String>) -> Result<Option<Device>> {
     Ok(key.map(|d| decide::computer_from_key(&d).ok_or_else(|| msg::request_unknown_device(&d))).transpose()?)
 }
 
+pub(crate) fn link_of(key: Option<String>) -> Result<Option<Link>> {
+    Ok(key.map(|l| Link::from_key(&l).ok_or_else(|| msg::request_unknown_link(&l))).transpose()?)
+}
+
 pub(crate) fn format_of(key: Option<String>) -> Result<Option<Output>> {
     Ok(key.map(|f| Output::from_key(&f).ok_or_else(|| msg::request_unknown_format(&f))).transpose()?)
 }
@@ -327,23 +333,23 @@ pub(crate) fn config_of(settings: Option<&str>) -> Result<Config> {
     }
 }
 
+/// The files of a drive, as every answer has them.
+pub(crate) fn describe_files(files: &[ListedFile]) -> Vec<Value> {
+    files.iter().map(|f| json!({"name": f.name, "size": f.size, "protected": f.protected})).collect()
+}
+
 fn drive(request: &str) -> Result<Value> {
     let r: DriveRequest = serde_json::from_str(request).map_err(msg::request_not_json)?;
     let config = config_of(r.settings.as_deref())?;
     let report = match (r.list, r.delete, r.rename, r.create, r.host_drives) {
         (Some(drive), None, None, None, false) => {
             let l = disk_cmd::list(&drive, &config)?;
-            let files: Vec<Value> = l
-                .files
-                .iter()
-                .map(|f| json!({"name": f.name, "size": f.size, "protected": f.protected}))
-                .collect();
             let unreadable: Vec<Value> = l
                 .unreadable
                 .iter()
                 .map(|n| json!({"name": n, "to": sharpdx::diskfs::FileName::propose(n).to_string()}))
                 .collect();
-            return Ok(json!({"ok": true, "files": files, "unreadable": unreadable, "free": l.free_bytes,
+            return Ok(json!({"ok": true, "files": describe_files(&l.files), "unreadable": unreadable, "free": l.free_bytes,
                              "disk_name": l.disk_name, "formatted": l.formatted}));
         }
         (None, None, None, None, true) => {

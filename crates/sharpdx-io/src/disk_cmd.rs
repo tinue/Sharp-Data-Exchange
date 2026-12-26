@@ -912,6 +912,12 @@ pub struct ListedFile {
     pub protected: bool,
 }
 
+impl From<&DirEntry> for ListedFile {
+    fn from(e: &DirEntry) -> ListedFile {
+        ListedFile { name: e.name.to_string(), size: e.size.into(), protected: e.is_protected() }
+    }
+}
+
 /// The files on a floppy side (`<image>:<side>:`) or a host drive.
 pub fn list(target: &str, config: &Config) -> Result<Listing> {
     let addr = location::parse(target)?.ok_or_else(|| msg::drive_not_a_drive(target))?;
@@ -927,11 +933,7 @@ pub fn list(target: &str, config: &Config) -> Result<Listing> {
                     l.files = vol
                         .list()
                         .iter()
-                        .map(|e| ListedFile {
-                            name: e.name.to_string(),
-                            size: e.size.into(),
-                            protected: e.is_protected(),
-                        })
+                        .map(ListedFile::from)
                         .collect();
                 }
                 Err(e) if e.code() == Code::DiskNotFormatted => l.formatted = false,

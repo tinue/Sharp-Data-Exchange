@@ -17,8 +17,10 @@ struct Place {
     static Place on(const QString& image, int side);
 
     bool floppy() const { return !image.isEmpty(); }
-    bool drive() const { return floppy() || host || !pocket.isEmpty(); }
-    bool isNull() const { return folder.isEmpty() && pocket.isEmpty(); }
+    bool onPocket() const { return !pocket.isEmpty(); }
+    bool disk() const { return floppy() || onPocket(); }   // not a folder of this computer
+    bool drive() const { return disk() || host; }
+    bool isNull() const { return folder.isEmpty() && !onPocket(); }
     QString address() const;                     // a drive as the library and sde name it: "P.floppy.yaml:0:"
     QString path(const QString& name) const;     // a file there, for the library to read
     QString shown() const;                       // "~/progs", "Progs, side 0"

@@ -9,11 +9,11 @@ use sharpdx::registry::Device;
 use sharpdx::{bail, msg, Result};
 use sharpdx_io::command::{self, Conversion, Reach, Shell, Style};
 use sharpdx_io::link::Link;
+use sharpdx_io::location::PocketDrive;
 use sharpdx_io::pairs::{self, Emulator, Place};
 use sharpdx_io::pocket_drive::Way;
 
-use crate::io::{answer, config_of, device_of, format_of, text};
-use crate::pocket::link_of;
+use crate::io::{answer, config_of, device_of, format_of, link_of, text};
 use crate::message_json::to_json;
 
 pub(crate) fn place_of(key: Option<String>) -> Result<Option<Place>> {
@@ -113,7 +113,7 @@ struct PocketReach {
 fn pocket_command(files: &[Conversion], r: PocketReach, style: &Style) -> Result<Option<String>> {
     let config = config_of(r.settings.as_deref())?;
     let same = Way::same(link_of(r.link)?.unwrap_or(Link::Serial), &config);
-    let flow_control = r.flow_control.map(|on| (on, command::flow_control_set(Device::Pc1600, &config)));
+    let flow_control = r.flow_control.map(|on| (on, command::flow_control_set(PocketDrive::COMPUTER, &config)));
     let port = r.port.as_deref();
     let reach = Reach { device: same.device, emulator: same.emulator, port, setting: same.setting, flow_control };
     Ok(command::pocket(files, &reach, style))

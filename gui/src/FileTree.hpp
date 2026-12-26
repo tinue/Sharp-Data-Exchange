@@ -90,6 +90,7 @@ public:
     // else all. A selected file that isn't listed any more isn't selected either; while it is being typed
     // (`done` is false) it comes back when it matches again.
     void setFilter(const QString& text, bool done);
+    const QString& filter() const { return asked_; }
     // Shows this file whatever the limits and endings say, and selects it.
     void reveal(const QString& name);
     const QString& missing() const { return missing_; }   // what the list leaves out, or empty

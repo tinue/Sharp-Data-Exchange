@@ -2,6 +2,7 @@
 // "Converting files" and "Put and Get"; the calls block, so they belong on a Jobs thread.
 #pragma once
 
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
@@ -10,6 +11,19 @@
 struct sde_io_canceller;
 
 namespace library {
+
+// Progress as often as the eye can follow, and the end of it always.
+class Pace {
+public:
+    bool due(const QJsonObject& event) {
+        if (last_.isValid() && last_.elapsed() < 50 && event["done"] != event["total"]) return false;
+        last_.start();
+        return true;
+    }
+
+private:
+    QElapsedTimer last_;
+};
 
 // The settings as text, in place of ~/.sderc: for the tests. Set before any other call.
 void useSettings(const QString& text);

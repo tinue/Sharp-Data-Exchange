@@ -453,7 +453,7 @@ void FileTree::setPlace(const Place& place) {
 void FileTree::setListing(const QJsonObject& listing) {
     if (listing == listing_) return;
     listing_ = listing;
-    if (!place_.pocket.isEmpty()) reload();
+    if (place_.onPocket()) reload();
 }
 
 void FileTree::setActive(bool on) {
@@ -591,14 +591,14 @@ void FileTree::reload() {
     missing_.clear();
     counted_.clear();
     QJsonObject drive;
-    const bool pocket = !place_.pocket.isEmpty();
+    const bool pocket = place_.onPocket();
     if (pocket) {
         drive = listing_;
     } else if (place_.drive()) {
         drive = library::drive({{"list", place_.address()}});
         if (!drive.value("ok").toBool()) trouble_ = library::sentence(drive.value("error"));
     }
-    if (place_.floppy() || pocket) {
+    if (place_.disk()) {
         // An emulator or sde replaces the file: watch the new one.
         if (!pocket && !watcher_.files().contains(place_.image)) watcher_.addPath(place_.image);
         if (drive.value("free").isDouble()) free_ = qint64(drive.value("free").toDouble());
@@ -675,7 +675,7 @@ void FileTree::look() {
         return;
     }
     // What is in a file on the PC-1600 shows once it has been fetched.
-    if (!place_.pocket.isEmpty()) return;
+    if (place_.onPocket()) return;
     QStringList paths;
     for (const FileRow& r : std::as_const(files_))
         if (r.holds.isEmpty()) paths.append(r.path);

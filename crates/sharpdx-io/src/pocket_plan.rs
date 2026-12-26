@@ -15,7 +15,7 @@ use crate::plan::{Plan, Write};
 use crate::settings::Output;
 use sharpdx::config::Config;
 
-const COMPUTER: Device = Device::Pc1600;
+const COMPUTER: Device = PocketDrive::COMPUTER;
 
 /// What was on a drive when it was last read.
 #[derive(Clone, Debug, Default)]
@@ -162,6 +162,7 @@ pub(crate) fn file_on_drive(input: &str) -> Option<PocketAddr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::convert::tests::scratch;
     use crate::examine::{self, Conversion};
     use sharpdx::Code;
 
@@ -174,16 +175,9 @@ mod tests {
         anywhere::plan(input, target, r, copy, &Config::from_text(""), Some(l), &mut Silent)
     }
 
-    fn scratch(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("sde_pocket_plan_{name}_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
     #[test]
     fn onto_a_drive_the_listing_tells_what_is_replaced_and_the_space() {
-        let d = scratch("onto");
+        let d = scratch("pocket_onto");
         let f = d.join("a.bas");
         std::fs::write(&f, "10 PRINT 1\n").unwrap();
         let input = f.to_string_lossy();
@@ -201,7 +195,7 @@ mod tests {
 
     #[test]
     fn off_a_drive_the_names_are_foreseen() {
-        let d = scratch("off");
+        let d = scratch("pocket_off");
         std::fs::write(d.join("A.BAS"), "").unwrap();
         let folder = Target::Files(crate::paths::Dest::Dir(d.clone()));
         let name = |input: &str, format, copy| {
