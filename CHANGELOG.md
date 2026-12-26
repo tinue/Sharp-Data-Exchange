@@ -10,6 +10,7 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 - **Files on the PC-1600's own drives:** `sde put`, `get`, `dir` and `del` with `S1:`, `S2:`, `X:` or `Y:`, any number
   of files of any kind, through a program sde sends to the PC-1600. `sde get X:NAME` no longer means drive X: of Windows.
   In the desktop application: "SDE Manager" under Channel, also with Calc-U-1600.
+- **Desktop application, a filter for files:** type `DWX.*` or `*.BAS, *.BIN` under the list, in place of "All files".
 - **Desktop application:** drive X: is started and stopped under Channel, like the SDE Manager. Only what the chosen
   channel needs is shown, and buttons that are off are easier to tell. The port row fits the smallest window (macOS).
 

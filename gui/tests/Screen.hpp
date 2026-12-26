@@ -122,6 +122,13 @@ protected:
         });
     }
 
+    // Which files are shown at the left, typed and finished with Return.
+    void filter(const QString& text) {
+        type("From: which files are shown", text);
+        QTest::keyClick(named<QLineEdit>("From: which files are shown"), Qt::Key_Return);
+        settle();
+    }
+
     // ── Seeing
     template <class T> T* named(const QString& name) const {
         for (T* w : page->findChildren<T*>())

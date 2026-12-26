@@ -92,6 +92,7 @@ add_library(sde_gui STATIC
   src/Links.cpp           src/Links.hpp           # what is connected
   src/Place.cpp           src/Place.hpp           # a folder, a host drive or a floppy side
   src/Selection.cpp       src/Selection.hpp       # what fits all selected files (no widgets)
+  src/Filter.cpp          src/Filter.hpp          # which files a list shows (no widgets)
   src/Theme.cpp           src/Theme.hpp           # colours, fonts, style sheet
   src/Widgets.cpp         src/Widgets.hpp         # panel, conversion card, faceplate
   src/FileTree.cpp        src/FileTree.hpp        # the source's and target's file list

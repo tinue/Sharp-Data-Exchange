@@ -7,6 +7,7 @@
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QJsonArray>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -21,6 +22,8 @@
 #endif
 #include "Library.hpp"
 #include "Theme.hpp"
+
+static constexpr int kFilters = 5;   // kept for the menu
 
 QString keyOf(Where w) { return QStringList{"folder", "floppy", "pocket", "emulator"}[int(w)]; }
 
@@ -109,12 +112,35 @@ QWidget* PlacePanel::files() {
     tree_ = new FileTree(side_ == From ? FileTree::Source : FileTree::Target);
     v->addWidget(tree_, 1);
     if (side_ == From) {
-        allBox_ = new QCheckBox("All files");
-        connect(allBox_, &QCheckBox::clicked, this, [this](bool on) {
-            allFiles_ = on;
-            tree_->setAllFiles(on);
-        });
-        v->addWidget(allBox_);
+        filterRow_ = new QWidget;
+        auto* h = new QHBoxLayout(filterRow_);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->setSpacing(6);
+        auto* l = new QLabel("Sho&w");
+        filter_ = new QLineEdit;
+        filter_->setAccessibleName(title() + ": which files are shown");
+        filter_->setFont(theme::mono(12));
+        filter_->setClearButtonEnabled(true);
+        filter_->setProperty("greys", true);
+        l->setBuddy(filter_);
+        filters_ = button("▾");
+        filters_->setProperty("compact", true);
+        filters_->setAccessibleName(title() + ": filters");
+        filters_->setToolTip("All files, and the filters used last");
+        h->addWidget(l);
+        h->addWidget(filter_, 1);
+        h->addWidget(filters_);
+        v->addWidget(filterRow_);
+        // The list follows while it is typed.
+        typing_.setSingleShot(true);
+        typing_.setInterval(150);
+        connect(&typing_, &QTimer::timeout, this, [this] { setFilter(filter_->text(), false); });
+        connect(filter_, &QLineEdit::textEdited, &typing_, qOverload<>(&QTimer::start));
+        connect(filter_, &QLineEdit::editingFinished, this, [this] { setFilter(filter_->text(), true); });
+        // On to the files: Select All is for them now.
+        connect(filter_, &QLineEdit::returnPressed, this, [this] { tree_->setFocus(); });
+        filter_->installEventFilter(this);   // Escape
+        connect(filters_, &QPushButton::clicked, this, &PlacePanel::chooseFilter);
     }
     if (side_ == To) {
         hostBox_ = new QCheckBox("Host drive rules: 8.3 names, disk form");
@@ -226,7 +252,7 @@ void PlacePanel::show(Where w, const QJsonObject& reasons) {
     const bool device = isDevice(w), drive = device && listed();
     (drive ? devicePage_ : filesPage_)->addWidget(list_, 1);   // moves it, if it is on the other
     for (QWidget* x : std::initializer_list<QWidget*>{state_, why_, title_, area_}) x->setVisible(!drive);
-    for (QWidget* x : std::initializer_list<QWidget*>{allBox_, hostBox_, named_})
+    for (QWidget* x : std::initializer_list<QWidget*>{hostBox_, named_})
         if (x) x->setVisible(!drive);
     again_->setVisible(drive);
     again_->setEnabled(!busy_);
@@ -282,6 +308,7 @@ Place PlacePanel::place(Where w) const {
 
 void PlacePanel::showPlace(bool again) {
     const Place p = place(where_);
+    if (filter_) showFilter();
     if (isDevice(where_)) return tree_->setPlace(p);
     box_->clear();
     if (where_ == Where::Floppy) {
@@ -300,14 +327,58 @@ void PlacePanel::showPlace(bool again) {
         box_->setCurrentIndex(0);
     }
     box_->setToolTip(p.floppy() ? p.image : p.folder);
-    if (allBox_) {
-        allBox_->setChecked(allFiles_ || p.drive());
-        allBox_->setEnabled(!busy_ && !p.drive());
-        allBox_->setToolTip(p.floppy() ? "All files of the floppy image are shown"
-                            : p.drive() ? "All files of the folder itself are shown, as drive X: has them"
-                                        : "Also files without an ending such as .bas, .bbas, .bin, .asm, .tap or .wav");
-    }
     again && tree_->place() == p ? tree_->reload() : tree_->setPlace(p);
+}
+
+// ── Which files are listed ────────────────────────────────────────────────
+
+void PlacePanel::showFilter() {
+    const bool folder = where_ == Where::Folder;
+    if (!typing_.isActive()) {
+        const QString text = served_ ? QString() : shown_;
+        if (filter_->text() != text) filter_->setText(text);
+    }
+    filter_->setPlaceholderText(served_ || !folder ? "All files" : "Sharp files (bas, bin, asm, …)");
+    for (QWidget* w : std::initializer_list<QWidget*>{filter_, filters_}) w->setEnabled(!busy_ && !served_);
+    QString tip = "For example DWX.* or *.BAS, *.BIN";
+    if (served_) tip = "Drive X: has all files";
+    else if (folder) tip += "\nEmpty: files that end in " + library::strings(library::trySettings({})["extensions"]).join(", ");
+    filter_->setToolTip(tip);
+}
+
+bool PlacePanel::eventFilter(QObject* o, QEvent* e) {
+    if (o != filter_ || e->type() != QEvent::KeyPress || static_cast<QKeyEvent*>(e)->key() != Qt::Key_Escape) return Panel::eventFilter(o, e);
+    setFilter({}, true);
+    return true;
+}
+
+// `done`: it isn't being typed any more.
+void PlacePanel::setFilter(const QString& text, bool done) {
+    if (served_) return;
+    typing_.stop();
+    shown_ = done ? text.trimmed() : text;
+    if (filter_->text() != shown_) filter_->setText(shown_);
+    if (done && !shown_.isEmpty() && shown_ != "*") {
+        recentFilters_.removeAll(shown_);
+        recentFilters_.prepend(shown_);
+        recentFilters_ = recentFilters_.first(qMin(recentFilters_.size(), qsizetype(kFilters)));
+    }
+    tree_->setFilter(shown_, done);
+}
+
+void PlacePanel::chooseFilter() {
+    QMenu menu(this);
+    const auto add = [&](const QString& name, const QString& filter) {
+        QAction* a = menu.addAction(name);
+        a->setCheckable(true);
+        a->setChecked(filter == shown_);
+        a->setData(filter);
+    };
+    if (where_ == Where::Folder) add("Sharp files", {});
+    add("All files", where_ == Where::Folder ? "*" : "");
+    if (!recentFilters_.isEmpty()) menu.addSeparator();
+    for (const QString& f : std::as_const(recentFilters_)) add(QString(f).replace('&', "&&"), f);
+    if (const QAction* a = menu.exec(filters_->mapToGlobal(QPoint(0, filters_->height())))) setFilter(a->data().toString(), true);
 }
 
 bool PlacePanel::chooseFolder() {
@@ -466,6 +537,7 @@ void PlacePanel::setRecent(int keep, bool forget) {
     // The first one is in use.
     const auto trim = [](QStringList& l, qsizetype n) { l = l.first(qMin(l.size(), n)); };
     trim(folders_, forget ? 1 : keep);
+    if (forget) recentFilters_.clear();
     trim(images_, !forget ? keep : where_ == Where::Floppy ? 1 : 0);
     if (listed()) showPlace();
 }
@@ -478,10 +550,7 @@ void PlacePanel::restore(QSettings& s, const QString& key) {
     images_.removeIf([](const QString& f) { return !QFile::exists(f); });
     disk_ = s.value(key + "Side", 0).toInt();
     if (side_ == To) host_ = s.value("convert/host", isHostDrive(folders_.first())).toBool();
-    else {
-        allFiles_ = s.value("convert/allFiles", false).toBool();
-        tree_->setAllFiles(allFiles_);
-    }
+    else recentFilters_ = s.value("convert/filters").toStringList();   // none is on at the start: files would seem to be missing
     showPlace();
 }
 
@@ -489,5 +558,5 @@ void PlacePanel::save(QSettings& s, const QString& key) const {
     s.setValue(key, folders_);
     s.setValue(key + "Images", images_);
     s.setValue(key + "Side", disk_);
-    side_ == To ? s.setValue("convert/host", host_) : s.setValue("convert/allFiles", allFiles_);
+    side_ == To ? s.setValue("convert/host", host_) : s.setValue("convert/filters", recentFilters_);
 }

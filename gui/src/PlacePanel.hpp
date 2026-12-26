@@ -5,6 +5,7 @@
 
 #include <QJsonObject>
 #include <QStringList>
+#include <QTimer>
 
 #include "Place.hpp"
 #include "Widgets.hpp"
@@ -88,11 +89,15 @@ signals:
 
 protected:
     void resizeEvent(QResizeEvent* e) override;
+    bool eventFilter(QObject* o, QEvent* e) override;
 
 private:
     QWidget* files();
     QWidget* device();
     void showPlace(bool again = false);          // again: read it even if it is the one shown
+    void showFilter();
+    void setFilter(const QString& text, bool done);
+    void chooseFilter();
     void showDrives();
     void enableDrives();
     void sizePlate();
@@ -117,12 +122,17 @@ private:
     PlaceBox* box_ = nullptr;
     QPushButton* browse_ = nullptr;
     FileTree* tree_ = nullptr;
-    QCheckBox *hostBox_ = nullptr, *allBox_ = nullptr;
-    QLineEdit* name_ = nullptr;
+    QCheckBox *hostBox_ = nullptr;
+    QWidget* filterRow_ = nullptr;               // From: which files are listed (D41)
+    QLineEdit *filter_ = nullptr, *name_ = nullptr;
+    QPushButton* filters_ = nullptr;
+    QTimer typing_;
     QLabel *note_ = nullptr, *foot_ = nullptr;
     QStringList folders_, images_;               // recent ones, the last one first
     int disk_ = 0;                               // the image's side
-    bool host_ = false, allFiles_ = false;
+    bool host_ = false;
+    QString shown_;                              // the filter; the field is empty where it doesn't count
+    QStringList recentFilters_;
     int keep_ = 10;
 
     Faceplate* plate_ = nullptr;

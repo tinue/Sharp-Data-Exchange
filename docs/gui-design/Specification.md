@@ -302,8 +302,7 @@ A folder in From lists its files and those of its subfolders, each with its path
   filled level by level, so the folder's own files come first and the deepest level is the one cut. The line
   under the list says when files are left out.
 - **Only files with a known ending:** the extension table of `sde` with the user's own `ext.*`, and `.asm`. The
-  library names them (`sde_io_settings`, `extensions`). **All files**, under the list, drops this filter; the
-  limits stay.
+  library names them (`sde_io_settings`, `extensions`). Another filter can be typed (D41); the limits stay.
 - A selected file, and one that was dropped on the window, stays in the list whatever the limits say.
 - Links to folders, hidden folders and macOS bundles are not searched, and never more than 1000 folders. From the home folder, or
   one above it, only its own files are listed: the application starts there, and macOS would ask for each
@@ -348,6 +347,20 @@ The SDE Manager and the folder as drive X: are alike: something runs until it is
   left out until it works.
 - Every channel is one line, also with the emulator. What a channel doesn't need isn't there, and no room is kept for
   a channel the computer doesn't have. So another channel or computer may move what is below; another file does not.
+
+### D41. Which files are listed is typed
+
+The field "Show", under the list in From, takes the place of the checkbox "All files".
+
+- **Patterns** with `*` and `?`, separated by commas: `DWX.*` or `*.BAS, *.BIN`. Upper and lower case are the same, and
+  `*.*` is every file, as in `sde`. A word without them is looked for anywhere in the name. The name counts, not its folder.
+- **Empty** is the usual: in a folder the files with a known ending (D38), on a floppy image and on a drive of the
+  PC-1600 all files. The menu beside the field has these, all files, and the last five filters.
+- The list follows while it is typed. Only what matches counts for the limit of files. Under the list: "2 of 14 files".
+- A selected file that isn't listed any more is not selected either: nothing is sent that can't be seen. While it is
+  being typed the selection waits; it is settled with Return or when the field is left. Escape empties the field.
+- Another folder keeps the filter; a start of the application doesn't, as files would seem to be missing.
+- It is off for a folder served as drive X:, which has all files. To always shows everything.
 
 ## Open items
 

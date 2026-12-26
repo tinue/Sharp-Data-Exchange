@@ -208,6 +208,9 @@ private slots:
         pc->put("S2", "B.DAT", QByteArray(700, 'x'));
         connectTo(From);
         QCOMPARE(names(From), (QStringList{"A.BAS", "B.DAT"}));
+        filter("a.*");   // a drive's files, too
+        QCOMPARE(names(From), QStringList{"A.BAS"});
+        filter("");
         choose({"A.BAS", "B.DAT"});
         QCOMPARE(offered(), (QStringList{"fetch", "keep-tokenized", "copy"}));
         QCOMPARE(go()->text(), "Fetch 2 files");

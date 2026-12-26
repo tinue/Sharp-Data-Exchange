@@ -120,11 +120,9 @@ private slots:
     void all_files() {
         folders();
         page->setLimits(5, 3);
-        checkBox("All files")->click();
-        settle();
+        filter("*");
         QCOMPARE(listed(), shown({"readme.md", "z.bas", "a/one.BBAS"}));   // the limit stays
-        checkBox("All files")->click();
-        settle();
+        filter("");
         QCOMPARE(listed(), shown({"z.bas", "a/one.BBAS", "b/one.asm"}));
         // One that is opened is shown whatever it is called.
         page->setFile(at("tree/readme.md"));
@@ -138,6 +136,102 @@ private slots:
         settle();
         QCOMPARE(listed().first(), "readme.md");
         library::useSettings("");
+    }
+
+    // D41: which files are shown is typed.
+    void a_filter() {
+        folders();
+        const auto* tree = page->from()->tree();
+        auto* field = named<QLineEdit>("From: which files are shown");
+        QCOMPARE(tree->counted(), "6 of 7 files");
+        filter("X.*");
+        QCOMPARE(listed(), shown({"a/deep/x.bas"}));   // the name counts, not the folder
+        QCOMPARE(tree->counted(), "1 of 7 files");
+        shot("filter");
+        page->setLimits(5, 1);   // only what matches counts for the limit
+        QCOMPARE(listed(), shown({"a/deep/x.bas"}));
+        page->setLimits(5, 20);
+        filter("*.asm, *.MD");
+        QCOMPARE(listed(), shown({"readme.md", "b/one.asm"}));
+        filter("nothing");
+        QVERIFY(listed().isEmpty());
+        QCOMPARE(tree->missing(), "No file matches nothing");
+
+        // While it is typed the selection isn't lost; one that isn't shown in the end is.
+        filter("");
+        choose({"z.bas", "b/one.asm"});
+        field->setFocus();
+        QTest::keyClicks(field, "*.b");
+        QTRY_VERIFY(tree->files().isEmpty());
+        QVERIFY(tree->chosen().isEmpty());
+        QTest::keyClicks(field, "as");
+        QTRY_COMPARE(tree->chosen().size(), 1);
+        QTest::keyClick(field, Qt::Key_Return);
+        settle();
+        QCOMPARE(tree->chosen().size(), 1);
+        filter("");
+        QCOMPARE(tree->chosen().size(), 1);
+        QCOMPARE(tree->chosen().first().name, "z.bas");
+
+        // Escape ends it. Another folder keeps it.
+        filter("one");
+        QCOMPARE(tree->fileCount(), 2);
+        page->setFolder(From, at("in"));
+        settle();
+        QCOMPARE(field->text(), "one");
+        QCOMPARE(tree->fileCount(), 0);
+        QTest::keyClick(field, Qt::Key_Escape);
+        settle();
+        QVERIFY(field->text().isEmpty() && tree->fileCount() > 0);
+
+        // Drive X: has all files; afterwards the filter is back.
+        const int all = int(QDir(at("in")).entryList(QDir::Files).size());
+        filter("hello.*");
+        QCOMPARE(tree->fileCount(), 1);
+        drive();
+        QVERIFY(!field->isEnabled() && field->text().isEmpty());
+        QCOMPARE(tree->fileCount(), all);
+        press("Transfer one file")->click();
+        settle();
+        QVERIFY(field->isEnabled());
+        QCOMPARE(tree->fileCount(), 1);
+    }
+
+    // The menu: the usual files, all, and those used last, the latest first.
+    void the_filters_used_last() {
+        folders();
+        filter("*.asm");
+        filter("x");
+        QStringList entries;
+        QTimer::singleShot(0, this, [&] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            QVERIFY(menu);
+            for (const QAction* a : menu->actions())
+                if (!a->isSeparator()) entries.append(a->text() + (a->isChecked() ? "*" : ""));
+            menu->setActiveAction(menu->actions().last());
+            QTest::keyClick(menu, Qt::Key_Return);
+        });
+        named<QPushButton>("From: filters")->click();
+        settle();
+        QCOMPARE(entries, (QStringList{"Sharp files", "All files", "x*", "*.asm"}));
+        QCOMPARE(named<QLineEdit>("From: which files are shown")->text(), "*.asm");
+        QCOMPARE(listed(), shown({"b/one.asm"}));
+    }
+
+    void a_filter_on_a_floppy() {
+        const QString image = out("F.floppy.yaml");
+        library::drive({{"create", image}});
+        page->setImage(To, image, 0);
+        choose({"hello.bas", "notes.txt"});
+        go()->click();
+        settle();
+        page->setImage(From, image, 0);
+        settle();
+        const int all = page->from()->tree()->fileCount();
+        QVERIFY(all >= 2);
+        filter("*.bas");
+        QCOMPARE(page->from()->tree()->fileCount(), 1);
+        QCOMPARE(page->from()->tree()->counted(), QString("1 of %1 files").arg(all));
     }
 
     // They go to the target itself, and two of one name don't replace each other.
@@ -532,7 +626,7 @@ private slots:
         write(in("a.dat"), QByteArray(30000, 'a'));
         write(in("b.dat"), QByteArray(30000, 'b'));
         write(in("c.dat"), QByteArray(30000, 'c'));
-        checkBox("All files")->click();   // .dat isn't an ending of ours
+        filter("*");   // .dat isn't an ending of ours
         page->setImage(To, image, 0);
         choose({"a.dat", "b.dat", "c.dat"});
         QCOMPARE(states(), (QStringList{"A.DAT new", "B.DAT new", "C.DAT refused"}));

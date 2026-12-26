@@ -69,7 +69,7 @@ QPushButton[look="left"]:checked, QPushButton[look="mid"]:checked, QPushButton[l
 QPushButton[side="source"]:checked { background: %band; color: %bandInk; }
 QPushButton[look]:disabled { color: %off; background: %disabled; border-color: %hair; }
 QPushButton[look="left"]:checked:disabled, QPushButton[look="mid"]:checked:disabled, QPushButton[look="right"]:checked:disabled { background: %chosenOffBg; color: %chosenOffInk; }
-QLineEdit[address="true"]:disabled { background: %disabled; color: %fg3; border: 1px solid %hair; border-radius: 5px; }
+QLineEdit[greys="true"]:disabled { background: %disabled; color: %fg3; border: 1px solid %hair; border-radius: 5px; }
 QTreeView#files { background: %field; border: 1px solid %hair; outline: 0; }
 QTreeView#files QHeaderView { background: %band; }
 QTreeView#files QHeaderView::section { background: %band; color: %bandInk; border: 0; padding: 4px 8px 4px 4px; }

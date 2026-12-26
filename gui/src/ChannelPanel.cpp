@@ -174,7 +174,7 @@ ChannelPanel::ChannelPanel(QWidget* parent) : Panel("Channel", Panel::Plain, par
         l->setBuddy(field);
         field->setFont(theme::mono(13));
         field->setMaxLength(10);
-        field->setProperty("address", true);
+        field->setProperty("greys", true);
         field->setAccessibleName(QString(name).remove('&'));
         g->addWidget(l, 0, c);
         g->addWidget(field, 1, c++);

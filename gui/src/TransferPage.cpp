@@ -383,7 +383,12 @@ void TransferPage::showPicked() {
     const int bad = serves_ ? t->unreadable() : 0;
     if (!t->trouble().isEmpty()) from_->setFoot(t->trouble() + '.', true);
     else if (bad) from_->setFoot(plural(bad, "name", "names") + " unreadable: not 8.3, so not on drive X:. Rename " + (bad == 1 ? "it" : "them") + " in the File menu.", true);
-    else from_->setFoot(t->freeBytes() >= 0 ? FileTree::sizeText(t->freeBytes()) + " free" : t->missing(), false);
+    else {
+        QStringList foot{t->missing().isEmpty() ? t->counted() : t->missing()};
+        if (t->freeBytes() >= 0) foot.append(FileTree::sizeText(t->freeBytes()) + " free");
+        foot.removeAll(QString());
+        from_->setFoot(foot.join(" · "), false);
+    }
 }
 
 void TransferPage::showButtons() {
