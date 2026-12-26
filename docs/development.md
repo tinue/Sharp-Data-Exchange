@@ -47,8 +47,8 @@ ctest --test-dir build/gui -j 4
 ```
 
 The tests drive the real window without showing it. `SDE_GUI_SHOTS=<folder>` makes `places_test` (the design's screens
-A to I), `convert_test`, `transfer_test` and `settings_test` save pictures of it. `tests/Screen.hpp` is what the first
-three share. No test opens a real serial port or audio device.
+A to I), `convert_test`, `transfer_test`, `manager_test` and `settings_test` save pictures of it. `tests/Screen.hpp` is
+what the first four share. No test opens a real serial port or audio device.
 
 `gui/faceplates/<computer>.jpg` are the pictures of the computers, 600 px wide, made from the faceplates of Calc-U
 (`products/calc-u-1600/faceplate/` and `sc61860/faceplate/`; its generators also draw computers that no emulator shows,
@@ -102,6 +102,8 @@ needs Calc-U-SDK, Calc-U and the ROMs, so it isn't part of `cargo test` or of th
 cd ../../../calc-u/Calc-U-SDK/python
 uv run python -m pytest -q -n 6 <Sharp-Data-Exchange>/crates/sde/tests/emulator
 ```
+
+`test_gui.py` there drives the GUI against it and needs the GUI's tests in `build/gui`; without them it is skipped.
 
 ## The keyword table
 

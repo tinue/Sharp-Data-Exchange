@@ -1,6 +1,6 @@
 # Sharp-Data-Exchange GUI: specification
 
-Status: 2026-12-24, five open items (O19 to O23). The one place for decisions and open items. [README.md](README.md)
+Status: 2026-12-26, five open items (O19 to O23). The one place for decisions and open items. [README.md](README.md)
 describes the screens and follows these decisions; where the two differ, this document wins.
 
 A new question goes under "Open items" and moves up to "Decisions" once it is settled. "(was O…)"
@@ -285,6 +285,7 @@ Channel and To.
 - The channel never changes From or To. When the target changes, the channel goes back to that
   target's default, which comes from the settings through `sde` (the machine's links in order); the
   default link is tagged DEFAULT. A link the target does not have is disabled with its reason.
+  Only SDE Manager is left out where a computer has no drives of its own (D39).
 
 ### D37. A changed load address offers to move the run address
 
@@ -308,6 +309,26 @@ A folder in From lists its files and those of its subfolders, each with its path
   one above it, only its own files are listed: the application starts there, and macOS would ask for each
   private folder.
 - A file of a subfolder is written to the target itself, without its path.
+
+### D39. The drives of a PC-1600 are places, the SDE Manager is a channel
+
+The PC-1600 has drives of its own, S1:, S2:, X: and Y:, reached through a program that runs on it, the SDE
+Manager ([formats.md](../formats.md), §8).
+
+- **The computer decides.** One with such drives gets a row under its name, Memory, S1:, S2:, X:, Y:, in Pocket
+  computer and in Emulator. For the others nothing changes. The library says which have them (`sde_io_links`, `drives`).
+- **The channel panel manages the program.** "SDE Manager" is one more entry under Carried by, never the default.
+  Selecting it does nothing yet. The main button, "Connect to SDE Manager", looks for the running program, sends it
+  if there is none, and reads all drives. Until then the drives are off; after it, those that don't answer, with the reason.
+- **A drive is a source or a target like any other.** Its files take the place of the steps; the other side is a
+  folder, a host drive or a floppy image, as before. As a target it works like a floppy image (D26, D32).
+- What a file on a drive holds is known only once it is fetched, so Holds stays empty there. Into a folder it is
+  converted, kept tokenized or kept as stored; onto a disk it is kept as stored.
+- The port is closed between two operations and nothing is asked in the background, so `sde` works beside it.
+  "Read again" is for a changed disk. BREAK, a broken connection or another port: Connect again.
+- Delete asks first, as on a floppy image. Rename is off, as the program can't do it.
+- A floppy image goes to a computer with such drives only this way, to the others as drive X:. If a Pocket Interface
+  is plugged in, a computer that uses it is chosen first.
 
 ## Open items
 

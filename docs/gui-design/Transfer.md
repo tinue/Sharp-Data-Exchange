@@ -49,6 +49,8 @@ Both sides have the same selector: **Folder | Floppy image | Pocket computer | E
 | Pocket computer | cable or cassette | Folder | Get |
 | Folder | Load directly, or its serial port | Emulator | new |
 | Emulator (Calc-U-1600) | its serial port | Folder | Get |
+| Folder or floppy image | SDE Manager | a drive of the PC-1600, also in the emulator | new |
+| A drive of the PC-1600, also in the emulator | SDE Manager | Folder or floppy image | new |
 
 - **Folder:** the location picker and the listing (Name, Holds, Size, For). The row under the picker is
   kept for the catalog's "Programs | Files" switch (see Catalog-Handover.md); today it shows the count.
@@ -59,14 +61,15 @@ Both sides have the same selector: **Folder | Floppy image | Pocket computer | E
   two disk sides files are copied as stored.
 - **Pocket computer:** real hardware only. Faceplate, the machine (a drop-down when several fit, else fixed
   with the reason), the numbered steps to type. On the left the steps are about saving, on the right about
-  loading.
+  loading. The PC-1600 also has the row Memory, S1:, S2:, X:, Y: (D39); with a drive chosen, its files and
+  "Read again" take the place of the steps, and in a low window that of the faceplate.
 - **Emulator:** Calc-U-1600, which runs every model: its faceplate, that it is running and with which
   model, and what to do before and after.
 
 **Pairs that do not work** are disabled in the selector, with the reason as tooltip: a device on both
 sides; the emulator when it is not running, or runs another model than the file needs ("Calc-U-1600 runs a
 PC-1600: switch it to the PC-1403 first"); a floppy image
-with a pocket computer (except served as drive X:) or with the emulator; a floppy image, and Host drive
+with a pocket computer or an emulated one, except served as drive X: or with the drives of a PC-1600; a floppy image, and Host drive
 rules, in To for files of a computer without a disk drive (PC-1500, PC-1401, PC-1402, PC-1421). If picking a
 place makes the other side impossible, that side falls back to Folder; its earlier choice returns once it
 is possible again. The channel never changes a side (D36).
@@ -83,10 +86,11 @@ Always the same order, top to bottom, and only what applies to this pair and fil
 
 1. What goes where, two pills and an arrow: "BASIC listing → PC-1600".
 2. **Carried by:** always there, same place and style. With a pocket computer: Serial cable, Cassette
-   (audio), Disk drive X:, each with its state and a DEFAULT tag on the one the settings give for the
+   (audio), Disk drive X: and, for the PC-1600, SDE Manager, each with its state and a DEFAULT tag on the one the settings give for the
    machine, then the chosen one's settings (port and RTS/CTS, audio device, the Pocket Interface). A channel
    the machine lacks is disabled with the reason. Files to files: "This computer converts the files", nothing
-   to set. Emulator: "Load directly" (default) or "Through its serial port" (PC-1500 and PC-1600 models only).
+   to set. Emulator: "Load directly" (default), "Through its serial port" (PC-1500 and PC-1600 models only) or
+   "SDE Manager" (PC-1600 only).
 3. The form, as cards (one to five, from the library): Convert to, Send as (tokenized or as text), Load as,
    Write as (editable listing, as received, cassette recording).
 4. Load address and Run address.
@@ -108,8 +112,8 @@ field is off, with the reason.
 does. The GUI does not prepare the machine or start a BASIC program. The steps say what to prepare (NEW0
 in PRO mode before a BASIC program) and what comes next (type RUN; machine code whose header names a run
 address is started by Calc-U-1600 by itself). "Through its serial port" works like real hardware and exists only for
-the PC-1500 and PC-1600 models; it is the only channel with the emulator on the left, so only those models
-can send from there.
+the PC-1500 and PC-1600 models; with the emulator on the left it is the only channel beside SDE Manager, so only
+those models can send from there.
 
 ## Disk drive X:
 
@@ -119,9 +123,17 @@ nothing is selected in the list, names that are not 8.3 are marked unreadable, f
 saves appear marked as saved, and what it prints appears beside the log. The button is "Serve drive X:",
 then "Stop". Its command is `sde drive <folder>`; one file needs `sde drive` generalized (O21).
 
+## The drives of the PC-1600
+
+With SDE Manager under Channel (D39). Before it is connected, the PC-1600's panel lists what to type, up to
+`BLOAD "COM1:"`, and that none of it is needed if the display shows SDE MANAGER. The button goes from "Connect to
+SDE Manager" to "Send 3 files" or "Fetch 3 files". The progress counts over all files. Cancel shows "Stopping…"
+until the PC-1600 has closed its file and deleted it if it is incomplete. The command is `sde put … S2:` or one
+`sde get` per file; from a drive onto a floppy image or host drive there is none, and the row says so.
+
 ## Selecting files
 
-To a folder or floppy image: several files, with checkboxes; a click toggles, Shift-click adds a range.
+To a folder, a floppy image or a drive of the PC-1600: several files, with checkboxes; a click toggles, Shift-click adds a range.
 To a pocket computer or the emulator: one file, no checkboxes, a click picks the row. Coming from several
 files, the last one clicked stays; back to a folder, the earlier selection returns. The checkbox column
 keeps its width, so the text columns do not move.
