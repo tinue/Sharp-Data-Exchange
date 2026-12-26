@@ -70,7 +70,7 @@ The program lines `[line hi][line lo][length][body][0D]…` as in RAM, without t
 (PT `bas2img`; `-e` appends one `FF`; SharpTools' variant ends in `FF`). Nothing in it says which machine it is for: the
 line format is that of every new-series Sharp and of the PC-1500, and the tokens overlap. For a file named `.img`,
 sde rules out the machines whose token format the lines don't follow (the `structure` clue, see the
-[manual](manual.md#273-which-pocket-computer)), and `--device` names the machine; 0–2 trailing `FF` are accepted.
+[manual](manual.md#283-which-pocket-computer)), and `--device` names the machine; 0–2 trailing `FF` are accepted.
 Under another extension `sde info` only notes "bare tokenized program lines". The C ABI's
 `sde_detokenize` takes it with `SDE_DEVICE_PC1403`, or `SDE_DEVICE_PC1360` for PC-1360 lines (`FE xx` tokens, which
 the `structure` clue tells apart).

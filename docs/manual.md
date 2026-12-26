@@ -4,7 +4,7 @@
 
 Sharp-Data-Exchange moves programs and files between your computer and a Sharp pocket computer: the PC-1500,
 PC-1500A and PC-1600, the PC-1401 to PC-1475, the PC-1245 to PC-1262, the PC-1350, PC-1360 and PC-1365, and the
-PC-2500 ([all machines](#251---device)). It sends a program over a USB serial cable, to the
+PC-2500 ([all machines](#261---device)). It sends a program over a USB serial cable, to the
 Calc-U-1600 emulator or as a cassette tape through your audio output, and it receives one the same ways. Without any
 pocket computer attached, it converts files on your computer: BASIC listings, machine code, cassette recordings, and
 the floppy images and host drives of the Calc-U emulators.
@@ -47,32 +47,33 @@ This manual covers the `sde` program. Related material lives elsewhere:
   [11 Assemble a source and send it](#11-assemble-a-source-and-send-it) ·
   [12 Store files on a floppy image](#12-store-files-on-a-floppy-image) ·
   [13 Fill a host drive](#13-fill-a-host-drive) ·
-  [14 Load a program through the cassette interface](#14-load-a-program-through-the-cassette-interface) ·
-  [15 Digitize an old cassette](#15-digitize-an-old-cassette) ·
-  [16 Set Sharp-Data-Exchange up for your computers](#16-set-sharp-data-exchange-up-for-your-computers) ·
-  [17 See what Sharp-Data-Exchange decides](#17-see-what-sharp-data-exchange-decides)
+  [14 Manage files on the PC-1600's drives](#14-manage-files-on-the-pc-1600s-drives) ·
+  [15 Load a program through the cassette interface](#15-load-a-program-through-the-cassette-interface) ·
+  [16 Digitize an old cassette](#16-digitize-an-old-cassette) ·
+  [17 Set Sharp-Data-Exchange up for your computers](#17-set-sharp-data-exchange-up-for-your-computers) ·
+  [18 See what Sharp-Data-Exchange decides](#18-see-what-sharp-data-exchange-decides)
 - Part III: Reference.
-  [18 The command line](#18-the-command-line) ·
-  [19 `sde put`](#19-sde-put) ·
-  [20 `sde get`](#20-sde-get) ·
-  [21 `sde convert`](#21-sde-convert) ·
-  [22 `sde info`](#22-sde-info) ·
-  [23 `sde dir` and `sde del`](#23-sde-dir-and-sde-del) ·
-  [24 `sde config`](#24-sde-config) ·
-  [25 Options](#25-options) ·
-  [26 Settings](#26-settings) ·
-  [27 How Sharp-Data-Exchange decides](#27-how-sharp-data-exchange-decides) ·
-  [28 Files](#28-files) ·
-  [29 File formats](#29-file-formats) ·
-  [30 Cassette WAV files](#30-cassette-wav-files) ·
-  [31 The pocket computer side](#31-the-pocket-computer-side) ·
-  [32 Limits](#32-limits)
+  [19 The command line](#19-the-command-line) ·
+  [20 `sde put`](#20-sde-put) ·
+  [21 `sde get`](#21-sde-get) ·
+  [22 `sde convert`](#22-sde-convert) ·
+  [23 `sde info`](#23-sde-info) ·
+  [24 `sde dir` and `sde del`](#24-sde-dir-and-sde-del) ·
+  [25 `sde config`](#25-sde-config) ·
+  [26 Options](#26-options) ·
+  [27 Settings](#27-settings) ·
+  [28 How Sharp-Data-Exchange decides](#28-how-sharp-data-exchange-decides) ·
+  [29 Files](#29-files) ·
+  [30 File formats](#30-file-formats) ·
+  [31 Cassette WAV files](#31-cassette-wav-files) ·
+  [32 The pocket computer side](#32-the-pocket-computer-side) ·
+  [33 Limits](#33-limits)
 - Part IV: Explanation.
-  [33 Why Sharp-Data-Exchange needs no options](#33-why-sharp-data-exchange-needs-no-options) ·
-  [34 Why some options are not settings](#34-why-some-options-are-not-settings) ·
-  [35 Why put and get send and convert converts](#35-why-put-and-get-send-and-convert-converts) ·
-  [36 Why the PC-1600 transfer waits for RTS/CTS](#36-why-the-pc-1600-transfer-waits-for-rtscts) ·
-  [37 Why the extension doesn't say what a file holds](#37-why-the-extension-doesnt-say-what-a-file-holds)
+  [34 Why Sharp-Data-Exchange needs no options](#34-why-sharp-data-exchange-needs-no-options) ·
+  [35 Why some options are not settings](#35-why-some-options-are-not-settings) ·
+  [36 Why put and get send and convert converts](#36-why-put-and-get-send-and-convert-converts) ·
+  [37 Why the PC-1600 transfer waits for RTS/CTS](#37-why-the-pc-1600-transfer-waits-for-rtscts) ·
+  [38 Why the extension doesn't say what a file holds](#38-why-the-extension-doesnt-say-what-a-file-holds)
 - Appendices.
   [A Troubleshooting](#a-troubleshooting) ·
   [B Coming from another tool](#b-coming-from-another-tool) ·
@@ -211,7 +212,7 @@ ASCII BASIC listing
 The program uses only keywords that every machine knows, so it tokenizes for all of them. Nothing in it says which
 machine it is for. The last line shows how Sharp-Data-Exchange settles that: the setting `device` lists the
 machines in order of preference, and its built-in order starts with the PC-1500
-([Which pocket computer](#273-which-pocket-computer)).
+([Which pocket computer](#283-which-pocket-computer)).
 
 #### Step 2: tokenize it for two machines
 
@@ -284,7 +285,7 @@ PC-1500 (CE-150) cassette WAV: BASIC program "HELLO", 35 bytes
 ```
 
 `sde info` decoded the recording that `convert` wrote. Play `hello.wav` into the cassette interface of a PC-1500 and
-`CLOAD` loads it; [Load a program through the cassette interface](#14-load-a-program-through-the-cassette-interface)
+`CLOAD` loads it; [Load a program through the cassette interface](#15-load-a-program-through-the-cassette-interface)
 shows how.
 
 #### Step 5: store it on a floppy image
@@ -356,9 +357,9 @@ serial cable or the emulator. With a CE-158X plugged in, the same command withou
   [PC-1500](#4-connect-a-pc-1500-or-pc-1500a), [PC-1600](#5-connect-a-pc-1600),
   [PC-1403](#6-connect-a-pc-1403-or-a-pc-1360) or [the emulator](#7-connect-the-calc-u-1600-emulator).
 - To make Sharp-Data-Exchange prefer your machine, see
-  [Set Sharp-Data-Exchange up for your computers](#16-set-sharp-data-exchange-up-for-your-computers).
+  [Set Sharp-Data-Exchange up for your computers](#17-set-sharp-data-exchange-up-for-your-computers).
 - To understand each part of the decision line, see
-  [How Sharp-Data-Exchange decides](#27-how-sharp-data-exchange-decides).
+  [How Sharp-Data-Exchange decides](#28-how-sharp-data-exchange-decides).
 
 ---
 
@@ -380,10 +381,10 @@ it would most likely need a lower baud rate than the 19200 baud Sharp-Data-Excha
    ```
 
 4. If you also use a PC-1600, assign the port to the PC-1500, so that the cable alone tells Sharp-Data-Exchange
-   which machine is connected: `sde config pick pc1500.port` ([Settings for one computer](#263-settings-for-one-computer)).
+   which machine is connected: `sde config pick pc1500.port` ([Settings for one computer](#273-settings-for-one-computer)).
 
 Without a cable, a PC-1500 still loads programs through its CE-150 cassette interface: see
-[Load a program through the cassette interface](#14-load-a-program-through-the-cassette-interface).
+[Load a program through the cassette interface](#15-load-a-program-through-the-cassette-interface).
 
 ### 5 Connect a PC-1600
 
@@ -418,7 +419,7 @@ a Windows computer.
 
 If your cable has no RTS and CTS wires, use `--no-flowcontrol` on every transfer (or the setting
 `pc1600.no-flowcontrol = true`) and type `SNDSTAT "COM1:",28,0` instead of the last line. The reason is in
-[Why the PC-1600 transfer waits for RTS/CTS](#36-why-the-pc-1600-transfer-waits-for-rtscts).
+[Why the PC-1600 transfer waits for RTS/CTS](#37-why-the-pc-1600-transfer-waits-for-rtscts).
 
 ### 6 Connect a PC-1403 or a PC-1360
 
@@ -477,7 +478,7 @@ sde config set pc1401.audio.input "Calc-U Audio"
 ```
 
 To send a tape where the drive would be used, add `-f wav`. To give the pocket computer a whole folder or floppy image as its drive, use
-[`sde drive`](#182-sde-drive).
+[`sde drive`](#192-sde-drive).
 
 Both machines also read and write floppy disks with the CE-140F. In the Calc-U-1403 emulator those are floppy
 images: see [Store files on a floppy image](#12-store-files-on-a-floppy-image).
@@ -547,7 +548,7 @@ The load command depends on the machine and the file:
 
 If the decision line names the wrong machine, add `-d` for this command
 (`sde put hello.bas -d pc1600`), or change the setting `device` for good
-([Set Sharp-Data-Exchange up for your computers](#16-set-sharp-data-exchange-up-for-your-computers)).
+([Set Sharp-Data-Exchange up for your computers](#17-set-sharp-data-exchange-up-for-your-computers)).
 For a script, `--no-hints` sends at once without printing the hints or waiting for Enter.
 
 A listing is tokenized before it is sent. To send it as text instead, for example to see whether a tokenizing
@@ -594,7 +595,7 @@ While a Sharp Pocket Interface is plugged in, `sde get -d pc1403` lends the pock
 There is no level to set: Sharp-Data-Exchange measures the signal on the tape's lead-in tone. It warns when the
 signal clips or is close to the noise, and `-v` prints the level. A checksum that fails stops it at once, and
 nothing is written. To keep the recording itself, record the tape with any audio program and convert the WAV
-([Digitize an old cassette](#15-digitize-an-old-cassette)).
+([Digitize an old cassette](#16-digitize-an-old-cassette)).
 
 ### 10 Move machine code
 
@@ -627,7 +628,7 @@ CE-140F floppy with `SAVE M`, run address included. The same `prog.ce140f.bin` l
 image or a host drive, where `LOAD M` starts it at the run address, and `sde put` plays it as a tape. The PC-1460
 works like the PC-1403. The PC-1401 and the other machines without a drive load tapes only: their file is the tape image
 `prog.tap`, which has no run address. `-f binary` writes `prog.ce140f.bin` for them too, which keeps the run address, for Calc-U-1403 for
-example. The setting [`machine-file`](#262-all-settings) changes which of the two files `convert` writes.
+example. The setting [`machine-file`](#272-all-settings) changes which of the two files `convert` writes.
 
 **Send it.** Send the file with its header, and type the load command before you press Enter: `CLOADM` on the
 PC-1500, `BLOAD "COM1:"` on the PC-1600, `CLOAD M` on the PC-1403 and the PC-1360:
@@ -732,7 +733,7 @@ error: bad.asm: 1 error; nothing written
 
 For listings, symbol files and debug info, run `cuasm` itself; see the
 [Calc-U-Asm manual](https://github.com/tinue/Calc-U-Asm/blob/main/docs/manual.md). The full rules are in
-[Assembly sources](#215-assembly-sources).
+[Assembly sources](#225-assembly-sources).
 
 ### 12 Store files on a floppy image
 
@@ -828,7 +829,45 @@ second time under another name with `-f ascii`.
 A data file the PC-1600 wrote, such as `SCORES.DAT`, comes off a host drive as plain text with your computer's line
 ends, and goes back with CR LF and a final `1A`.
 
-### 14 Load a program through the cassette interface
+### 14 Manage files on the PC-1600's drives
+
+`sde` stores, fetches, lists and deletes files on the RAM disks `S1:` and `S2:` and the floppy drives `X:` and `Y:` of
+a PC-1600, over the serial port. It does so through the *sde manager*, a small program that Sharp-Data-Exchange sends
+to the PC-1600 when it isn't running there. The port must be connected
+([Connect a PC-1600](#5-connect-a-pc-1600)), and the drive formatted: `INIT "S2:"` makes a RAM disk of the module in
+slot 2 and erases what is on it.
+
+The manager takes the place of BASIC's variables, and of a BASIC program that reaches past `&CFFF`. Save what you
+need first.
+
+1. Name the files, then the drive as the last argument:
+
+   ```sh
+   sde put hello.bas notes.txt S2:
+   ```
+
+2. Type the lines `sde` shows on the PC-1600. The last one is `BLOAD "COM1:"`. Then press Enter in the terminal.
+   The manager starts by itself and shows `SDE MANAGER` on the PC-1600's display, and the files follow.
+3. Look at the drive with the next command. The manager is still running, so there is nothing to type on the PC-1600:
+
+   ```sh
+   sde dir S2:
+   ```
+
+4. When you are done, press **BREAK** on the PC-1600 to return to BASIC. `LOAD "S2:HELLO.BAS"` loads the program.
+
+To fetch files, name them after the drive, and give a folder to write to. This saves a whole module:
+
+```sh
+sde get --raw 'S2:*.*' backup/
+```
+
+`--raw` keeps every file exactly as it is stored; `sde put --raw backup/* S2:` brings them all back. Without `--raw`,
+programs come off as listings and text with your computer's line ends.
+
+To replace a file, add `--force` to `put`. To delete one, use `sde del S2:OLD.BAS`.
+
+### 15 Load a program through the cassette interface
 
 A PC-1500 with a CE-150, or a PC-1600 with a CE-1600P, loads programs from tape. Sharp-Data-Exchange plays the tape
 through your audio output, so these machines need no serial cable.
@@ -849,9 +888,9 @@ If loading fails, lower the volume a little and try again. A PC-1600 listing (on
 the only link of these machines.
 
 To keep the tape as a file instead, use `sde convert lander.bas -f wav`. The tape options (`--leader`, `--name`,
-`--sample-rate`) are in [Options](#25-options).
+`--sample-rate`) are in [Options](#26-options).
 
-### 15 Digitize an old cassette
+### 16 Digitize an old cassette
 
 1. Record the tape with any audio program, mono or stereo, at 44.1 or 48 kHz, and save it as a WAV file.
 2. See which files survived:
@@ -887,7 +926,7 @@ To keep the tape as a file instead, use `sde convert lander.bas -f wav`. The tap
 To take one file of several, name it after the WAV: `sde convert tape.wav:P1`. A damaged file shows up as a
 `warning:` line with its position on the tape; Sharp-Data-Exchange never writes a half-read file.
 
-### 16 Set Sharp-Data-Exchange up for your computers
+### 17 Set Sharp-Data-Exchange up for your computers
 
 1. Plug in every cable you use and turn on the CE-158X: the setup lists only what is connected now.
 2. Run the setup:
@@ -929,9 +968,9 @@ These are typical results, as they appear in `~/.sderc`:
   ```
 
 To change one setting without the setup, use `sde config set` or `sde config pick`
-([`sde config`](#24-sde-config)).
+([`sde config`](#25-sde-config)).
 
-### 17 See what Sharp-Data-Exchange decides
+### 18 See what Sharp-Data-Exchange decides
 
 - **Before a transfer:** add `--dry-run`. `put` decides everything, prints the decision line and the hints, and
   sends, plays or writes nothing. If the machine can't be reached now, a warning says what is missing.
@@ -960,7 +999,7 @@ Converted prog.bin -> p2.bin (CE-158 header added, load=0x38C5)
 
 ## Part III: Reference
 
-### 18 The command line
+### 19 The command line
 
 ```text
 sde [--set KEY=VALUE]... <command> [options] [arguments]
@@ -972,14 +1011,14 @@ sde --version
 
 | Command | What it does |
 |---|---|
-| [`sde put`](#19-sde-put) | send one file to the pocket computer |
-| [`sde get`](#20-sde-get) | receive one file from the pocket computer |
-| [`sde convert`](#21-sde-convert) | convert files on your computer, also onto and off floppy images and host drives |
-| [`sde info`](#22-sde-info) | say what a file holds |
-| [`sde dir`, `sde del`](#23-sde-dir-and-sde-del) | list or delete the files on a floppy image or a host drive |
-| [`sde printer`](#181-sde-printer) | show what a Sharp prints, through the Sharp Pocket Interface |
-| [`sde drive`](#182-sde-drive) | give a Sharp a host drive or a floppy image as its disk drive, through the Sharp Pocket Interface |
-| [`sde config`](#24-sde-config) | show and change the settings; alone, the setup |
+| [`sde put`](#20-sde-put) | send one file to the pocket computer, or several onto a drive of the PC-1600 |
+| [`sde get`](#21-sde-get) | receive one file from the pocket computer, or fetch files off a drive of the PC-1600 |
+| [`sde convert`](#22-sde-convert) | convert files on your computer, also onto and off floppy images and host drives |
+| [`sde info`](#23-sde-info) | say what a file holds |
+| [`sde dir`, `sde del`](#24-sde-dir-and-sde-del) | list or delete the files on a floppy image, a host drive or a drive of the PC-1600 |
+| [`sde printer`](#191-sde-printer) | show what a Sharp prints, through the Sharp Pocket Interface |
+| [`sde drive`](#192-sde-drive) | give a Sharp a host drive or a floppy image as its disk drive, through the Sharp Pocket Interface |
+| [`sde config`](#25-sde-config) | show and change the settings; alone, the setup |
 
 **Help is a word, not an option.** `sde help` lists the commands, `sde put help` explains `put`, and
 `sde config pick help` explains one action of `config`. `sde help config pick` works too. There is no `-h` and no
@@ -998,9 +1037,9 @@ error to a folder or a host drive. 2 for a command line that doesn't parse (an u
 
 **`--set KEY=VALUE`** works with every command. It uses a setting for this command only, as if it were in
 `~/.sderc`, and may be given more than once: `sde put prog.bas --set eol=crlf --set pc1600.link=emulator`. A bad
-key or value is an error. See [Settings](#26-settings).
+key or value is an error. See [Settings](#27-settings).
 
-#### 18.1 `sde printer`
+#### 19.1 `sde printer`
 
 ```text
 sde printer [-p <name>]
@@ -1021,7 +1060,7 @@ older ones, a warning says how many characters.
 `-p` is needed only with several interfaces plugged in; a part of the port's name is enough. One program at a time can
 use the interface. What is printed during a `put` or `get` stays in it for the next `sde printer`.
 
-#### 18.2 `sde drive`
+#### 19.2 `sde drive`
 
 ```text
 sde drive [-p <name>] [-v] [<location> [<location>]]
@@ -1038,7 +1077,7 @@ second location there is a drive `Y:` too.
 
 - It names the disk it serves, as in `Serving /Users/me/sharp/ce140f on X:`.
 - Every byte passes as it is stored; nothing is converted. `sde convert` brings files onto such a disk and off it
-  ([Floppy images and host drives](#213-floppy-images-and-host-drives)).
+  ([Floppy images and host drives](#223-floppy-images-and-host-drives)).
 - A file that the pocket computer writes appears once it is complete: at the end of `SAVE`, or at `CLOSE`. Until then an
   old file of that name stays.
 - **Ctrl-C** closes the data files that are still open. If the interface is unplugged, data files keep what was written
@@ -1057,20 +1096,22 @@ second location there is a drive `Y:` too.
   [Without `sde`: the SD card](https://github.com/tinue/Sharp-Data-Exchange-Hardware/blob/main/Specification.md#51-without-sde-the-sd-card).
 - `INIT` is refused. `-v` names each file that is read, written, renamed or deleted.
 
-### 19 `sde put`
+### 20 `sde put`
 
 ```text
 sde put [options] <file>
+sde put [options] <file>... <drive>:[<NAME>]
 ```
 
 `put` sends one file to the pocket computer, over the link Sharp-Data-Exchange decides on: serial, the emulator's
 socket or a tape played through the audio output. It converts the file into the form the link carries, then sends
-it. A pattern that the shell expands to several files is an error (`put takes one file; 3 were given`); a pattern
-that matches one file works. To store files on a floppy image or a host drive, use [`sde convert`](#21-sde-convert).
+it. With a drive of the PC-1600 as the last argument, it stores files there
+([Onto a drive of the PC-1600](#201-onto-a-drive-of-the-pc-1600)). Without one, a pattern that the shell expands to several files
+is an error (`put takes one file; 3 were given`); a pattern that matches one file works. To store files on a floppy image or a host drive, use [`sde convert`](#22-sde-convert).
 
-It prints the decision line ([How Sharp-Data-Exchange decides](#27-how-sharp-data-exchange-decides)), then the hints:
+It prints the decision line ([How Sharp-Data-Exchange decides](#28-how-sharp-data-exchange-decides)), then the hints:
 what to set up, connect and type on the pocket computer. Then it waits for Enter
-([The pocket computer side](#31-the-pocket-computer-side)). `--no-hints`, or the setting `hints = false`, skips both.
+([The pocket computer side](#32-the-pocket-computer-side)). `--no-hints`, or the setting `hints = false`, skips both.
 
 What `put` sends, by what the file holds:
 
@@ -1083,32 +1124,55 @@ What `put` sends, by what the file holds:
 | PC-1500 Reserve Area or Variables, as text or binary | tokenized, with the CE-158 header |
 | text | in the Sharp character set, CR LF line ends and a final `1A`; to the PC-1600, or over the Sharp Pocket Interface |
 | a cassette WAV (`<tape.wav>[:NAME]`) | the file on the tape, decoded first; with several files, name one |
-| an assembly source (`.asm`) | its loadable file ([Assembly sources](#215-assembly-sources)) |
+| an assembly source (`.asm`) | its loadable file ([Assembly sources](#225-assembly-sources)) |
 
 A cassette WAV and a tape image are always decoded into the file they hold, and that file is sent like any other.
 A PC-1600 tape from the internet therefore goes to a PC-1600 over serial, with the serial header. Over the audio
 link, the PC-1403's and the PC-1360's, or with `-f wav`, the file is encoded again as a fresh tape and played. A
 recording is never played as it is: a WAV that doesn't decode is an error that names the damaged place.
 
-**Over the Sharp Pocket Interface**, the file is converted as [`convert`](#213-floppy-images-and-host-drives) stores it on a
+**Over the Sharp Pocket Interface**, the file is converted as [`convert`](#223-floppy-images-and-host-drives) stores it on a
 floppy side, and lies alone on a temporary disk in drive `X:`. A name that isn't 8.3 is shortened. `put` doesn't wait for Enter: the file is there as soon as the command is shown. It ends when
 the pocket computer has read a program to its end, or has closed a data file, and prints
 `The pocket computer has loaded SUM.BAS (34 bytes)`.
 
-**Options:** [`-d`](#251---device), [`-p`](#2511---port), [`-f`](#255---format) (`ascii`, `binary`, `wav`),
-[`--start-address`](#2517---start-address), [`--run-address`](#2513---run-address), [`-I`](#257--i),
-[`--raw`](#2512---raw), [`--dry-run`](#252---dry-run), [`--no-flowcontrol`](#2510---no-flowcontrol),
-[`--hints`, `--no-hints`](#256---hints---no-hints), [`--name`](#259---name), [`--leader`](#258---leader),
-[`--sample-rate`](#2514---sample-rate), [`-v`, `-q`](#2518---verbose---quiet).
+**Options:** [`-d`](#261---device), [`-p`](#2611---port), [`-f`](#265---format) (`ascii`, `binary`, `wav`),
+[`--start-address`](#2617---start-address), [`--run-address`](#2613---run-address), [`-I`](#267--i),
+[`--raw`](#2612---raw), [`--dry-run`](#262---dry-run), [`--no-flowcontrol`](#2610---no-flowcontrol),
+[`--hints`, `--no-hints`](#266---hints---no-hints), [`--name`](#269---name), [`--leader`](#268---leader),
+[`--sample-rate`](#2614---sample-rate), [`-v`, `-q`](#2618---verbose---quiet).
 
-### 20 `sde get`
+#### 20.1 Onto a drive of the PC-1600
+
+`sde put <file>... S2:` stores the files on a drive of the PC-1600: `S1:`, `S2:`, `X:` or `Y:`. With a single file, a
+name may follow the drive: `sde put hello.bas S2:HI.BAS`. The machine is always the PC-1600 and the link serial or the
+emulator's socket.
+
+1. `sde` listens for 1.5 s whether the manager is running. If it isn't, `sde` shows the hints, waits for Enter and
+   sends it. `--no-hints` sends it at once, so `BLOAD "COM1:"` must already be waiting.
+2. It reads which of the names are on the drive and how much space is free. A name that is taken without `--force`, or
+   too little space for all the files, is an error, and nothing is written.
+3. It sends the files one after the other. Every block is checked, and sent again if it arrived damaged.
+
+The files are stored as [`convert`](#223-floppy-images-and-host-drives) stores them on a floppy side: a listing
+tokenized, or as text with `-f ascii`; text with CR LF and a final `1A`; a file with a PC-1600 header as it is; machine
+code without a header with `--start-address`; an `.asm` source as text, or assembled with `-f binary`. `--raw` stores
+any file as its bytes. Names must be 8.3.
+
+If the transfer stops in the middle of a file (**BREAK**, Ctrl-C, or the cable is unplugged for 10 s), the manager
+deletes the incomplete file. The files before it stay. With `--force`, the old file of that name is gone too.
+
+`-f wav`, `--skip-header` and the tape options don't apply.
+
+### 21 `sde get`
 
 ```text
 sde get [options] [<file or folder>]
+sde get [options] <drive>:<NAME|pattern> [<file or folder>]
 ```
 
 `get` receives one file from the pocket computer, converts it and writes it. To take files off a floppy image, a
-host drive or a cassette WAV, use [`sde convert`](#21-sde-convert): `sde get tape.wav` stops with an error that says
+host drive or a cassette WAV, use [`sde convert`](#22-sde-convert): `sde get tape.wav` stops with an error that says
 so.
 
 **From the pocket computer over serial**, the order is reversed from `put`, because there is no file to look at
@@ -1140,7 +1204,7 @@ the system's default input. It decodes the tape while it plays:
 
 **From the Sharp Pocket Interface:** with `-d` for a PC-1403, PC-1425, PC-1460, PC-1360 or PC-1475 while the interface is plugged in, or without `-d`
 when no USB serial port is. `get` puts an empty temporary disk into drive `X:` and waits until the pocket computer has
-saved a file there, under any name. The file is then converted as [`convert`](#213-floppy-images-and-host-drives) takes it
+saved a file there, under any name. The file is then converted as [`convert`](#223-floppy-images-and-host-drives) takes it
 off a floppy side, so machine code becomes `.bin` with its CE-140F header. `--skip-header` doesn't apply.
 
 **What `get` writes** from serial and audio:
@@ -1161,15 +1225,23 @@ name ending in `/`, is a folder; anything else is a file name, in a folder that 
 goes to the current folder. In a folder, the file is named after the name in the header; without one there,
 `unnamed` with a warning. A file name without an extension gets the one from the table. `--skip-header` with
 `-f binary` leaves the header out; then Sharp-Data-Exchange can't identify the file later. `--raw` writes the bytes
-exactly as received ([`--raw`](#2512---raw)).
+exactly as received ([`--raw`](#2612---raw)).
 
-**Options:** [`-d`](#251---device), [`-p`](#2511---port), [`-f`](#255---format) (`ascii`, `binary`, `wav`),
-[`--skip-header`](#2516---skip-header), [`--eol`](#253---eol), [`--raw`](#2512---raw),
-[`--dry-run`](#252---dry-run), [`--no-flowcontrol`](#2510---no-flowcontrol),
-[`--hints`, `--no-hints`](#256---hints---no-hints), [`--name`](#259---name), [`--leader`](#258---leader),
-[`--sample-rate`](#2514---sample-rate), [`-v`, `-q`](#2518---verbose---quiet).
+**Options:** [`-d`](#261---device), [`-p`](#2611---port), [`-f`](#265---format) (`ascii`, `binary`, `wav`),
+[`--skip-header`](#2616---skip-header), [`--eol`](#263---eol), [`--raw`](#2612---raw),
+[`--dry-run`](#262---dry-run), [`--no-flowcontrol`](#2610---no-flowcontrol),
+[`--hints`, `--no-hints`](#266---hints---no-hints), [`--name`](#269---name), [`--leader`](#268---leader),
+[`--sample-rate`](#2614---sample-rate), [`-v`, `-q`](#2618---verbose---quiet).
 
-### 21 `sde convert`
+#### 21.1 Off a drive of the PC-1600
+
+`sde get S2:SCORES.DAT` fetches a file off a drive of the PC-1600 (`S1:`, `S2:`, `X:`, `Y:`) through the sde manager,
+which is sent first if it isn't running. A quoted pattern fetches several: `sde get 'S2:*.*' backup/`. The files are
+converted as [`convert`](#223-floppy-images-and-host-drives) takes them off a floppy side: a program becomes a listing,
+text gets your computer's line ends. `-f binary` keeps programs tokenized, and `--raw` keeps every file as it is
+stored. An existing file on your computer is replaced.
+
+### 22 `sde convert`
 
 ```text
 sde convert [options] <input>                         to the current folder
@@ -1181,7 +1253,7 @@ sde convert [options] < <input> > <output>
 `convert` works on files alone. It never connects to a pocket computer: it reads files and writes files. It decides
 the direction from what each input holds and from where the result goes.
 
-#### 21.1 Inputs and the location
+#### 22.1 Inputs and the location
 
 An **input** is one of these:
 
@@ -1210,9 +1282,9 @@ The result always goes to a **location**, and each result file gets a **name**:
 - A floppy side and a host drive always end with `:`, on every platform. The path of a host drive runs from
   `host:` to the last `:` before the name, so `host:C:\pc\s3:` works on Windows.
 
-The addresses and patterns are described in [Addresses](#297-addresses).
+The addresses and patterns are described in [Addresses](#307-addresses).
 
-#### 21.2 What `convert` writes
+#### 22.2 What `convert` writes
 
 Between files on your computer, `convert` turns each input into its other form:
 
@@ -1227,7 +1299,7 @@ Between files on your computer, `convert` turns each input into its other form:
 | bytes without a header, with `--start-address` | machine code with a header: `NAME.ce158.bin`, `NAME.pc1600.bin` or, for the PC-1403, the PC-1425, the PC-1460, the PC-1360 and the PC-1475, `NAME.ce140f.bin`; for the machines without a drive (PC-1401), and with `-f tap`: `NAME.tap`; `-f binary` writes `NAME.ce140f.bin` for them too |
 | text in the Sharp form (CR LF, a final `1A`) | text in your computer's form: its own line ends, no `1A`; the name kept |
 | a cassette WAV | every file on the tape, as `get` writes a received file, except PC-1403 and PC-1360 machine code: `.ce140f.bin`, no run address (with `-d` for a machine without a drive, and from a PC-1250 tape: `.tap`) |
-| an assembly source (`.asm`) | its loadable file ([Assembly sources](#215-assembly-sources)) |
+| an assembly source (`.asm`) | its loadable file ([Assembly sources](#225-assembly-sources)) |
 | anything, with `-f wav` | a cassette WAV of what `put` would send |
 
 Text that is already in your computer's form has no other form on your computer: `convert notes.txt` alone is an
@@ -1238,7 +1310,7 @@ Reserve Area and Variables files are refused, and so is a `.tap` with `PRINT#` d
 machine-code header that records a shorter length than the file has drops the bytes after it. The input is the file
 you name: `sde convert hello` reads `hello`, not `hello.bas`.
 
-Each result file is named after its input, with the extension from [Files](#28-files). An existing file of that name
+Each result file is named after its input, with the extension from [Files](#29-files). An existing file of that name
 is replaced. A file name you give is taken as given, with two exceptions: `.bas` and `.bbas` are refused when the
 conversion writes something else (`hello.bas hello.bas`:
 `output hello.bas has extension .bas but this conversion produces .bbas`), and a name without an extension gets
@@ -1252,7 +1324,7 @@ written to `PROG.bas`, and the result line says so. If `PROG.bbas` exists, that 
 A machine-code output drops a `.pure`, `.ce158`, `.pc1600` or `.ce140f` tag already in the input's name, so
 `prog.ce158.bin` becomes `prog.pure.bin`. The CE-158 header's name field is the base name in upper case.
 
-#### 21.3 Floppy images and host drives
+#### 22.3 Floppy images and host drives
 
 A floppy side and a host drive hold files as the pocket computer saves them. `convert` brings each file into that
 form on the way in, and back into your computer's form on the way out. Before it stores anything, it prints the
@@ -1281,14 +1353,14 @@ command succeeded: when one of three files fails, none is stored. PC-1403 and PC
 because the CE-140F has no clock.
 
 **Off a floppy side or a host drive**, to a folder or a file of your computer, each file is written as `get` writes a
-received file ([`sde get`](#20-sde-get)): a program as a listing, `-f binary` as stored; machine code with its header
+received file ([`sde get`](#21-sde-get)): a program as a listing, `-f binary` as stored; machine code with its header
 (`.bin` if the name on the disk has no extension); text with your computer's line ends and without the `1A`.
 `-d pc1403` reads text in the PC-1403's characters (√, π, ♠ …), `-d pc1360` in the PC-1360's. `--raw` writes the
 file exactly as stored.
 
 **From one floppy side or host drive to another**, a file is copied as stored.
 
-#### 21.4 Standard input
+#### 22.4 Standard input
 
 With no input file and data on stdin, `convert` reads stdin and writes the result to stdout, in either direction:
 a listing becomes the tokenized program, a tokenized program the listing. `-f`, `--start-address` and the other
@@ -1298,7 +1370,7 @@ file options don't apply.
 sde convert < hello.bas > hello.bbas
 ```
 
-#### 21.5 Assembly sources
+#### 22.5 Assembly sources
 
 A file named `.asm` is a Calc-U-Asm source. `convert` and `put` assemble it with the built-in assembler, which
 writes the program's bytes, and make the loadable file of its `.machine` from them:
@@ -1337,7 +1409,7 @@ writes the program's bytes, and make the loadable file of its `.machine` from th
 
 The language is described in the [Calc-U-Asm manual](https://github.com/tinue/Calc-U-Asm/blob/main/docs/manual.md).
 
-#### 21.6 The PC-1403 tokenizer
+#### 22.6 The PC-1403 tokenizer
 
 `-d pc1403` tokenizes as the PC-1403's ROM does when you type a line, checked byte for byte against the ROM in an
 emulator:
@@ -1349,7 +1421,7 @@ emulator:
 - One `:` after the line number is dropped. Lines are sorted, and a line number alone deletes its line.
 - A character the PC-1403 doesn't have is an error.
 
-#### 21.7 The PC-1360 tokenizer
+#### 22.7 The PC-1360 tokenizer
 
 `-d pc1360` tokenizes as the PC-1360's ROM does when you type a line, checked byte for byte against the ROM in
 Calc-U-1403. Every keyword is two bytes, `FE` and a code: `PRINT` is `FE 60`.
@@ -1368,7 +1440,7 @@ Calc-U-1403. Every keyword is two bytes, `FE` and a code: `PRINT` is `FE 60`.
 - `√` and `π` become the characters `FC` and `FB`. One `:` after the line number is dropped; lines are sorted, and a
   line number alone deletes its line. A character the PC-1360 doesn't have is an error.
 
-#### 21.8 The PC-1401 and PC-1421 tokenizers
+#### 22.8 The PC-1401 and PC-1421 tokenizers
 
 `-d pc1401` (and `-d pc1402`) and `-d pc1421` tokenize as these machines' ROMs do when you type a line, checked byte
 for byte against the ROMs in Calc-U-1403. The rules are the PC-1403's; the keywords and characters differ.
@@ -1387,7 +1459,7 @@ for byte against the ROMs in Calc-U-1403. The rules are the PC-1403's; the keywo
   writes them with the letter I; `DAYSⅠ` and `DAYSⅡ` are read too. On the machine the words come from their keys:
   typed letter by letter, `DAYSI` stays five letters.
 
-#### 21.9 The PC-1460 and PC-1261 tokenizers
+#### 22.9 The PC-1460 and PC-1261 tokenizers
 
 `-d pc1460` and `-d pc1261` (and `-d pc1260`, `-d pc1262`) tokenize as these machines' ROMs do when you type a line,
 checked byte for byte against the ROMs in the Calc-U emulator. The rules are the PC-1403's, with two exceptions below;
@@ -1403,7 +1475,7 @@ the keywords and characters differ.
 - **Small letters** stay as they are in strings and after `REM`. Outside them they become capitals. The PC-1261 itself
   keeps them as typed and then stops with `ERROR 9` when it runs the line.
 
-#### 21.10 The PC-1450, PC-1350, PC-2500 and PC-1425 tokenizers
+#### 22.10 The PC-1450, PC-1350, PC-2500 and PC-1425 tokenizers
 
 `-d pc1450`, `-d pc1350`, `-d pc2500` and `-d pc1425` tokenize as these machines' ROMs do, checked byte for byte by
 running the ROMs' own tokenizers. The rules and characters are the PC-1403's; the keywords differ. `OPEN$` is one
@@ -1416,9 +1488,9 @@ token on all four, as on the PC-1460.
 - **PC-1425:** 128 keywords. Some have two bytes, `EF` and a code, among them `NCR`, `NPR`, `PND`, `BDS` and
   `ERASE`.
 
-#### 21.11 The PC-1475 tokenizer
+#### 22.11 The PC-1475 tokenizer
 
-`-d pc1475` follows the PC-1360's rules ([21.7](#217-the-pc-1360-tokenizer)) with 152 keywords of its own, among them
+`-d pc1475` follows the PC-1360's rules ([22.7](#227-the-pc-1360-tokenizer)) with 152 keywords of its own, among them
 `HEX$`, `XOR`, `DEFDBL`, `DEFSNG`, `AUTO`, `FIELD`, `GET` and `PUT`. Checked by running the ROM's own tokenizer, it
 differs from the PC-1360 in these points:
 
@@ -1427,7 +1499,7 @@ differs from the PC-1360 in these points:
 - **`W OR`** is stored as written. When you type `W OR 1` on the PC-1475 itself, its ROM stores `XOR 1`.
   Sharp-Data-Exchange warns about such a line, because it changes when you type or edit it there. `(W) OR 1` is safe.
 
-#### 21.12 The PC-1250, PC-1245 and PC-1253 tokenizers
+#### 22.12 The PC-1250, PC-1245 and PC-1253 tokenizers
 
 `-d pc1250` (also `pc1250a`, `pc1251`, `pc1255`), `-d pc1245` and `-d pc1253` (also `pc1252`) write the older format of
 these machines, checked byte for byte by running the ROM tokenizers of the PC-1250 and the PC-1245. The PC-1252 and
@@ -1442,7 +1514,7 @@ PC-1253 only run programs and have no tokenizer; they get the PC-1250's rules.
   The exponent sign of the EXP key is `ᴇ` in a listing: `1ᴇ5`.
 - One `:` after the line number stays, unlike on the PC-1403.
 
-#### 21.13 Abbreviations on the PC-1500 and the PC-1600
+#### 22.13 Abbreviations on the PC-1500 and the PC-1600
 
 `-d pc1500` and `-d pc1600` expand the dotted abbreviations the machine accepts: `P.` is `PRINT`, `GOS.` is `GOSUB`.
 Each machine has its own list, so the same abbreviation can mean two things:
@@ -1460,13 +1532,13 @@ Each machine has its own list, so the same abbreviation can mean two things:
 - A listing always shows the whole keyword. The full lists are in
   [Keyword-Tokens.md](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/Keyword-Tokens.md).
 
-**Options:** [`-d`](#251---device), [`-f`](#255---format) (`ascii`, `binary`, `wav`, `img`, `tap`),
-[`--eol`](#253---eol), [`--start-address`](#2517---start-address), [`--run-address`](#2513---run-address),
-[`-I`](#257--i), [`--force`](#254---force), [`--raw`](#2512---raw), [`--name`](#259---name),
-[`--leader`](#258---leader), [`--sample-rate`](#2514---sample-rate), [`--dry-run`](#252---dry-run),
-[`-v`, `-q`](#2518---verbose---quiet).
+**Options:** [`-d`](#261---device), [`-f`](#265---format) (`ascii`, `binary`, `wav`, `img`, `tap`),
+[`--eol`](#263---eol), [`--start-address`](#2617---start-address), [`--run-address`](#2613---run-address),
+[`-I`](#267--i), [`--force`](#264---force), [`--raw`](#2612---raw), [`--name`](#269---name),
+[`--leader`](#268---leader), [`--sample-rate`](#2614---sample-rate), [`--dry-run`](#262---dry-run),
+[`-v`, `-q`](#2618---verbose---quiet).
 
-### 22 `sde info`
+### 23 `sde info`
 
 ```text
 sde info [-v] <file>
@@ -1504,13 +1576,15 @@ Z80 code, because the PC-1600's `BSAVE` runs on its Z80. If the bytes clearly lo
 are decoded as both instruction sets and compared with what random bytes give. A file under 16 bytes, or code too
 short or too mixed with data, is reported as not recognized. `-v` prints the numbers behind the guess.
 
-### 23 `sde dir` and `sde del`
+### 24 `sde dir` and `sde del`
 
 ```text
 sde dir <image>.floppy.yaml[:<side>:[<pattern>]]
 sde dir host:<folder>:[<pattern>]
+sde dir [-p <port>] <drive>:[<pattern>]
 sde del [--force] [--dry-run] [-v] <image>.floppy.yaml:<side>:<NAME|pattern>...
 sde del [--force] [--dry-run] [-v] host:<folder>:<NAME|pattern>...
+sde del [--force] [--dry-run] [-v] [-p <port>] <drive>:<NAME|pattern>...
 ```
 
 `dir` lists the files of a floppy image or a host drive: both sides of an image, one side, a host drive, or the
@@ -1529,10 +1603,16 @@ Disk "Formatted" (Progs.floppy.yaml), side 0
 ```
 
 `del` deletes the named files, a write-protected one only with `--force`. `--dry-run` lists what it would delete and
-changes nothing. `host:` alone is the default host drive ([The default host drive](#298-the-default-host-drive)).
-Addresses and patterns are described in [Addresses](#297-addresses).
+changes nothing. `host:` alone is the default host drive ([The default host drive](#308-the-default-host-drive)).
+`S1:`, `S2:`, `X:` and `Y:` are the drives of a PC-1600, reached through the sde manager
+([Manage files on the PC-1600's drives](#14-manage-files-on-the-pc-1600s-drives)). `dir` doesn't show the kind of these
+files, because it would have to fetch each one. Both commands take [`-d`](#261---device), [`-p`](#2611---port),
+[`--no-flowcontrol`](#2610---no-flowcontrol) and [`--hints`, `--no-hints`](#266---hints---no-hints) for them. All
+addresses of one `del` must be on drives of the PC-1600, or none.
 
-### 24 `sde config`
+Addresses and patterns are described in [Addresses](#307-addresses).
+
+### 25 `sde config`
 
 | Command | What it does |
 |---|---|
@@ -1581,12 +1661,12 @@ Each question shows the current value in brackets, and Enter keeps it. Nothing i
 the end, and an answer equal to the built-in default removes the key instead of storing it. The setup leaves out
 the settings few setups need (`eol`, `leader`, `sample-rate`, `host.*`, `detect.*`, `ext.*`, …).
 
-### 25 Options
+### 26 Options
 
-The options, in alphabetical order of their long names. Every option is also a [setting](#26-settings) of the same
+The options, in alphabetical order of their long names. Every option is also a [setting](#27-settings) of the same
 name, unless its entry says otherwise. An option typed on the command line wins over every setting.
 
-#### 25.1 `--device`
+#### 26.1 `--device`
 
 `-d`, `--device <machine>`, for `put`, `get` and `convert`. The pocket computer; it replaces the detection of the
 machine.
@@ -1619,10 +1699,10 @@ machine.
 they tokenize or add a header; `convert` also reads bare program lines (`.img`) with it. `get` uses it for the
 baud rate, and, for a machine whose first link is audio, to listen on the audio input. Off a floppy side or a host
 drive, `convert -d pc1403` and `convert -d pc1360` read text in that machine's characters. Default: found from the file
-([Which pocket computer](#273-which-pocket-computer)). The setting `device` is not the same thing: it is the order
+([Which pocket computer](#283-which-pocket-computer)). The setting `device` is not the same thing: it is the order
 of preference among the machines the file leaves possible.
 
-#### 25.2 `--dry-run`
+#### 26.2 `--dry-run`
 
 `put`, `get`, `convert` and `del`. Decides everything and reports what would happen, without changing anything:
 
@@ -1633,22 +1713,24 @@ of preference among the machines the file leaves possible.
 - `convert` names every file it would write, its size and whether it replaces one. Onto a floppy side or a host
   drive it checks as the real run does: a name that is taken without `--force`, or too little space, is an error. It
   needs an input file, not stdin.
+- `put` onto a drive of the PC-1600 converts the files and lists them, but doesn't connect: whether a name is taken
+  and the space suffices stays unchecked. `get` and `del` connect and list the files they would fetch or delete.
 - `del` lists what it would delete.
 
 Default: off. Setting: `dry-run` (for `put` and `get`).
 
-#### 25.3 `--eol`
+#### 26.3 `--eol`
 
 `--eol auto|lf|crlf|cr`, for `get` and `convert`. The line ends of a listing or text file that Sharp-Data-Exchange
 writes on your computer. `auto` is CR LF on Windows and LF elsewhere; `cr` is the PC-1500's own line end. When
 reading, LF, CR LF and CR are all accepted. Text on a floppy side or a host drive always has CR LF. Default: `auto`. Setting: `eol`.
 
-#### 25.4 `--force`
+#### 26.4 `--force`
 
-`convert` onto a floppy side or a host drive, and `del`. `convert` replaces a file of the same name, even a
+`convert` onto a floppy side or a host drive, `put` onto a drive of the PC-1600, and `del`. `convert` and `put` replace a file of the same name, even a
 write-protected one; `del` deletes a write-protected file. Default: off. Not a setting.
 
-#### 25.5 `--format`
+#### 26.5 `--format`
 
 `-f`, `--format ascii|binary|wav|img|tap`.
 
@@ -1658,7 +1740,7 @@ write-protected one; `del` deletes a write-protected file. Default: off. Not a s
 - `get`: `ascii` writes BASIC, Reserve Area and Variables as text (the default; machine code is always binary, and
   `-f ascii` on it is an error); `binary` keeps everything as received; `wav` writes what was received as a tape
   WAV.
-- `convert`: `wav` writes a tape WAV; `tap` writes a tape image ([Tape images](#293-tape-images)): of each file on a
+- `convert`: `wav` writes a tape WAV; `tap` writes a tape image ([Tape images](#303-tape-images)): of each file on a
   WAV its recorded bytes, of anything else the bytes `-f wav` would record; `img` tokenizes a listing into bare
   program lines without a header. Onto a floppy side or a host drive, `binary` (the default) tokenizes a listing
   and `ascii` stores it as text, as `SAVE …,A` writes it. Off one, `ascii` (the default) writes a program as a
@@ -1670,45 +1752,45 @@ Setting: `format`, with `ascii` or `binary`. Its built-in value is `binary` for 
 `format = binary` makes `get` keep tokenized files without changing `put`, and `format = ascii` makes `put` send
 text without changing `get`.
 
-#### 25.6 `--hints`, `--no-hints`
+#### 26.6 `--hints`, `--no-hints`
 
-`put` and `get` with the pocket computer. `--hints` prints what to set up, connect and type on the pocket computer,
+`put` and `get` with the pocket computer, and `dir` and `del` of a drive of the PC-1600. `--hints` prints what to set up, connect and type on the pocket computer,
 makes `put` wait for Enter before it sends, and after a `put` of machine code says how to start it. `--no-hints`
 does none of this. Default: on. Setting: `hints`.
 
-#### 25.7 `-I`
+#### 26.7 `-I`
 
 `-I <dir>`, for `put` and `convert` of an `.asm` source. Looks for included files in `<dir>` as well, after the
 including file's folder. May be given more than once. With any other input it is an error. Not a setting.
 
-#### 25.8 `--leader`
+#### 26.8 `--leader`
 
 `--leader <seconds>|default|rom`, whenever a tape is written or played. The length of the tone before each file.
 `default` is about 2 s on the PC-1500 and 3 s on the PC-1600; `rom` is the length the machine's own ROM writes,
 about 8 s and 3.3 s. Seconds may go up to 600. Default: `default`. Setting: `leader`.
 
-#### 25.9 `--name`
+#### 26.9 `--name`
 
 `--name <NAME>`, whenever a tape or a tape image is written or played: the file name on the tape, at most 16
 characters (PC-1403: 7).
 `CLOAD "NAME"` looks for it. For an `.asm` source: the name in its loadable file's header. Default: the name in the
 header, else the input's file name in upper case. Not a setting.
 
-#### 25.10 `--no-flowcontrol`
+#### 26.10 `--no-flowcontrol`
 
 `put` and `get` with the PC-1600 over serial. Opens the port without RTS/CTS and paces the bytes instead, as for
 the emulator. Use it with a cable that has no RTS and CTS wires, and type `SNDSTAT "COM1:",28,0` on the PC-1600.
 With any other machine it is an error. Default: off. Setting: `no-flowcontrol`.
 
-#### 25.11 `--port`
+#### 26.11 `--port`
 
-`-p`, `--port <name>`, for `put` and `get`. The serial port, the emulator's socket or the audio device, depending on
+`-p`, `--port <name>`, for `put` and `get`, and for `dir` and `del` of a drive of the PC-1600. The serial port, the emulator's socket or the audio device, depending on
 the link. A part of a name is enough when it matches one port or device (`--port FTD4`, `--port caldigit`), in upper
 or lower case. A name that matches no port Sharp-Data-Exchange can list, such as a Windows COM port or a
-pseudo-terminal, is used as given. Default: see [Which link and which port](#274-which-link-and-which-port).
+pseudo-terminal, is used as given. Default: see [Which link and which port](#284-which-link-and-which-port).
 Settings: `port`, `audio.output`, `audio.input`.
 
-#### 25.12 `--raw`
+#### 26.12 `--raw`
 
 - `put`: sends or stores the file exactly as read, without a header and without conversion. An `.asm` source is
   sent as text. It doesn't apply to a tape.
@@ -1721,7 +1803,7 @@ Settings: `port`, `audio.output`, `audio.input`.
 
 Not a setting.
 
-#### 25.13 `--run-address`
+#### 26.13 `--run-address`
 
 `--run-address <hex>`, for `put` and `convert`, with `--start-address`, or alone for an `.asm` source, where it replaces
 `.entry`. The address where the program starts after
@@ -1732,22 +1814,22 @@ file on a floppy side or a host drive), where `LOAD M` starts the program; `put`
 `-f wav` refuse it, because their tape has no place for it. For the PC-1401 and the other machines without a drive `convert`
 writes a tape image, so it takes `-f binary` there, or the setting `machine-file = ce140f`. Not a setting.
 
-#### 25.14 `--sample-rate`
+#### 26.14 `--sample-rate`
 
 `--sample-rate <Hz>`, when a WAV file is written: 16000 to 192000. Below 16 kHz the PC-1600's `CLOAD` fails.
 Playback always uses the output's own rate. Default: 48000. Setting: `sample-rate`.
 
-#### 25.15 `--set`
+#### 26.15 `--set`
 
 `--set KEY=VALUE`, for every command. Uses a setting for this command only; may be given more than once. See
-[The command line](#18-the-command-line). Not a setting.
+[The command line](#19-the-command-line). Not a setting.
 
-#### 25.16 `--skip-header`
+#### 26.16 `--skip-header`
 
 `get` with `-f binary`. Writes the file without its header. Sharp-Data-Exchange can't identify the file afterwards,
 and a warning says so. Default: off. Setting: `skip-header`, which applies only with `-f binary`.
 
-#### 25.17 `--start-address`
+#### 26.17 `--start-address`
 
 `--start-address <hex>`, for `put` and `convert`. The load address of machine code without a header; with it,
 Sharp-Data-Exchange adds a header. `0x` is optional. PC-1500 and PC-1403: 16 bits. PC-1600: 24 bits, with the bank
@@ -1755,19 +1837,19 @@ in the top byte (`1C000` is `C000` in bank 1). For an `.asm` source it replaces 
 accepts it for a file that has a PC-1500 or PC-1600 header: the file is sent with the new addresses, and without
 `--run-address` it no longer starts by itself. Not a setting.
 
-#### 25.18 `--verbose`, `--quiet`
+#### 26.18 `--verbose`, `--quiet`
 
 `-v`, `--verbose` explains every decision on stderr: which clue ruled out which machine, which setting decided,
 which header was found or added. `-q`, `--quiet` turns that off for one command when the setting `verbose` has
 turned it on. Default: off. Setting: `verbose`.
 
-#### 25.19 `--version`
+#### 26.19 `--version`
 
 `-V`, `--version`. Prints `sde <version>`. Not a setting.
 
-### 26 Settings
+### 27 Settings
 
-#### 26.1 Where settings live and which value wins
+#### 27.1 Where settings live and which value wins
 
 Settings live in `~/.sderc` (`%USERPROFILE%\.sderc` on Windows). The file need not exist. A setting applies to all
 machines (`eol = crlf`) or to one (`pc1600.eol = crlf`). For each value, the first of these that is set wins:
@@ -1794,14 +1876,14 @@ Some machines have other names:
 | `pc1252` | `pc1253` |
 
 `-d` and the setting `device` take them. The `.machine` of a source takes only the names Calc-U-Asm knows
-([Assembly sources](#215-assembly-sources)). But a key for one machine needs the machine's own name: `pc1402.leader` is an
+([Assembly sources](#225-assembly-sources)). But a key for one machine needs the machine's own name: `pc1402.leader` is an
 error that names `pc1401.leader`.
 
-#### 26.2 All settings
+#### 27.2 All settings
 
 | Setting | Values | Built-in | Per machine |
 |---|---|---|---|
-| `device` | a list of `pc1500`, `pc1600`, `pc1403`, `pc1360`, `pc1360k`, `pc1401`, `pc1460`, `pc1261`, `pc1450`, `pc1425`, `pc1350`, `pc2500`, `pc1475`, `pc1250`, `pc1245`, `pc1253`, `pc1421` and their [other names](#261-where-settings-live-and-which-value-wins) | `pc1500, pc1600, pc1403, pc1360, pc1401, pc1460, pc1261, pc1450, pc1425, pc1350, pc2500, pc1475, pc1250, pc1245, pc1253, pc1421` | no |
+| `device` | a list of `pc1500`, `pc1600`, `pc1403`, `pc1360`, `pc1360k`, `pc1401`, `pc1460`, `pc1261`, `pc1450`, `pc1425`, `pc1350`, `pc2500`, `pc1475`, `pc1250`, `pc1245`, `pc1253`, `pc1421` and their [other names](#271-where-settings-live-and-which-value-wins) | `pc1500, pc1600, pc1403, pc1360, pc1401, pc1460, pc1261, pc1450, pc1425, pc1350, pc2500, pc1475, pc1250, pc1245, pc1253, pc1421` | no |
 | `link` | a list of `serial`, `emulator`, `audio`, `interface` | per machine | yes |
 | `port` | a serial port name, or a part of one | automatic | yes |
 | `emulator.dir` | the folder of Calc-U-1600's sockets | `~/Calc-U-1600` | no |
@@ -1821,22 +1903,22 @@ error that names `pc1401.leader`.
 | `verbose` | `true`, `false` | `false` | no |
 | `detect.extension` | `on`, `off` | `on` | no |
 | `detect.device` | a list of `keywords`, `characters`, `structure`, `ports`, `cpu` | all but `cpu` | no |
-| `ext.<extension>` | a kind ([The extension table](#265-the-extension-table)) | [What the file is](#272-what-the-file-is) | no |
+| `ext.<extension>` | a kind ([The extension table](#275-the-extension-table)) | [What the file is](#282-what-the-file-is) | no |
 
 - `device` is the order of preference: when several machines fit a file, the first one in this list that is
   still possible wins. It never contradicts a file.
 - `link` is the order of links for a machine. The built-in order is `serial, emulator` for the PC-1500 and the
   PC-1600, `interface, audio` for the PC-1403, the PC-1425, the PC-1460, the PC-1360 and the PC-1475, and `audio` for every other machine. A setting for one machine takes only the links it has
-  ([Which link and which port](#274-which-link-and-which-port)).
+  ([Which link and which port](#284-which-link-and-which-port)).
 - `machine-file` is the file `convert` writes for machine code: the tape image `.tap`, which has no run address, or
   the `.ce140f.bin`, which keeps it. `-f tap` and `-f binary` go before it. The PC-1500 and the PC-1600 have one kind of
   file only, so it does nothing for them, and `pc1500.machine-file` is refused.
 - `true` and `false` may also be written `yes`/`no`, `on`/`off` or `1`/`0`. Words are stored in lower case, and lists
   as `a, b, c`.
 - These options are not settings: `--start-address`, `--run-address`, `--raw`, `--force`, `--name`, `-I`
-  ([Why some options are not settings](#34-why-some-options-are-not-settings)).
+  ([Why some options are not settings](#35-why-some-options-are-not-settings)).
 
-#### 26.3 Settings for one computer
+#### 27.3 Settings for one computer
 
 Put the machine's name in front of a key marked "per machine". The most useful ones:
 
@@ -1852,18 +1934,18 @@ Put the machine's name in front of a key marked "per machine". The most useful o
 | `pc1600.no-flowcontrol = true` | the PC-1600 cable has no handshake lines |
 | `pc1600.format = ascii` | send PC-1600 listings as text |
 
-#### 26.4 Detection settings
+#### 27.4 Detection settings
 
 | Setting | Effect |
 |---|---|
-| `detect.extension = off` | the file's kind comes from its content alone, with the strict test for a listing ([What the file is](#272-what-the-file-is)) |
+| `detect.extension = off` | the file's kind comes from its content alone, with the strict test for a listing ([What the file is](#282-what-the-file-is)) |
 | `detect.device = keywords, structure` | only these clues rule machines out; here, not the characters and the ports |
 | `detect.device =` (empty) | the machine comes only from a header, `-d` and the setting `device` |
 | `detect.device = keywords, characters, structure, ports, cpu` | adds the guess of the CPU for machine code without a header |
 
 A header isn't a clue and can't be switched off: it is certain.
 
-#### 26.5 The extension table
+#### 27.5 The extension table
 
 `ext.<extension>` maps an extension to a kind: `basic`, `basic-tokenized`, `machine`, `tape-image`, `bare-basic`,
 `wav`, `reserve`, `variables`, `text`, or `none` (no assumption; the content decides). The extension may contain
@@ -1874,7 +1956,7 @@ sde config set ext.b16 basic          # my PC-1600 listings are called *.b16
 sde config set ext.txt none           # decide .txt files by their content
 ```
 
-#### 26.6 The settings file
+#### 27.6 The settings file
 
 `~/.sderc` is plain text with one `key = value` per line; `#` starts a comment. `sde config` checks every key and
 value as it writes them. You can also edit the file by hand:
@@ -1891,9 +1973,9 @@ A line with an unknown key or a bad value is ignored, and every command prints a
 `pc1600emul.port` as `emulator.dir`, and `yes` as the reverse of `hints` (`yes = true` is read as `hints = false`,
 with a warning).
 
-### 27 How Sharp-Data-Exchange decides
+### 28 How Sharp-Data-Exchange decides
 
-#### 27.1 The decision line
+#### 28.1 The decision line
 
 For every file it sends, `put` settles five questions in this order and prints the answers on one line. `convert`
 does the same for every file it stores on a floppy side or a host drive, and with `-v` for every file:
@@ -1946,7 +2028,7 @@ What counts, strongest first:
 4. **Your settings**: pick among the answers that are left.
 5. **Built-in defaults**: what happens when nothing else decides.
 
-#### 27.2 What the file is
+#### 28.2 What the file is
 
 Sharp-Data-Exchange takes the file's extension as the first guess and checks the content. If the content doesn't
 fit, it decides again from the content alone. This holds for `put`, `convert` and `info`, and for every file read
@@ -1972,11 +2054,11 @@ when statements are padded. This keeps a data file, such as a high-score list (`
 being tokenized. A `.txt` file stays text even when it looks like a listing; `-f binary` tokenizes it anyway. A
 `.BAS` from a PC-1600 disk usually holds a tokenized program, which fits `.bas`.
 
-#### 27.3 Which pocket computer
+#### 28.3 Which pocket computer
 
 Sharp-Data-Exchange chooses among sixteen machines, the ones in the built-in order of the setting
-[`device`](#262-all-settings). Every other name stands for one of these, the PC-1402 for the PC-1401 for example
-([the list](#261-where-settings-live-and-which-value-wins)). The PC-1360K and PC-1365K differ from the PC-1360 only in the
+[`device`](#272-all-settings). Every other name stands for one of these, the PC-1402 for the PC-1401 for example
+([the list](#271-where-settings-live-and-which-value-wins)). The PC-1360K and PC-1365K differ from the PC-1360 only in the
 kanji keywords their tokenizer knows: Sharp-Data-Exchange uses them only when `-d` names them.
 
 ```mermaid
@@ -2054,7 +2136,7 @@ running, only the tape machines (the PC-1403 family and the PC-1360) are reachab
 always there. A listing with common keywords then goes to the first of them in the setting `device`, the PC-1403 by default, and the decision
 line says `PC-1403 (setting device)`.
 
-#### 27.4 Which link and which port
+#### 28.4 Which link and which port
 
 Each machine has a list of links, and Sharp-Data-Exchange uses the first one that is available:
 
@@ -2084,7 +2166,7 @@ have; if none is left (`link = serial` and a PC-1403), `put` and `get` stop with
 The serial settings per machine: PC-1500 19200 baud, with a 1 ms pause between bytes and 300 ms after the header;
 PC-1600 9600 baud with RTS/CTS, or paced with `--no-flowcontrol`; the emulator paced, without RTS/CTS.
 
-#### 27.5 In which form
+#### 28.5 In which form
 
 | The file is | `put` sends or stores | `get` writes |
 |---|---|---|
@@ -2097,12 +2179,12 @@ PC-1600 9600 baud with RTS/CTS, or paced with `--no-flowcontrol`; the emulator p
 | a cassette WAV, a tape image | the file on the tape, decoded first | — |
 
 Over the audio link, `put` turns this into a tape and plays it. On a floppy side or a host drive, `convert` stores
-files as the machine saves them ([Floppy images and host drives](#213-floppy-images-and-host-drives)).
+files as the machine saves them ([Floppy images and host drives](#223-floppy-images-and-host-drives)).
 
-### 28 Files
+### 29 Files
 
 Sharp-Data-Exchange tells files apart by their content, not by their extension
-([What the file is](#272-what-the-file-is)). The tables below list every kind it knows, with the extension it gives
+([What the file is](#282-what-the-file-is)). The tables below list every kind it knows, with the extension it gives
 a file of that kind when it names one itself, on a `get` or a `convert`. The columns say what each command does with
 the kind:
 
@@ -2110,9 +2192,9 @@ the kind:
 - **`get`**: whether `get` writes it after receiving a file.
 - **On a disk**: how `convert` stores it on a floppy side or a host drive.
 
-Every kind can be an input of `convert` ([What `convert` writes](#212-what-convert-writes)).
+Every kind can be an input of `convert` ([What `convert` writes](#222-what-convert-writes)).
 
-**Text.** Characters, in UTF-8 on your computer ([Text files](#294-text-files)).
+**Text.** Characters, in UTF-8 on your computer ([Text files](#304-text-files)).
 
 | Kind | Extension | `put` | `get` | On a disk |
 |---|---|---|---|---|
@@ -2130,7 +2212,7 @@ Every kind can be an input of `convert` ([What `convert` writes](#212-what-conve
 | bare program lines | `.img` | — | — | — |
 
 **Binary, with a header.** The header names the kind, the length and, for machine code, the load address and an
-optional run address ([Headers](#292-headers)).
+optional run address ([Headers](#302-headers)).
 
 | Kind | Extension | `put` | `get` | On a disk |
 |---|---|---|---|---|
@@ -2138,8 +2220,8 @@ optional run address ([Headers](#292-headers)).
 | machine code | `.bin`; `.ce158.bin`, `.pc1600.bin`, `.ce140f.bin` with a header added | yes | yes | yes |
 | Reserve Area, Variables | `.bsdar`, `.bsdav` | PC-1500 | `-f binary` | — |
 
-**Cassette.** A tape, as bytes or as sound ([Tape images](#293-tape-images),
-[Cassette WAV files](#30-cassette-wav-files)).
+**Cassette.** A tape, as bytes or as sound ([Tape images](#303-tape-images),
+[Cassette WAV files](#31-cassette-wav-files)).
 
 | Kind | Extension | `put` | `get` | On a disk |
 |---|---|---|---|---|
@@ -2147,7 +2229,7 @@ optional run address ([Headers](#292-headers)).
 | cassette WAV | `.wav` | decoded, sent | `-f wav` | each file, as a disk file |
 
 **Floppy and host drive.** Locations that hold files of the kinds above
-([Floppy images and host drives](#213-floppy-images-and-host-drives)).
+([Floppy images and host drives](#223-floppy-images-and-host-drives)).
 
 | Kind | Extension | `put` | `get` | On a disk |
 |---|---|---|---|---|
@@ -2160,21 +2242,21 @@ is how the PC-1600, the PC-1403, the PC-1425, the PC-1460, the PC-1360 and the P
 extension of its input. A file you take off a disk keeps its name; only a program that becomes a listing gets
 `.bas`.
 
-### 29 File formats
+### 30 File formats
 
 The programs with a header, the tape images and the disk files hold the same program in different wrappers, and
 Sharp-Data-Exchange turns one into another without loss. Why the extension doesn't decide the kind:
-[Why the extension doesn't say what a file holds](#37-why-the-extension-doesnt-say-what-a-file-holds). How each
+[Why the extension doesn't say what a file holds](#38-why-the-extension-doesnt-say-what-a-file-holds). How each
 machine writes a program to tape, serial and floppy, byte by byte: the
 [Formats Manual](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/formats.md).
 
-#### 29.1 BASIC listings
+#### 30.1 BASIC listings
 
 A listing is Sharp BASIC as text, one line per line number, in UTF-8. Line ends may be LF, CR LF or CR. A listing
 that Sharp-Data-Exchange writes spells every keyword out in full, with one space after it. Line numbers need not go
 up when a `#SEGMENT` line restarts them.
 
-#### 29.2 Headers
+#### 30.2 Headers
 
 A program the PC-1500 or PC-1600 sends over serial, and a file on a PC-1600, PC-1403, PC-1425, PC-1460, PC-1360 or PC-1475 disk, starts with a
 header. The PC-1403 and the PC-1360 have no serial header; the header of their machine code is the one their ROM
@@ -2205,7 +2287,7 @@ Two forms have no header:
 - **Bare program lines** (`.img`): the tokenized lines without a header or end mark, as PocketTools' `bas2img`
   writes them. `-d` gives the machine when the lines fit several.
 
-#### 29.3 Tape images
+#### 30.3 Tape images
 
 A tape image (`.tap`) holds what a cassette holds, as bytes instead of sound: the bytes of one file in the order
 they are recorded, from the file's first byte to its last, with the ID or header, the name, the end mark and every
@@ -2234,7 +2316,7 @@ FA F0 F1 F1 F1 F2 F1 F3 F1 F4 F1 F5 F1 F6 F1 F7 F1 F1 F0 F4 F5 ...
 The PC-1403 formats in circulation are compared in
 [PC-1403 file formats](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/PC-1403-File-Formats.md).
 
-#### 29.4 Text files
+#### 30.4 Text files
 
 Text is UTF-8 whose characters all exist in the Sharp character set, which Sharp-Data-Exchange treats as IBM code
 page 437: an assembler source, a configuration file. On the PC-1600 and its disks such a file is an "ASCII file":
@@ -2253,7 +2335,7 @@ A data file the PC-1600 wrote to a host drive, such as `EOFT4.DAT` (` 0.`, ` 1.`
 then `1A`), comes off as three lines with your computer's line ends and no `1A`, and goes back as it was.
 `sde info` reports both forms as `Plain text`, with the line ends and the `1A` it found.
 
-#### 29.5 Reserve Area (SDAR)
+#### 30.5 Reserve Area (SDAR)
 
 The PC-1500's Reserve Area holds the labels and contents of its programmable keys (`CSAVEr`, `CLOADr`). Behind the
 CE-158 header it is a fixed 188 bytes: three 26-byte labels, one per layer, then a 110-byte pool of key contents.
@@ -2283,7 +2365,7 @@ key 6:
 `put` tokenizes the text and refuses it if the pool would exceed 110 bytes. `convert` doesn't take Reserve Area
 files.
 
-#### 29.6 Variables (SDAV)
+#### 30.6 Variables (SDAV)
 
 PC-1500 variables saved with `PRINT#` over the CE-158. Behind the CE-158 header is a list of records, each a `00`
 separator, a 4-byte prefix (record length, array dimension, reserved, type) and the data. Type `88` marks a number,
@@ -2309,7 +2391,7 @@ number array is `DIM (<max>)` followed by `max + 1` numbers; a string array is `
 `max + 1` quoted strings, with `\`, `"` and other bytes escaped as `\\`, `\"` and `\xHH`. `convert` doesn't take
 Variables files.
 
-#### 29.7 Addresses
+#### 30.7 Addresses
 
 A file on a floppy image or a host drive is addressed by its location, a colon and its name:
 
@@ -2320,7 +2402,7 @@ A file on a floppy image or a host drive is addressed by its location, a colon a
 | `host:~/pc1600/s3:` | the folder `~/pc1600/s3` as a host drive |
 | `host:~/pc1600/s3:HELLO.BAS` | the file `HELLO.BAS` on that host drive |
 | `'host:~/pc1600/s3:*.BAS'` | every `.BAS` file on that host drive |
-| `host:` | the host drive from the settings ([The default host drive](#298-the-default-host-drive)) |
+| `host:` | the host drive from the settings ([The default host drive](#308-the-default-host-drive)) |
 | `host:HELLO.BAS` | the file `HELLO.BAS` on that host drive |
 
 - The side is `0` or `1`. The CE-1600F and CE-140F drives are single-sided and the disk is turned by hand, so each
@@ -2335,7 +2417,19 @@ A file on a floppy image or a host drive is addressed by its location, a colon a
 - Names are 8.3 and upper case on the disk: `prog.bas` is stored as `PROG.BAS`. On a host drive, a name is matched
   without regard to case.
 
-**Patterns.** `*` and `?` work with DOS rules on a floppy side and a host drive: `*.BAS`, `G*.*`, `*`; `*.*` also
+**Drives of the PC-1600.** `put`, `get`, `dir` and `del` also take these addresses, in upper or lower case:
+
+| Address | Means |
+|---|---|
+| `S1:`, `S2:` | the RAM disk in slot 1 or 2 |
+| `X:`, `Y:` | the floppy drives |
+| `S2:HELLO.BAS` | the file `HELLO.BAS` on that drive |
+| `'S2:*.BAS'` | every `.BAS` file on it |
+
+`put` looks for a drive only in its last argument. On Windows, `X:` and `Y:` are also drive letters: with a `\` or `/`
+after the colon, `X:\listings\hello.bas`, the address is a path of your computer. `convert` always takes `X:` for one.
+
+**Patterns.** `*` and `?` work with DOS rules on a floppy side, a host drive and a drive of the PC-1600: `*.BAS`, `G*.*`, `*`; `*.*` also
 matches a name without an extension. Sharp-Data-Exchange expands these patterns itself, because the shell can't see
 inside a floppy image. Quote them: unquoted, zsh stops with `no matches found` before Sharp-Data-Exchange runs, and
 bash passes the pattern on only when no file of your computer matches it. A name to write to takes no pattern.
@@ -2346,7 +2440,7 @@ an input. On Windows, where the command prompt doesn't expand patterns, Sharp-Da
 The container format is specified in Calc-U-1600's `docs/Floppy-Image-Format.md`; the file system inside a side is
 Sharp's.
 
-#### 29.8 The default host drive
+#### 30.8 The default host drive
 
 `host:` without a path is the host drive of a drive type, from a setting:
 
@@ -2363,7 +2457,7 @@ Sharp's.
   stops and writes nothing: `host.ce1600f: ~/pc1600/s3 doesn't exist`.
 - A `~` in the value is your home folder.
 
-### 30 Cassette WAV files
+### 31 Cassette WAV files
 
 The CE-150 (PC-1500, PC-1500A), the CE-1600P (PC-1600 in `MODE 0`) and the CE-126P (PC-1403, PC-1360) save programs to
 cassette, and a recording of such a tape is a WAV file. Sharp-Data-Exchange recognizes one by its content wherever it
@@ -2388,7 +2482,7 @@ writes about 2 s (PC-1500, PC-1403, PC-1360) or 3 s (PC-1600), enough for `CLOAD
 sets any length, and `--leader rom` the original one. The tape format follows the machine Sharp-Data-Exchange
 decides on. A PC-1600 in `MODE 1` reads PC-1500 tapes, which Sharp-Data-Exchange writes with `-d pc1500`.
 
-### 31 The pocket computer side
+### 32 The pocket computer side
 
 `put` and `get` print these commands themselves, for the machine, link and file at hand, unless hints are off. A
 `put` only asks for the receiving side of the setup and a `get` only for the sending side.
@@ -2437,6 +2531,11 @@ What the setup commands do:
 Give both values to `RCVSTAT` and `SNDSTAT`. An omitted value is not "none" but a ROM default: a timeout of about
 30 s, after which `LOAD` stops with `ERROR 142`.
 
+**The sde manager.** `BLOAD "COM1:"` loads it into `&D000` to `&E3FF` and starts it. It accepts commands from `sde`
+until you press **BREAK**, and it writes files only through the PC-1600's own file routines. When it ends, BASIC's
+variables are cleared. A BASIC program that ends below `&D000` is still there; a longer one is damaged, and the manager
+says so when it starts: type `NEW` before you load another. After the start, the manager doesn't use RTS and CTS.
+
 **Tape, any machine.** Connect the audio output to the cassette interface's tape input (the `EAR` plug) and start
 with the volume high. Type `CLOAD` (`CLOAD M` for machine code), then press Enter in the terminal. To receive from
 the PC-1403 or the PC-1360, connect the `MIC` plug to the audio input, start `sde get -d pc1403` (or `-d pc1360`),
@@ -2451,9 +2550,9 @@ can't start a PC-1403 or PC-1360 program, so after a `put` the hints say `To sta
 known: from the run address in a `.ce140f.bin` file's header, or from the `.entry` of an `.asm` source. An `.asm` source's `.usage` lines replace that
 line on every machine.
 
-### 32 Limits
+### 33 Limits
 
-- **Machines.** The ones [`--device`](#251---device) lists. Those not named as having a disk drive in
+- **Machines.** The ones [`--device`](#261---device) lists. Those not named as having a disk drive in
   [Connect a PC-1403 or a PC-1360](#6-connect-a-pc-1403-or-a-pc-1360) load tapes only; their machine code is a `CSAVE M` tape image (`.tap`), without a run address, unless you ask for a `.ce140f.bin`. The 15-pin serial ports
   of the PC-1360 and the PC-1460 are not used.
 - **Assembly sources** for the PC-1450, PC-1425, PC-1350, PC-2500, PC-1475 and PC-1245 to PC-1255 can't be assembled:
@@ -2465,6 +2564,8 @@ line on every machine.
 - **Cassette WAVs.** PC-1500 `DAT` and `DEF` files and PC-1600 ASCII and data files are recognized but not
   converted. A PC-1403 `PRINT#` tape becomes a `.tap` tape image; its values aren't converted to text.
   Big-endian (RIFX), RF64 and compressed WAV files aren't read. A PC-1600 in `MODE 1` writes no tapes of its own.
+- **Drives of the PC-1600.** Only over serial and in the emulator, at 9600 baud, about 800 bytes per second. The
+  drive `S3:`, renaming and formatting aren't supported.
 - **Disks.** Only Calc-U floppy images (`.floppy.yaml`) and folders. PC-1600 RAM disk card images, raw disk dumps
   and formatting a side (`INIT`) aren't supported, and real 2.5″ disks can't be read.
 - **Reserve Area and Variables** exist only behind a CE-158 header, for the PC-1500. Whether the PC-1600 has
@@ -2476,7 +2577,7 @@ line on every machine.
 
 ## Part IV: Explanation
 
-### 33 Why Sharp-Data-Exchange needs no options
+### 34 Why Sharp-Data-Exchange needs no options
 
 A transfer tool for these machines could ask for everything: the machine, the port, the baud rate, the format, the
 header. Most of those answers are already in the file or on the desk. A tokenized program
@@ -2508,7 +2609,7 @@ nothing, because the PC-1600 knows almost every PC-1500 keyword.
 The result is a tool that does the right thing with no options for one machine and one cable, and that needs one
 setting, `device` or a port assigned to each machine, for a desk with several.
 
-### 34 Why some options are not settings
+### 35 Why some options are not settings
 
 Every option can be stored as a setting, so that a setup with a cable without handshake lines, or a liking for
 CR LF line ends, never has to be typed again. Six options are the exception: `--start-address`, `--run-address`,
@@ -2520,7 +2621,7 @@ Each of them describes one file, not your setup. A load address is right for one
 setting of this kind would do damage silently, long after you set it. An option on the command line does its work
 once and is gone.
 
-### 35 Why put and get send and convert converts
+### 36 Why put and get send and convert converts
 
 `put` and `get` are named from your computer's side: **put** sends a file to the pocket computer, **get** takes one
 from it. On the pocket computer, `put` pairs with a load command (`CLOAD`, `LOAD`) and `get` with a save command
@@ -2553,7 +2654,7 @@ and its `1A` at the end of a text file.
 The same reasoning makes `sde get tape.wav` an error that points to `sde convert tape.wav`. A recording on your disk
 isn't something to receive; it is a file, and getting the programs out of it is a conversion.
 
-### 36 Why the PC-1600 transfer waits for RTS/CTS
+### 37 Why the PC-1600 transfer waits for RTS/CTS
 
 The PC-1600 receives into a buffer and digests the data while more arrives. If the sender is faster than `LOAD`,
 the buffer overflows and bytes are lost. There are two ways to prevent that: send slowly enough that the PC-1600
@@ -2576,7 +2677,7 @@ A cable without RTS and CTS wires, or the emulator's socket, which has no handsh
 `--no-flowcontrol` paces the bytes so that the PC-1600 keeps up without help. That is slower. The PC-1500 is
 always paced.
 
-### 37 Why the extension doesn't say what a file holds
+### 38 Why the extension doesn't say what a file holds
 
 A cassette has no extension. One tape can hold a BASIC program, then machine code, then a Reserve Area, and the
 label on the box says nothing reliable about any of them. A Sharp floppy is no different: `SAVE "X:GAME.BAS"`
@@ -2599,11 +2700,11 @@ different contents:
 
 So the extension is a guess, and the content decides. Sharp-Data-Exchange reads every file the way the pocket
 computer does: it looks for a header, a tape signal or numbered lines, and takes the extension only as the first
-thing to check ([What the file is](#272-what-the-file-is)). When the content contradicts the name, the content
+thing to check ([What the file is](#282-what-the-file-is)). When the content contradicts the name, the content
 wins, and the decision line says so. A tool that trusted the extension would tokenize a tokenized program, or send
 a listing as machine code; the pocket computer would load it without complaint and crash.
 
-When Sharp-Data-Exchange names a file itself, it uses one extension per kind ([Files](#28-files)), so
+When Sharp-Data-Exchange names a file itself, it uses one extension per kind ([Files](#29-files)), so
 that the files it writes say what they hold. It can't make the files you bring do the same.
 
 ---
@@ -2615,9 +2716,9 @@ that the files it writes say what they hold. It can't make the files you bring d
 | Problem | What to do |
 |---|---|
 | `no USB serial port is plugged in (get never listens on the audio input without -d)` | No cable found: plug it in, or give `--port`. For a PC-1403, use `sde get -d pc1403`. |
-| `2 serial ports are plugged in (…), and none is assigned to the PC-1600. Name one: …` | Several cables, none assigned: give `--port`, or assign them once with `sde config pick pc1600.port` ([Settings for one computer](#263-settings-for-one-computer)). |
+| `2 serial ports are plugged in (…), and none is assigned to the PC-1600. Name one: …` | Several cables, none assigned: give `--port`, or assign them once with `sde config pick pc1600.port` ([Settings for one computer](#273-settings-for-one-computer)). |
 | `the PC-1600 can't be reached: serial: no USB serial port is plugged in; emulator: … doesn't exist …` | Neither link is there: plug in the cable, or start Calc-U-1600 with the machine running ([Connect the Calc-U-1600 emulator](#7-connect-the-calc-u-1600-emulator)). |
-| `several pocket computers fit (…), and the setting device (…) names none of them` | Nothing in the file tells the machines apart: give `-d`, or add the machines to `device` ([Which pocket computer](#273-which-pocket-computer)). |
+| `several pocket computers fit (…), and the setting device (…) names none of them` | Nothing in the file tells the machines apart: give `-d`, or add the machines to `device` ([Which pocket computer](#283-which-pocket-computer)). |
 | The program went to the wrong machine | The file fits several machines and `device` preferred another: give `-d`, or change `device`. `-v` shows what each clue ruled out. |
 | A listing goes to the PC-1403 with `(setting device)` | No serial cable or emulator is there, so only the audio link is left, which the PC-1403 and the PC-1360 share: plug in the cable, start the emulator, or give `-d`. |
 | `--run-address doesn't fit a PC-1403 tape: add the header with sde convert -d pc1403 -f binary first` | A tape of the PC-1403, the PC-1360 or the PC-1401 has no run address: write a `.ce140f.bin` with `convert` ([Move machine code](#10-move-machine-code)), then put that. |
@@ -2630,8 +2731,8 @@ that the files it writes say what they hold. It can't make the files you bring d
 | `<n> bytes not sent: the PC-1600 never raised CTS. …` | The handshake never came: check `OUTSTAT "COM1:"`, that the PC-1600 waits in `LOAD "COM1:"`, and the RTS and CTS wires (crossed and inverted), or use `--no-flowcontrol`. |
 | `SAVE "COM1:"` hangs on the PC-1600 while `sde get` waits | CTS never comes on: check the RTS and CTS wires. Without them, press **BREAK**, type `SNDSTAT "COM1:",28,0` and use `sde get --no-flowcontrol`. |
 | `ERROR 112` on the PC-1600 during `LOAD "COM1:"`, with a program that is fine | Bytes were lost on the way. Unplug the USB/UART adapter from your computer, plug it in again, repeat the set-up lines and `LOAD "COM1:"`, and send the file again. |
-| `ERROR 142` on the PC-1600 | A receive error, or the `RCVSTAT` timeout: type `RCVSTAT "COM1:",28,0` (no timeout), and fix the cable or use `--no-flowcontrol` ([Why the PC-1600 transfer waits for RTS/CTS](#36-why-the-pc-1600-transfer-waits-for-rtscts)). |
-| The PC-1600 serial port stops responding | Its setup is gone: type the five setup lines again ([The pocket computer side](#31-the-pocket-computer-side)). |
+| `ERROR 142` on the PC-1600 | A receive error, or the `RCVSTAT` timeout: type `RCVSTAT "COM1:",28,0` (no timeout), and fix the cable or use `--no-flowcontrol` ([Why the PC-1600 transfer waits for RTS/CTS](#37-why-the-pc-1600-transfer-waits-for-rtscts)). |
+| The PC-1600 serial port stops responding | Its setup is gone: type the five setup lines again ([The pocket computer side](#32-the-pocket-computer-side)). |
 | `ERROR 67` on the PC-1500 with `CLOADa` | A line is longer than 80 bytes tokenized: send it tokenized, without `-f ascii`, and type `CLOAD`. |
 | `ERROR 61` on the PC-1500 | The header doesn't match: the file has no CE-158 header, or `CLOAD "NAME"` names another file. Send files with `sde put`, which adds the header. |
 | Machine code loads with `CLOAD` but doesn't run | `CLOAD` loads only BASIC: use `CLOADM`. To receive machine code, save it with `CSAVE M <start>,<end>`. |
@@ -2645,19 +2746,19 @@ that the files it writes say what they hold. It can't make the files you bring d
 | ``… is a tape recording: `get` moves files from the pocket computer. …`` | A WAV file is converted, not received: use `sde convert tape.wav`. |
 | `the PC-1500 has no disk drive: floppy images and host drives are for the PC-1600, the PC-1403, the PC-1425, the PC-1460, the PC-1360 and the PC-1475` | The file or `-d` is for the PC-1500 (or another machine without a drive, which the message names then): give `-d pc1600`, `-d pc1403` or `-d pc1360` for a listing; PC-1500 machine code can't go on a disk. |
 | `… already exists (use --force to replace it)` | A file of that name is on the disk: add `--force`, or give another name after the side. |
-| `put takes one file; 3 were given` | The shell expanded a pattern to several files: send them one at a time. To store several files on a disk, use `sde convert` ([Store files on a floppy image](#12-store-files-on-a-floppy-image)). |
+| `put takes one file; 3 were given` | The shell expanded a pattern to several files: send them one at a time, or name a drive of the PC-1600 as the last argument ([Manage files on the PC-1600's drives](#14-manage-files-on-the-pc-1600s-drives)). To store several files on a disk, use `sde convert` ([Store files on a floppy image](#12-store-files-on-a-floppy-image)). |
 | `floppy images and host drives are written with convert: sde convert …` | `put` and `get` only talk to the pocket computer: type the `sde convert` command the message names. |
-| `zsh: no matches found: Progs.floppy.yaml:0:*.BAS` | The shell tried to expand the pattern: quote it, `'Progs.floppy.yaml:0:*.BAS'` ([Addresses](#297-addresses)). |
+| `zsh: no matches found: Progs.floppy.yaml:0:*.BAS` | The shell tried to expand the pattern: quote it, `'Progs.floppy.yaml:0:*.BAS'` ([Addresses](#307-addresses)). |
 | `… could be text or bytes without a header: give -f ascii or -f binary` | Sharp-Data-Exchange can't tell: say which it is. |
 | `… is already text in your computer's form; nothing to convert` | `convert` of a text file to your computer: give a floppy side or a host drive as the location instead. |
-| `put` stops with a decoding error on a WAV | The recording is damaged where the message says: record it again, or take the files that survived with `sde convert tape.wav` ([Digitize an old cassette](#15-digitize-an-old-cassette)). |
+| `put` stops with a decoding error on a WAV | The recording is damaged where the message says: record it again, or take the files that survived with `sde convert tape.wav` ([Digitize an old cassette](#16-digitize-an-old-cassette)). |
 | `invalid file name "…": name longer than 8 characters; rename it to an 8.3 name (NAME.EXT) first` | Disks take 8.3 names: rename the file. |
 | Changes to a floppy image are gone | The emulator wrote its copy back: eject the disk in the emulator before you change the image. |
 | ``the source has no `.machine`, so there is no loadable file to write; nothing written`` | Add `.machine` to the source, or assemble it with `cuasm` and add a header with `sde convert --start-address`. |
 | `-d does not apply to an assembly source (its .machine decides)` | Remove the option; change the source instead. |
 | `an assembly source is stored as text; add -f binary to assemble it` | `--start-address` and `--run-address` change the program's header: on a floppy side or a host drive they need `-f binary`. |
 | `` `sde config` asks questions and needs a terminal `` | The setup can't run in a script: use `sde config set`. |
-| `host.ce1600f: ~/pc1600/s3 doesn't exist` | The default host drive in the setting isn't there: mount the disk it is on, create the folder, or change the setting with `sde config set host.ce1600f <folder>` ([The default host drive](#298-the-default-host-drive)). |
+| `host.ce1600f: ~/pc1600/s3 doesn't exist` | The default host drive in the setting isn't there: mount the disk it is on, create the folder, or change the setting with `sde config set host.ce1600f <folder>` ([The default host drive](#308-the-default-host-drive)). |
 | `-y/--yes is gone: --no-hints sends at once, …` | Use `--no-hints`, or `sde config set hints false` for good. |
 | `WARNING: ~/.sderc: yes is now hints (the reverse): …` | The file has the old key: run the two commands the warning names. |
 | `there is no --help: help is a word. Try 'sde help'.` | Type `sde help`, or `sde <command> help`. |
@@ -2704,6 +2805,7 @@ after `REM`. `sde convert -f wav` takes the place of `bin2wav`, and
 | listing | a BASIC program as text, one numbered line per line |
 | loadable file | the file a machine loads: the program's bytes with the header or tape framing of its `.machine` |
 | location | where `convert` writes: a folder, a floppy side or a host drive |
+| sde manager | the program Sharp-Data-Exchange sends to a PC-1600 to reach the files on its drives |
 | Reserve Area | the PC-1500's programmable keys and their labels (SDAR) |
 | tape image | a file's bytes as the machine records them on tape, checksums included, without the sound (`.tap`) |
 | tokenize | turn a listing into the form the machine stores: keywords as one- or two-byte tokens |

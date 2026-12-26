@@ -207,7 +207,7 @@ be added:
 
 Headers don't record the CPU: a CE-158 header is taken as LH5801 code (PC-1500
 family), a PC-1600 header as Z80 code (the PC-1600's `BSAVE` runs on its Z80). For a
-headerless binary the CPU is guessed from the code (see [`sde info`](docs/manual.md#22-sde-info) in the manual).
+headerless binary the CPU is guessed from the code (see [`sde info`](docs/manual.md#23-sde-info) in the manual).
 
 `sde_file_info` fills an `SdeFileInfo`. Nothing in it needs freeing:
 
@@ -429,7 +429,7 @@ The calls that write change the buffer in place, and only on success. The CE-140
 * **`sde_disk_format`** leaves the side as the CE-1600P's `INIT` does: the FAT and its
   copy with media id `F2`, an empty directory, everything else zero.
 
-These are exactly the rules the `sde` CLI applies (see [`sde put`](docs/manual.md#19-sde-put) in the manual).
+These are exactly the rules the `sde` CLI applies (see [`sde put`](docs/manual.md#20-sde-put) in the manual).
 
 ## Cassette WAV files
 

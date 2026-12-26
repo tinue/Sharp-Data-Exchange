@@ -19,10 +19,11 @@ emulators, unless the text says otherwise. The commands that use these formats a
   [5 PC-1403 and PC-1360](#5-pc-1403-and-pc-1360)
 - Part II: Sharp-Data-Exchange's files.
   [6 The files Sharp-Data-Exchange reads and writes](#6-the-files-sharp-data-exchange-reads-and-writes) ·
-  [7 How Sharp-Data-Exchange converts](#7-how-sharp-data-exchange-converts)
+  [7 How Sharp-Data-Exchange converts](#7-how-sharp-data-exchange-converts) ·
+  [8 The protocol of the sde manager](#8-the-protocol-of-the-sde-manager)
 - Part III: Explanation.
-  [8 Why there are tape images](#8-why-there-are-tape-images) ·
-  [9 Why only the tape carries checksums](#9-why-only-the-tape-carries-checksums)
+  [9 Why there are tape images](#9-why-there-are-tape-images) ·
+  [10 Why only the tape carries checksums](#10-why-only-the-tape-carries-checksums)
 - Appendices.
   [A Sources](#a-sources) ·
   [B Words used in this manual](#b-words-used-in-this-manual)
@@ -268,8 +269,8 @@ CSAVE M "CODE";&40C5,&40C8
 ```
 
 The Reserve Area and variables payloads are described in the Sharp-Data-Exchange manual,
-[29.5](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/manual.md#295-reserve-area-sdar) and
-[29.6](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/manual.md#296-variables-sdav).
+[30.5](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/manual.md#305-reserve-area-sdar) and
+[30.6](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/manual.md#306-variables-sdav).
 
 #### 4.3 Floppy
 
@@ -462,9 +463,9 @@ The files with a header and the tape images are complete programs: each holds wh
 they are equivalent. `.pure.bin` and `.img` are bare payloads, which need the machine and the address from you. A
 `.bas` may be a listing or, copied off a disk, tokenized BASIC behind a header. The Sharp-Data-Exchange manual
 groups the files in
-[29 File formats](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/manual.md#29-file-formats) and says
+[30 File formats](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/manual.md#30-file-formats) and says
 why the name can't tell them apart in
-[37](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/manual.md#37-why-the-extension-doesnt-say-what-a-file-holds).
+[38](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/manual.md#38-why-the-extension-doesnt-say-what-a-file-holds).
 
 Sharp-Data-Exchange recognizes each kind by its content, not its name. `sde info` names what a file is:
 
@@ -654,9 +655,71 @@ $ sde convert pc1500/hello.bbas host:host:
 error: pc1500/hello.bbas: a PC-1500 file; the PC-1500 has no disk drive
 ```
 
+### 8 The protocol of the sde manager
+
+The sde manager is the program that `sde` runs on a PC-1600 to reach the files on its drives. `sde` sends a request
+and waits for the reply before it sends the next one. All numbers are low byte first. The protocol's version is 1.
+
+#### 8.1 Frames
+
+| Bytes | Content |
+|---|---|
+| 1 | type of the request; in the reply, the same plus `80` |
+| 2 | id: any number but 0, a new one for each request; the reply repeats it |
+| 0–512 | body |
+| 2 | CRC-16/CCITT-FALSE of everything before it |
+
+The frame is sent COBS-encoded, so it holds no `00`, and a `00` follows it as the end mark. A receiver drops a damaged
+frame without an answer.
+
+If no reply comes, `sde` sends the same frame again, with the same id. The manager keeps its last reply: when an id
+arrives a second time, it repeats that reply and doesn't carry the request out again.
+
+While it waits and no file is open, the manager sends a `READY` frame (type `60`, id 0) every half second. Its body is
+that of the `HELLO` reply without the status. `sde` waits for this frame before it sends anything.
+
+#### 8.2 Requests
+
+*Drive* is 4 bytes, the name without its colon, padded with `00` (`53 32 00 00` for `S2:`). *Name* is 11 bytes as in a
+directory: 8 for the name and 3 for the extension, padded with spaces.
+
+| Type | Request | Body | Reply, after the status |
+|---|---|---|---|
+| `10` | `HELLO` | — | version (1), machine (1; `01` is the PC-1600) |
+| `11` | `INFO` | drive | free bytes (4) |
+| `12` | `FIND` | drive, name with `?` for any character | the first directory entry (32) |
+| `13` | `NEXT` | — | the next entry (32); only directly after `FIND` or `NEXT` |
+| `14` | `CREATE` | drive, name | — ; an existing file is emptied |
+| `15` | `WRITE` | block number from 0 (2), 1–256 bytes | — ; only the last block may have fewer than 256 |
+| `16` | `CLOSE` | size of the file (4) | — |
+| `17` | `ABORT` | — | — ; closes the open file, and deletes it if it was being written |
+| `18` | `OPEN` | drive, name | — |
+| `19` | `READ` | block number from 0 (2) | 256 bytes; behind the end of the file they are padding |
+| `1A` | `DELETE` | drive, name | — |
+| `1B` | `ATTRIB` | drive, name, attribute (1) | — |
+| `1F` | `BYE` | — | — ; the manager returns to BASIC |
+
+One file can be open at a time. With a file open and no request for about 10 s, the manager acts as for `ABORT`.
+
+#### 8.3 Status
+
+Every reply starts with two bytes: the status, `00` when the request succeeded, and the PC-1600's error number (`ERL`),
+or 0. With a status other than `00`, nothing follows. `01` to `7F` are the codes of the PC-1600's file routines:
+
+| Status | Meaning |
+|---|---|
+| `01` | no such file |
+| `04` | the file is write-protected |
+| `08` | **BREAK** was pressed |
+| `0C` | the disk is full, or its directory |
+| `10` | the disk is write-protected |
+| `80` | the request doesn't fit: no file open, a wrong block number or size |
+| `81` | unknown request |
+| `82` | the drive isn't there, or not formatted |
+
 ## Part III: Explanation
 
-### 8 Why there are tape images
+### 9 Why there are tape images
 
 A tape image is the cassette in bytes. It exists for every machine, but it means something different on each.
 
@@ -678,7 +741,7 @@ PC-1600 file. A tape image adds nothing that loading needs; it is equivalent to 
 rest of what the tape carried: the name the PC-1600 header lacks, and the checksums, which show where a damaged
 recording went wrong. It is also the form PocketTools and the emulators that take its files exchange.
 
-### 9 Why only the tape carries checksums
+### 10 Why only the tape carries checksums
 
 A cassette is the one link where nothing checks the bytes on the way. The recorder may lose a bit, and the
 computer learns of it only when it reads the tape again, perhaps years later. So the ROM writes checksums into the
