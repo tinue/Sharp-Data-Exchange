@@ -491,6 +491,18 @@ text   = Keep as stored
 [conversion.keep-about]
 text   = The bytes on the disk, under a name for your computer
 
+[conversion.fetch]
+text   = Convert for this computer
+
+[conversion.fetch-about]
+text   = Programs become listings, text gets this computer's line ends
+
+[conversion.keep-tokenized]
+text   = Keep programs tokenized
+
+[conversion.keep-tokenized-about]
+text   = Text still gets this computer's line ends
+
 [conversion.save]
 text   = Store as SAVE
 
@@ -1717,6 +1729,10 @@ text   = {computer} machine code, CE-140F header
 [kind.text]
 text   = text
 
+[kind.on-drive]
+values = drive:text
+text   = file on {drive}
+
 [kind.sharp-text]
 text   = text, Sharp form
 
@@ -1974,6 +1990,116 @@ text   = Dry run: would rename {from} to {to}
 values = action:message
 text   = {action}, replacing the file there
 
+[pocket.no-manager]
+text   = The manager isn't running on the PC-1600: it is sent first
+sde    = The sde manager isn't running on the PC-1600: it is sent first
+
+[pocket.sending]
+values = bytes:int
+text   = Sending the manager ({bytes} bytes)
+sde    = Sending the sde manager ({bytes} bytes)
+
+[pocket.replacing]
+values = found:int, needed:int
+text   = The manager on the PC-1600 has version {found}: it is replaced by version {needed}
+sde    = The sde manager on the PC-1600 has version {found}: it is replaced by version {needed}
+
+[pocket.other-version]
+values = found:int, needed:int
+text   = the manager on the PC-1600 had version {found}, but version {needed} is needed. It has ended; load the new one with BLOAD "COM1:"
+sde    = the sde manager on the PC-1600 had version {found}, but version {needed} is needed. It has ended: type BLOAD "COM1:" there and repeat the command
+
+[pocket.gone]
+text   = the manager isn't running on the PC-1600 any more
+
+[pocket.needs-connection]
+text   = files on the PC-1600's drives go through the manager on it
+
+[pocket.form-converted]
+text   = converted
+
+[pocket.form-kept]
+text   = programs tokenized
+
+[pocket.no-start]
+text   = the manager didn't start on the PC-1600. Its display says why; if it doesn't, BLOAD "COM1:" wasn't waiting
+sde    = the sde manager didn't start on the PC-1600. Its display says why; if it doesn't, BLOAD "COM1:" wasn't waiting
+
+[pocket.no-answer]
+text   = the manager on the PC-1600 doesn't answer
+sde    = the sde manager on the PC-1600 doesn't answer
+
+[pocket.ended]
+text   = the manager was ended with BREAK on the PC-1600
+sde    = the sde manager was ended with BREAK on the PC-1600
+
+[pocket.interrupted]
+text   = the connection to the PC-1600 was interrupted for too long, and the manager gave up the file
+sde    = the connection to the PC-1600 was interrupted for too long, and the sde manager gave up the file
+
+[pocket.no-drive]
+values = drive:text
+text   = the PC-1600 has no drive {drive}
+
+[pocket.not-ready]
+values = drive:text
+text   = {drive} has no module or disk, or it isn't formatted
+
+[pocket.full]
+values = drive:text
+text   = {drive} is full, or its directory is
+
+[pocket.failed]
+values = drive:text, status:hex2, number:int
+text   = the PC-1600 reports error {number} on {drive} (status {status})
+
+[pocket.too-long]
+text   = the file is too long for a drive of the PC-1600
+
+[pocket.no-room]
+values = drive:text, needed:int, free:int
+text   = {drive} has {free} bytes free, but the files need {needed}
+
+[pocket.free]
+values = drive:text, free:int
+text   = {drive} {free} bytes free
+
+[pocket.unchecked]
+values = drive:text
+text   = Dry run: the names and the free space on {drive} were not checked
+
+[pocket.drive]
+values = drive:text
+text   = {drive} of the PC-1600
+
+[pocket.no-match]
+values = drive:text, name:text
+text   = {drive} no file matches {name}
+
+[pocket.needs-folder]
+values = path:path, files:int
+text   = {path}: not a folder, and {files} files match. Choose a folder
+sde    = {path}: not a folder, and {files} files match. The last argument must be a folder (an existing one, or a name ending in /)
+
+[pocket.would-get]
+values = name:text, bytes:int
+text   = Dry run: would get {name} ({bytes} bytes)
+
+[pocket.deleted]
+values = name:text, drive:text
+text   = Deleted {name} from {drive}
+
+[pocket.would-delete]
+values = name:text, drive:text
+text   = Would delete {name} from {drive}
+
+[pocket.only-pc1600]
+values = computer:text
+text   = S1:, S2:, X: and Y: are drives of the PC-1600, not of the {computer}
+
+[pocket.mixed]
+text   = delete files on the PC-1600's drives with a command of their own
+
 [port.using]
 values = port:text
 text   = Using port {port}
@@ -2079,14 +2205,11 @@ text   = Calc-U-1600 is not running
 [pair.emulator-cannot-send]
 text   = Calc-U-1600 sends through its serial port: only its PC-1600, and its PC-1500 with the CE-158, have one
 
-[pair.emulator-to-floppy]
-text   = the emulator sends through its serial port into a folder
-
-[pair.floppy-to-emulator]
-text   = insert the floppy image in the emulator’s drive instead
+[pair.floppy-and-emulator]
+text   = files go between a floppy image and Calc-U-1600 only while it runs a PC-1600, onto or off its drives
 
 [pair.pocket-to-floppy]
-text   = a pocket computer reaches a floppy image only as its disk drive X:, served from the left
+text   = a floppy image goes to a pocket computer as its disk drive X:, or through the SDE Manager
 
 [pair.no-drive]
 values = computer:text
@@ -2286,7 +2409,10 @@ text   = request: {reason}
 text   = request: give one of `dir`, `file` and `drive`
 
 [request.one-action]
-text   = request: give one of `list`, `delete`, `rename`, `create` and `host-drives`
+text   = request: give exactly one action
+
+[request.one-drive]
+text   = request: the files of one `put` go onto the same drive
 
 [request.put-or-get]
 text   = request: give one of `put` and `get`

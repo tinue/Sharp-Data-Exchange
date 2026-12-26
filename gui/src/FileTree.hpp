@@ -6,10 +6,12 @@
 #include <QDateTime>
 #include <QHash>
 #include <QFileSystemWatcher>
+#include <QJsonObject>
 #include <QTimer>
 #include <QTreeView>
 
 #include "Jobs.hpp"
+#include "Filter.hpp"
 #include "Place.hpp"
 
 struct FileRow {
@@ -79,13 +81,20 @@ public:
     const Place& place() const { return place_; }
     void setPlace(const Place& place);    // nothing, if it is the one shown
     void reload();                        // what changed there
+    // What is on a drive of a PC-1600, as the library lists it: the drive isn't asked from here.
+    void setListing(const QJsonObject& listing);
     // A source folder's list: how many levels of subfolders are searched, and how many files are
     // shown, those nearest to the folder first. A folder used as a drive has all its own files.
     void setLimits(int levels, int most);
-    void setAllFiles(bool on);            // also those without an ending of a pocket computer's file
+    // Which files are listed (D41). Empty: in a folder those with an ending of a pocket computer's file,
+    // else all. A selected file that isn't listed any more isn't selected either; while it is being typed
+    // (`done` is false) it comes back when it matches again.
+    void setFilter(const QString& text, bool done);
+    const QString& filter() const { return asked_; }
     // Shows this file whatever the limits and endings say, and selects it.
     void reveal(const QString& name);
     const QString& missing() const { return missing_; }   // what the list leaves out, or empty
+    const QString& counted() const { return counted_; }   // "2 of 14 files", if the filter leaves some out
     // Off, on a page that isn't shown: files aren't looked into, and changes wait until it is on again.
     void setActive(bool on);
     int unreadable() const;
@@ -126,16 +135,20 @@ protected:
 
 private:
     QList<FileRow> search();
+    void count(qsizetype all, qsizetype listed);
     void showRows();
     void look();
     void noteChosen();
     Role role_;
     FileModel* model_;
     Place place_;
+    QJsonObject listing_;
     qint64 free_ = -1;
-    QString trouble_, missing_;
+    QString trouble_, missing_, counted_;
     int levels_ = 5, most_ = 20;
-    bool allFiles_ = false;
+    QString asked_;              // the filter as typed
+    Filter filter_;
+    QStringList before_;         // the paths of those selected before it was typed
     QString revealed_;           // its path
     QList<FileRow> files_;       // what is there
     QList<Result> results_;

@@ -20,6 +20,7 @@ use sharpdx_io::get::{self, GetPlan};
 use sharpdx_io::hints::{cassette_interface, Steps};
 use sharpdx_io::link::{self, EmulatorApp, Inbox, Link, Probe, RealProbe, Route};
 use sharpdx_io::load::{self, LoadPlan};
+use sharpdx_io::location::PocketDrive;
 use sharpdx_io::monitor::Silent;
 use sharpdx_io::pairs::Place;
 use sharpdx_io::pocket_device::PocketDevice;
@@ -29,7 +30,7 @@ use sharpdx_io::settings::Output;
 use sharpdx_io::{Event, Monitor};
 
 use crate::io::{
-    answer, config_of, device_of, eol_of, format_of, sde_io_canceller, sde_io_event_fn, tape_of, CMonitor, text,
+    answer, config_of, device_of, eol_of, format_of, link_of, sde_io_canceller, sde_io_event_fn, tape_of, CMonitor, text,
 };
 use crate::message_json::to_json;
 use crate::places::{place_of, style_of};
@@ -266,9 +267,9 @@ pub unsafe extern "C" fn sde_io_transfer_free(transfer: *mut sde_io_transfer) {
 }
 
 /// Keeps the results for the answer.
-struct Reporting<'a> {
-    mon: CMonitor<'a>,
-    report: Vec<sharpdx::Message>,
+pub(crate) struct Reporting<'a> {
+    pub(crate) mon: CMonitor<'a>,
+    pub(crate) report: Vec<sharpdx::Message>,
 }
 
 impl Monitor for Reporting<'_> {
@@ -293,8 +294,7 @@ fn plan(request: &str, mon: &mut dyn Monitor) -> Result<(Plan, Option<String>)> 
     let place = place_of(r.place)?;
     let style = style_of(r.shell)?;
     let direct = r.link.as_deref() == Some(Carry::Direct.key());
-    let link = r.link.filter(|_| !direct);
-    let link = link.map(|l| Link::from_key(&l).ok_or_else(|| msg::request_unknown_link(&l))).transpose()?;
+    let link = link_of(r.link.filter(|_| !direct))?;
     let format = format_of(r.format)?;
     let tape = tape_of(r.name, r.sample_rate, r.leader)?;
     let no_flow_control = r.flow_control.map(|on| !on);
@@ -437,7 +437,7 @@ fn describe_form(f: &Offer) -> Value {
            "addresses": f.addresses.key(), "needs_load": f.needs_load, "refused": f.refused.as_ref().map(to_json)})
 }
 
-fn describe_steps(s: &Steps) -> Vec<Value> {
+pub(crate) fn describe_steps(s: &Steps) -> Vec<Value> {
     s.steps.iter().map(|s| json!({"action": s.action.key(), "text": s.text, "typed": s.typed})).collect()
 }
 
@@ -467,12 +467,16 @@ fn describe_links(c: &link::Connected, config: &Config) -> Value {
                 Ok(p) => (p.as_ref(), None),
                 Err(e) => (None, Some(to_json(e.message()))),
             };
+            let to = carriers::to_pocket(d, |_| None, config, !c.interfaces.is_empty());
+            let from = carriers::from_pocket(d, config);
             let has = |l| d.links().available.contains(&l);
             let target = if d == Device::Pc1600 { PocketDevice::Pc1600 } else { PocketDevice::Pc1500 };
             json!({
                 "key": computer_key(d),
                 "name": computer_name(d),
                 "links": d.links().available.iter().map(|l| l.key()).collect::<Vec<_>>(),
+                // Its own drives, which the sde manager reaches.
+                "drives": PocketDrive::of(d).iter().map(|p| p.to_string()).collect::<Vec<_>>(),
                 "usual": link::links_for(d, config).iter().find(|l| **l != Link::Interface || !c.interfaces.is_empty()).map(|l| l.key()),
                 "port": port.map(|p| &p.port),
                 "port_name": port.map(|p| link::port_basename(&p.port)),
@@ -484,8 +488,10 @@ fn describe_links(c: &link::Connected, config: &Config) -> Value {
                 "emulator": r.socket.as_ref().is_some_and(|s| s.1),
                 "cassette": has(Link::Audio).then(|| cassette_interface(d)),
                 "emulated": d.is_emulated(),
-                "send": describe_carriers(&carriers::to_pocket(d, |_| None, config, !c.interfaces.is_empty())),
-                "receive": describe_carriers(&carriers::from_pocket(d, config)),
+                "send": describe_carriers(&to),
+                "receive": describe_carriers(&from),
+                "send_floppy": describe_carriers(&carriers::beside_floppy(to, true)),
+                "receive_floppy": describe_carriers(&carriers::beside_floppy(from, false)),
                 "audio_output": r.output,
                 "audio_input": r.input,
             })
@@ -511,10 +517,13 @@ fn describe_links(c: &link::Connected, config: &Config) -> Value {
         EmulatorApp::Running(_) => None,
     };
     let load = carriers::to_any_emulator(&c.emulator_app, &c.emulator, config);
+    let save = c.emulator.models.first().map(|d| carriers::from_emulator(*d, &c.emulator, config)).unwrap_or_default();
     let models: Vec<&str> = c.emulator.models.iter().map(|d| computer_key(*d)).collect();
     json!({"ok": true, "computers": computers, "ports": ports, "outputs": devices(&c.outputs),
            "emulator": {"running": c.emulator.running, "models": models, "direct": direct.as_ref().map(to_json),
-                        "send": describe_carriers(&load)},
+                        "send": describe_carriers(&load), "receive": describe_carriers(&save),
+                        "send_floppy": describe_carriers(&carriers::beside_floppy(load, true)),
+                        "receive_floppy": describe_carriers(&carriers::beside_floppy(save, false))},
            "inputs": devices(&c.inputs), "interfaces": interfaces,
            "output": config.get("audio.output"), "input": config.get("audio.input"),
            "output_name": c.output, "input_name": c.input})
@@ -554,6 +563,7 @@ mod tests {
         let c = of("pc1600");
         assert_eq!((&c["port_name"], &c["baud"], &c["flow_control"]), (&json!("cu.usbserial-A"), &json!(9600), &json!(true)));
         assert_eq!((&c["socket"], &c["emulator"]), (&json!("/none/calcu1600-rs232c.serial"), &json!(false)));
+        assert_eq!((&c["drives"], &of("pc1500")["drives"]), (&json!(["S1:", "S2:", "X:", "Y:"]), &json!([])));
         assert_eq!(of("pc1500")["port_name"], "cu.usbserial-B", "the only one left");
         let c = of("pc1403");
         assert_eq!((&c["links"], &c["baud"], &c["cassette"]), (&json!(["interface", "audio"]), &json!(null), &json!("CE-126P")));
@@ -663,6 +673,9 @@ mod tests {
         let v = take(unsafe { sde_io_links(c_string(json!({"settings": settings, "connected": {}})).as_ptr()) });
         assert_eq!(v["emulator"]["models"], json!(["pc1600"]));
         assert_eq!(v["emulator"]["send"][1]["link"], "emulator");
+        assert_eq!(v["emulator"]["receive"][1]["link"], "manager");
+        assert_eq!(v["emulator"]["send_floppy"][0]["refused"]["code"], "pair.pocket-to-floppy");
+        assert_eq!(v["emulator"]["send_floppy"][2]["usual"], true);
         assert_eq!(v["computers"][0]["send"].as_array().unwrap().len(), 3);
         assert_eq!(v["emulator"]["direct"]["code"], "pair.emulator-not-running");
     }

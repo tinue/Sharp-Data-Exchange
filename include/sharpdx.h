@@ -1277,7 +1277,7 @@ char *sde_io_pairs(const char *request_json);
 
 /*
  The `sde` command that does the same as a conversion or as serving a drive. `request_json` has
- `"convert"`, a list of requests of `sde_io_plan`, or `"drive"`, a request of `sde_io_serve`;
+ `"convert"`, a list of requests of `sde_io_plan` (with `"pocket"` onto or off a drive of a PC-1600), or `"drive"`, a request of `sde_io_serve`;
  library.md, "The command of sde", has the rest. That of a transfer is in the answer of
  `sde_io_transfer_plan`. Only in a library built with the feature `io`.
 
@@ -1287,6 +1287,23 @@ char *sde_io_pairs(const char *request_json);
  `request_json` is NULL or a NUL-terminated string.
  */
 char *sde_io_command(const char *request_json);
+
+/*
+ Files on the drives of a PC-1600 (S1:, S2:, X:, Y:), through the sde manager running there.
+ `request_json` has one action: `"steps"`, `"connect"`, `"watch"`, `"list"`, `"put"`, `"get"` or `"delete"`;
+ library.md, "The drives of a PC-1600", has them, how the PC-1600 is reached, and the answer. The
+ port is open only during the call. After `cancel` the answer comes once the manager has closed its
+ file, and deleted one that is only half there. Only in a library built with the feature `io`.
+
+ Returns a NUL-terminated UTF-8 JSON string, never NULL: release it with `sde_io_free`.
+
+ # Safety
+ As for `sde_io_plan`.
+ */
+char *sde_io_pocket(const char *request_json,
+                    sde_io_event_fn event,
+                    void *ctx,
+                    const sde_io_canceller *cancel);
 
 /*
  Give a PC-1403, PC-1425, PC-1460, PC-1360 or PC-1475 the disk drive X: through the Sharp Pocket Interface, as `sde drive`

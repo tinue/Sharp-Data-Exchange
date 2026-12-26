@@ -2,6 +2,7 @@
 // "Converting files" and "Put and Get"; the calls block, so they belong on a Jobs thread.
 #pragma once
 
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
@@ -10,6 +11,19 @@
 struct sde_io_canceller;
 
 namespace library {
+
+// Progress as often as the eye can follow, and the end of it always.
+class Pace {
+public:
+    bool due(const QJsonObject& event) {
+        if (last_.isValid() && last_.elapsed() < 50 && event["done"] != event["total"]) return false;
+        last_.start();
+        return true;
+    }
+
+private:
+    QElapsedTimer last_;
+};
 
 // The settings as text, in place of ~/.sderc: for the tests. Set before any other call.
 void useSettings(const QString& text);
@@ -49,7 +63,7 @@ QJsonObject storeSettings(const QJsonObject& changes);
 // `sde_io_pairs`: from where to where files can go, and why not. `sde_io_command`: the command of
 // `sde` that does the same. Both only calculate.
 QJsonObject pairs(const QJsonObject& request);
-QString command(const QJsonObject& request);
+QString command(QJsonObject request);
 
 // Gets each event of a transfer, on the thread of the call.
 using Events = std::function<void(const QJsonObject& event)>;
@@ -61,6 +75,10 @@ Done transfer(QJsonObject request, bool planOnly, const sde_io_canceller* cancel
 // `sde_io_serve`: gives the pocket computer the drive X: until cancelled; then it still writes the
 // open files, and answers.
 QJsonObject serve(QJsonObject request, const sde_io_canceller* cancel, const Events& events);
+
+// `sde_io_pocket`: files on the drives of a PC-1600, through the manager running there. After a cancel it
+// still finishes the file, and answers.
+QJsonObject pocket(QJsonObject request, const sde_io_canceller* cancel, const Events& events);
 
 // `sde_io_sound_check`: a tone on {"output": name}, the level of {"input": name} until cancelled.
 QJsonObject soundCheck(const QJsonObject& device, const sde_io_canceller* cancel, const Events& events);

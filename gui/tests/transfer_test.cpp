@@ -100,7 +100,7 @@ private slots:
         QCOMPARE(computer()->count(), 2);   // and the PC-1360
         QCOMPARE(named<QLabel>("What goes")->text(), "BASIC listing");
         QCOMPARE(named<QLabel>("Where it goes")->text(), "PC-1600");
-        QCOMPARE(carriers(), (QStringList{"serial*(d)", "audio", "interface!"}));
+        QCOMPARE(carriers(), (QStringList{"serial*(d)", "audio", "interface!", "manager"}));
         QCOMPARE(card("serial")->state(), "Plugged in");
         QCOMPARE(typed().size(), 2);
         QVERIFY(typed()[0].contains("OUTSTAT"));
@@ -163,6 +163,20 @@ private slots:
         QVERIFY(go()->text().startsWith("Send "));
         QVERIFY2(command().startsWith("sde put ") && command().endsWith("hello.bas"), qPrintable(command()));
         QVERIFY(press("Transfer one file")->isChecked());
+    }
+
+    // One file or the whole folder: only drive X: has that choice.
+    void the_switch_of_drive_x() {
+        write(at("low.asm"), ".cpu sc61860\n.machine pc1403\n.org 0x8030\nrtn\n");
+        start(plugged({}));
+        put("low.asm");
+        const auto* whole = press("Serve the whole folder");
+        carry("audio");
+        QVERIFY(!whole->isVisibleTo(page));
+        carry("interface");
+        QVERIFY(whole->isVisibleTo(page) && press("Transfer one file")->isChecked());
+        QVERIFY(go()->isVisibleTo(page) && !connector()->isVisibleTo(page));   // a file is sent as any other
+        shot("interface-no-port");
     }
 
     // A listing goes tokenized unless text is picked; a tape has no text.
@@ -256,7 +270,7 @@ private slots:
         running["emulator"] = at("inbox");
         start(running);
         put("hello.bas", "Emulator");
-        QCOMPARE(carriers(), (QStringList{"direct*", "emulator!"}));
+        QCOMPARE(carriers(), (QStringList{"direct*(d)", "emulator!"}));
         QCOMPARE(go()->text(), "Load into Calc-U-1600");
         QCOMPARE(typed(), QStringList{"NEW"});   // on the PC-1403, the first of the settings
         QVERIFY(command().isEmpty());
@@ -296,7 +310,7 @@ private slots:
         go(From, "Emulator");
         QCOMPARE(computer(From)->currentText(), "PC-1600");
         QVERIFY(!computer(From)->isEnabled());
-        QCOMPARE(carriers(), QStringList{"emulator*"});
+        QCOMPARE(carriers(), (QStringList{"emulator*(d)", "manager"}));
         QVERIFY2(command().startsWith("sde get -d pc1600emul "), qPrintable(command()));
         const auto receive = [&] {
             QCOMPARE(go()->text(), "Receive");

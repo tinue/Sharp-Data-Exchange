@@ -15,6 +15,8 @@ pub struct Terminal {
     tty: bool,
     /// When the status line of a tape being received was last drawn.
     drawn: Option<Instant>,
+    /// Show how far a transfer is; the drives of a PC-1600 are slow, and it says no more.
+    pub progress: bool,
 }
 
 impl Terminal {
@@ -23,6 +25,7 @@ impl Terminal {
             verbose,
             tty: std::io::stderr().is_terminal(),
             drawn: None,
+            progress: false,
         }
     }
 
@@ -34,8 +37,18 @@ impl Terminal {
         }
     }
 
+    /// So many bytes of a file are through.
+    fn transferred(&mut self, done: usize, total: usize) {
+        let due = self.drawn.is_none_or(|t| t.elapsed() >= Duration::from_millis(200));
+        if self.progress && self.tty && due && total > 0 {
+            self.drawn = Some(Instant::now());
+            let n = |n| crate::numfmt::thousands(n as u64);
+            eprint!("\r  {:3} %  {} / {} bytes\x1b[K", done * 100 / total, n(done), n(total));
+        }
+    }
+
     /// Take the status line away, before other text or at the end.
-    fn clear_status(&mut self) {
+    pub fn clear_status(&mut self) {
         if self.drawn.take().is_some() {
             eprint!("\r\x1b[K");
         }
@@ -55,10 +68,14 @@ impl Monitor for Terminal {
                 self.clear_status();
                 eprintln!("WARNING: {}", text::message(&m));
             }
-            Event::Result(m) => println!("{}", text::message(&m)),
+            Event::Result(m) => {
+                self.clear_status();
+                println!("{}", text::message(&m));
+            }
             Event::Diagnostics(text) => eprint!("{text}"),
             Event::Hints(lines) => lines.iter().for_each(|l| eprintln!("{l}")),
-            Event::Sent { .. } | Event::Received { .. } => {}
+            Event::Sent { done, total } | Event::Received { done, total: Some(total) } => self.transferred(done, total),
+            Event::Received { .. } => {}
             Event::Playing { done, seconds } => {
                 eprint!("\r  {:3.0} %  {:5.1} / {seconds:.1} s", done * 100.0, done * seconds);
                 std::io::stderr().flush().ok();
@@ -134,18 +151,21 @@ fn one_directory(d: &Directory) -> String {
             format!("Disk \"{disk_name}\" ({}), side {side}\n", image.display()),
             format!(", {free_bytes} bytes free"),
         ),
+        Place::Pocket { drive, free_bytes } => {
+            (format!("Drive {drive} of the PC-1600\n"), format!(", {free_bytes} bytes free"))
+        }
     };
     let Some(files) = &d.files else {
         return out + "  not formatted\n";
     };
     for f in files {
         out.push_str(&format!(
-            "  {:<12} {:>6}  {}  {}  {}\n",
+            "  {:<12} {:>6}  {}  {}{}\n",
             f.name.to_string(),
             f.size,
             f.time,
             f.attributes,
-            text::message(&f.kind)
+            f.kind.as_ref().map(|k| format!("  {}", text::message(k))).unwrap_or_default()
         ));
     }
     let plural = if files.len() == 1 { "" } else { "s" };

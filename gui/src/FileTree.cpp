@@ -282,7 +282,11 @@ FileTree::FileTree(Role role, QWidget* parent) : QTreeView(parent), role_(role),
     // Editing a file in place doesn't change its folder.
     connect(qApp, &QGuiApplication::applicationStateChanged, this,
             [changed](Qt::ApplicationState s) { if (s == Qt::ApplicationActive) changed(); });
-    connect(selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] { if (!settling_) noteChosen(); });
+    connect(selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
+        if (settling_) return;
+        before_.clear();   // now something else is selected
+        noteChosen();
+    });
 }
 
 QString FileTree::sizeText(qint64 bytes) {
@@ -411,6 +415,7 @@ void FileTree::setServed(bool on) {
     emit model_->headerDataChanged(Qt::Horizontal, FileModel::Last, FileModel::Last);
     header()->viewport()->update();
     viewport()->update();
+    if (!filter_.isEmpty()) reload();   // served is everything
 }
 
 void FileTree::noteServed() {
@@ -433,15 +438,22 @@ void FileTree::setPlace(const Place& place) {
     const bool elsewhere = place.path({}) != place_.path({});
     if (const QStringList w = watcher_.directories() + watcher_.files(); !w.isEmpty()) watcher_.removePaths(w);
     place_ = place;
-    if (QDir(place.folder).exists()) watcher_.addPath(place.folder);
+    if (!place.folder.isEmpty() && QDir(place.folder).exists()) watcher_.addPath(place.folder);
     results_.clear();
     if (elsewhere) {
         clearSelection();
         many_.clear();
         kept_.clear();
+        before_.clear();
         revealed_.clear();
     }
     reload();
+}
+
+void FileTree::setListing(const QJsonObject& listing) {
+    if (listing == listing_) return;
+    listing_ = listing;
+    if (place_.onPocket()) reload();
 }
 
 void FileTree::setActive(bool on) {
@@ -463,10 +475,21 @@ void FileTree::setLimits(int levels, int most) {
     reload();
 }
 
-void FileTree::setAllFiles(bool on) {
-    if (on == allFiles_) return;
-    allFiles_ = on;
-    reload();
+void FileTree::setFilter(const QString& text, bool done) {
+    if (text != asked_) {
+        if (before_.isEmpty())
+            for (const FileRow& r : chosen()) before_.append(r.path);
+        asked_ = text;
+        filter_ = Filter(text);
+        revealed_.clear();
+        reload();
+    }
+    if (done) before_.clear();
+}
+
+void FileTree::count(qsizetype all, qsizetype listed) {
+    if (listed < all) counted_ = QString("%1 of %2 files").arg(listed).arg(all);
+    if (!listed && all && !filter_.isEmpty()) missing_ = "No file matches " + asked_.trimmed();
 }
 
 void FileTree::reveal(const QString& name) {
@@ -480,8 +503,12 @@ void FileTree::reveal(const QString& name) {
 QList<FileRow> FileTree::search() {
     QSet<QString> kept;
     if (!revealed_.isEmpty()) kept.insert(revealed_);
-    for (const FileRow& r : chosen()) kept.insert(r.path);
-    const QStringList endings = allFiles_ ? QStringList() : library::strings(library::trySettings({})["extensions"]);
+    const QStringList endings = filter_.isEmpty() ? library::strings(library::trySettings({})["extensions"]) : QStringList();
+    const auto wanted = [&](const QFileInfo& f) { return filter_.isEmpty() ? endings.contains(f.suffix().toLower()) : filter_.matches(f.fileName()); };
+    QStringList selected = before_;
+    for (const FileRow& r : chosen()) selected.append(r.path);
+    for (const QString& path : std::as_const(selected))
+        if (wanted(QFileInfo(path))) kept.insert(path);
     const QCollator order = nameOrder();
     const auto sort = [&](QFileInfoList& l) {
         std::stable_sort(l.begin(), l.end(), [&](const QFileInfo& a, const QFileInfo& b) { return order.compare(a.fileName(), b.fileName()) < 0; });
@@ -494,7 +521,8 @@ QList<FileRow> FileTree::search() {
     const int levels = home ? 0 : levels_;
     QList<Folder> folders{{place_.folder, {}, 0}};
     QList<FileRow> found;
-    bool more = false, others = false, unsearched = false;
+    bool more = false, unsearched = false;
+    qsizetype all = 0;
     qsizetype at = 0;
     for (; at < folders.size() && !more; ++at) {
         const Folder in = folders[at];
@@ -503,9 +531,8 @@ QList<FileRow> FileTree::search() {
         files.removeIf([&](const QFileInfo& f) {
             // Not a device or a pipe, like an emulator's serial port: looking into it takes bytes from it.
             if (!f.isFile()) return true;
-            const bool other = !allFiles_ && !endings.contains(f.suffix().toLower()) && !kept.contains(f.absoluteFilePath());
-            others = others || other;
-            return other;
+            ++all;
+            return !wanted(f) && !kept.contains(f.absoluteFilePath());
         });
         sort(files);
         for (const QFileInfo& f : std::as_const(files)) {
@@ -536,10 +563,12 @@ QList<FileRow> FileTree::search() {
     for (const QString& path : std::as_const(rest))
         if (const QFileInfo f(path); path.startsWith(base) && f.isFile()) found.append(rowOf(f, path.mid(base.size())));
 
+    if (more || unsearched) all = found.size();   // not known
+    count(all, found.size());
     if (more) missing_ = QString("Only the first %1 files are shown. Choose a subfolder, or show more: Settings, Folders.").arg(most_);
     else if (unsearched) missing_ = "Too many subfolders: not all were searched. Choose one of them.";
     else if (home && levels_ > 0) missing_ = "Subfolders are not searched from here. Choose one of them.";
-    else if (found.isEmpty() && others) missing_ = "No files for a pocket computer here. “All files” shows the others.";
+    else if (found.isEmpty() && all && filter_.isEmpty()) missing_ = "No files for a pocket computer here. “*” under Show lists the others.";
 
     QStringList watch;
     for (qsizetype i = 0; i < qMin(at, qsizetype(kMostWatched)); ++i) watch.append(folders[i].path);
@@ -556,29 +585,37 @@ QList<FileRow> FileTree::search() {
 void FileTree::reload() {
     QList<FileRow> found;
     const qint64 wasFree = free_;
-    const QString hadTrouble = trouble_, wasMissing = missing_;
+    const QString hadTrouble = trouble_, wasMissing = missing_, wasCounted = counted_;
     free_ = -1;
     trouble_.clear();
     missing_.clear();
+    counted_.clear();
     QJsonObject drive;
-    if (place_.drive()) {
+    const bool pocket = place_.onPocket();
+    if (pocket) {
+        drive = listing_;
+    } else if (place_.drive()) {
         drive = library::drive({{"list", place_.address()}});
         if (!drive.value("ok").toBool()) trouble_ = library::sentence(drive.value("error"));
     }
-    if (place_.floppy()) {
+    if (place_.disk()) {
         // An emulator or sde replaces the file: watch the new one.
-        if (!watcher_.files().contains(place_.image)) watcher_.addPath(place_.image);
+        if (!pocket && !watcher_.files().contains(place_.image)) watcher_.addPath(place_.image);
         if (drive.value("free").isDouble()) free_ = qint64(drive.value("free").toDouble());
-        if (trouble_.isEmpty() && !drive.value("formatted").toBool())
+        if (!pocket && trouble_.isEmpty() && !drive.value("formatted").toBool())
             trouble_ = QString("Side %1 is not formatted. Format it on the pocket computer first").arg(place_.side);
-        for (const QJsonValue& f : drive.value("files").toArray()) {
+        const QJsonArray files = drive.value("files").toArray();
+        const bool some = role_ == Source && !model_->served && !filter_.isEmpty();
+        for (const QJsonValue& f : files) {
+            if (some && !filter_.matches(f["name"].toString())) continue;
             FileRow r;
             r.name = f["name"].toString();
             r.path = place_.path(r.name);
             r.size = qint64(f["size"].toDouble());
-            r.modified = QFileInfo(place_.image).lastModified();
+            if (!pocket) r.modified = QFileInfo(place_.image).lastModified();
             found.append(r);
         }
+        if (some) count(files.size(), found.size());
     } else if (role_ == Source && !place_.isNull() && !place_.drive()) {
         found = search();
     } else if (!place_.isNull()) {
@@ -602,7 +639,7 @@ void FileTree::reload() {
     const bool same = found.size() == files_.size()
         && std::equal(found.begin(), found.end(), files_.begin(), [](const FileRow& a, const FileRow& b) { return a.sameFile(b); });
     if (same) {
-        if (free_ != wasFree || trouble_ != hadTrouble || missing_ != wasMissing) emit filesChanged();
+        if (free_ != wasFree || trouble_ != hadTrouble || missing_ != wasMissing || counted_ != wasCounted) emit filesChanged();
         return;
     }
     // What was found out about an unchanged file stays.
@@ -618,6 +655,14 @@ void FileTree::reload() {
     }
     files_ = found;
     showRows();
+    if (!before_.isEmpty()) {
+        QStringList names;
+        for (const FileRow& r : std::as_const(files_))
+            if (before_.contains(r.path)) names.append(r.name);
+        settling_ = true;
+        choose(names);
+        settling_ = false;
+    }
     look();
     noteChosen();
     emit filesChanged();
@@ -629,6 +674,8 @@ void FileTree::look() {
         stale_ = true;
         return;
     }
+    // What is in a file on the PC-1600 shows once it has been fetched.
+    if (place_.onPocket()) return;
     QStringList paths;
     for (const FileRow& r : std::as_const(files_))
         if (r.holds.isEmpty()) paths.append(r.path);

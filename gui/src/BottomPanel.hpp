@@ -36,6 +36,7 @@ public:
     };
     void showTape(const Tape& t);
 
+    void showButtons(bool on);   // off where nothing is sent from here: drive X:
     void showGo(const QString& text, bool can, const QString& tip);
     void showDry(bool can, const QString& tip);
     QList<QWidget*> tabs() const;   // the main button first
@@ -52,6 +53,7 @@ private:
     QLineEdit* command_;
     QString shown_;
     QPushButton *copy_, *go_, *dry_;
+    QWidget* buttons_;
     QLabel *what_, *count_, *outcome_, *phases_[3], *levelText_;
     Meter *bar_, *level_;
     QStackedWidget* end_;

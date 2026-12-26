@@ -117,7 +117,7 @@ mod tests {
     const HELLO: (u8, &[u8]) = (0x01, &[0, 1, 0, 2, 2, 1, 1, 1, 2, 3, 4, 5, 6, 7, 8]);
 
     fn frame(kind: u8, id: [u8; 2], body: &[u8]) -> Vec<u8> {
-        interface::Frame { kind, id: u16::from_le_bytes(id), body: body.to_vec() }.encode()
+        sharpdx_io::frame::Frame { kind, id: u16::from_le_bytes(id), body: body.to_vec() }.encode()
     }
 
     #[test]
@@ -141,7 +141,7 @@ mod tests {
                 if wire.is_empty() {
                     continue;
                 }
-                let f = interface::Frame::decode(&wire).unwrap();
+                let f = sharpdx_io::frame::Frame::decode(&wire).unwrap();
                 let (kind, id, body) = (f.kind, f.id.to_le_bytes(), f.body);
                 let mut tell = |f: Vec<u8>| far.write_all(&f).unwrap();
                 match kind {

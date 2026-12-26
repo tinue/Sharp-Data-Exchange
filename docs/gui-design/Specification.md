@@ -1,6 +1,6 @@
 # Sharp-Data-Exchange GUI: specification
 
-Status: 2026-12-24, five open items (O19 to O23). The one place for decisions and open items. [README.md](README.md)
+Status: 2026-12-26, five open items (O19 to O23). The one place for decisions and open items. [README.md](README.md)
 describes the screens and follows these decisions; where the two differ, this document wins.
 
 A new question goes under "Open items" and moves up to "Decisions" once it is settled. "(was O…)"
@@ -285,6 +285,7 @@ Channel and To.
 - The channel never changes From or To. When the target changes, the channel goes back to that
   target's default, which comes from the settings through `sde` (the machine's links in order); the
   default link is tagged DEFAULT. A link the target does not have is disabled with its reason.
+  Only SDE Manager is left out where a computer has no drives of its own (D39).
 
 ### D37. A changed load address offers to move the run address
 
@@ -301,13 +302,65 @@ A folder in From lists its files and those of its subfolders, each with its path
   filled level by level, so the folder's own files come first and the deepest level is the one cut. The line
   under the list says when files are left out.
 - **Only files with a known ending:** the extension table of `sde` with the user's own `ext.*`, and `.asm`. The
-  library names them (`sde_io_settings`, `extensions`). **All files**, under the list, drops this filter; the
-  limits stay.
+  library names them (`sde_io_settings`, `extensions`). Another filter can be typed (D41); the limits stay.
 - A selected file, and one that was dropped on the window, stays in the list whatever the limits say.
 - Links to folders, hidden folders and macOS bundles are not searched, and never more than 1000 folders. From the home folder, or
   one above it, only its own files are listed: the application starts there, and macOS would ask for each
   private folder.
 - A file of a subfolder is written to the target itself, without its path.
+
+### D39. The drives of a PC-1600 are places, the SDE Manager is a channel
+
+The PC-1600 has drives of its own, S1:, S2:, X: and Y:, reached through a program that runs on it, the SDE
+Manager ([formats.md](../formats.md), §8).
+
+- **The computer decides.** One with such drives gets a row under its name, Memory, S1:, S2:, X:, Y:, in Pocket
+  computer and in Emulator. For the others nothing changes. The library says which have them (`sde_io_links`, `drives`).
+- **The channel panel manages the program.** "SDE Manager" is one more entry under Carried by, never the default.
+  Selecting it does nothing yet. Its button there, "Connect to SDE Manager", looks for the running program, sends it
+  if there is none, and reads all drives. What to do on the PC-1600 before, the state and how far it is are there, too.
+  The main button at the bottom only sends and fetches files. Until then the drives are off; after it, those that don't answer, with the reason.
+- **A drive is a source or a target like any other.** Its files take the place of the steps; the other side is a
+  folder, a host drive or a floppy image, as before. As a target it works like a floppy image (D26, D32).
+- What a file on a drive holds is known only once it is fetched, so Holds stays empty there. Into a folder it is
+  converted, kept tokenized or kept as stored; onto a disk it is kept as stored.
+- While it is connected the application keeps the port, and both sides hear from each other: the program reports every
+  half second, and is answered every two seconds. **BREAK** makes it say goodbye. Then, or after 1.5 s of silence, the
+  application lets go of the port, and the button connects again. Another channel or place frees the port as well.
+  `sde` in a terminal can't use the port meanwhile.
+- "Read again" is for a changed disk.
+- Delete asks first, as on a floppy image. Rename is off, as the program can't do it.
+- **Disconnect** gives the port back at once. The program goes on running there, and the next connection finds it.
+- A floppy image goes to a computer with such drives only this way, to the others as drive X:. If a Pocket Interface
+  is plugged in, a computer that uses it is chosen first.
+
+### D40. A channel that has to be switched on is switched on in the Channel panel
+
+The SDE Manager and the folder as drive X: are alike: something runs until it is ended. Both are used the same way.
+
+- In the middle, from top to bottom: what to do on the pocket computer before, the button, how it stands. The button is
+  "Connect to SDE Manager" and "Disconnect", or "Start drive X:" and "Stop drive X:". It is orange only to switch on, so
+  that there is never more than one orange button that can be pressed.
+- The main button at the bottom only moves files. With the folder as drive X: there is none; Ctrl+Return and the
+  Transfer menu still start and stop it.
+- The switch "Transfer one file", "Serve the whole folder" is only there for drive X:. "Convert on the fly" (D30) is
+  left out until it works.
+- Every channel is one line, also with the emulator. What a channel doesn't need isn't there, and no room is kept for
+  a channel the computer doesn't have. So another channel or computer may move what is below; another file does not.
+
+### D41. Which files are listed is typed
+
+The field "Show", under the list in From, takes the place of the checkbox "All files".
+
+- **Patterns** with `*` and `?`, separated by commas: `DWX.*` or `*.BAS, *.BIN`. Upper and lower case are the same, and
+  `*.*` is every file, as in `sde`. A word without them is looked for anywhere in the name. The name counts, not its folder.
+- **Empty** is the usual: in a folder the files with a known ending (D38), on a floppy image and on a drive of the
+  PC-1600 all files. The menu beside the field has these, all files, and the last five filters.
+- The list follows while it is typed. Only what matches counts for the limit of files. Under the list: "2 of 14 files".
+- A selected file that isn't listed any more is not selected either: nothing is sent that can't be seen. While it is
+  being typed the selection waits; it is settled with Return or when the field is left. Escape empties the field.
+- Another folder keeps the filter; a start of the application doesn't, as files would seem to be missing.
+- It is off for a folder served as drive X:, which has all files. To always shows everything.
 
 ## Open items
 

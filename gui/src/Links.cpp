@@ -15,7 +15,7 @@ Links::Links(QObject* parent) : QObject(parent) {
 
 QString Links::nameOf(const QString& link) {
     return link == "serial" ? "Serial cable" : link == "emulator" ? "Calc-U-1600" : link == "audio" ? "Cassette (audio)"
-         : link == "interface" ? "Disk drive X:" : link;
+         : link == "interface" ? "Disk drive X:" : link == "manager" ? "SDE Manager" : link;
 }
 
 void Links::refresh() {

@@ -195,9 +195,29 @@ QString stateText(bool there, const QString& text);
 QPixmap faceplate(const QString& computer);
 // A button of the design: "plain", "primary", or "left" and "right" of a pair.
 QPushButton* button(const QString& text, const char* look = "plain");
+// Number `i` of `n` buttons in a row, of which one is checked; `source`: in the colour of From.
+QPushButton* segment(const QString& text, qsizetype i, qsizetype n, bool source);
 // Takes all widgets out and deletes them later: one may be what was clicked.
 void clearLayout(QLayout* layout);
 // "1 file", "3 files".
 QString plural(qsizetype n, const char* one, const char* many);
+QString number(qint64 n);   // "12,345"
+QString bytes(qint64 n);    // "12,345 bytes"
 // A label of a named style ("lcd", "small", "pill", "warning") that wraps.
 QLabel* label(const char* style, const QFont& font);
+
+// What to do on the pocket computer, numbered.
+class StepList : public QWidget {
+public:
+    struct Step {
+        QString text;
+        QStringList typed;
+        QString more;
+        bool operator==(const Step&) const = default;
+    };
+    StepList();
+    void show(const QList<Step>& steps);
+
+private:
+    QList<Step> steps_;
+};

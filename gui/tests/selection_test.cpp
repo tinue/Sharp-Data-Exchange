@@ -5,6 +5,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include "Filter.hpp"
 #include "Library.hpp"
 #include "Selection.hpp"
 
@@ -31,6 +32,24 @@ class SelectionTest : public QObject {
     }
 
 private slots:
+    void filters() {
+        const auto all = [](const QString& text, const QStringList& names) {
+            const Filter f(text);
+            return std::all_of(names.begin(), names.end(), [&](const QString& n) { return f.matches(n); });
+        };
+        const auto none = [](const QString& text, const QStringList& names) {
+            const Filter f(text);
+            return std::none_of(names.begin(), names.end(), [&](const QString& n) { return f.matches(n); });
+        };
+        QVERIFY(Filter("").isEmpty() && Filter(" , ").isEmpty());
+        QVERIFY(all("DWX.*", {"DWX.BAS", "dwx.bin", "DWX", "dwx.old.bas"}) && none("DWX.*", {"DWX2.BAS", "ADWX.BAS"}));
+        QVERIFY(all("*.BAS,*.BIN", {"a.bas", "B.Bin"}) && none("*.BAS , *.BIN", {"a.bbas", "bas", "a.bas.txt"}));
+        QVERIFY(all("*.*", {"a.bas", "README"}) && all("*", {"a.bas", "README"}));
+        QVERIFY(all("dwx", {"MyDWX2.bas"}) && none("dwx", {"dw.x"}));
+        QVERIFY(all("G?.bas", {"g1.bas"}) && none("G?.bas", {"g.bas", "g12.bas"}));
+        QVERIFY(all("a[1]+.*", {"A[1]+.bas"}) && none("a[1].*", {"a1.bas"}));   // only * and ? are special
+        QVERIFY(all(QString::fromUtf8("\u00fc.*"), {QString::fromUtf8("u\u0308.bas")}));
+    }
     void initTestCase() { library::useSettings(""); }
 
     // A file whose computer is fixed decides for the others.

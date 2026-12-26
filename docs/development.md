@@ -47,8 +47,8 @@ ctest --test-dir build/gui -j 4
 ```
 
 The tests drive the real window without showing it. `SDE_GUI_SHOTS=<folder>` makes `places_test` (the design's screens
-A to I), `convert_test`, `transfer_test` and `settings_test` save pictures of it. `tests/Screen.hpp` is what the first
-three share. No test opens a real serial port or audio device.
+A to I), `convert_test`, `transfer_test`, `manager_test` and `settings_test` save pictures of it. `tests/Screen.hpp` is
+what the first four share. No test opens a real serial port or audio device.
 
 `gui/faceplates/<computer>.jpg` are the pictures of the computers, 600 px wide, made from the faceplates of Calc-U
 (`products/calc-u-1600/faceplate/` and `sc61860/faceplate/`; its generators also draw computers that no emulator shows,
@@ -90,6 +90,20 @@ transport double (no real hardware needed to run `cargo test`). Manually verifie
 real PC-1600 on macOS, and port auto-detection on macOS. Still untested: real PC-1500/CE-158X transfers, and port
 auto-detection on Windows and Linux. The floppy support was checked against files
 the PC-1600 ROM wrote in Calc-U-1600.
+
+### The sde manager
+
+`crates/sharpdx-io/src/manager/manager.asm` runs on the PC-1600; `sde` assembles it when it has to send it. Its protocol
+is in [formats.md](formats.md). A change to the protocol raises `VERSION` in `manager.asm` and in `mod.rs`.
+`cargo test` runs the client against a simulated manager. `crates/sde/tests/emulator` runs the real one in Calc-U-1600. It
+needs Calc-U-SDK, Calc-U and the ROMs, so it isn't part of `cargo test` or of the CI. Build `sde` first, then:
+
+```
+cd ../../../calc-u/Calc-U-SDK/python
+uv run python -m pytest -q -n 6 <Sharp-Data-Exchange>/crates/sde/tests/emulator
+```
+
+`test_gui.py` there drives the GUI against it and needs the GUI's tests in `build/gui`; without them it is skipped.
 
 ## The keyword table
 

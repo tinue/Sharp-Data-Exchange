@@ -92,6 +92,7 @@ add_library(sde_gui STATIC
   src/Links.cpp           src/Links.hpp           # what is connected
   src/Place.cpp           src/Place.hpp           # a folder, a host drive or a floppy side
   src/Selection.cpp       src/Selection.hpp       # what fits all selected files (no widgets)
+  src/Filter.cpp          src/Filter.hpp          # which files a list shows (no widgets)
   src/Theme.cpp           src/Theme.hpp           # colours, fonts, style sheet
   src/Widgets.cpp         src/Widgets.hpp         # panel, conversion card, faceplate
   src/FileTree.cpp        src/FileTree.hpp        # the source's and target's file list
@@ -100,6 +101,7 @@ add_library(sde_gui STATIC
   src/BottomPanel.cpp     src/BottomPanel.hpp     # what happens, the command, the main button
   src/TransferPage.cpp    src/TransferPage.hpp    # the screen
   src/Converting.cpp      src/Sending.cpp         # its two halves: files, and devices
+  src/Manager.cpp                                 # the drives of a PC-1600
   src/Settings.cpp        src/Settings.hpp        # the dialog
   src/MainWindow.cpp      src/MainWindow.hpp)
 if(APPLE)
@@ -173,7 +175,7 @@ if(NOT SDE_GUI_TESTS)
   return()
 endif()
 enable_testing()
-foreach(name selection_test places_test convert_test transfer_test settings_test)
+foreach(name selection_test places_test convert_test transfer_test manager_test settings_test)
   qt_add_executable(${name} tests/${name}.cpp tests/Screen.hpp)
   target_link_libraries(${name} PRIVATE sde_gui Qt6::Test)
   if(WIN32)
@@ -183,5 +185,7 @@ foreach(name selection_test places_test convert_test transfer_test settings_test
   else()
     add_test(NAME ${name} COMMAND ${name})
   endif()
-  set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+  # On the Mac with the style of the program: offscreen takes another one, with other sizes.
+  set_tests_properties(${name} PROPERTIES TIMEOUT 60
+                       ENVIRONMENT "QT_QPA_PLATFORM=offscreen$<$<PLATFORM_ID:Darwin>:;QT_STYLE_OVERRIDE=macos>")
 endforeach()

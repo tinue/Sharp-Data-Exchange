@@ -48,7 +48,8 @@ protected:
         QFile f(path);
         return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("(missing)");
     }
-    void settle() { QTRY_VERIFY_WITH_TIMEOUT(page->idle(), 10000); }
+    // Sending the SDE Manager takes 5 s, on a busy CI machine twice that.
+    void settle() { QTRY_VERIFY_WITH_TIMEOUT(page->idle(), 30000); }
 
     // The window with the folder `from` at the left and `to` at the right.
     void open(const QString& from, const QString& to) {
@@ -122,6 +123,13 @@ protected:
         });
     }
 
+    // Which files are shown at the left, typed and finished with Return.
+    void filter(const QString& text) {
+        type("From: which files are shown", text);
+        QTest::keyClick(named<QLineEdit>("From: which files are shown"), Qt::Key_Return);
+        settle();
+    }
+
     // ── Seeing
     template <class T> T* named(const QString& name) const {
         for (T* w : page->findChildren<T*>())
@@ -138,6 +146,9 @@ protected:
             if (b->text().startsWith(start)) return b;
         qFatal("no button %s", qPrintable(start));
     }
+    // What switches a channel on and off, in the middle: the button, and how it stands.
+    QPushButton* connector() const { return page->channel()->findChild<QPushButton*>("connect"); }
+    QString note() const { return page->channel()->findChild<QLabel*>("connectNote")->text(); }
     QPushButton* go() const { return page->findChild<QPushButton*>("go"); }
     QAbstractButton* carrier(const QString& key) const {
         for (auto* b : page->channel()->findChildren<QAbstractButton*>())

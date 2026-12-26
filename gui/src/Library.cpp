@@ -16,10 +16,12 @@ bool ownConnected = false;
 
 QByteArray json(const QJsonObject& o) { return QJsonDocument(o).toJson(QJsonDocument::Compact); }
 
-QByteArray request(QJsonObject r) {
+QJsonObject settled(QJsonObject r) {
     if (ownSettings) r["settings"] = settings;
-    return json(r);
+    return r;
 }
+
+QByteArray request(QJsonObject r) { return json(settled(std::move(r))); }
 
 QByteArray linkRequest(QJsonObject r) {
     if (ownConnected) r["connected"] = connected;
@@ -77,7 +79,10 @@ QJsonObject storeSettings(const QJsonObject& changes) {
 
 QJsonObject pairs(const QJsonObject& r) { return take(sde_io_pairs(json(r).constData())); }
 
-QString command(const QJsonObject& r) { return take(sde_io_command(json(r).constData()))["command"].toString(); }
+QString command(QJsonObject r) {
+    if (r.contains("pocket")) r["pocket"] = settled(r["pocket"].toObject());
+    return take(sde_io_command(json(r).constData()))["command"].toString();
+}
 
 QJsonObject soundCheck(const QJsonObject& device, const sde_io_canceller* cancel, const Events& events) {
     return take(sde_io_sound_check(json(device).constData(), &forward, const_cast<Events*>(&events), cancel));
@@ -85,6 +90,10 @@ QJsonObject soundCheck(const QJsonObject& device, const sde_io_canceller* cancel
 
 QJsonObject serve(QJsonObject r, const sde_io_canceller* cancel, const Events& events) {
     return take(sde_io_serve(linkRequest(std::move(r)).constData(), &forward, const_cast<Events*>(&events), cancel));
+}
+
+QJsonObject pocket(QJsonObject r, const sde_io_canceller* cancel, const Events& events) {
+    return take(sde_io_pocket(linkRequest(std::move(r)).constData(), &forward, const_cast<Events*>(&events), cancel));
 }
 
 Done transfer(QJsonObject r, bool planOnly, const sde_io_canceller* cancel, const Events& planning, const Events& running) {

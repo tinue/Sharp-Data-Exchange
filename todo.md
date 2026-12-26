@@ -44,6 +44,17 @@ Research needed:
       and `$`. sde does both right for the PC-1475 (`pc1360/basic.rs`); try them in Calc-U-1403 and
       drop the difference.
 
+- [ ] The sde manager (1.6.0) on a real PC-1600 with a superRAM r4 and a floppy: a large `put`, `get --raw` of
+      everything and a compare, the cable unplugged in the middle, and a cable without RTS/CTS after the upload.
+- [ ] The same through the GUI: connect with and without a running manager, S2: and a floppy in X:, another disk and
+      "Read again", Cancel, BREAK, delete.
+
+### The sde manager, later
+
+- [ ] Rename on a drive: neither the protocol nor `sde` has it, so it is off in the GUI (D39).
+- [ ] Disk machines of the PC-1403 family; only the directory entry in the protocol is the PC-1600's.
+- [ ] Rates over 9600 baud: every block is checked, so a lost byte costs only a repetition.
+
 ## 5. Disk/card images: open items
 
 Floppy images (CE-1600F `.floppy.yaml`) are supported; layering and the

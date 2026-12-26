@@ -7,10 +7,13 @@ use serde_json::{json, Map, Value};
 
 use sharpdx::registry::Device;
 use sharpdx::{bail, msg, Result};
-use sharpdx_io::command::{self, Conversion, Shell, Style};
+use sharpdx_io::command::{self, Conversion, Reach, Shell, Style};
+use sharpdx_io::link::Link;
+use sharpdx_io::location::PocketDrive;
 use sharpdx_io::pairs::{self, Emulator, Place};
+use sharpdx_io::pocket_drive::Way;
 
-use crate::io::{answer, device_of, format_of, text};
+use crate::io::{answer, config_of, device_of, format_of, link_of, text};
 use crate::message_json::to_json;
 
 pub(crate) fn place_of(key: Option<String>) -> Result<Option<Place>> {
@@ -84,10 +87,36 @@ pub unsafe extern "C" fn sde_io_pairs(request_json: *const c_char) -> *mut c_cha
 struct CommandRequest {
     #[serde(default)]
     convert: Vec<Converted>,
+    /// `convert` goes onto or off a drive of a PC-1600: how it is reached.
+    #[serde(default)]
+    pocket: Option<PocketReach>,
     #[serde(default)]
     drive: Option<Served>,
     #[serde(default)]
     shell: Option<String>,
+}
+
+/// As in a request of `sde_io_pocket`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PocketReach {
+    #[serde(default)]
+    link: Option<String>,
+    #[serde(default)]
+    port: Option<String>,
+    #[serde(default)]
+    flow_control: Option<bool>,
+    #[serde(default)]
+    settings: Option<String>,
+}
+
+fn pocket_command(files: &[Conversion], r: PocketReach, style: &Style) -> Result<Option<String>> {
+    let config = config_of(r.settings.as_deref())?;
+    let same = Way::same(link_of(r.link)?.unwrap_or(Link::Serial), &config);
+    let flow_control = r.flow_control.map(|on| (on, command::flow_control_set(PocketDrive::COMPUTER, &config)));
+    let port = r.port.as_deref();
+    let reach = Reach { device: same.device, emulator: same.emulator, port, setting: same.setting, flow_control };
+    Ok(command::pocket(files, &reach, style))
 }
 
 /// A request of `sde_io_plan`, as far as a command has it.
@@ -144,7 +173,7 @@ fn conversion(c: Converted) -> Result<Conversion> {
 }
 
 /// The `sde` command that does the same as a conversion or as serving a drive. `request_json` has
-/// `"convert"`, a list of requests of `sde_io_plan`, or `"drive"`, a request of `sde_io_serve`;
+/// `"convert"`, a list of requests of `sde_io_plan` (with `"pocket"` onto or off a drive of a PC-1600), or `"drive"`, a request of `sde_io_serve`;
 /// library.md, "The command of sde", has the rest. That of a transfer is in the answer of
 /// `sde_io_transfer_plan`. Only in a library built with the feature `io`.
 ///
@@ -161,7 +190,10 @@ pub unsafe extern "C" fn sde_io_command(request_json: *const c_char) -> *mut c_c
             Some(d) => Some(command::drive(&d.x, d.y.as_deref(), d.port.as_deref(), &style)),
             None => {
                 let files = r.convert.into_iter().map(conversion).collect::<Result<Vec<_>>>()?;
-                command::convert(&files, &style)
+                match r.pocket {
+                    Some(p) => pocket_command(&files, p, &style)?,
+                    None => command::convert(&files, &style),
+                }
             }
         };
         Ok(json!({"ok": true, "command": command}))
@@ -207,6 +239,11 @@ mod tests {
         assert_eq!(command(json!({"convert": [{"input": "/a", "dir": "/o", "copy": true}]}))["command"], json!(null));
         let r = json!({"shell": "windows", "drive": {"x": "host:D:/my games:"}});
         assert_eq!(command(r)["command"], "sde drive \"host:D:\\my games:\"");
+        let mut r = json!({"shell": "unix", "convert": [{"input": "/p/a.bas", "drive": "S2:"}], "pocket": {"settings": "", "link": "emulator"}});
+        // windows: ok, the shell is given
+        assert_eq!(command(r.clone())["command"], "sde put -d pc1600emul /p/a.bas S2:");
+        r["convert"] = json!([{"input": "S2:A.BAS", "drive": "/p/P.floppy.yaml:0:"}]);
+        assert_eq!(command(r)["command"], json!(null));
         assert_eq!(command(json!({"shell": "x"}))["error"]["code"], "request.unknown-shell");
     }
 }

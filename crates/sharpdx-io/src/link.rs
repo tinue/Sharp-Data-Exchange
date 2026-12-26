@@ -396,6 +396,37 @@ pub fn route(
         Some(l) => vec![l],
         None => links_for(d, config),
     };
+    route_over(d, links, forced.is_some(), typed_port, config, probe)
+}
+
+/// The links of `d` that carry both ways at once, in the order they are tried; never empty, also
+/// when the setting `link` names none of them.
+pub(crate) fn links_both_ways(d: Device, config: &Config) -> Vec<Link> {
+    let both = [Link::Serial, Link::Emulator];
+    let links: Vec<Link> = links_for(d, config).into_iter().filter(|l| both.contains(l)).collect();
+    if links.is_empty() { both.to_vec() } else { links }
+}
+
+/// As [`route`], to the sde manager on `d`: only the links that carry both ways at once count.
+pub fn route_both_ways(
+    d: Device,
+    forced: Option<Link>,
+    typed_port: Option<&str>,
+    config: &Config,
+    probe: &dyn Probe,
+) -> Result<Route> {
+    let links = forced.map_or_else(|| links_both_ways(d, config), |l| vec![l]);
+    route_over(d, links, forced.is_some(), typed_port, config, probe)
+}
+
+fn route_over(
+    d: Device,
+    links: Vec<Link>,
+    forced: bool,
+    typed_port: Option<&str>,
+    config: &Config,
+    probe: &dyn Probe,
+) -> Result<Route> {
     let plugged = probe.serial_ports();
     let mut tried = Vec::new();
     for link in &links {
@@ -425,7 +456,7 @@ pub fn route(
                     (Some(p), _) => p.to_string(),
                     (None, Some(s)) => s,
                 };
-                if forced.is_some() || probe.exists(&socket) {
+                if forced || probe.exists(&socket) {
                     return Ok(Route::Emulator { socket });
                 } else {
                     tried.push(if d == Device::Pc1500 {
@@ -437,7 +468,7 @@ pub fn route(
             }
             Link::Interface => {
                 // `--port` may name the audio output instead.
-                if forced.is_some() || has_interface(typed_port, probe) {
+                if forced || has_interface(typed_port, probe) {
                     let port = interface_port(typed_port, &probe.interfaces())?;
                     return Ok(Route::Interface { port });
                 }

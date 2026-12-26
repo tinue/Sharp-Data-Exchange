@@ -43,6 +43,8 @@ mod transfer;
 #[cfg(feature = "io")]
 mod places;
 #[cfg(feature = "io")]
+mod pocket;
+#[cfg(feature = "io")]
 mod serve;
 #[cfg(feature = "io")]
 mod message_json;

@@ -120,11 +120,9 @@ private slots:
     void all_files() {
         folders();
         page->setLimits(5, 3);
-        checkBox("All files")->click();
-        settle();
+        filter("*");
         QCOMPARE(listed(), shown({"readme.md", "z.bas", "a/one.BBAS"}));   // the limit stays
-        checkBox("All files")->click();
-        settle();
+        filter("");
         QCOMPARE(listed(), shown({"z.bas", "a/one.BBAS", "b/one.asm"}));
         // One that is opened is shown whatever it is called.
         page->setFile(at("tree/readme.md"));
@@ -138,6 +136,102 @@ private slots:
         settle();
         QCOMPARE(listed().first(), "readme.md");
         library::useSettings("");
+    }
+
+    // D41: which files are shown is typed.
+    void a_filter() {
+        folders();
+        const auto* tree = page->from()->tree();
+        auto* field = named<QLineEdit>("From: which files are shown");
+        QCOMPARE(tree->counted(), "6 of 7 files");
+        filter("X.*");
+        QCOMPARE(listed(), shown({"a/deep/x.bas"}));   // the name counts, not the folder
+        QCOMPARE(tree->counted(), "1 of 7 files");
+        shot("filter");
+        page->setLimits(5, 1);   // only what matches counts for the limit
+        QCOMPARE(listed(), shown({"a/deep/x.bas"}));
+        page->setLimits(5, 20);
+        filter("*.asm, *.MD");
+        QCOMPARE(listed(), shown({"readme.md", "b/one.asm"}));
+        filter("nothing");
+        QVERIFY(listed().isEmpty());
+        QCOMPARE(tree->missing(), "No file matches nothing");
+
+        // While it is typed the selection isn't lost; one that isn't shown in the end is.
+        filter("");
+        choose({"z.bas", "b/one.asm"});
+        field->setFocus();
+        QTest::keyClicks(field, "*.b");
+        QTRY_VERIFY(tree->files().isEmpty());
+        QVERIFY(tree->chosen().isEmpty());
+        QTest::keyClicks(field, "as");
+        QTRY_COMPARE(tree->chosen().size(), 1);
+        QTest::keyClick(field, Qt::Key_Return);
+        settle();
+        QCOMPARE(tree->chosen().size(), 1);
+        filter("");
+        QCOMPARE(tree->chosen().size(), 1);
+        QCOMPARE(tree->chosen().first().name, "z.bas");
+
+        // Escape ends it. Another folder keeps it.
+        filter("one");
+        QCOMPARE(tree->fileCount(), 2);
+        page->setFolder(From, at("in"));
+        settle();
+        QCOMPARE(field->text(), "one");
+        QCOMPARE(tree->fileCount(), 0);
+        QTest::keyClick(field, Qt::Key_Escape);
+        settle();
+        QVERIFY(field->text().isEmpty() && tree->fileCount() > 0);
+
+        // Drive X: has all files; afterwards the filter is back.
+        const int all = int(QDir(at("in")).entryList(QDir::Files).size());
+        filter("hello.*");
+        QCOMPARE(tree->fileCount(), 1);
+        drive();
+        QVERIFY(!field->isEnabled() && field->text().isEmpty());
+        QCOMPARE(tree->fileCount(), all);
+        press("Transfer one file")->click();
+        settle();
+        QVERIFY(field->isEnabled());
+        QCOMPARE(tree->fileCount(), 1);
+    }
+
+    // The menu: the usual files, all, and those used last, the latest first.
+    void the_filters_used_last() {
+        folders();
+        filter("*.asm");
+        filter("x");
+        QStringList entries;
+        QTimer::singleShot(0, this, [&] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            QVERIFY(menu);
+            for (const QAction* a : menu->actions())
+                if (!a->isSeparator()) entries.append(a->text() + (a->isChecked() ? "*" : ""));
+            menu->setActiveAction(menu->actions().last());
+            QTest::keyClick(menu, Qt::Key_Return);
+        });
+        named<QPushButton>("From: filters")->click();
+        settle();
+        QCOMPARE(entries, (QStringList{"Sharp files", "All files", "x*", "*.asm"}));
+        QCOMPARE(named<QLineEdit>("From: which files are shown")->text(), "*.asm");
+        QCOMPARE(listed(), shown({"b/one.asm"}));
+    }
+
+    void a_filter_on_a_floppy() {
+        const QString image = out("F.floppy.yaml");
+        library::drive({{"create", image}});
+        page->setImage(To, image, 0);
+        choose({"hello.bas", "notes.txt"});
+        go()->click();
+        settle();
+        page->setImage(From, image, 0);
+        settle();
+        const int all = page->from()->tree()->fileCount();
+        QVERIFY(all >= 2);
+        filter("*.bas");
+        QCOMPARE(page->from()->tree()->fileCount(), 1);
+        QCOMPARE(page->from()->tree()->counted(), QString("1 of %1 files").arg(all));
     }
 
     // They go to the target itself, and two of one name don't replace each other.
@@ -532,7 +626,7 @@ private slots:
         write(in("a.dat"), QByteArray(30000, 'a'));
         write(in("b.dat"), QByteArray(30000, 'b'));
         write(in("c.dat"), QByteArray(30000, 'c'));
-        checkBox("All files")->click();   // .dat isn't an ending of ours
+        filter("*");   // .dat isn't an ending of ours
         page->setImage(To, image, 0);
         choose({"a.dat", "b.dat", "c.dat"});
         QCOMPARE(states(), (QStringList{"A.DAT new", "B.DAT new", "C.DAT refused"}));
@@ -641,8 +735,11 @@ private slots:
         QVERIFY(!page->serving());
         QVERIFY(page->from()->tree()->chosen().isEmpty());
         QCOMPARE(page->from()->tree()->unreadable(), 1);
-        QVERIFY(!go()->isEnabled());   // nothing is plugged in
-        QCOMPARE(go()->text(), "Serve drive X:");
+        // It is switched on in the middle, like the SDE Manager; below there is nothing to send.
+        QVERIFY(!connector()->isEnabled() && !go()->isVisibleTo(page));   // nothing is plugged in
+        QCOMPARE(connector()->text(), "Start drive X:");
+        QVERIFY2(note().startsWith("Plug in"), qPrintable(note()));
+        QCOMPARE(outcome(), QString());
         QCOMPARE(command(), driveCommand(Place::in(at("in"), true)));
         QVERIFY2(said().contains("5 files, each as it is stored") && said().contains("1 with a name that is not 8.3"), qPrintable(said()));
         QCOMPARE(typed(), QStringList{"FILES \"X:\"\nLOAD \"X:HELLO\"\nSAVE \"X:HELL2\""});
@@ -654,26 +751,26 @@ private slots:
         click("hello.bas");
         QVERIFY(page->from()->tree()->chosen().isEmpty());
         QVERIFY(page->from()->tree()->current());
-        QVERIFY(!checkBox("Convert on the fly")->isEnabled() && !checkBox("Convert on the fly")->toolTip().isEmpty());
-        QVERIFY(!load()->isEnabled() && !press("Dry run")->isEnabled());
+        QVERIFY(!load()->isVisibleTo(page) && !press("Dry run")->isVisibleTo(page));
         shot("drive-unplugged");
         plugged({"/dev/cu.usbmodem1"});
-        QVERIFY(go()->isEnabled());
+        QVERIFY(connector()->isEnabled());
         QCOMPARE(command(), driveCommand(Place::in(at("in"), true)));
         plugged({"/dev/cu.usbmodem1", "/dev/cu.usbmodem2"});
-        QVERIFY(!go()->isEnabled());   // which one?
+        QVERIFY(!connector()->isEnabled());   // which one?
         pick(named<QComboBox>("Interface"), 1);
         QVERIFY2(command().startsWith("sde drive -p ") && command().contains("cu.usbmodem1 host:"), qPrintable(command()));
         // An interface that can't be opened.
-        go()->click();
+        connector()->click();
         QTRY_VERIFY(!page->serving());
         QVERIFY2(outcome().contains("/dev/cu.usbmodem1"), qPrintable(outcome()));
-        QVERIFY(go()->isEnabled());
+        QVERIFY(connector()->isEnabled());
         // Back: the same file is selected.
         go(To, "Folder");
         QCOMPARE(page->from()->tree()->chosen().size(), 1);
         QCOMPARE(page->from()->tree()->unreadable(), 0);
         QCOMPARE(go()->text(), "Convert 1 file");
+        QVERIFY(go()->isVisibleTo(page) && !connector()->isVisibleTo(page));
     }
 
     // "…" gives a folder or an image, whichever the place is now. (The Mac's own dialog, which
@@ -711,9 +808,10 @@ private slots:
         QVERIFY(library::drive({{"create", in("Disk.floppy.yaml")}})["ok"].toBool());
         page->setImage(From, in("Disk.floppy.yaml"), 1);
         go(To, "Pocket computer");
+        pick(computer(), computer()->findText("PC-1403"));   // a PC-1600 takes it onto its own drives
         QCOMPARE(command(), driveCommand(Place::on(in("Disk.floppy.yaml"), 1)));
         QVERIFY2(said().startsWith("Disk, side 1 as drive X:, 0 files"), qPrintable(said()));
-        QCOMPARE(carriers(), (QStringList{"serial!", "audio!(d)", "interface*"})); 
+        QCOMPARE(carriers(), (QStringList{"serial!", "audio!", "interface*(d)"})); 
         QVERIFY(!press("Transfer one file")->isEnabled());
     }
 
@@ -722,9 +820,9 @@ private slots:
         FakeInterface device;
         drive();
         plugged({device.port()});
-        go()->click();
+        connector()->click();
         QVERIFY(page->serving());
-        QCOMPARE(go()->text(), "Stop");
+        QCOMPARE(connector()->text(), "Stop drive X:");
         QTRY_VERIFY2(said().contains("Written: SAVED.BAS (9 bytes)"), qPrintable(said()));
         auto* paper = page->findChild<QPlainTextEdit*>("paper");
         QCOMPARE(paper->toPlainText(), QString::fromUtf8("HI\n\nｱ年\nEND"));
@@ -756,12 +854,12 @@ private slots:
         QCOMPARE(typed().size(), 1);
         // The file still open is written before it ends.
         QVERIFY(!QFile::exists(in("D.TXT")));
-        go()->click();
+        connector()->click();
         QTRY_VERIFY(!page->serving());
         QCOMPARE(read(in("D.TXT")), "1\r\n\x1A");
         QVERIFY2(said().endsWith("Drive X: is no longer served"), qPrintable(said()));
-        QCOMPARE(go()->text(), "Serve drive X:");
-        QVERIFY(go()->isEnabled() && named<QComboBox>("From: location")->isEnabled());
+        QCOMPARE(connector()->text(), "Start drive X:");
+        QVERIFY(connector()->isEnabled() && named<QComboBox>("From: location")->isEnabled());
         named<QPushButton>("Clear the printer's paper")->click();
         QVERIFY(paper->toPlainText().isEmpty());
         press("Transfer one file")->click();
@@ -774,7 +872,7 @@ private slots:
         FakeInterface device;
         drive();
         plugged({device.port()});
-        go()->click();
+        connector()->click();
         QTRY_VERIFY2(said().contains("Written: SAVED.BAS"), qPrintable(said()));
         QTest::qWait(100);
         device.unplug();
@@ -790,7 +888,7 @@ private slots:
         FakeInterface device;
         drive();
         plugged({device.port()});
-        go()->click();
+        connector()->click();
         QTRY_VERIFY2(said().contains("Written: SAVED.BAS"), qPrintable(said()));
         QTest::qWait(100);
         window.reset();

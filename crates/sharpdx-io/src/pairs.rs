@@ -1,6 +1,7 @@
 //! From where to where files can go: the pairs of places a user interface offers, and why the
 //! others don't work.
 
+use crate::location::PocketDrive;
 use sharpdx::decide::computer_name;
 use sharpdx::registry::Device;
 use sharpdx::{msg, Message};
@@ -94,6 +95,15 @@ pub fn drive_problem(files: &[Vec<Device>]) -> Option<Message> {
     Some(msg::pair_no_drive(computer_name(none[0])))
 }
 
+/// Why Calc-U-1600 has no drive for a floppy side's files now: only the sde manager takes them there.
+fn own_drives(emulator: &Emulator) -> Option<Message> {
+    if !emulator.running {
+        return Some(msg::pair_emulator_not_running());
+    }
+    let has = emulator.models.iter().any(|d| !PocketDrive::of(*d).is_empty());
+    (!has).then(msg::pair_floppy_and_emulator)
+}
+
 /// What going from `from` to `to` does, or why that is not possible. `files`: for each file
 /// selected, the computers it fits.
 pub fn way(from: Place, to: Place, files: &[Vec<Device>], emulator: &Emulator) -> Result<Way, Message> {
@@ -103,12 +113,13 @@ pub fn way(from: Place, to: Place, files: &[Vec<Device>], emulator: &Emulator) -
     }
     match (from, to) {
         (Folder, Folder) | (Floppy, Folder) => Ok(Way::Convert),
-        (Pocket, Floppy) => Err(msg::pair_pocket_to_floppy()),
-        (Emulator, Floppy) => Err(msg::pair_emulator_to_floppy()),
+        // Only through the sde manager, off the pocket computer's own drives.
+        (Pocket, Floppy) => Ok(Way::Receive),
+        (Emulator, Floppy) => own_drives(emulator).map_or(Ok(Way::Receive), Err),
         (_, Floppy) => drive_problem(files).map_or(Ok(Way::Convert), Err),
-        // A floppy side only as the disk drive X:, whole.
+        // A floppy side as the disk drive X:, whole, or its files onto the pocket computer's own drives.
         (_, Pocket) => Ok(Way::Send),
-        (Floppy, Emulator) => Err(msg::pair_floppy_to_emulator()),
+        (Floppy, Emulator) => own_drives(emulator).map_or(Ok(Way::Load), Err),
         (_, Emulator) => emulator_problem(files.first().map_or(&[], Vec::as_slice), emulator).map_or(Ok(Way::Load), Err),
         (Pocket, _) => Ok(Way::Receive),
         (Emulator, _) if !emulator.running => Err(msg::pair_emulator_not_running()),
@@ -138,11 +149,15 @@ mod tests {
         assert_eq!(ok(Floppy, Folder), Ok(Way::Convert));
         assert_eq!(ok(Floppy, Floppy), Ok(Way::Convert));
         assert_eq!(ok(Floppy, Pocket), Ok(Way::Send));
-        assert_eq!(ok(Floppy, Emulator), Err(Code::PairFloppyToEmulator));
+        assert_eq!(ok(Floppy, Emulator), Ok(Way::Load));
         assert_eq!(ok(Pocket, Folder), Ok(Way::Receive));
-        assert_eq!(ok(Pocket, Floppy), Err(Code::PairPocketToFloppy));
+        assert_eq!(ok(Pocket, Floppy), Ok(Way::Receive));
         assert_eq!(ok(Emulator, Folder), Ok(Way::Receive));
-        assert_eq!(ok(Emulator, Floppy), Err(Code::PairEmulatorToFloppy));
+        assert_eq!(ok(Emulator, Floppy), Ok(Way::Receive));
+        let other = runs(&[Device::Pc1500]);
+        for (a, b) in [(Emulator, Floppy), (Floppy, Emulator)] {
+            assert_eq!(way(a, b, &[], &other).unwrap_err().code(), Code::PairFloppyAndEmulator);
+        }
         for (a, b) in [(Pocket, Pocket), (Pocket, Emulator), (Emulator, Pocket), (Emulator, Emulator)] {
             assert_eq!(ok(a, b), Err(Code::PairTwoDevices));
         }

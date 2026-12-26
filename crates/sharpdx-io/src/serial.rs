@@ -100,14 +100,15 @@ pub struct RealSerial {
 impl RealSerial {
     /// Open `port_name` configured for `device` (baud rate per [`PocketDevice::baud_rate`],
     /// flow control as below): 8 data bits, no parity, 1 stop bit, hardware
-    /// flow control iff `device.uses_hardware_flow_control(no_flow_control)`. On Unix, no exclusive
-    /// lock (so a peer that already holds the port open doesn't make the open fail);
+    /// flow control iff `device.uses_hardware_flow_control(no_flow_control)`. On Unix, unless `alone`, no
+    /// exclusive lock (so a peer that already holds the port open doesn't make the open fail);
     /// Windows has no non-exclusive open mode for `serialport`, so this is skipped
     /// there and every open is exclusive.
     pub fn open(
         port_name: &str,
         device: PocketDevice,
         no_flow_control: bool,
+        alone: bool,
     ) -> Result<RealSerial> {
         let flow = if device.uses_hardware_flow_control(no_flow_control) {
             serialport::FlowControl::Hardware
@@ -126,7 +127,9 @@ impl RealSerial {
         // open fail. `SerialPortBuilder::exclusive` doesn't exist on Windows, which
         // has no non-exclusive COM port mode to begin with.
         #[cfg(not(windows))]
-        let builder = builder.exclusive(false);
+        let builder = builder.exclusive(alone);
+        #[cfg(windows)]
+        let _ = alone;
         let port = builder
             .open()
             .map_err(|e| msg::port_open(port_name, e))?;
@@ -344,7 +347,17 @@ pub fn open_transport(
         port_name,
         device,
         no_flow_control,
+        false,
     )?))
+}
+
+/// As [`open_transport`], for a dialogue that another program on the same port would spoil: until this one
+/// is closed, a serial port can't be opened again. RTS/CTS isn't used.
+pub fn open_alone(port_name: &str, device: PocketDevice) -> Result<Box<dyn Transport>> {
+    if device.is_emulator() {
+        return open_transport(port_name, device, false);
+    }
+    Ok(Box::new(RealSerial::open(port_name, device, true, true)?))
 }
 
 /// The USB serial ports plugged in, by full name (`/dev/cu.usbserial-…`, `COM3`): the

@@ -4,15 +4,18 @@
 #include <QClipboard>
 #include <QDropEvent>
 #include <QEvent>
+#include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLocale>
 #include <QPainter>
 #include <QPainterPath>
 #include <QMouseEvent>
 #include <QStyledItemDelegate>
 #include <QStylePainter>
+#include <QVBoxLayout>
 
 #include "Theme.hpp"
 
@@ -70,7 +73,7 @@ static void paintCard(QPainter& p, const QRadioButton* card) {
     const bool on = card->isChecked();
     p.setRenderHint(QPainter::Antialiasing);
     if (!card->isEnabled()) p.setOpacity(0.5);
-    p.setPen(QPen(on ? c.accent : c.hair, on ? 2 : 1));
+    p.setPen(QPen(on ? c.accentLo : c.hair, on ? 2 : 1));   // darker: 3:1 on the panel
     p.setBrush(on ? c.field : c.well);
     p.drawRoundedRect(QRectF(card->rect()).adjusted(1, 1, -1, -1), 4, 4);
     if (card->hasFocus()) {
@@ -507,11 +510,64 @@ QPixmap faceplate(const QString& computer) {
 QPushButton* button(const QString& text, const char* look) {
     auto* b = new QPushButton(text);
     b->setProperty("look", look);
+    b->setAttribute(Qt::WA_LayoutUsesWidgetRect);   // macOS: the style sheet fills all of it, not only a native button's part
     QFont f = theme::body(12, qstrcmp(look, "primary") ? QFont::DemiBold : QFont::Bold);
     f.setCapitalization(QFont::AllUppercase);
     f.setLetterSpacing(QFont::PercentageSpacing, 104);
     b->setFont(f);
     return b;
+}
+
+StepList::StepList() {
+    auto* v = new QVBoxLayout(this);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(8);
+}
+
+void StepList::show(const QList<Step>& steps) {
+    if (steps == steps_) return;
+    steps_ = steps;
+    clearLayout(layout());
+    int n = 0;
+    for (const Step& s : steps) {
+        auto* w = new QWidget;
+        auto* g = new QGridLayout(w);
+        g->setContentsMargins(0, 0, 0, 0);
+        g->setHorizontalSpacing(8);
+        g->setVerticalSpacing(4);
+        g->setColumnStretch(1, 1);
+        QLabel* cap = label("cap", theme::keycap(12));
+        cap->setText(QString::number(++n));
+        cap->setAlignment(Qt::AlignCenter);
+        cap->setFixedSize(20, 20);
+        g->addWidget(cap, 0, 0, Qt::AlignTop);
+        QLabel* t = label("step", theme::body(12));
+        t->setText(s.text);
+        t->setMinimumHeight(20);
+        t->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+        // One short command stands behind its step, anything longer below it.
+        const bool behind = s.typed.size() == 1 && s.typed.first().size() <= 12;
+        g->addWidget(t, 0, 1, 1, behind ? 1 : 2);
+        if (!s.typed.isEmpty()) {
+            QLabel* l = label("lcd", theme::mono(12));
+            l->setText(s.typed.join('\n'));
+            l->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            if (behind) {
+                l->setProperty("inline", true);
+                l->setWordWrap(false);
+                g->addWidget(l, 0, 2);
+            } else {
+                g->addWidget(l, 1, 1, 1, 2);
+            }
+        }
+        if (!s.more.isEmpty()) {
+            QLabel* l = label("small", theme::body(12));
+            l->setText(s.more);
+            g->addWidget(l, 2, 1, 1, 2);
+        }
+        layout()->addWidget(w);
+        w->show();
+    }
 }
 
 void clearLayout(QLayout* layout) {
@@ -525,6 +581,17 @@ void clearLayout(QLayout* layout) {
 }
 
 QString plural(qsizetype n, const char* one, const char* many) { return QString("%1 %2").arg(n).arg(QLatin1String(n == 1 ? one : many)); }
+QString number(qint64 n) { return QLocale(QLocale::English).toString(n); }
+QString bytes(qint64 n) { return number(n) + (n == 1 ? " byte" : " bytes"); }
+
+QPushButton* segment(const QString& text, qsizetype i, qsizetype n, bool source) {
+    QPushButton* b = button(text, i == 0 ? "left" : i == n - 1 ? "right" : "mid");
+    b->setProperty("place", true);
+    if (source) b->setProperty("side", "source");
+    b->setCheckable(true);
+    b->setFont(theme::body(11, QFont::DemiBold));
+    return b;
+}
 
 QLabel* label(const char* style, const QFont& font) {
     auto* l = new QLabel;

@@ -1,4 +1,5 @@
-// Where files are: a folder, a folder used as a host drive, or one side of a floppy image (D26).
+// Where files are: a folder, a folder used as a host drive, one side of a floppy image (D26), or a drive
+// of a PC-1600 (D39).
 #pragma once
 
 #include <QDir>
@@ -10,13 +11,16 @@ struct Place {
     QString image;       // the image file; empty for a folder
     int side = 0;
     bool host = false;   // the folder has the host drive rules
+    QString pocket = {}; // a drive of a PC-1600: "S2:"; it has no folder
 
     static Place in(const QString& folder, bool host = false) { return {folder, {}, 0, host}; }
     static Place on(const QString& image, int side);
 
     bool floppy() const { return !image.isEmpty(); }
-    bool drive() const { return floppy() || host; }
-    bool isNull() const { return folder.isEmpty(); }
+    bool onPocket() const { return !pocket.isEmpty(); }
+    bool disk() const { return floppy() || onPocket(); }   // not a folder of this computer
+    bool drive() const { return disk() || host; }
+    bool isNull() const { return folder.isEmpty() && !onPocket(); }
     QString address() const;                     // a drive as the library and sde name it: "P.floppy.yaml:0:"
     QString path(const QString& name) const;     // a file there, for the library to read
     QString shown() const;                       // "~/progs", "Progs, side 0"

@@ -22,12 +22,15 @@ use sharpdx::detokenize::LineEnding;
 use sharpdx::registry::Device;
 use sharpdx_io::anywhere::{self, AnyPlan, Target};
 use sharpdx_io::examine::{self, Examined};
+use sharpdx_io::disk_cmd::ListedFile;
+use sharpdx_io::link::Link;
 use sharpdx_io::paths::Dest;
 use sharpdx_io::{convert, disk_cmd, location};
 use sharpdx_io::settings::{Output, TapeRequest};
 use sharpdx_io::{Event, Monitor};
 
 use crate::message_json::{from_json, to_json};
+use crate::pocket::Listing;
 
 /// What a conversion will write, made by `sde_io_plan`. It may move to another thread.
 pub struct sde_io_conversion(AnyPlan);
@@ -105,15 +108,15 @@ impl Monitor for CMonitor<'_> {
 /// The request of `sde_io_plan`; library.md describes the fields.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Request {
-    input: String,
+pub(crate) struct Request {
+    pub(crate) input: String,
     #[serde(default)]
     dir: Option<PathBuf>,
     #[serde(default)]
     file: Option<PathBuf>,
-    /// A floppy side or a host drive, by its address.
+    /// A floppy side, a host drive or a drive of a PC-1600, by its address.
     #[serde(default)]
-    drive: Option<String>,
+    pub(crate) drive: Option<String>,
     #[serde(default)]
     device: Option<String>,
     #[serde(default)]
@@ -133,10 +136,13 @@ struct Request {
     #[serde(default)]
     include_dirs: Vec<String>,
     #[serde(default)]
-    settings: Option<String>,
+    pub(crate) settings: Option<String>,
     /// Of `sde_io_plan`: the same bytes under the same name.
     #[serde(default)]
-    copy: bool,
+    pub(crate) copy: bool,
+    /// Of `sde_io_plan`: what is on the PC-1600's drive that is input or target.
+    #[serde(default)]
+    listing: Option<Listing>,
     /// Of `sde_io_examine`: without the offers.
     #[serde(default)]
     brief: bool,
@@ -148,19 +154,24 @@ fn parse(request: &str) -> Result<Request> {
 
 fn plan(request: &str, mon: &mut dyn Monitor) -> Result<AnyPlan> {
     let mut r = parse(request)?;
-    let target = match (r.dir.take(), r.file.take(), r.drive.take()) {
+    let target = target_of(&mut r)?;
+    let copy = r.copy;
+    let listing = r.listing.take().map(Listing::known);
+    let (input, request, config) = resolve(r)?;
+    anywhere::plan(&input, &target, &request, copy, &config, listing.as_ref(), mon)
+}
+
+pub(crate) fn target_of(r: &mut Request) -> Result<Target> {
+    Ok(match (r.dir.take(), r.file.take(), r.drive.take()) {
         (Some(d), None, None) => Target::Files(Dest::Dir(d)),
         (None, Some(f), None) => Target::Files(Dest::File(f)),
         (None, None, Some(d)) => Target::Drive(d),
         _ => bail!(msg::request_dir_or_file()),
-    };
-    let copy = r.copy;
-    let (input, request, config) = resolve(r)?;
-    anywhere::plan(&input, &target, &request, copy, &config, mon)
+    })
 }
 
 /// The request in the terms of `sharpdx_io`: input, options, settings.
-fn resolve(r: Request) -> Result<(String, convert::Request, Config)> {
+pub(crate) fn resolve(r: Request) -> Result<(String, convert::Request, Config)> {
     let device = device_of(r.device)?;
     let format = format_of(r.format)?;
     let eol = eol_of(r.eol)?;
@@ -184,6 +195,10 @@ fn resolve(r: Request) -> Result<(String, convert::Request, Config)> {
 
 pub(crate) fn device_of(key: Option<String>) -> Result<Option<Device>> {
     Ok(key.map(|d| decide::computer_from_key(&d).ok_or_else(|| msg::request_unknown_device(&d))).transpose()?)
+}
+
+pub(crate) fn link_of(key: Option<String>) -> Result<Option<Link>> {
+    Ok(key.map(|l| Link::from_key(&l).ok_or_else(|| msg::request_unknown_link(&l))).transpose()?)
 }
 
 pub(crate) fn format_of(key: Option<String>) -> Result<Option<Output>> {
@@ -250,10 +265,11 @@ fn describe_examined(x: &Examined) -> Value {
 /// The answer that describes `p`.
 fn describe(plan: &AnyPlan) -> Result<Value> {
     let key = |d: Option<Device>| d.map(decide::computer_key);
-    let (files, space) = match plan {
-        AnyPlan::Files(p) => (Some(&**p), None),
-        AnyPlan::Store(p) => (None, p.space()?),
+    let files = match plan {
+        AnyPlan::Files(p) => Some(&**p),
+        _ => None,
     };
+    let space = plan.space()?;
     let on_a_side = space.is_some();
     let writes: Vec<Value> = plan
         .writes()?
@@ -317,23 +333,23 @@ pub(crate) fn config_of(settings: Option<&str>) -> Result<Config> {
     }
 }
 
+/// The files of a drive, as every answer has them.
+pub(crate) fn describe_files(files: &[ListedFile]) -> Vec<Value> {
+    files.iter().map(|f| json!({"name": f.name, "size": f.size, "protected": f.protected})).collect()
+}
+
 fn drive(request: &str) -> Result<Value> {
     let r: DriveRequest = serde_json::from_str(request).map_err(msg::request_not_json)?;
     let config = config_of(r.settings.as_deref())?;
     let report = match (r.list, r.delete, r.rename, r.create, r.host_drives) {
         (Some(drive), None, None, None, false) => {
             let l = disk_cmd::list(&drive, &config)?;
-            let files: Vec<Value> = l
-                .files
-                .iter()
-                .map(|f| json!({"name": f.name, "size": f.size, "protected": f.protected}))
-                .collect();
             let unreadable: Vec<Value> = l
                 .unreadable
                 .iter()
                 .map(|n| json!({"name": n, "to": sharpdx::diskfs::FileName::propose(n).to_string()}))
                 .collect();
-            return Ok(json!({"ok": true, "files": files, "unreadable": unreadable, "free": l.free_bytes,
+            return Ok(json!({"ok": true, "files": describe_files(&l.files), "unreadable": unreadable, "free": l.free_bytes,
                              "disk_name": l.disk_name, "formatted": l.formatted}));
         }
         (None, None, None, None, true) => {

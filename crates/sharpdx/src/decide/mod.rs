@@ -473,9 +473,9 @@ pub struct Clue {
 pub enum How {
     /// `-d`.
     Typed,
-    /// A header, tape image or tape signal.
+    /// A header, tape image or tape signal; or the target left only one.
     Certain,
-    /// Clues left one computer: their labels (`keywords: PSET`).
+    /// Clues left one computer: their labels, never none (`keywords: PSET`).
     Clues(Vec<Message>),
     /// The setting `device` picked among several.
     Setting,
@@ -564,14 +564,15 @@ pub fn decide_device(
     }
 
     let Candidates { left, labels, detail } = by_clues(kind, data, allowed, clues, config)?;
+    let how = if labels.is_empty() { How::Certain } else { How::Clues(labels) };
     if let [d] = left[..] {
         return Ok(DeviceDecision {
             device: d,
-            how: How::Clues(labels),
+            how,
             detail,
         });
     }
-    by_setting(left, detail, config, How::Clues(labels))
+    by_setting(left, detail, config, how)
 }
 
 /// The computers the clues leave, and what they said.
