@@ -25,6 +25,7 @@ use std::io::{Read, Write};
 use anyhow::{bail, Result};
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
+use sharpdx_io::command::{Shell, Style};
 use sharpdx_io::disk_cmd::{self, StoreInput};
 use sharpdx_io::link;
 use sharpdx_io::location::{parse_pocket, PocketAddr};
@@ -1116,7 +1117,7 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
         let scope = c.typed.unwrap_or_else(|| first_computer(config));
         return run_stdio(c.typed, Settings::of(config, scope).eol(c.args.eol.map(LineEnding::from)), config);
     }
-    if let Some(why) = pocket_drive_in_convert(&args, cfg!(windows)) {
+    if let Some(why) = pocket_drive_in_convert(&args, Shell::here()) {
         bail!(why);
     }
     let (input_args, last) = match args.split_last() {
@@ -1372,40 +1373,34 @@ fn disk_command_for(args: &[String], put: bool) -> Option<String> {
     if !args.iter().any(|a| sharpdx_io::location::is_disk_addr(a)) && !last_is_folder {
         return None;
     }
-    let quoted: Vec<String> = args
-        .iter()
-        .enumerate()
-        .map(|(i, a)| {
-            if last_is_folder && i == args.len() - 1 && !a.contains(['*', '?', ' ']) {
-                format!("host:{}:", a.trim_end_matches(['/', '\\']))
-            } else {
-                quoted(a)
-            }
-        })
-        .collect();
-    Some(format!("sde convert {}", quoted.join(" ")))
+    let word = |(i, a): (usize, &String)| {
+        if last_is_folder && i == args.len() - 1 {
+            format!("host:{}:", a.trim_end_matches(['/', '\\']))
+        } else {
+            a.clone()
+        }
+    };
+    Some(shown_command("convert", args.iter().enumerate().map(word), Shell::here()))
 }
 
-fn quoted(arg: &str) -> String {
-    if arg.contains(['*', '?', ' ']) { format!("'{arg}'") } else { arg.to_string() }
+fn shown_command(verb: &str, words: impl Iterator<Item = String>, shell: Shell) -> String {
+    let style = Style { shell, home: None };   // as typed, not shortened
+    words.fold(format!("sde {verb}"), |line, w| line + " " + &style.quoted(&w))
 }
 
 /// `convert` with a drive of the PC-1600 among its arguments: why it doesn't take it, and the command
 /// that does it. On Windows `X:` and `Y:` are drives of the computer.
-fn pocket_drive_in_convert(args: &[String], windows: bool) -> Option<String> {
-    use sharpdx_io::location::PocketDrive;
+fn pocket_drive_in_convert(args: &[String], shell: Shell) -> Option<String> {
     let on_pocket = |a: &String| {
-        parse_pocket(a).map(|p| p.drive).filter(|d| !(windows && matches!(d, PocketDrive::X | PocketDrive::Y)))
+        parse_pocket(a).map(|p| p.drive).filter(|d| !(shell == Shell::Windows && d.is_windows_letter()))
     };
-    let drive = args.iter().find_map(on_pocket)?;
-    let all = args.iter().map(|a| quoted(a)).collect::<Vec<_>>().join(" ");
-    let onto = |a: &String| on_pocket(a).is_some() || sharpdx_io::location::is_disk_addr(a);
+    let (at, drive) = args.iter().enumerate().find_map(|(i, a)| Some((i, on_pocket(a)?)))?;
+    let with = |verb| shown_command(verb, args.iter().cloned(), shell);
     let instead = match args {
-        [inputs @ .., last] if !inputs.is_empty() && on_pocket(last).is_some() && !inputs.iter().any(|a| on_pocket(a).is_some()) => {
-            format!("sde put {all}")
-        }
-        [_] => format!("sde get {all}"),
-        [_, to] if !onto(to) => format!("sde get {all}"),
+        [_] => with("get"),
+        // The first drive is the target: there is none among the files.
+        _ if at == args.len() - 1 => with("put"),
+        [_, to] if on_pocket(to).is_none() && !sharpdx_io::location::is_disk_addr(to) => with("get"),
         _ => "fetch the files into a folder with sde get first".to_string(),
     };
     Some(format!("{drive} is a drive of the PC-1600, and convert only works with files on your computer: {instead}"))
@@ -1511,11 +1506,11 @@ mod tests {
 
     #[test]
     fn convert_names_the_command_for_a_drive_of_the_pc1600() {
-        let hint = |line: &str, windows| {
+        let hint = |line: &str, shell| {
             let args: Vec<String> = line.split_whitespace().map(String::from).collect();
-            pocket_drive_in_convert(&args, windows).map(|why| why.rsplit_once(": ").unwrap().1.to_string())
+            pocket_drive_in_convert(&args, shell).map(|why| why.rsplit_once(": ").unwrap().1.to_string())
         };
-        let mac = |line| hint(line, false);
+        let mac = |line| hint(line, Shell::Unix);
         assert_eq!(mac("a.bas S2:").as_deref(), Some("sde put a.bas S2:"));
         assert_eq!(mac("a.bas P.floppy.yaml:0:B.BAS s2:").as_deref(), Some("sde put a.bas P.floppy.yaml:0:B.BAS s2:"));
         assert_eq!(mac("S2:A.BAS").as_deref(), Some("sde get S2:A.BAS"));
@@ -1528,7 +1523,8 @@ mod tests {
             assert_eq!(mac(local), None, "{local}");
         }
         assert_eq!(mac("a.bas X:").as_deref(), Some("sde put a.bas X:"));
-        assert_eq!(hint("a.bas X:", true), None);
-        assert_eq!(hint("a.bas S2:", true).as_deref(), Some("sde put a.bas S2:"));
+        assert_eq!(hint("a.bas X:", Shell::Windows), None);
+        assert_eq!(hint("a.bas S2:", Shell::Windows).as_deref(), Some("sde put a.bas S2:"));
+        assert_eq!(hint("S2:*.BAS out/", Shell::Windows).as_deref(), Some("sde get \"S2:*.BAS\" out/"));
     }
 }

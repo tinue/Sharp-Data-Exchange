@@ -158,6 +158,11 @@ impl PocketDrive {
         if d == PocketDrive::COMPUTER { &PocketDrive::ALL } else { &[] }
     }
 
+    /// Whether Windows can have a drive of that name, too.
+    pub fn is_windows_letter(self) -> bool {
+        matches!(self, PocketDrive::X | PocketDrive::Y)
+    }
+
     /// The name, without its `:`.
     pub fn name(self) -> &'static str {
         match self {

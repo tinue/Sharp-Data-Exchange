@@ -2430,9 +2430,9 @@ A file on a floppy image or a host drive is addressed by its location, a colon a
 | `'S2:*.BAS'` | every `.BAS` file on it |
 
 `put` looks for a drive only in its last argument. On Windows, `X:` and `Y:` are also drive letters: with a `\` or `/`
-after the colon, `X:\listings\hello.bas`, the address is a path of your computer. `convert` works with files on your computer only: it refuses a drive of the
-PC-1600 and names the `put` or `get` command instead. On Windows it takes `X:` and `Y:` for drive letters. A file on your
-computer that is really called `S2:` is `./S2:`.
+after the colon, `X:\listings\hello.bas`, the address is a path of your computer. `convert` works with files on your computer only: it
+refuses a drive of the PC-1600 and names the `put` or `get` command instead. On Windows it takes `X:` and `Y:` for drive
+letters. A file on your computer that is really called `S2:` is `./S2:`.
 
 **Patterns.** `*` and `?` work with DOS rules on a floppy side, a host drive and a drive of the PC-1600: `*.BAS`, `G*.*`, `*`; `*.*` also
 matches a name without an extension. Sharp-Data-Exchange expands these patterns itself, because the shell can't see
