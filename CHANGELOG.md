@@ -6,6 +6,11 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-26
+- **cuasm 1.5.0:** assembly sources with `SC61860.inc`, one include for every SC61860 model. **Breaking for sources:**
+  some ROM names in the built-in includes of the PC-1401, PC-1421, PC-1261, PC-1360 and PC-1475 changed (`INP_KEY` is
+  `WAIT_KEY_DISP`; the others are in [its changelog](https://github.com/tinue/Calc-U-Asm/blob/main/CHANGELOG.md)).
+
 ## [1.5.0] - 2026-12-25
 - **cuasm 1.4.0:** assembly sources for the PC-1475 (`.machine pc1475`, `.mem1` and `.mem2` for its RAM cards).
 
@@ -169,7 +174,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [0.1.0] - 2026-09-08
 - First version: `sde convert` tokenizes and de-tokenizes PC-1500 / PC-1600 BASIC; the C library `libsharpdx`.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.2.0...v1.3.0

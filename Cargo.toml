@@ -13,7 +13,7 @@ resolver = "2"
 members = ["crates/sharpdx", "crates/sharpdx-messages", "crates/sharpdx-ffi", "crates/sharpdx-io", "crates/sde"]
 
 [workspace.package]
-version = "1.5.0"
+version = "1.5.1"
 edition = "2021"
 authors = ["Martin Erzberger <martin@erzberger.ch>"]
 license = "GPL-3.0-or-later"
