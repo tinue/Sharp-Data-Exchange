@@ -44,6 +44,15 @@ Research needed:
       and `$`. sde does both right for the PC-1475 (`pc1360/basic.rs`); try them in Calc-U-1403 and
       drop the difference.
 
+- [ ] The sde manager (1.6.0) on a real PC-1600 with a superRAM r4 and a floppy: a large `put`, `get --raw` of
+      everything and a compare, the cable unplugged in the middle, and a cable without RTS/CTS after the upload.
+
+### The sde manager, later
+
+- [ ] The drives of the PC-1600 in the GUI.
+- [ ] Disk machines of the PC-1403 family; only the directory entry in the protocol is the PC-1600's.
+- [ ] Rates over 9600 baud: every block is checked, so a lost byte costs only a repetition.
+
 ## 5. Disk/card images: open items
 
 Floppy images (CE-1600F `.floppy.yaml`) are supported; layering and the

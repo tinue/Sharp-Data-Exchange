@@ -107,6 +107,19 @@ pub struct DirEntry {
 }
 
 impl DirEntry {
+    /// From the 32 bytes of a used entry; the rest of `e` doesn't count.
+    pub fn from_raw(slot: usize, e: &[u8]) -> DirEntry {
+        DirEntry {
+            slot,
+            name: FileName::from_raw(&e[0..11]),
+            attr: e[0x0B],
+            time: u16::from_le_bytes([e[0x16], e[0x17]]),
+            date: u16::from_le_bytes([e[0x18], e[0x19]]),
+            start_cluster: e[0x1A],
+            size: u32::from_le_bytes([e[0x1C], e[0x1D], e[0x1E], e[0x1F]]),
+        }
+    }
+
     pub fn is_protected(&self) -> bool {
         self.attr & ATTR_PROTECTED != 0
     }
@@ -181,15 +194,7 @@ impl<B: AsRef<[u8]>> Volume<B> {
                 DELETED => continue,
                 _ => {}
             }
-            out.push(DirEntry {
-                slot,
-                name: FileName::from_raw(&e[0..11]),
-                attr: e[0x0B],
-                time: u16::from_le_bytes([e[0x16], e[0x17]]),
-                date: u16::from_le_bytes([e[0x18], e[0x19]]),
-                start_cluster: e[0x1A],
-                size: u32::from_le_bytes([e[0x1C], e[0x1D], e[0x1E], e[0x1F]]),
-            });
+            out.push(DirEntry::from_raw(slot, e));
         }
         out
     }

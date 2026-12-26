@@ -91,6 +91,18 @@ real PC-1600 on macOS, and port auto-detection on macOS. Still untested: real PC
 auto-detection on Windows and Linux. The floppy support was checked against files
 the PC-1600 ROM wrote in Calc-U-1600.
 
+### The sde manager
+
+`crates/sharpdx-io/src/manager/manager.asm` runs on the PC-1600; `sde` assembles it when it has to send it. Its protocol
+is in [formats.md](formats.md). A change to the protocol raises `VERSION` in `manager.asm` and in `mod.rs`.
+`cargo test` runs the client against a simulated manager. `crates/sde/tests/emulator` runs the real one in Calc-U-1600. It
+needs Calc-U-SDK, Calc-U and the ROMs, so it isn't part of `cargo test` or of the CI. Build `sde` first, then:
+
+```
+cd ../../../calc-u/Calc-U-SDK/python
+uv run python -m pytest -q -n 6 <Sharp-Data-Exchange>/crates/sde/tests/emulator
+```
+
 ## The keyword table
 
 The BASIC keyword tables come from

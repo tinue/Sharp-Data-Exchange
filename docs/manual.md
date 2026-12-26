@@ -1106,8 +1106,9 @@ sde put [options] <file>... <drive>:[<NAME>]
 `put` sends one file to the pocket computer, over the link Sharp-Data-Exchange decides on: serial, the emulator's
 socket or a tape played through the audio output. It converts the file into the form the link carries, then sends
 it. With a drive of the PC-1600 as the last argument, it stores files there
-([Onto a drive of the PC-1600](#201-onto-a-drive-of-the-pc-1600)). Without one, a pattern that the shell expands to several files
-is an error (`put takes one file; 3 were given`); a pattern that matches one file works. To store files on a floppy image or a host drive, use [`sde convert`](#22-sde-convert).
+([Onto a drive of the PC-1600](#201-onto-a-drive-of-the-pc-1600)). Without one, a pattern that the shell expands to
+several files is an error (`put takes one file; 3 were given`); a pattern that matches one file works. To store files
+on a floppy image or a host drive, use [`sde convert`](#22-sde-convert).
 
 It prints the decision line ([How Sharp-Data-Exchange decides](#28-how-sharp-data-exchange-decides)), then the hints:
 what to set up, connect and type on the pocket computer. Then it waits for Enter
@@ -1157,7 +1158,8 @@ emulator's socket.
 The files are stored as [`convert`](#223-floppy-images-and-host-drives) stores them on a floppy side: a listing
 tokenized, or as text with `-f ascii`; text with CR LF and a final `1A`; a file with a PC-1600 header as it is; machine
 code without a header with `--start-address`; an `.asm` source as text, or assembled with `-f binary`. `--raw` stores
-any file as its bytes. Names must be 8.3.
+any file as its bytes. Names must be 8.3. An input may also be a file on a floppy side or a host drive:
+`sde put 'Progs.floppy.yaml:0:*.BAS' S2:`.
 
 If the transfer stops in the middle of a file (**BREAK**, Ctrl-C, or the cable is unplugged for 10 s), the manager
 deletes the incomplete file. The files before it stay. With `--force`, the old file of that name is gone too.
@@ -1727,8 +1729,9 @@ reading, LF, CR LF and CR are all accepted. Text on a floppy side or a host driv
 
 #### 26.4 `--force`
 
-`convert` onto a floppy side or a host drive, `put` onto a drive of the PC-1600, and `del`. `convert` and `put` replace a file of the same name, even a
-write-protected one; `del` deletes a write-protected file. Default: off. Not a setting.
+`convert` onto a floppy side or a host drive, `put` onto a drive of the PC-1600, and `del`. `convert` and `put`
+replace a file of the same name, even a write-protected one; `del` deletes a write-protected file. Default: off. Not a
+setting.
 
 #### 26.5 `--format`
 
@@ -2749,6 +2752,14 @@ that the files it writes say what they hold. It can't make the files you bring d
 | Data is garbled or incomplete from a PC-1500 | Sharp-Data-Exchange already paces the bytes (1 ms each, 300 ms after the header): check the USB cable and the CE-158X. |
 | `WARNING: the file came from a PC-1600 (…), but the port was opened for the PC-1500 (19200 baud); if it is garbled, give -d` | The port isn't assigned to the machine that sent: give `-d`, or assign the port. |
 | `no Sharp Pocket Interface is plugged in` | `sde printer` or `sde drive` found no interface: plug it in. A cable for a PC-1600 is not one. |
+| `the sde manager didn't start on the PC-1600. …` | Its display says why: `EXROM3 in use` or `MAXFILES=0` ([The pocket computer side](#32-the-pocket-computer-side)). If it says nothing, `BLOAD "COM1:"` wasn't waiting: type it before you press Enter. |
+| `the sde manager on the PC-1600 doesn't answer` | The connection broke, or the PC-1600 is off: check the cable and repeat the command. |
+| `the connection to the PC-1600 was interrupted for too long, …` | Nothing reached the manager for 10 s, so it closed the file, and deleted it if it was being stored: repeat the command. |
+| `the sde manager was ended with BREAK on the PC-1600` | The incomplete file is deleted. Repeat the command; `sde` sends the manager again. |
+| `S2: has no module or disk, or it isn't formatted` | Format it: `INIT "S2:","F"` for a RAM disk. This erases what is on it. |
+| `S2: has 1024 bytes free, but the files need 31232` | Nothing was stored. Delete files with `sde del`, or send fewer. |
+| `S2: is full, or its directory is` | A RAM disk holds a limited number of files, however small they are: delete some. |
+| `S1:, S2:, X: and Y: are drives of the PC-1600, not of the PC-1403` | `-d` names another machine: leave it out. |
 | `ERROR 8` on the PC-1403 with `sde drive`, and `Not found: …` in the terminal | The file isn't on the disk named in `Serving … on X:`. Serve the right one, for example `sde drive host:.:` for the current folder. |
 | `the firmware of the Sharp Pocket Interface (0.1.0) has no disk drive yet: update it` | The interface can only print: load its current firmware, or use a tape with `--set pc1403.link=audio`. |
 | The PC-1403 doesn't load the tape | Check that the cable is in the CE-126P's tape input (the `EAR` plug), raise the volume, and start `CLOAD` before you press Enter. Choose the output with `sde config pick audio.output`. |

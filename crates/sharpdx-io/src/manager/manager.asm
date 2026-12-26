@@ -655,10 +655,13 @@ set_dma:
 file_again:
         push bc
         call file
-        pop  de
         cp   0x13
-        jr   nz, file.flags
-        ld   c, e
+        jr   z, .again
+        inc  sp                 ; BC, DE and HL are the ROM's answer
+        inc  sp
+        jr   file.flags
+.again:
+        pop  bc
 file:
         ld   de, fcb
         call FILE

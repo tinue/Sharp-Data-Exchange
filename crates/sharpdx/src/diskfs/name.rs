@@ -157,9 +157,22 @@ impl Pattern {
         Ok(p)
     }
 
+    /// The pattern that only `name` matches.
+    pub fn exactly(name: &FileName) -> Pattern {
+        Pattern { stem: name.stem, ext: name.ext }
+    }
+
     /// True if the text contains a wildcard (so it should be treated as a pattern).
     pub fn is_wildcard(s: &str) -> bool {
         s.contains(['*', '?'])
+    }
+
+    /// The 11 bytes as in a directory entry, `?` for any character.
+    pub fn raw(&self) -> [u8; 11] {
+        let mut out = [0u8; 11];
+        out[..8].copy_from_slice(&self.stem);
+        out[8..].copy_from_slice(&self.ext);
+        out
     }
 
     pub fn matches(&self, name: &FileName) -> bool {

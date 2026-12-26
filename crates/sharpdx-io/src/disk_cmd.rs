@@ -131,6 +131,8 @@ pub enum Place {
         side: Side,
         free_bytes: u64,
     },
+    /// A drive of a PC-1600, by its name: `S2:`.
+    Pocket { drive: String, free_bytes: u64 },
 }
 
 /// One file of a [`Directory`].
@@ -142,7 +144,8 @@ pub struct FileEntry {
     /// The attributes as the pocket computer's `FILES` shows them (`P--`: write-protected).
     pub attributes: String,
     /// What it is, from its bytes: `dir.basic`, `dir.machine`, or why it can't be read.
-    pub kind: Message,
+    /// `None` for a file on a drive of a PC-1600: its bytes would have to be fetched.
+    pub kind: Option<Message>,
 }
 
 /// `sde dir <image>[:<side>:[<pattern>]]` and `sde dir host:[<folder>:][<pattern>]`: the
@@ -172,11 +175,11 @@ fn host_directory(dir: &Path, pattern: Option<&Pattern>) -> Result<Directory> {
                 .map_or_else(|_| DosTimestamp::default(), |t| dos_timestamp(t.into())),
             attributes: if e.meta.permissions().readonly() { "P--" } else { "---" }.into(),
             // The folder may hold anything: a huge file is none of a pocket computer's.
-            kind: if e.meta.len() > crate::wav_cmd::MAX_IMAGE {
+            kind: Some(if e.meta.len() > crate::wav_cmd::MAX_IMAGE {
                 msg::dir_unknown()
             } else {
                 kind_column(std::fs::read(&e.path).map_err(msg::system_error))
-            },
+            }),
             name: e.name,
         })
         .collect();
@@ -239,7 +242,7 @@ fn floppy_directories(
                     size: u64::from(e.size),
                     time: e.timestamp(),
                     attributes: e.attr_letters().to_string(),
-                    kind: kind_column(vol.read(&e)),
+                    kind: Some(kind_column(vol.read(&e))),
                     name: e.name,
                 })
                 .collect()
@@ -484,19 +487,20 @@ pub fn plan_store(
     config: &Config,
     mon: &mut dyn Monitor,
 ) -> Result<StorePlan> {
-    if addr.name.is_some() && inputs.len() > 1 {
-        bail!(msg::drive_name_for_one_only(arg));
-    }
-    if let Some(n) = &addr.name {
-        if Pattern::is_wildcard(n) {
-            bail!(msg::drive_no_pattern(arg));
-        }
-    }
+    let to = StoreTo {
+        arg,
+        name: addr.name.as_deref(),
+        label: describe_drive(arg, addr),
+        name_hint: match addr.drive {
+            Drive::Floppy { .. } => msg::drive_name_on_the_disk(),
+            Drive::Host(_) => msg::drive_rename_first(),
+        },
+    };
     match &addr.drive {
         Drive::Floppy { image, .. } => {
             let side = addr.require_side(arg)?;
             Ok(StorePlan {
-                files: prepare_store(inputs, arg, addr, o, config, mon)?,
+                files: prepare_store(inputs, &to, o, config, mon)?,
                 target: Target::Floppy {
                     image: image.clone(),
                     side,
@@ -504,7 +508,7 @@ pub fn plan_store(
             })
         }
         Drive::Host(folder) => {
-            let files = prepare_store(inputs, arg, addr, o, config, mon)?;
+            let files = prepare_store(inputs, &to, o, config, mon)?;
             // Every folder first, so that a missing one writes nothing.
             let dirs = files
                 .iter()
@@ -666,7 +670,7 @@ pub struct StoreFile {
 }
 
 impl StoreFile {
-    fn dry_report(&self, replaces: bool) -> Message {
+    pub(crate) fn dry_report(&self, replaces: bool) -> Message {
         let would = msg::drive_would_store(self.report());
         if replaces {
             msg::plan_replacing(would)
@@ -675,9 +679,20 @@ impl StoreFile {
         }
     }
 
-    fn report(&self) -> Message {
+    pub(crate) fn report(&self) -> Message {
         msg::drive_stored(&self.input, self.name, self.what.clone(), self.bytes.len())
     }
+}
+
+/// Where [`prepare_store`]'s files will go.
+pub(crate) struct StoreTo<'a> {
+    /// The address as typed.
+    pub arg: &'a str,
+    /// The name for the only file.
+    pub name: Option<&'a str>,
+    pub label: Message,
+    /// How to fix a host name that isn't 8.3.
+    pub name_hint: Message,
 }
 
 /// Convert every input for a disk (floppy side or host drive) and pick its name there:
@@ -685,24 +700,23 @@ impl StoreFile {
 /// Each file is stored for its own computer (step ②: `-d`, its header, clues, the setting
 /// `device`); only the [`disk_computers`] have a disk drive. The decision
 /// line of each is reported. A file off another drive is copied as stored.
-fn prepare_store(
+pub(crate) fn prepare_store(
     inputs: Vec<StoreInput>,
-    arg: &str,
-    addr: &DiskAddr,
+    to: &StoreTo,
     o: &DiskPutOptions,
     config: &Config,
     mon: &mut dyn Monitor,
 ) -> Result<Vec<StoreFile>> {
+    let name = to.name;
+    if name.is_some() && inputs.len() > 1 {
+        bail!(msg::drive_name_for_one_only(to.arg));
+    }
+    if name.is_some_and(Pattern::is_wildcard) {
+        bail!(msg::drive_no_pattern(to.arg));
+    }
     if let Some(d) = o.device {
         location::require_drive(d)?;
     }
-    let name = addr.name.as_deref();
-    let target = describe_drive(arg, addr);
-    // How to fix a host name that isn't 8.3.
-    let name_hint = match addr.drive {
-        Drive::Floppy { .. } => msg::drive_name_on_the_disk(),
-        Drive::Host(_) => msg::drive_rename_first(),
-    };
     let mut puts: Vec<StoreFile> = Vec::new();
     for input in inputs {
         let put = match input {
@@ -721,7 +735,7 @@ fn prepare_store(
                     bytes: f.bytes,
                 }
             }
-            StoreInput::Host(input) => convert_for_disk(&input, name, &name_hint, o, config, &target, mon)?,
+            StoreInput::Host(input) => convert_for_disk(&input, name, &to.name_hint, o, config, &to.label, mon)?,
         };
         if puts.iter().any(|p| p.name == put.name) {
             bail!(msg::drive_same_target(&put.input, put.name));
@@ -1245,7 +1259,7 @@ mod tests {
         let listing = directories(&arg, None, &config).unwrap();
         let files = listing[0].files.as_ref().unwrap();
         assert_eq!(files.len(), 1);
-        assert_eq!((files[0].name.to_string(), &files[0].kind), ("PROG.BAS".into(), &msg::dir_listing()));
+        assert_eq!((files[0].name.to_string(), &files[0].kind), ("PROG.BAS".into(), &Some(msg::dir_listing())));
         run_del(&[format!("{arg}*.BAS")], false, false, &mut Silent, None, &config).unwrap();
         assert_eq!(std::fs::read_dir(&s3).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(&d);

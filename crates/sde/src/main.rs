@@ -12,7 +12,8 @@
 //! `sde info <file>` describes a file: content type, header, addresses, size.
 //!
 //! `sde get`/`sde put` transfer BASIC or machine-language data to/from a Pocket Computer
-//! over serial, the emulator's socket or the sound of a tape; `sde convert` also moves files
+//! over serial, the emulator's socket or the sound of a tape, and with `sde dir`/`sde del` manage
+//! the files on a PC-1600's drives (`S2:`); `sde convert` also moves files
 //! onto and off a floppy image or a host drive, where `sde dir`/`sde del` list and delete them.
 //!
 //! Cassette WAV files (PC-1500 + CE-150, PC-1600 + CE-1600P, PC-1403 / PC-1360 + CE-126P) are read wherever a file is
@@ -26,6 +27,8 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
 use sharpdx_io::disk_cmd::{self, StoreInput};
 use sharpdx_io::link;
+use sharpdx_io::location::{parse_pocket, PocketAddr};
+use sharpdx_io::pocket_drive::{self, Reach};
 use sde::text;
 use sde::terminal::{directory_text, Terminal};
 use sde::verbosity::{self, VerbosityFlag};
@@ -35,6 +38,7 @@ use sharpdx_io::Monitor;
 use sharpdx_io::wav_cmd;
 use sharpdx::config::Config;
 use sharpdx::decide;
+use sharpdx::msg;
 use sharpdx::registry::Device;
 use sharpdx::transfer::Format;
 use sharpdx::wav::Leader;
@@ -80,6 +84,9 @@ enum Command {
     /// relatives and the PC-1360 (`-d pc1403`), through the audio input (the tape is decoded while it plays), and
     /// write it. To take files off a floppy image, a host drive or a cassette WAV, use
     /// `convert`.
+    ///
+    /// Off a drive of the PC-1600 (`S1:`, `S2:`, `X:`, `Y:`): `sde get S2:<NAME|'pattern'>
+    /// [<file or folder>]`, through the sde manager, which sde sends there first.
     Get(GetArgs),
 
     /// Send one file to the Pocket Computer (over serial, to the emulator, or as a tape
@@ -87,23 +94,33 @@ enum Command {
     /// from the file and prints its decision. A cassette WAV (`<tape.wav>[:NAME]`) or a tape
     /// image is decoded first; an `.asm` source is assembled (cuasm) and its loadable file
     /// sent. To store files on a floppy image or a host drive, use `convert`.
+    ///
+    /// Onto a drive of the PC-1600 (`S1:`, `S2:`, `X:`, `Y:`): `sde put <file>... S2:`, through
+    /// the sde manager, which sde sends there first.
     Put(PutArgs),
 
     /// List the files on a floppy image or a host drive:
     /// `sde dir <image>.floppy.yaml[:<side>:[pattern]]`, `sde dir host:<folder>:[pattern]`.
+    /// Or those on a drive of the PC-1600: `sde dir S2:[pattern]`.
     Dir {
-        /// `<image>`, `<image>:<side>:`, `<image>:<side>:<pattern>`, `host:<folder>:[pattern]`
-        /// or `host:` (the host drive of the settings).
+        /// `<image>`, `<image>:<side>:`, `<image>:<side>:<pattern>`, `host:<folder>:[pattern]`,
+        /// `host:` (the host drive of the settings), or `S1:`, `S2:`, `X:`, `Y:`.
         target: String,
         /// `host:` alone: the computer whose host drive setting applies.
         #[arg(short, long, value_enum)]
         device: Option<DeviceArg>,
+        #[command(flatten)]
+        reach: ReachArgs,
+        #[command(flatten)]
+        verbosity: VerbosityArgs,
     },
 
     /// Delete files from a floppy image or a host drive:
     /// `sde del <image>.floppy.yaml:<side>:<NAME.EXT|pattern>...`, `sde del host:<folder>:<NAME.EXT|pattern>...`
+    /// Or from a drive of the PC-1600: `sde del S2:<NAME.EXT|pattern>...`
     Del {
-        /// One or more `<image>:<side>:<name or pattern>` or `host:<folder>:<name or pattern>`.
+        /// One or more `<image>:<side>:<name or pattern>` or `host:<folder>:<name or pattern>`,
+        /// or one or more `S2:<name or pattern>`.
         #[arg(required = true)]
         targets: Vec<String>,
         /// `host:` alone: the computer whose host drive setting applies.
@@ -115,6 +132,8 @@ enum Command {
         /// Report what would be deleted without changing the image.
         #[arg(long)]
         dry_run: bool,
+        #[command(flatten)]
+        reach: ReachArgs,
         #[command(flatten)]
         verbosity: VerbosityArgs,
     },
@@ -216,6 +235,7 @@ struct ConvertArgs {
 // No doc comment: clap would take it for the help of `get`.
 #[derive(Args)]
 struct GetArgs {
+    /// Off a drive of the PC-1600: first the file there (`S2:NAME.EXT`, `'S2:*.*'`).
     /// Where to write: a file, or a folder (an existing one, or a name ending in `/`).
     /// Default: the current folder, the file named after the name in its header.
     #[arg(num_args = 0..=2)]
@@ -266,7 +286,8 @@ struct GetArgs {
 // No doc comment: clap would take it for the help of `put`.
 #[derive(Args)]
 struct PutArgs {
-    /// The file to send.
+    /// The file to send; or files, and a drive of the PC-1600 (`S2:`, `X:NAME.EXT`) to store
+    /// them on.
     #[arg(required = true)]
     inputs: Vec<String>,
     /// The computer. Default: from the file (header, keywords, characters …), else the
@@ -302,6 +323,9 @@ struct PutArgs {
     /// Send the file exactly as read: no header, no conversion.
     #[arg(long)]
     raw: bool,
+    /// Onto a drive of the PC-1600: replace a file of the same name (even write-protected).
+    #[arg(long)]
+    force: bool,
     /// Report what would be sent, without opening the serial port or the audio output.
     #[arg(long)]
     dry_run: bool,
@@ -484,6 +508,43 @@ impl From<FormatArg> for Output {
 /// The file format of `-f`; `None` for tapes and bare lines, which are made separately.
 fn file_format(f: Option<Output>) -> Option<Format> {
     f.and_then(Output::file_format)
+}
+
+/// How `dir` and `del` reach a drive of the PC-1600.
+#[derive(Args)]
+struct ReachArgs {
+    /// `S1:`, `S2:`, `X:`, `Y:`: the PC-1600's serial port, a name or an unambiguous part of one.
+    #[arg(short, long)]
+    port: Option<String>,
+    /// `S1:`, `S2:`, `X:`, `Y:`: send the sde manager without RTS/CTS.
+    #[arg(long)]
+    no_flowcontrol: bool,
+    #[command(flatten)]
+    hints: HintArgs,
+}
+
+impl ReachArgs {
+    fn to(self, device: Option<DeviceArg>) -> Reach {
+        reach(device, self.port, self.no_flowcontrol, self.hints)
+    }
+
+    /// They say nothing about a floppy image or a host drive.
+    fn reject(&self) -> Result<()> {
+        if self.port.is_some() || self.no_flowcontrol || self.hints.given().is_some() {
+            bail!("--port, --no-flowcontrol and --hints only apply to a drive of the PC-1600 (S1:, S2:, X:, Y:)");
+        }
+        Ok(())
+    }
+}
+
+fn reach(device: Option<DeviceArg>, port: Option<String>, no_flowcontrol: bool, hints: HintArgs) -> Reach {
+    Reach {
+        device: device.map(Device::from),
+        emulator: device.is_some_and(DeviceArg::is_emulator),
+        port,
+        no_flow_control: no_flowcontrol.then_some(true),
+        hints: hints.given(),
+    }
 }
 
 /// `--hints`/`--no-hints`.
@@ -722,7 +783,15 @@ fn run() -> Result<()> {
         Command::Get(a) => run_get_command(a, &config),
         Command::Put(a) => run_put_command(a, &config),
 
-        Command::Dir { target, device } => {
+        Command::Dir { target, device, reach, verbosity } => {
+            if let Some(addr) = parse_pocket(&target) {
+                let mut mon = Connected::new(Terminal::new(verbosity.resolve(&config)));
+                let mut manager = pocket_drive::connect(&reach.to(device), &config, &link::RealProbe::default(), &mut mon)?;
+                let dir = pocket_drive::directory(&mut manager, &addr, &mut mon)?;
+                println!("{}", directory_text(&[dir]));
+                return Ok(());
+            }
+            reach.reject()?;
             println!(
                 "{}",
                 directory_text(&disk_cmd::directories(&target, device.map(Device::from), &config)?)
@@ -735,9 +804,16 @@ fn run() -> Result<()> {
             device,
             force,
             dry_run,
+            reach,
             verbosity,
         } => {
             let mut term = Terminal::new(verbosity.resolve(&config));
+            if let Some(files) = pocket_drive::targets(&targets)? {
+                let mut mon = Connected::new(term);
+                let mut manager = pocket_drive::connect(&reach.to(device), &config, &link::RealProbe::default(), &mut mon)?;
+                return Ok(pocket_drive::delete(&mut manager, &files, force, dry_run, &mut mon)?);
+            }
+            reach.reject()?;
             println!(
                 "{}",
                 text::lines(&disk_cmd::run_del(
@@ -769,6 +845,130 @@ fn run() -> Result<()> {
         } => run_config(action, config),
         Command::Config { action: None } => run_setup(config),
     }
+}
+
+/// The terminal during a command on a drive of the PC-1600: it shows how far it is, and Ctrl-C ends
+/// in order, so that the manager closes its file and deletes a half written one.
+struct Connected(Terminal);
+
+impl Connected {
+    fn new(mut term: Terminal) -> Self {
+        term.progress = true;
+        interrupt::watch();
+        Connected(term)
+    }
+}
+
+impl Monitor for Connected {
+    fn event(&mut self, event: sharpdx_io::Event) {
+        self.0.event(event);
+    }
+    fn ready(&mut self) {
+        // Nothing to end in order while it waits for Enter.
+        interrupt::unwatch();
+        self.0.ready();
+        interrupt::watch();
+    }
+    fn cancelled(&self) -> bool {
+        interrupt::asked()
+    }
+}
+
+impl Drop for Connected {
+    fn drop(&mut self) {
+        self.0.clear_status();
+    }
+}
+
+/// `sde get S2:NAME [<file or folder>]`.
+fn get_off_pocket(addr: &PocketAddr, args: &[String], a: GetArgs, config: &Config) -> Result<()> {
+    if args.len() > 2 {
+        bail!("get takes one address on a drive and one file or folder to write to; {} were given", args.len());
+    }
+    let Some(name) = &addr.name else {
+        return Err(sharpdx::Error::from(msg::drive_no_name(&args[0], msg::drive_name_or_pattern())).into());
+    };
+    let format = a.format.map(Output::from);
+    if format == Some(Output::Wav) || a.skip_header {
+        bail!("-f wav and --skip-header don't apply to a drive of the PC-1600");
+    }
+    let s = Settings::of(config, Device::Pc1600);
+    TapeRequest::from(&a.tape).for_format(None, &s)?;
+    let dry_run = s.flag(a.dry_run, "dry-run");
+    let to = args.get(1).map(String::as_str);
+    let dest = if dry_run { sharpdx_io::paths::Dest::named(to)? } else { sharpdx_io::paths::Dest::of(to)? };
+    let o = disk_cmd::DiskGetOptions {
+        device: Some(Device::Pc1600),
+        format: file_format(format),
+        tape: None,
+        raw: a.raw,
+        eol: s.eol(a.eol.map(LineEnding::from)),
+    };
+    let mon = &mut Connected::new(Terminal::new(a.verbosity.resolve(config)));
+    let reach = reach(a.device, a.port, a.no_flowcontrol, a.hints);
+    let mut manager = pocket_drive::connect(&reach, config, &link::RealProbe::default(), mon)?;
+    Ok(pocket_drive::get(&mut manager, (addr.drive, name), &dest, &o, dry_run, mon)?)
+}
+
+/// `sde put <file>... S2:[<NAME>]`.
+fn put_onto_pocket(addr: &PocketAddr, a: PutArgs, config: &Config) -> Result<()> {
+    let (arg, files) = a.inputs.split_last().expect("an address has been found");
+    let s = Settings::of(config, Device::Pc1600);
+    TapeRequest::from(&a.tape).for_format(None, &s)?;
+    let mon = &mut Connected::new(Terminal::new(a.verbosity.resolve(config)));
+    let inputs = store_inputs(files, None, config, mon)?;
+    let o = drive_options(a.device.map(Device::from), a.format, (a.start_address, a.run_address), &a.include, a.raw, &inputs)?;
+    let files = pocket_drive::plan_put(inputs, arg, addr, o, config, mon)?;
+    if s.flag(a.dry_run, "dry-run") {
+        println!("{}", text::lines(&pocket_drive::describe_put(&files, addr.drive)));
+        return Ok(());
+    }
+    let reach = reach(a.device, a.port, a.no_flowcontrol, a.hints);
+    let mut manager = pocket_drive::connect(&reach, config, &link::RealProbe::default(), mon)?;
+    Ok(pocket_drive::put(&mut manager, addr.drive, &files, a.force, mon)?)
+}
+
+/// The files that arguments name, for a drive: off another drive as they are stored there.
+fn store_inputs(args: &[String], typed: Option<Device>, config: &Config, mon: &mut dyn Monitor) -> Result<Vec<StoreInput>> {
+    let mut inputs = Vec::new();
+    for a in args {
+        match sharpdx_io::location::parse(a)? {
+            Some(addr) => {
+                let files = disk_cmd::read_files(a, &addr, typed, config, mon)?;
+                inputs.extend(files.into_iter().map(StoreInput::Disk));
+            }
+            None => inputs.extend(sharpdx_io::location::expand_pattern(a)?.into_iter().map(StoreInput::Host)),
+        }
+    }
+    Ok(inputs)
+}
+
+/// The options that say how files are stored on a drive.
+fn drive_options(
+    device: Option<Device>,
+    format: Option<FormatArg>,
+    (start_address, run_address): (Option<u32>, Option<u32>),
+    include: &[String],
+    raw: bool,
+    inputs: &[StoreInput],
+) -> Result<disk_cmd::DiskPutOptions> {
+    if matches!(format, Some(FormatArg::Wav | FormatArg::Img | FormatArg::Tap)) {
+        bail!("-f wav, -f img and -f tap don't apply onto a drive");
+    }
+    let assembles = format.map(Output::from) == Some(Output::Binary)
+        && inputs.iter().any(|i| matches!(i, StoreInput::Host(p) if sharpdx_io::asm::is_source(p)));
+    if !include.is_empty() && !assembles {
+        bail!("-I only applies to assembling a source; on a disk an .asm source is text unless you add -f binary");
+    }
+    Ok(disk_cmd::DiskPutOptions {
+        device,
+        format: file_format(format.map(Output::from)),
+        start_address,
+        run_address,
+        include_dirs: include.to_vec(),
+        raw,
+        propose_name: false,
+    })
 }
 
 /// `sde drive`.
@@ -827,6 +1027,9 @@ struct ConvertOptions {
 fn run_get_command(mut a: GetArgs, config: &Config) -> Result<()> {
     reject_convert_only(a.format)?;
     let args = std::mem::take(&mut a.args);
+    if let Some(addr) = args.first().and_then(|a| parse_pocket(a)) {
+        return get_off_pocket(&addr, &args, a, config);
+    }
     let request = get::Request {
         device: a.device.map(Device::from),
         link: a.device.is_some_and(DeviceArg::is_emulator).then_some(link::Link::Emulator),
@@ -869,11 +1072,19 @@ fn run_put_command(mut a: PutArgs, config: &Config) -> Result<()> {
     if a.yes {
         bail!("-y/--yes is gone: --no-hints sends at once, without hints or waiting for Enter (for good: sde config set hints false)");
     }
+    if let [_, .., last] = &a.inputs[..] {
+        if let Some(addr) = parse_pocket(last) {
+            return put_onto_pocket(&addr, a, config);
+        }
+    }
+    if a.force {
+        bail!("--force only applies onto a drive of the PC-1600 (sde put <file>... S2:)");
+    }
     if let Some(cmd) = disk_command_for(&a.inputs, true) {
         bail!("floppy images and host drives are written with convert: {cmd}");
     }
     if a.inputs.len() > 1 {
-        bail!("put takes one file; {} were given", a.inputs.len());
+        bail!("put takes one file; {} were given. Several files go onto a drive of the PC-1600: name it last, as in sde put <file>... S2:", a.inputs.len());
     }
     let request = put::Request {
         input: a.inputs.remove(0),
@@ -921,21 +1132,7 @@ fn run_convert_command(mut c: ConvertArgs, config: &Config) -> Result<()> {
         Some((last, rest)) if !rest.is_empty() => (rest, Some(last.as_str())),
         _ => (&args[..], None),
     };
-    let mut inputs = Vec::new();
-    for a in input_args {
-        match sharpdx_io::location::parse(a)? {
-            Some(addr) => {
-                for f in disk_cmd::read_files(a, &addr, c.typed, config, term)? {
-                    inputs.push(StoreInput::Disk(f));
-                }
-            }
-            None => {
-                for p in sharpdx_io::location::expand_pattern(a)? {
-                    inputs.push(StoreInput::Host(p));
-                }
-            }
-        }
-    }
+    let inputs = store_inputs(input_args, c.typed, config, term)?;
     let several = inputs.len() > 1;
     if let Some(arg) = last {
         if let Some(addr) = sharpdx_io::location::parse(arg)? {
@@ -1001,23 +1198,8 @@ fn convert_onto_drive(
     config: &Config,
     mon: &mut dyn Monitor,
 ) -> Result<()> {
-    if matches!(c.args.format, Some(FormatArg::Wav | FormatArg::Img | FormatArg::Tap)) {
-        bail!("-f wav, -f img and -f tap write files of your computer, not a floppy side or a host drive");
-    }
-    let assembles = c.args.format.map(Output::from) == Some(Output::Binary)
-        && inputs.iter().any(|i| matches!(i, StoreInput::Host(p) if sharpdx_io::asm::is_source(p)));
-    if !c.args.include.is_empty() && !assembles {
-        bail!("-I only applies to assembling a source; on a disk an .asm source is text unless you add -f binary");
-    }
-    let opts = disk_cmd::DiskPutOptions {
-        device: c.typed,
-        format: file_format(c.args.format.map(Output::from)),
-        start_address: c.args.start_address,
-        run_address: c.args.run_address,
-        include_dirs: c.args.include.clone(),
-        raw: c.args.raw,
-        propose_name: false,
-    };
+    let addresses = (c.args.start_address, c.args.run_address);
+    let opts = drive_options(c.typed, c.args.format, addresses, &c.args.include, c.args.raw, &inputs)?;
     let plan = disk_cmd::plan_store(inputs, arg, addr, &opts, config, mon)?;
     println!("{}", text::lines(&plan.run(c.args.force, c.args.dry_run)?));
     Ok(())

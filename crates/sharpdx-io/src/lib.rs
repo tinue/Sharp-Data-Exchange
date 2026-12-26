@@ -59,16 +59,25 @@ pub mod get;
 /// A file handed to Calc-U-1600.
 #[cfg(all(feature = "serial", feature = "audio"))]
 pub mod load;
+/// `put`, `get`, `dir` and `del` on the drives of a PC-1600, through the sde manager.
+#[cfg(all(feature = "serial", feature = "audio"))]
+pub mod pocket_drive;
 /// `put` from start to end.
 #[cfg(all(feature = "serial", feature = "audio"))]
 pub mod put;
 
+/// The frames of the Sharp Pocket Interface and of the sde manager.
+#[cfg(feature = "serial")]
+pub mod frame;
 /// The Sharp Pocket Interface: its messages, what the Sharp prints, and its disk drive.
 #[cfg(feature = "serial")]
 pub mod interface;
 /// The disks the interface gives a pocket computer.
 #[cfg(feature = "serial")]
 pub mod serve;
+/// The sde manager, a program on a PC-1600 that keeps files on its drives.
+#[cfg(feature = "serial")]
+pub mod manager;
 /// `get` over a serial line.
 #[cfg(feature = "serial")]
 pub mod get_cmd;

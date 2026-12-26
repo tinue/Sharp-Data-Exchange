@@ -132,6 +132,54 @@ fn parse_floppy(arg: &str) -> Result<Option<DiskAddr>> {
     }))
 }
 
+// ── The drives of a PC-1600 ─────────────────────────────────────────────
+
+/// A drive of a PC-1600, reached through the sde manager.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PocketDrive {
+    S1,
+    S2,
+    X,
+    Y,
+}
+
+impl PocketDrive {
+    /// The name, without its `:`.
+    pub fn name(self) -> &'static str {
+        match self {
+            PocketDrive::S1 => "S1",
+            PocketDrive::S2 => "S2",
+            PocketDrive::X => "X",
+            PocketDrive::Y => "Y",
+        }
+    }
+}
+
+impl std::fmt::Display for PocketDrive {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:", self.name())
+    }
+}
+
+/// A drive of a PC-1600, and a file name or pattern on it: `S2:`, `x:*.BAS`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PocketAddr {
+    pub drive: PocketDrive,
+    pub name: Option<String>,
+}
+
+/// Recognize the address of a drive of a PC-1600. `None` for anything else; so is `X:\NAME`,
+/// a path on a drive of Windows.
+pub fn parse_pocket(arg: &str) -> Option<PocketAddr> {
+    let (drive, name) = arg.split_once(':')?;
+    let all = [PocketDrive::S1, PocketDrive::S2, PocketDrive::X, PocketDrive::Y];
+    let drive = all.into_iter().find(|d| d.name().eq_ignore_ascii_case(drive))?;
+    if name.contains(['/', '\\']) {
+        return None;
+    }
+    Some(PocketAddr { drive, name: (!name.is_empty()).then(|| name.to_string()) })
+}
+
 // ── Patterns in file names of your computer ────────────────────────────
 
 /// A file argument of your computer, expanded. The shell expands `*` and `?` everywhere
@@ -323,6 +371,18 @@ mod tests {
                 parse("host:~/s3:").unwrap(),
                 host(Some(&PathBuf::from(home).join("s3").to_string_lossy()), None)
             );
+        }
+    }
+
+    #[test]
+    fn drives_of_a_pc1600() {
+        let addr = |drive, name: Option<&str>| Some(PocketAddr { drive, name: name.map(str::to_string) });
+        assert_eq!(parse_pocket("S2:"), addr(PocketDrive::S2, None));
+        assert_eq!(parse_pocket("s1:hi.bas"), addr(PocketDrive::S1, Some("hi.bas")));
+        assert_eq!(parse_pocket("x:*.*"), addr(PocketDrive::X, Some("*.*")));
+        assert_eq!(parse_pocket("Y:"), addr(PocketDrive::Y, None));
+        for other in ["X:\\a.bas", "x:/a.bas", "S3:", "C:a.bas", "host:x", "hello.bas", "S2"] {
+            assert_eq!(parse_pocket(other), None, "{other}");
         }
     }
 
