@@ -180,7 +180,8 @@ pub fn describe_put(files: &[StoreFile], drive: PocketDrive) -> Vec<Message> {
 }
 
 /// Store the files; each one is reported once it is there. A name that is taken without
-/// `force`, or too little space, is found before anything is written.
+/// `force`, or too little space, is found before anything is written. Files that take no more than those
+/// they replace go first: then all fit if they do together.
 pub fn put(
     manager: &mut Manager<impl Transport>,
     drive: PocketDrive,
@@ -194,24 +195,22 @@ pub fn put(
         }
     }
     let space = manager.space(drive, mon)?;
-    let mut free = space.free_clusters;
+    let clusters = |f: &StoreFile| space.clusters(f.bytes.len() as u64);
     let mut there = Vec::new();
     for f in files {
         let old = manager.list(drive, &Pattern::exactly(&f.name), mon)?.pop();
         if let Some(e) = old.as_ref().filter(|_| !force) {
             bail!(if e.is_protected() { msg::disk_protected(f.name) } else { msg::disk_exists(f.name) });
         }
-        // One after the other, as they are written: the old file goes first.
-        free += old.as_ref().map_or(0, |e| space.clusters(e.size.into()));
-        let needs = space.clusters(f.bytes.len() as u64);
-        if needs > free {
-            let needed: u64 = files.iter().map(|f| space.clusters(f.bytes.len() as u64)).sum();
-            bail!(msg::pocket_no_room(drive, needed * space.cluster, space.free_bytes()));
-        }
-        free -= needs;
-        there.push(old);
+        there.push((f, old));
     }
-    for (f, old) in files.iter().zip(there) {
+    let freed = |old: &Option<DirEntry>| old.as_ref().map_or(0, |e| space.clusters(e.size.into()));
+    let needed: u64 = files.iter().map(clusters).sum();
+    if needed > space.free_clusters + there.iter().map(|(_, old)| freed(old)).sum::<u64>() {
+        bail!(msg::pocket_no_room(drive, needed * space.cluster, space.free_bytes()));
+    }
+    there.sort_by_key(|(f, old)| old.is_none() || clusters(f) > freed(old));
+    for (f, old) in there {
         if old.is_some_and(|e| e.is_protected()) {
             manager.unprotect(drive, f.name, mon)?;
         }
@@ -463,6 +462,19 @@ mod tests {
         put(&mut m, &[file("A.DAT", 2048)], true).unwrap();
         assert_eq!(names(&mut m), ["A.DAT 2048", "B.DAT 0"]);
         assert_eq!(told.0.last(), Some(&Code::PocketFree));
+    }
+
+    #[test]
+    fn files_that_fit_together_are_stored_in_whatever_order_they_are_given() {
+        let mut m = manager(5);
+        let mut told = Told::default();
+        put(&mut m, PocketDrive::S2, &[file("B.DAT", 2048)], false, &mut told).unwrap();
+        // One cluster is free, and three more once B.DAT is smaller.
+        put(&mut m, PocketDrive::S2, &[file("A.DAT", 2048), file("B.DAT", 1)], true, &mut told).unwrap();
+        assert_eq!(names(&mut m), ["B.DAT 1", "A.DAT 2048"]);
+        let e = put(&mut m, PocketDrive::S2, &[file("C.DAT", 1), file("B.DAT", 1)], true, &mut told).unwrap_err();
+        assert_eq!(e.code(), Code::PocketNoRoom);
+        assert_eq!(names(&mut m), ["B.DAT 1", "A.DAT 2048"]);
     }
 
     #[test]
