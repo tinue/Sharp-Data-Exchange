@@ -6,7 +6,7 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [Unreleased]
 
-## [1.5.1] - WIP
+## [1.5.1] - 2026-12-26
 - **cuasm 1.5.0:** assembly sources with `SC61860.inc`, one include for every SC61860 model. **Breaking for sources:**
   some ROM names in the built-in includes of the PC-1401, PC-1421, PC-1261, PC-1360 and PC-1475 changed (`INP_KEY` is
   `WAIT_KEY_DISP`; the others are in [its changelog](https://github.com/tinue/Calc-U-Asm/blob/main/CHANGELOG.md)).
