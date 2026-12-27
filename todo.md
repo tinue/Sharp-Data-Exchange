@@ -369,7 +369,7 @@ Not checked yet, from the GUI's build plan and the design of the detection:
       - Parked on 2026-12-22 until the GUI has its single Transfer page:
         [Catalog-Handover.md](docs/gui-design/Catalog-Handover.md) has the findings and the design prompt.
       - The format is decided: its specification, schema and checker are in the sibling repository
-        `Sharp-Catalog-Browser`, `docs/program-catalog/catalog-format.md`.
+        `Vintage-Catalog-Browser`, `docs/program-catalog/catalog-format.md`.
 - [ ] **The emulator's mounted media as targets** (2026-12-24; assessed by reading the code of both repos, nothing tried).
       With the emulator as the target, offer the media its machine has mounted: `X:` on a PC-1600, `S3:` (host drive),
       perhaps `S1:`/`S2:`. It saves the long way of today: start the emulator, initialize and save a floppy image, fill it
