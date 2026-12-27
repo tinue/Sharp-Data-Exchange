@@ -172,7 +172,9 @@ disk, tape, the emulator) is up to the loader.
 - `address` and `start` have the bank in the top byte: `0x180C5` is `80C5` in bank 1.
 - If the file has a header, `address` and `start` repeat it, and the checker compares them. They are written all the
   same, so that a reader of the catalog needs no knowledge of file headers.
-- Without `start` the code is only loaded. A header that starts the code by itself needs a `start`.
+- Without `start` the code is only loaded. A header that starts the code by itself needs a `start`. The start addresses
+  0, `FFFF` and `FFFFFF` in a header mean that it does not.
+- Some headers give the start address without its bank. `start` then adds the bank.
 - Reserving memory is a `type` step (`NEW "S0:",&2782`), because it differs from machine to machine. On a PC-1600
   whose entry asks for no memory module, the checker makes sure that the code fits into it.
 

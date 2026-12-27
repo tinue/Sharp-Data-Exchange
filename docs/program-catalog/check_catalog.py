@@ -81,7 +81,9 @@ class Check:
         header, length = pc1600_header(data), len(data)
         if header:
             kind, length, load, run = header
-            run = None if run & 0xFFFF == 0xFFFF else run
+            run = None if run in (0, 0xFFFF, 0xFFFFFF) else run
+            if run and start and load >> 16 and not run >> 16:
+                run |= start >> 16 << 16  # a header without the bank of its start address
             if kind != 0x10:
                 self.errors.append(f"{where}: {path.name} is not machine code, its header says type {kind:#04x}")
             if load != address:

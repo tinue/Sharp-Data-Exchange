@@ -89,6 +89,14 @@ stay ASCII digits. sde encodes every target as `1F hi lo 00`, so re-tokenizing t
 program comes out 2 bytes longer than the ROM's (`BIO.BAS` on the same disk re-tokenizes
 byte-identically). Check the PC-1500 behaviour too, then match the ROM.
 
+### Calculated line numbers on the PC-1600 (bug)
+
+- [ ] A number after `GOTO`, `GOSUB`, `RESTORE` or `THEN` becomes `1F hi lo 00` even when an operator follows
+      (`scan_line` in `crates/sharpdx/src/scanner.rs`). The ROM keeps the digits then. Memory of the emulator for
+      `10 GOTO 20+10*P`: typed `F1 92 32 30 2B 31 30 2A 50`, loaded by sde `F1 92 1F 00 14 00 2B 31 30 2A 50`; the
+      same for `30 RESTORE 10+P`. The typed line runs, the loaded one stops with ERROR 1. Found with `SCHIFFEV` (line
+      3000), `MONDPHAS` (596), `BARCODE` (100) and `39-ZEICH` (45). Until then: `RESTORE (3090+MU)`.
+
 ## 6a. PC-1600 serial defaults (from the driver analysis)
 
 Basis: [docs/SerialDriverAnalysis.md](docs/SerialDriverAnalysis.md) (2026-10-10). RTS/CTS
