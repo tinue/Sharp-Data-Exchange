@@ -7,6 +7,8 @@
 //! identical. Kept out of `registry`/`header` so the C ABI (`ffi.rs`) never has to know
 //! about serial transport at all.
 
+use std::time::Duration;
+
 #[cfg(all(feature = "serial", feature = "audio"))]
 use crate::settings::Settings;
 use sharpdx::registry::Device;
@@ -58,6 +60,13 @@ impl PocketDevice {
     /// has no handshake lines), and a real PC-1600 with `--no-flowcontrol`.
     pub fn is_paced_send(self, no_flow_control: bool) -> bool {
         !self.uses_hardware_flow_control(no_flow_control)
+    }
+
+    /// The time of one character, for a link to be sent to at the speed the other end reads:
+    /// the emulated CE-158 at 2400 baud (`SETCOM 2400`, 10 bits). Its pseudo-terminal takes
+    /// bytes at any speed, and the progress would run far ahead of the load.
+    pub fn line_pace(self) -> Option<Duration> {
+        (self == Self::Pc1500Emul).then_some(Duration::from_micros(10 * 1_000_000 / 2400))
     }
 
     pub fn baud_rate(self) -> u32 {

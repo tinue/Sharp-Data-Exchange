@@ -16,7 +16,8 @@ const DRAIN_TIMEOUT: Duration = Duration::from_millis(2000);
 /// Send a fully-formed data block (`header_len` leading bytes are the header, if any;
 /// `header_len == 0` for a headerless send, e.g. `--raw`). Paced devices (PC-1500
 /// family, PC-1600 emulator, and PC-1600 with `--no-flowcontrol`) send the header at
-/// full speed, pause, then send the payload byte-by-byte with a 1ms delay; a real PC-1600
+/// full speed, pause, then send the payload byte-by-byte with a 1ms delay; the emulated
+/// CE-158 gets header and payload at its own speed ([`PocketDevice::line_pace`]). A real PC-1600
 /// by default sends everything at full speed and relies on the RTS/CTS handshake to
 /// throttle it, failing if the handshake stalls (CTS never comes on).
 pub fn send_data<T: Transport>(
@@ -33,11 +34,17 @@ pub fn send_data<T: Transport>(
 
         let mut out = Writer::new(transport, data.len(), mon);
 
-        out.write_all(header)?;
-        out.transport.sleep(HEADER_PAUSE);
-        for &b in payload {
-            out.write_all(&[b])?;
-            out.transport.sleep(BYTE_DELAY);
+        if let Some(pace) = device.line_pace() {
+            out.write_paced(header, pace)?;
+            out.transport.sleep(HEADER_PAUSE);
+            out.write_paced(payload, pace)?;
+        } else {
+            out.write_all(header)?;
+            out.transport.sleep(HEADER_PAUSE);
+            for &b in payload {
+                out.write_all(&[b])?;
+                out.transport.sleep(BYTE_DELAY);
+            }
         }
 
         out.drain(DRAIN_TIMEOUT)?;
@@ -88,6 +95,20 @@ impl<'a, T: Transport> Writer<'a, T> {
         Ok(())
     }
 
+    /// All of `bytes`, one each `pace`. A sleep takes longer than asked for: the next one is
+    /// shorter by that.
+    fn write_paced(&mut self, bytes: &[u8], pace: Duration) -> Result<()> {
+        let mut late = Duration::ZERO;
+        for &b in bytes {
+            self.write_all(&[b])?;
+            let wait = pace.saturating_sub(late);
+            let start = Instant::now();
+            self.transport.sleep(wait);
+            late = (late + wait + start.elapsed().saturating_sub(wait)).saturating_sub(pace);
+        }
+        Ok(())
+    }
+
     /// Report the progress, at most ten times a second and at the end.
     fn advance(&mut self, n: usize) {
         self.done += n;
@@ -125,7 +146,8 @@ impl<'a, T: Transport> Writer<'a, T> {
 /// Send an ASCII BASIC listing as discrete lines (only reached when `--format ascii`
 /// forces line-by-line transfer instead of tokenized binary). Each line is CP437 bytes
 /// terminated by CR (PC-1500 family) or CR+LF (PC-1600 family); paced devices pause
-/// 500ms after each line. A final EOF marker follows: `0x0D` (PC-1500 family) or
+/// 500ms after each line, and the emulated CE-158 gets the bytes at its own speed
+/// ([`PocketDevice::line_pace`]). A final EOF marker follows: `0x0D` (PC-1500 family) or
 /// `0x1A` (PC-1600 family).
 pub fn send_ascii_lines<T: Transport>(
     transport: &mut T,
@@ -149,7 +171,10 @@ pub fn send_ascii_lines<T: Transport>(
     let total = lines.iter().map(Vec::len).sum::<usize>() + 1;
     let mut out = Writer::new(transport, total, mon);
     for line in &lines {
-        out.write_all(line)?;
+        match device.line_pace() {
+            Some(pace) => out.write_paced(line, pace)?,
+            None => out.write_all(line)?,
+        }
         if paced {
             out.transport.sleep(TAIL_PAUSE);
         }
@@ -186,6 +211,24 @@ mod tests {
         assert_eq!(&t.sleeps[1..4], &[BYTE_DELAY, BYTE_DELAY, BYTE_DELAY]);
         assert_eq!(t.sleeps[4], TAIL_PAUSE);
         assert_eq!(t.drains, 1);
+    }
+
+    /// 2400 baud, the header too.
+    #[test]
+    fn the_emulated_ce158_is_sent_to_at_its_speed() {
+        let pace = Duration::from_micros(4166);
+        let mut t = FakeSerial::new();
+        let data = [0xAAu8, 0xBB, 0x01, 0x02, 0x03];
+        send_data(&mut t, PocketDevice::Pc1500Emul, 2, &data, false, &mut Silent).unwrap();
+        assert_eq!(t.written, data);
+        assert_eq!(t.sleeps, [pace, pace, HEADER_PAUSE, pace, pace, pace, TAIL_PAUSE]);
+
+        let mut t = FakeSerial::new();
+        let lines = vec!["1 A".to_string(), "2 B".to_string()];
+        send_ascii_lines(&mut t, PocketDevice::Pc1500Emul, &lines, false, &mut Silent).unwrap();
+        assert_eq!(t.written, b"1 A\r2 B\r\r");
+        let line = [pace, pace, pace, pace, TAIL_PAUSE];
+        assert_eq!(t.sleeps, [&line[..], &line[..], &[TAIL_PAUSE]].concat());
     }
 
     #[test]
