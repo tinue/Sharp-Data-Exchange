@@ -1,6 +1,7 @@
 //! The computers no emulator of ours runs whole, against their ROMs' own tokenizers: the
 //! `*.lines.bin` fixtures are what the tokenizer made of the `*.bas` lines
-//! (`tests/fixtures/make_rom_tokenizer.py`). sde must store the same bytes.
+//! (`tests/fixtures/make_rom_tokenizer.py`). sde must store the same bytes. Also the PC-1600's line
+//! numbers, typed into the emulator (`make_pc1600.py`).
 
 mod common;
 
@@ -36,8 +37,7 @@ fn body(d: Device, src: &str) -> Vec<u8> {
     b[start..b.len() - 1].to_vec()
 }
 
-/// The PC-1600 stores a constant line number in binary and keeps the digits of a calculated one
-/// (`tests/fixtures/make_pc1600.py`).
+/// The PC-1600 stores a constant line number in binary and keeps the digits of a calculated one.
 #[test]
 fn line_numbers_of_the_pc1600() {
     let lines = fixture("pc1600/line-numbers.lines.bin");

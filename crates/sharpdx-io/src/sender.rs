@@ -34,13 +34,12 @@ pub fn send_data<T: Transport>(
 
         let mut out = Writer::new(transport, data.len(), mon);
 
-        if let Some(pace) = device.line_pace() {
-            out.write_paced(header, pace)?;
-            out.transport.sleep(HEADER_PAUSE);
+        let pace = device.line_pace();
+        out.write_paced(header, pace)?;
+        out.transport.sleep(HEADER_PAUSE);
+        if pace.is_some() {
             out.write_paced(payload, pace)?;
         } else {
-            out.write_all(header)?;
-            out.transport.sleep(HEADER_PAUSE);
             for &b in payload {
                 out.write_all(&[b])?;
                 out.transport.sleep(BYTE_DELAY);
@@ -95,16 +94,18 @@ impl<'a, T: Transport> Writer<'a, T> {
         Ok(())
     }
 
-    /// All of `bytes`, one each `pace`. A sleep takes longer than asked for: the next one is
-    /// shorter by that.
-    fn write_paced(&mut self, bytes: &[u8], pace: Duration) -> Result<()> {
+    /// All of `bytes`, one each `pace` (`None`: at the transport's speed). A sleep takes longer
+    /// than asked for: the next one is shorter by that.
+    fn write_paced(&mut self, bytes: &[u8], pace: Option<Duration>) -> Result<()> {
+        let Some(pace) = pace else {
+            return self.write_all(bytes);
+        };
         let mut late = Duration::ZERO;
         for &b in bytes {
             self.write_all(&[b])?;
-            let wait = pace.saturating_sub(late);
             let start = Instant::now();
-            self.transport.sleep(wait);
-            late = (late + wait + start.elapsed().saturating_sub(wait)).saturating_sub(pace);
+            self.transport.sleep(pace.saturating_sub(late));
+            late = (late + start.elapsed()).saturating_sub(pace);
         }
         Ok(())
     }
@@ -171,10 +172,7 @@ pub fn send_ascii_lines<T: Transport>(
     let total = lines.iter().map(Vec::len).sum::<usize>() + 1;
     let mut out = Writer::new(transport, total, mon);
     for line in &lines {
-        match device.line_pace() {
-            Some(pace) => out.write_paced(line, pace)?,
-            None => out.write_all(line)?,
-        }
+        out.write_paced(line, device.line_pace())?;
         if paced {
             out.transport.sleep(TAIL_PAUSE);
         }

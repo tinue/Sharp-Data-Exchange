@@ -15,6 +15,9 @@ use sharpdx::registry::Device;
 #[cfg(all(feature = "serial", feature = "audio"))]
 use sharpdx::registry::Link;
 
+/// The most the stock CE-158 can, as Calc-U-1600 emulates it; the setup asks for it (`SETCOM`).
+pub const CE158_BAUD: u32 = 2400;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PocketDevice {
     Pc1500,
@@ -63,17 +66,17 @@ impl PocketDevice {
     }
 
     /// The time of one character, for a link to be sent to at the speed the other end reads:
-    /// the emulated CE-158 at 2400 baud (`SETCOM 2400`, 10 bits). Its pseudo-terminal takes
+    /// the emulated CE-158, 10 bits at [`CE158_BAUD`]. Its pseudo-terminal takes
     /// bytes at any speed, and the progress would run far ahead of the load.
     pub fn line_pace(self) -> Option<Duration> {
-        (self == Self::Pc1500Emul).then_some(Duration::from_micros(10 * 1_000_000 / 2400))
+        (self == Self::Pc1500Emul).then(|| Duration::from_micros(10 * 1_000_000 / u64::from(self.baud_rate())))
     }
 
     pub fn baud_rate(self) -> u32 {
-        if self.is_pc1500_family() {
-            19200
-        } else {
-            9600
+        match self {
+            Self::Pc1500 => 19200,
+            Self::Pc1500Emul => CE158_BAUD,
+            Self::Pc1600 | Self::Pc1600Emul => 9600,
         }
     }
 
@@ -206,6 +209,7 @@ mod tests {
         assert!(!d.uses_hardware_flow_control(false));
         assert!(d.is_paced_send(false));
         assert!(d.check_no_flow_control(true).is_err());
+        assert_eq!(d.baud_rate(), 2400);
         assert_eq!(d.idle_timeout_ms(), 5000);
         assert_eq!(d.to_registry_device(), Device::Pc1500);
         assert_eq!(d.addr_hex_width(), 4);

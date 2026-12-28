@@ -10,6 +10,7 @@ use sharpdx::diskfs::FileName;
 use sharpdx::registry::Device;
 
 use crate::link::Link;
+use crate::pocket_device::CE158_BAUD;
 
 /// What a `put` sends, as far as the command to load it goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -243,8 +244,8 @@ fn serial_setup(device: Device, link: Link, receive: bool, flow_control: bool) -
             }
             v
         }
-        // The most the stock CE-158 can; after power-on it is 300 baud.
-        _ if emul => vec!["SETCOM 2400".into(), "SETDEV CI,CO".into()],
+        // After power-on it is 300 baud.
+        _ if emul => vec![format!("SETCOM {CE158_BAUD}"), "SETDEV CI,CO".into()],
         _ => vec!["SETDEV U1,CI,CO".into()],
     }
 }

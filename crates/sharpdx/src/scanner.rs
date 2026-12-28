@@ -27,6 +27,7 @@ use crate::bail;
 use crate::message::{msg, Result};
 
 use crate::cp437;
+use crate::pc1360::basic::LINE_NUMBER_PREFIX;
 use crate::registry::{Device, Registry, REM_CODE};
 
 const CR: u8 = 0x0D;
@@ -132,16 +133,14 @@ fn scan_line(rest: &str, reg: &Registry) -> Vec<u8> {
         }
 
         if b == 0x20 {
-            // Space outside a string is transparent to the line-number-target flag:
-            // "GOSUB 50" (space from normalized/user text) must still be recognized,
-            // same as the glued "GOSUB50".
+            // Dropped; `expect_line_number` stays as it is ("GOSUB 50").
             i += 1;
             continue;
         }
 
         if expect_line_number && b.is_ascii_digit() {
             if let Some((number, end)) = constant_line_number(&bytes, i, reg) {
-                content.push(0x1F);
+                content.push(LINE_NUMBER_PREFIX);
                 content.extend_from_slice(&number.to_be_bytes());
                 content.push(0x00);
                 i = end;
@@ -205,18 +204,17 @@ const LINE_NUMBER_KEYWORDS: [&str; 7] = ["GOTO", "GOSUB", "THEN", "ELSE", "RESUM
 fn constant_line_number(bytes: &[u8], start: usize, reg: &Registry) -> Option<(u16, usize)> {
     let mut number = 0u16;
     let mut i = start;
-    while let Some(&b) = bytes.get(i).filter(|b| b.is_ascii_digit() || **b == b' ') {
+    while let Some(&b @ (b' ' | b'0'..=b'9')) = bytes.get(i) {
         if b != b' ' {
             number = number.checked_mul(10)?.checked_add((b - b'0').into())?;
         }
         i += 1;
     }
     // The second byte of a token is 80 or more for a statement, less for a function or an operator.
-    let is_statement = |code: u16| code & 0x80 != 0;
     let constant = match &bytes[i..] {
         [] | [b':' | b',', ..] => true,
-        [lead @ 0xE0..=0xFF, second, ..] => is_statement(u16::from_be_bytes([*lead, *second])),
-        rest => reg.longest_keyword_prefix(rest).is_some_and(|kw| is_statement(kw.code)),
+        [0xE0..=0xFF, second, ..] => second & 0x80 != 0,
+        rest => reg.longest_keyword_prefix(rest).is_some_and(|kw| kw.code & 0x80 != 0),
     };
     constant.then_some((number, i))
 }
@@ -348,15 +346,6 @@ mod tests {
         // generically, with no knowledge of which keyword or comma preceded them).
         let lines = crate::detokenize::detokenize(&bytes, registry::pc1600()).unwrap();
         assert_eq!(lines, vec!["10 ON AGOSUB 10,20,30".to_string()]);
-    }
-
-    /// `tests/rom_tokenizer.rs` has the ROM's answers to more of them.
-    #[test]
-    fn pc1600_keeps_the_digits_of_a_calculated_line_number() {
-        assert_eq!(tok1600("10 GOTO 20+10*P\n")[3..], *b"\xF1\x9220+10*P\r");
-        assert_eq!(tok1600("10 RESTORE 10+P\n")[3..], *b"\xF1\xA710+P\r");
-        // One in a list keeps those behind it too.
-        assert_eq!(tok1600("10 GOTO 1,2+A,3\n")[3..], *b"\xF1\x92\x1F\0\x01\0,2+A,3\r");
     }
 
     #[test]
