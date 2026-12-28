@@ -6,6 +6,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [Unreleased]
 
+## [1.7.1] - WIP
+
 ## [1.7.0] - 2026-12-28
 - **PC-1500 in Calc-U-1600:** the setup asks for `SETCOM 2400`, the CE-158's maximum, and sde sends at that speed, so
   that the progress shows how far the load is.
@@ -188,7 +190,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [0.1.0] - 2026-09-08
 - First version: `sde convert` tokenizes and de-tokenizes PC-1500 / PC-1600 BASIC; the C library `libsharpdx`.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.5.0...v1.5.1
