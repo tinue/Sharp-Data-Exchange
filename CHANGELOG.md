@@ -6,7 +6,7 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [Unreleased]
 
-## [1.7.0] - WIP
+## [1.7.0] - 2026-12-28
 - **PC-1500 in Calc-U-1600:** the setup asks for `SETCOM 2400`, the CE-158's maximum, and sde sends at that speed, so
   that the progress shows how far the load is.
 - **Calculated line numbers on the PC-1600** (`GOTO 20+10*P`, `RESTORE 10+P`) no longer stop with `ERROR 1`. A line
