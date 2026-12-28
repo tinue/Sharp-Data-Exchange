@@ -494,14 +494,21 @@ only while its interface is there:
 | `calcu1600-ce158.serial` | the emulated CE-158 | the CE-158 is powered | `-d pc1500emul` |
 
 1. Start Calc-U-1600 with the machine you want.
-2. Send with `-d pc1600emul` or `-d pc1500emul`:
+2. On a PC-1500 with the CE-158, type this after each power-on:
+
+   ```text
+   SETCOM 2400
+   SETDEV CI,CO
+   ```
+
+3. Send with `-d pc1600emul` or `-d pc1500emul`:
 
    ```sh
    sde put globe.bas -d pc1600emul
    sde get -d pc1500emul
    ```
 
-3. If the sockets are in another folder, tell Sharp-Data-Exchange once: `sde config set emulator.dir <folder>`.
+4. If the sockets are in another folder, tell Sharp-Data-Exchange once: `sde config set emulator.dir <folder>`.
 
 You often don't need `-d` at all. With no USB serial cable plugged in, a PC-1500 or PC-1600 program goes to the
 emulator when its socket exists, and when only one of the two sockets exists, that also rules out the other
@@ -510,6 +517,9 @@ through the CE-158 socket, as a PC-1500.
 
 A socket has no handshake lines, so `pc1600emul` never uses RTS/CTS and paces the bytes like the PC-1500. The data is
 the same as for a real PC-1600.
+
+Sharp-Data-Exchange sends to the emulated CE-158 at 2400 baud, the most a CE-158 can do. Without `SETCOM 2400` the
+CE-158 reads at 300 baud: the program still loads completely, but long after `sde put` has finished.
 
 ### 8 Send a program to the pocket computer
 
@@ -2167,7 +2177,8 @@ have; if none is left (`link = serial` and a PC-1403), `put` and `get` stop with
   the wrong speakers. `get` uses `audio.input` the same way.
 
 The serial settings per machine: PC-1500 19200 baud, with a 1 ms pause between bytes and 300 ms after the header;
-PC-1600 9600 baud with RTS/CTS, or paced with `--no-flowcontrol`; the emulator paced, without RTS/CTS.
+PC-1600 9600 baud with RTS/CTS, or paced with `--no-flowcontrol`; the emulator paced, without RTS/CTS:
+the PC-1600 like a PC-1600 with `--no-flowcontrol`, the CE-158 at 2400 baud (240 bytes per second).
 
 #### 28.5 In which form
 
@@ -2494,7 +2505,8 @@ decides on. A PC-1600 in `MODE 1` reads PC-1500 tapes, which Sharp-Data-Exchange
 
 **PC-1500, PC-1500A with CE-158X.** After each power-on, type `SETDEV U1,CI,CO`
 ([SETDEV](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/PC-1500-BASIC-Reference.md#setdev)). Through
-Calc-U-1600's emulated CE-158 it is `SETDEV CI,CO`.
+Calc-U-1600's emulated CE-158, type `SETCOM 2400` ([SETCOM](https://github.com/tinue/Sharp-BASIC-Ref/blob/main/PC-1500-BASIC-Reference.md#setcom)) and `SETDEV CI,CO`: it
+starts at 300 baud, and 2400 is its maximum.
 
 | | Load, before `sde put` | Save, after `sde get` |
 |---|---|---|
@@ -2690,7 +2702,7 @@ The handshake only says that the PC-1600's buffer has room, not that a program i
 
 A cable without RTS and CTS wires, or the emulator's socket, which has no handshake lines, gets the first way:
 `--no-flowcontrol` paces the bytes so that the PC-1600 keeps up without help. That is slower. The PC-1500 is
-always paced.
+always paced, in Calc-U-1600 at the 2400 baud of its CE-158.
 
 ### 38 Why the extension doesn't say what a file holds
 

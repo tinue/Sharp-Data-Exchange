@@ -6,6 +6,12 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-28
+- **PC-1500 in Calc-U-1600:** the setup asks for `SETCOM 2400`, the CE-158's maximum, and sde sends at that speed, so
+  that the progress shows how far the load is.
+- **Calculated line numbers on the PC-1600** (`GOTO 20+10*P`, `RESTORE 10+P`) no longer stop with `ERROR 1`. A line
+  number after `ELSE` is stored as the ROM does it.
+
 ## [1.6.0] - 2026-12-26
 - **Files on the PC-1600's own drives:** `sde put`, `get`, `dir` and `del` with `S1:`, `S2:`, `X:` or `Y:`, any number
   of files of any kind, through a program sde sends to the PC-1600. `sde get X:NAME` no longer means drive X: of Windows.
@@ -182,7 +188,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [0.1.0] - 2026-09-08
 - First version: `sde convert` tokenizes and de-tokenizes PC-1500 / PC-1600 BASIC; the C library `libsharpdx`.
 
-[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/tinue/Sharp-Data-Exchange/compare/v1.4.0...v1.5.0

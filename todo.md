@@ -75,20 +75,6 @@ settled ROM facts are in `crates/sharpdx/src/diskfs/` and `PC-1600-Filesystem.md
 - [ ] Maybe `format` (INIT) and `info`; raw `.img` import/export.
 - Out of scope: real CE-1600F disks (no flux/sector-format tooling exists).
 
-## 6. Tokenizer: line numbers after the first in `ON … GOTO/GOSUB`
-
-Conflicting evidence: `scanner.rs` binary-encodes every target and cites a memory dump
-(`10 ON A GOSUB 10,20,30` → `1F 00 0A 00 2C 1F 00 14 00 2C 1F 00 1E 00 0D`). The
-disk observation below shows the opposite. Find out which one is right (typed in
-directly vs. loaded/saved? PC-1600 ROM version?).
-
-Found while reading a ROM-saved disk (`GLOBUS.BAS` on Calc-U-1600's `dw.img`): the ROM
-stored `ON V GOTO 310,330` (line 300) as `F1 9C 56 F1 92 1F 01 36 00 2C 33 33 30` — only
-the first target is a binary line-number reference (`1F hi lo 00`), the following ones
-stay ASCII digits. sde encodes every target as `1F hi lo 00`, so re-tokenizing that
-program comes out 2 bytes longer than the ROM's (`BIO.BAS` on the same disk re-tokenizes
-byte-identically). Check the PC-1500 behaviour too, then match the ROM.
-
 ## 6a. PC-1600 serial defaults (from the driver analysis)
 
 Basis: [docs/SerialDriverAnalysis.md](docs/SerialDriverAnalysis.md) (2026-10-10). RTS/CTS
@@ -360,6 +346,8 @@ Not checked yet, from the GUI's build plan and the design of the detection:
         its `.bin` is listed; whether the CLI gets the catalog too.
       - Parked on 2026-12-22 until the GUI has its single Transfer page:
         [Catalog-Handover.md](docs/gui-design/Catalog-Handover.md) has the findings and the design prompt.
+      - The format is decided: its specification, schema and checker are in the sibling repository
+        `Vintage-Catalog-Browser`, `docs/program-catalog/catalog-format.md`.
 - [ ] **The emulator's mounted media as targets** (2026-12-24; assessed by reading the code of both repos, nothing tried).
       With the emulator as the target, offer the media its machine has mounted: `X:` on a PC-1600, `S3:` (host drive),
       perhaps `S1:`/`S2:`. It saves the long way of today: start the emulator, initialize and save a floppy image, fill it

@@ -10,6 +10,7 @@ use crate::bail;
 use crate::message::{msg, Result};
 
 use crate::cp437;
+use crate::pc1360::basic::LINE_NUMBER_PREFIX;
 use crate::registry::{Registry, REM_CODE};
 
 /// De-tokenize `payload` (the bytes *after* any serial header) to one `String` per line.
@@ -80,10 +81,9 @@ pub fn detokenize(payload: &[u8], reg: &Registry) -> Result<Vec<String>> {
                         pos += 1;
                     }
                 }
-            } else if b1 == 0x1F && pos + 3 <= content_end && payload[pos + 3] == 0x00 {
+            } else if b1 == LINE_NUMBER_PREFIX && pos + 3 <= content_end && payload[pos + 3] == 0x00 {
                 // 0x1F [lineNum hi] [lineNum lo] 0x00: the compact binary line-number
-                // target the PC-1600 patches in for a constant GOTO/GOSUB/THEN/RESUME/
-                // RUN/RESTORE target (confirmed against real PC-1600 memory dumps; the
+                // target the PC-1600 stores for a constant one (see `scanner::scan_line`; the
                 // PC-1500 always uses plain ASCII digits instead).
                 let target = u16::from_be_bytes([payload[pos + 1], payload[pos + 2]]);
                 s.push_str(&target.to_string());

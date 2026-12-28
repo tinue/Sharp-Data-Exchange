@@ -10,6 +10,7 @@ use sharpdx::diskfs::FileName;
 use sharpdx::registry::Device;
 
 use crate::link::Link;
+use crate::pocket_device::CE158_BAUD;
 
 /// What a `put` sends, as far as the command to load it goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -243,7 +244,8 @@ fn serial_setup(device: Device, link: Link, receive: bool, flow_control: bool) -
             }
             v
         }
-        _ if emul => vec!["SETDEV CI,CO".into()],
+        // After power-on it is 300 baud.
+        _ if emul => vec![format!("SETCOM {CE158_BAUD}"), "SETDEV CI,CO".into()],
         _ => vec!["SETDEV U1,CI,CO".into()],
     }
 }
@@ -372,6 +374,10 @@ mod tests {
             p.contains("CE-158 attached") && p.contains("SETDEV CI,CO") && !p.contains("U1"),
             "{p}"
         );
+        // The stock CE-158 at its full speed, both ways; the CE-158X has its own.
+        assert!(p.contains("SETCOM 2400"), "{p}");
+        assert!(text(&get(Device::Pc1500, Link::Emulator, false)).contains("SETCOM 2400"));
+        assert!(!text(&put(Device::Pc1500, Link::Serial, What::Basic, false)).contains("SETCOM"));
     }
 
     #[test]
