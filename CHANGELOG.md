@@ -9,6 +9,8 @@ change (C ABI and Rust API included) raises the major version. The `release` com
 ## [1.7.0] - WIP
 - **PC-1500 in Calc-U-1600:** the setup asks for `SETCOM 2400`, the CE-158's maximum, and sde sends at that speed, so
   that the progress shows how far the load is.
+- **Calculated line numbers on the PC-1600** (`GOTO 20+10*P`, `RESTORE 10+P`) no longer stop with `ERROR 1`. A line
+  number after `ELSE` is stored as the ROM does it.
 
 ## [1.6.0] - 2026-12-26
 - **Files on the PC-1600's own drives:** `sde put`, `get`, `dir` and `del` with `S1:`, `S2:`, `X:` or `Y:`, any number

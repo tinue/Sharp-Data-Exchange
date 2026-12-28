@@ -36,6 +36,16 @@ fn body(d: Device, src: &str) -> Vec<u8> {
     b[start..b.len() - 1].to_vec()
 }
 
+/// The PC-1600 stores a constant line number in binary and keeps the digits of a calculated one
+/// (`tests/fixtures/make_pc1600.py`).
+#[test]
+fn line_numbers_of_the_pc1600() {
+    let lines = fixture("pc1600/line-numbers.lines.bin");
+    assert_same("typed", &tokenize(Device::Pc1600, &fixture("pc1600/line-numbers.bas")).unwrap(), &lines);
+    let text = list(Device::Pc1600, &lines);
+    assert_same("listed", &tokenize(Device::Pc1600, text.as_bytes()).unwrap(), &lines);
+}
+
 #[test]
 fn tokenize_matches_the_rom() {
     for (m, d) in MACHINES {

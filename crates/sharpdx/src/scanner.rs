@@ -111,21 +111,13 @@ fn scan_line(rest: &str, reg: &Registry) -> Vec<u8> {
     let mut content = Vec::with_capacity(bytes.len());
     let mut i = 0usize;
     let mut in_string = false;
-    // PC-1600 patches a constant line-number target into a compact binary form
-    // (0x1F [hi] [lo] 0x00) instead of plain ASCII digits, right after GOTO/GOSUB/
-    // THEN/RESUME/RUN/RESTORE; PC-1500 always uses ASCII digits. Confirmed against
-    // real memory dumps of the PC-1600 for each of those keywords (e.g. RESUME via
-    // "10 RESUME 100" -> ... F2 8D 1F 00 64 00 0D). `ON x GOTO/GOSUB n` needs no
-    // separate handling: the target directly follows GOTO/GOSUB, already in this
-    // list, so it's covered the same way (confirmed: "10 ON A GOSUB 100" -> ...
-    // F1 9C 41 F1 94 1F 00 64 00 0D). A comma-separated `ON` target list re-arms
-    // this after every target, since each one is binary-encoded in turn (confirmed:
-    // "10 ON A GOSUB 10,20,30" -> ... 1F 00 0A 00 2C 1F 00 14 00 2C 1F 00 1E 00 0D).
-    // Set right after emitting one of these keywords; consumed (or dropped) by the
-    // very next token, except a comma immediately following an encoded target,
-    // which re-arms it for the next target in the list.
-    let use_binary_line_number_targets = reg.device() == Device::Pc1600;
-    let mut expect_line_number_target = false;
+    // The PC-1600 stores a constant line number as 0x1F [hi] [lo] 0x00, where the PC-1500 has
+    // its digits. Armed by one of `LINE_NUMBER_KEYWORDS`; labels, commas and constant numbers
+    // leave it armed (the list of `ON ... GOTO`), anything else ends it: from a calculated
+    // number on, the ROM keeps all digits up to the next such keyword
+    // (tests/fixtures/pc1600/line-numbers.bas, typed into both ROMs).
+    let binary_line_numbers = reg.device() == Device::Pc1600;
+    let mut expect_line_number = false;
 
     while i < bytes.len() {
         let b = bytes[i];
@@ -147,42 +139,16 @@ fn scan_line(rest: &str, reg: &Registry) -> Vec<u8> {
             continue;
         }
 
-        let was_expecting_line_number_target = expect_line_number_target;
-        expect_line_number_target = false;
-
-        if use_binary_line_number_targets && was_expecting_line_number_target && b.is_ascii_digit()
-        {
-            let start = i;
-            while i < bytes.len() && bytes[i].is_ascii_digit() && i - start < 5 {
-                i += 1;
+        if expect_line_number && b.is_ascii_digit() {
+            if let Some((number, end)) = constant_line_number(&bytes, i, reg) {
+                content.push(0x1F);
+                content.extend_from_slice(&number.to_be_bytes());
+                content.push(0x00);
+                i = end;
+                continue;
             }
-            if let Ok(target) = std::str::from_utf8(&bytes[start..i])
-                .unwrap()
-                .parse::<u32>()
-            {
-                if target <= 0xFFFF {
-                    content.push(0x1F);
-                    content.extend_from_slice(&(target as u16).to_be_bytes());
-                    content.push(0x00);
-                    // A comma right after this (an ON target list) starts another
-                    // target; re-arm so it gets binary-encoded too.
-                    expect_line_number_target = true;
-                    continue;
-                }
-            }
-            // Not a plain 16-bit line number after all (e.g. overflowed): fall back
-            // to emitting the digits as plain CP437 bytes.
-            content.extend_from_slice(&bytes[start..i]);
-            continue;
         }
-
-        if was_expecting_line_number_target && b == b',' {
-            // Comma between ON-list targets: keep it, and stay armed for the next one.
-            content.push(b);
-            i += 1;
-            expect_line_number_target = true;
-            continue;
-        }
+        expect_line_number &= matches!(b, b',' | 0x22);
 
         match b {
             0x27 => {
@@ -212,11 +178,8 @@ fn scan_line(rest: &str, reg: &Registry) -> Vec<u8> {
                     if kw.code == REM_CODE {
                         content.extend_from_slice(&bytes[i..]);
                         i = bytes.len();
-                    } else if matches!(
-                        kw.name,
-                        "GOTO" | "GOSUB" | "THEN" | "RESUME" | "RUN" | "RESTORE"
-                    ) {
-                        expect_line_number_target = true;
+                    } else {
+                        expect_line_number = binary_line_numbers && LINE_NUMBER_KEYWORDS.contains(&kw.name);
                     }
                 }
                 None => {
@@ -231,6 +194,31 @@ fn scan_line(rest: &str, reg: &Registry) -> Vec<u8> {
         }
     }
     content
+}
+
+/// The keywords after which the PC-1600 looks for a line number.
+const LINE_NUMBER_KEYWORDS: [&str; 7] = ["GOTO", "GOSUB", "THEN", "ELSE", "RESUME", "RUN", "RESTORE"];
+
+/// The line number at `start` and the index behind it, if it is a constant one: up to 65535, and
+/// followed by the end of the line, `:`, `,` or a statement. Before anything else, such as an
+/// operator, it is part of an expression.
+fn constant_line_number(bytes: &[u8], start: usize, reg: &Registry) -> Option<(u16, usize)> {
+    let mut number = 0u16;
+    let mut i = start;
+    while let Some(&b) = bytes.get(i).filter(|b| b.is_ascii_digit() || **b == b' ') {
+        if b != b' ' {
+            number = number.checked_mul(10)?.checked_add((b - b'0').into())?;
+        }
+        i += 1;
+    }
+    // The second byte of a token is 80 or more for a statement, less for a function or an operator.
+    let is_statement = |code: u16| code & 0x80 != 0;
+    let constant = match &bytes[i..] {
+        [] | [b':' | b',', ..] => true,
+        [lead @ 0xE0..=0xFF, second, ..] => is_statement(u16::from_be_bytes([*lead, *second])),
+        rest => reg.longest_keyword_prefix(rest).is_some_and(|kw| is_statement(kw.code)),
+    };
+    constant.then_some((number, i))
 }
 
 #[cfg(test)]
@@ -360,6 +348,15 @@ mod tests {
         // generically, with no knowledge of which keyword or comma preceded them).
         let lines = crate::detokenize::detokenize(&bytes, registry::pc1600()).unwrap();
         assert_eq!(lines, vec!["10 ON AGOSUB 10,20,30".to_string()]);
+    }
+
+    /// `tests/rom_tokenizer.rs` has the ROM's answers to more of them.
+    #[test]
+    fn pc1600_keeps_the_digits_of_a_calculated_line_number() {
+        assert_eq!(tok1600("10 GOTO 20+10*P\n")[3..], *b"\xF1\x9220+10*P\r");
+        assert_eq!(tok1600("10 RESTORE 10+P\n")[3..], *b"\xF1\xA710+P\r");
+        // One in a list keeps those behind it too.
+        assert_eq!(tok1600("10 GOTO 1,2+A,3\n")[3..], *b"\xF1\x92\x1F\0\x01\0,2+A,3\r");
     }
 
     #[test]

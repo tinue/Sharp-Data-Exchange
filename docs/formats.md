@@ -86,7 +86,7 @@ The length counts the bytes after it, the `0D` included. The tokens differ:
 | Machine | Keyword codes | A line number after `GOTO`, `GOSUB`, `THEN` |
 |---|---|---|
 | PC-1500 | two bytes: `F0 xx`, `F1 xx`; peripherals `E6 xx` (CE-150), `E8 xx` (CE-158) | ASCII digits |
-| PC-1600, `MODE 0` | as the PC-1500, plus `F2 xx` | binary: `1F hi lo 00` |
+| PC-1600, `MODE 0` | as the PC-1500, plus `F2 xx` | binary: `1F hi lo 00`; also after `ELSE`, `RESTORE`, `RESUME`, `RUN` and each `,` of `ON … GOTO`. Digits from a calculated one on (`GOTO 20+A`) |
 | PC-1600, `MODE 1` | as the PC-1500 | ASCII digits |
 | PC-1403 | one byte `80`–`EF`, two bytes `EF xx` | ASCII digits |
 | PC-1360, PC-1475 | two bytes: `FE xx` | binary: `1F hi lo`; also after `RESTORE`, `ARUN`, `AUTOGOTO` and each `,` of `ON … GOTO` |
